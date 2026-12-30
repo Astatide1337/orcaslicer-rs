@@ -15,42 +15,45 @@ struct Notice {
     question: bool,
 }
 
-// MainFrame caches the PA dialog. on_show resets the range and print numbers,
-// retaining only the method, extruder choice and two text controls.
+// MainFrame::run_calibration retains one dialog per menu entry except
+// cornering and the two input-shaping tests. Device wizards are independent.
 #[derive(Default)]
-pub(super) struct PressureForm {
-    method: Option<Mode>,
-    bowden: bool,
-    accelerations: String,
-    speeds: String,
-}
+pub(super) struct Forms(Vec<Dialog>);
 
-impl PressureForm {
-    pub(super) fn open(&self, mode: Option<Mode>, c: &DynamicConfig) -> Dialog {
-        if mode != Some(PressureTower) {
+impl Forms {
+    pub(super) fn open(&mut self, mode: Option<Mode>, c: &DynamicConfig) -> Dialog {
+        if matches!(mode, Some(Cornering | Frequency | Damping)) {
             return Dialog::new(mode, c);
         }
-        let method =
-            if c.bool("belt_printer") == Some(true) { PressureTower } else { self.method.unwrap_or(PressureTower) };
-        Dialog {
-            remember_pressure: true,
-            p: method.defaults(c, self.bowden),
-            bowden: self.bowden,
-            speeds: self.speeds.clone(),
-            accelerations: self.accelerations.clone(),
-            ..Dialog::new(Some(method), c)
+        let mut d = self
+            .0
+            .iter()
+            .position(|d| d.entry() == mode)
+            .map(|i| self.0.swap_remove(i))
+            .unwrap_or_else(|| Dialog::new(mode, c));
+        d.cached = true;
+        if mode == Some(PressureTower) {
+            // PA_Calibration_Dlg::on_show resets only the numeric range and
+            // print numbers, after applying the belt method restriction.
+            if c.bool("belt_printer") == Some(true) {
+                d.mode = Some(PressureTower);
+            }
+            d.p = d.mode.unwrap().defaults(c, d.bowden);
         }
+        d
     }
 
-    fn remember(&mut self, d: Dialog) {
-        if d.remember_pressure {
-            *self = Self { method: d.mode, bowden: d.bowden, accelerations: d.accelerations, speeds: d.speeds };
+    fn remember(&mut self, mut d: Dialog) {
+        if d.cached {
+            d.confirm = None;
+            d.error.clear();
+            self.0.push(d);
         }
     }
 }
 
 pub(super) struct Dialog {
-    remember_pressure: bool,
+    cached: bool,
     mode: Option<Mode>,
     p: Params,
     bowden: bool,
@@ -64,9 +67,16 @@ pub(super) struct Dialog {
     confirm: Option<Notice>,
 }
 impl Dialog {
+    fn entry(&self) -> Option<Mode> {
+        match self.mode {
+            Some(PressureLine | PressurePattern) => Some(PressureTower),
+            m => m,
+        }
+    }
+
     pub(super) fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
         Self {
-            remember_pressure: false,
+            cached: false,
             mode,
             p: mode.map(|m| m.defaults(c, false)).unwrap_or_default(),
             bowden: false,
@@ -163,8 +173,15 @@ impl Dialog {
                         }
                     }
                 });
+                if c.bool("belt_printer") == Some(true) {
+                    ui.label(cat.tr("Test model"));
+                    for (index, name) in ["Standard", "Overhang"].into_iter().enumerate() {
+                        ui.radio_value(&mut p.test_model, index, cat.context("Test model", name));
+                    }
+                }
+                let unit = cat.tr("℃");
                 for (label, value) in [("Start temp: ", &mut p.start), ("End temp: ", &mut p.end)] {
-                    if field(ui, cat.tr(label), value, " ℃").lost_focus() {
+                    if field(ui, cat.tr(label), value, &format!(" {unit}")).lost_focus() {
                         let (n, msg) = dialog::temperature_field(*value as u32);
                         *value = n.into();
                         if msg.is_some() {
@@ -172,7 +189,7 @@ impl Dialog {
                         }
                     }
                 }
-                ui.label(format!("{}5 ℃", cat.tr("Temp step: ")));
+                ui.label(format!("{}5 {unit}", cat.tr("Temp step: ")));
                 scale_checkbox(ui, cat, p);
             }
             Retraction => range(ui, cat, p, ["Start retraction length: ", "End retraction length: ", "Step"], " mm"),
@@ -388,7 +405,7 @@ impl App {
             ui.menu_button(cat.tr("Calibration"), |ui| {
                 let mut item = |ui: &mut Ui, name: &str, m| {
                     if ui.button(cat.tr(name)).clicked() {
-                        self.calibration = Some(self.pressure_form.open(m, &self.editor.scene.config));
+                        self.calibration = Some(self.calibration_forms.open(m, &self.editor.scene.config));
                         ui.close();
                     }
                 };
@@ -496,7 +513,7 @@ impl App {
             d.confirm = None;
             match d.project(self, accepted) {
                 Ok(Some(project)) => {
-                    self.pressure_form.remember(d);
+                    self.calibration_forms.remember(d);
                     self.request(files::Next::Calibration(Box::new(project)), ctx);
                     return;
                 }
@@ -511,7 +528,7 @@ impl App {
         if open && !cancel {
             self.calibration = Some(d);
         } else {
-            self.pressure_form.remember(d);
+            self.calibration_forms.remember(d);
         }
     }
 }
@@ -788,6 +805,69 @@ mod tests {
     }
 
     #[test]
+    fn cached_calibrations_preserve_independent_choices_and_clear_messages() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let forms = &mut app.calibration_forms;
+        let c = &app.editor.scene.config;
+        for mode in [Temperature, Retraction, VolumetricSpeed, Vfa, Cornering, Frequency, Damping] {
+            let mut d = forms.open(Some(mode), c);
+            d.p.end = 123.75;
+            d.auto = false;
+            d.error = "old error".into();
+            d.p.test_model = 1;
+            forms.remember(d);
+        }
+        for mode in [Vfa, Temperature, VolumetricSpeed, Retraction] {
+            let d = forms.open(Some(mode), c);
+            assert_eq!(d.p.end, 123.75, "{mode:?}");
+            assert_eq!(d.p.test_model, 1);
+            assert!(!d.auto);
+            assert!(d.error.is_empty());
+        }
+        for mode in [Cornering, Frequency, Damping] {
+            let d = forms.open(Some(mode), c);
+            assert_eq!(d.p.end, mode.defaults(c, false).end);
+            assert_eq!(d.p.test_model, 0);
+        }
+    }
+
+    #[test]
+    fn belt_temperature_overhang_selects_the_engraved_tower() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        app.cat = Language::load(root.path(), "en").unwrap();
+        let ctx = Context::default();
+        let picker = |app: &mut App| {
+            app.command("calib_temperature", "", &ctx);
+            let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            let output = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            output.shapes.into_iter().find_map(|s| match s.shape {
+                Shape::Text(t) if t.galley.text() == "Overhang" => Some(t.pos + vec2(4., 4.)),
+                _ => None,
+            })
+        };
+        assert!(picker(&mut app).is_none());
+        app.editor.scene.config.set("belt_printer", orca_config::Value::Bool(true)).unwrap();
+        let pos = picker(&mut app).expect("missing belt temperature model selector");
+        for pressed in [true, false] {
+            let events = vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+            ];
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+        }
+        let mut d = app.calibration.take().unwrap();
+        let project = d.project(&app, false).unwrap().unwrap();
+        assert_eq!(project.params.test_model, 1);
+        assert_eq!(project.model.objects.len(), 1);
+        let codes = &project.model.custom_gcode.gcodes;
+        assert_eq!(codes.len(), 8);
+        assert_eq!(codes[0].extra, "M104 S225 ; belt temp zone 225");
+        assert_eq!(codes[7].extra, "M104 S190 ; belt temp zone 190");
+    }
+
+    #[test]
     fn dismissing_invalid_calibration_keeps_the_form_without_starting_a_project() {
         for key in [Key::Escape, Key::Enter] {
             let root = tempfile::tempdir().unwrap();
@@ -862,7 +942,10 @@ mod tests {
         // The separate manual device wizard must not replace MainFrame's selection.
         app.calibration = Some(Dialog::new(Some(PressureLine), &app.editor.scene.config));
         cancel(&mut app);
-        assert_eq!(app.pressure_form.method, Some(PressurePattern));
+        assert_eq!(
+            app.calibration_forms.0.iter().find(|d| d.entry() == Some(PressureTower)).unwrap().mode,
+            Some(PressurePattern)
+        );
         app.editor.scene.config.set("belt_printer", orca_config::Value::Bool(true)).unwrap();
         app.command("calib_pressure_advance", "", &ctx);
         let d = app.calibration.unwrap();

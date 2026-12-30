@@ -61,7 +61,7 @@ impl App {
         let test = |app: &mut Self, mode| {
             app.show_prepare();
             if app.job.is_none() {
-                app.calibration = Some(app.pressure_form.open(mode, &app.editor.scene.config));
+                app.calibration = Some(app.calibration_forms.open(mode, &app.editor.scene.config));
             }
         };
         let mode = |app: &mut Self, mode| {
