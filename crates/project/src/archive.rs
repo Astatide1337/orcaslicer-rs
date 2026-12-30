@@ -8,7 +8,7 @@ pub(crate) fn safe(name: &str) -> bool {
         && !name.contains(['\\', ':', '\0'])
         && !name.split('/').any(|p| matches!(p, "." | ".."))
 }
-pub(crate) fn read_parts(path: &Path, include: impl Fn(&str) -> bool) -> Result<BTreeMap<String, Vec<u8>>> {
+pub(crate) fn read_parts(path: &Path, mut include: impl FnMut(&str) -> bool) -> Result<BTreeMap<String, Vec<u8>>> {
     let f = std::fs::File::open(path)?;
     if f.metadata()?.len() > LIMIT {
         return Err(bad());

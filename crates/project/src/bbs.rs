@@ -23,15 +23,33 @@ pub fn load_plate(path: &Path, flags: LoadStrategy, plate: usize) -> Result<Proj
 /// `Model::read_from_archive`, with which the window opens files. Those of PrusaSlicer have a reader of their own.
 pub fn read_archive(path: &Path, flags: LoadStrategy) -> Result<Project> {
     let parts = parts(path, flags)?;
-    if prusa::is_from_prusa(&parts) { prusa::load(path, true, &parts) } else { load(path, flags, 0, parts) }
+    if prusa::is_from_prusa(&parts.entries) {
+        prusa::load(path, true, &parts.entries)
+    } else {
+        load(path, flags, 0, parts)
+    }
 }
-fn parts(path: &Path, flags: LoadStrategy) -> Result<BTreeMap<String, Vec<u8>>> {
-    let mut parts =
-        read_parts(path, |name| flags.contains(LoadStrategy::LOAD_AUXILIARY) || !name.starts_with("Auxiliaries/"))?;
+struct Package {
+    entries: BTreeMap<String, Vec<u8>>,
+    slice_after_settings: bool,
+}
+
+fn parts(path: &Path, flags: LoadStrategy) -> Result<Package> {
+    // The original visits ZIP entries in order. Slice metadata can only
+    // update plates that model_settings.config has already created.
+    let mut slice_after_settings = false;
+    let mut parts = read_parts(path, |name| {
+        if name.eq_ignore_ascii_case(SETTINGS) {
+            slice_after_settings = false;
+        } else if name.eq_ignore_ascii_case("Metadata/slice_info.config") {
+            slice_after_settings = true;
+        }
+        flags.contains(LoadStrategy::LOAD_AUXILIARY) || !name.starts_with("Auxiliaries/")
+    })?;
     if flags.contains(LoadStrategy::RESTORE) {
         archive::restore(path, &mut parts)?;
     }
-    Ok(parts)
+    Ok(Package { entries: parts, slice_after_settings })
 }
 
 /// The model files that a list of relationships names. The first one of all is the main one.
@@ -206,7 +224,50 @@ fn center_on_part(obj: &mut ModelObject) {
     }
 }
 
-fn load(path: &Path, flags: LoadStrategy, only_plate: usize, parts: BTreeMap<String, Vec<u8>>) -> Result<Project> {
+// bbs_3mf.cpp reads successive signed int prefixes with operator>>.
+fn map_entries(mut text: &str) -> String {
+    let mut ids = String::new();
+    loop {
+        text = text.trim_ascii_start();
+        let sign = usize::from(text.starts_with(['-', '+']));
+        let end = sign + text[sign..].bytes().take_while(u8::is_ascii_digit).count();
+        let Ok(id) = text[..end].parse::<i32>() else { break };
+        if !ids.is_empty() {
+            ids.push(' ');
+        }
+        ids.push_str(&id.max(1).to_string());
+        text = &text[end..];
+    }
+    ids
+}
+
+fn restore_maps(plates: &mut [Plate], doc: &Document<'_>) {
+    let mut by_id = plates
+        .iter_mut()
+        .filter_map(|plate| {
+            let id = plate.settings.get("plater_id")?.parse::<i32>().ok()?;
+            Some((id, plate))
+        })
+        .collect::<BTreeMap<_, _>>();
+    for node in children(doc.root_element(), "plate") {
+        let mut target = None;
+        for item in children(node, "metadata") {
+            let value = attr(item, "value");
+            match attr(item, "key") {
+                "index" => target = Some(integer(item, "value")),
+                "filament_maps" => {
+                    if let Some(plate) = target.and_then(|id| by_id.get_mut(&id)) {
+                        plate.settings.insert("filament_maps".into(), map_entries(value));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn load(path: &Path, flags: LoadStrategy, only_plate: usize, package: Package) -> Result<Project> {
+    let parts = package.entries;
     let mut p = Project::default();
     if flags.contains(LoadStrategy::LOAD_CONFIG) {
         if let Some(data) = parts.get(CONFIG)
@@ -218,6 +279,13 @@ fn load(path: &Path, flags: LoadStrategy, only_plate: usize, parts: BTreeMap<Str
     }
     if flags.contains(LoadStrategy::LOAD_MODEL) {
         read_model(path, flags, only_plate, &parts, &mut p)?;
+    }
+    if package.slice_after_settings
+        && !p.plates.is_empty()
+        && let Some(bytes) = parts.get("Metadata/slice_info.config")
+        && let Ok(doc) = xml(bytes)
+    {
+        restore_maps(&mut p.plates, &doc);
     }
     p.parts = parts;
     Ok(p)
@@ -419,4 +487,21 @@ fn read_model(
         p.model.objects.retain(|o| !o.volumes.is_empty());
     }
     Ok(())
+}
+
+#[test]
+fn slice_maps_follow_plate_ids_and_metadata_order() {
+    let mut plates = ["3", "1"].map(|id| Plate {
+        settings: BTreeMap::from([("plater_id".into(), id.into()), ("filament_maps".into(), "4".into())]),
+        ..Plate::default()
+    });
+    let doc = xml(br#"<config>
+        <plate><metadata key="index" value="1"/><metadata key="filament_maps" value="2 0 -1x 7"/></plate>
+        <plate><metadata key="index" value="2"/><metadata key="filament_maps" value="9"/></plate>
+        <plate><metadata key="filament_maps" value="5"/><metadata key="index" value="3"/></plate>
+    </config>"#)
+    .unwrap();
+    restore_maps(&mut plates, &doc);
+    assert_eq!(plates[0].settings["filament_maps"], "4");
+    assert_eq!(plates[1].settings["filament_maps"], "2 1 1");
 }
