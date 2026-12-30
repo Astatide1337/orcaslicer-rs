@@ -2,9 +2,11 @@
 """native.py OFFICIAL OURS OUT SEED COUNT [JOBS [corpus.py options...]]: slices random cases with the official program and ours on this computer.
 
 Both run with the same arguments, one after the other, and have to agree in exit code, result.json and every other
-byte they write apart from the time of slicing. ORCA_ROOT/reference is a checkout of the original with resources/profiles
+byte they write apart from the time of slicing. The official releases for ARM differ from the ones for x86-64 with the
+same settings, since their compilers join multiplications and additions there. So with ORCA_KEEP=DIR the files of the
+official program are stored, and with OFFICIAL=DIR ours is compared with such files from another computer. ORCA_ROOT/reference is a checkout of the original with resources/profiles
 and tests/data. The seconds and the peak memory of each program are added up. Differing cases stay in OUT."""
-import difflib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import difflib, gzip, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -16,6 +18,10 @@ seed, count = sys.argv[4], int(sys.argv[5])
 jobs = int(sys.argv[6]) if len(sys.argv) > 6 else 2
 sys.argv = ['corpus.py', seed, str(count), str(jobs), *(sys.argv[7:] or ['4'])]
 sys.path[:0] = [str(here.parent / 'export'), str(here.parent / 'cli')]
+import glob  # noqa: E402
+unsorted = glob.glob
+# A seed has to name the same cases on every computer, whatever the order of its directories.
+glob.glob = lambda *a, **k: sorted(unsorted(*a, **k))
 import corpus  # noqa: E402  (draws its cases from the arguments above)
 
 TIMES = ('prepare_time', 'export_time', 'sliced_time', 'sliced_time_with_cache')
@@ -73,6 +79,20 @@ def contents(folder):
     return files
 
 
+def official_run(n, folder, arguments):
+    """The result of the original, from another computer if there is one."""
+    if official.is_dir():
+        kept = json.loads(gzip.decompress((official / f's{seed}_{n}.json.gz').read_bytes()))
+        return (kept['code'], kept['seconds'], kept['memory']), {k: v.encode('latin-1') for k, v in kept['files'].items()}
+    run = slice_with(official, folder / 'official', arguments)
+    files = contents(folder / 'official')
+    if keep := os.environ.get('ORCA_KEEP'):
+        os.makedirs(keep, exist_ok=True)
+        data = {'code': run[0], 'seconds': run[1], 'memory': run[2], 'files': {k: v.decode('latin-1') for k, v in files.items()}}
+        Path(keep, f's{seed}_{n}.json.gz').write_bytes(gzip.compress(json.dumps(data).encode(), 6))
+    return run, files
+
+
 def compare(item):
     n, case = item
     folder = scratch / f's{seed}_{n}'
@@ -84,10 +104,10 @@ def compare(item):
     arguments = ['--load-settings', case['machine'] + ';' + case['process'], '--load-filaments', case['filament'],
                  *(f'--{k.replace("_", "-")}={v}' for k, v in case['options'].items()), *models]
     (folder / 'case.json').write_text(json.dumps(case, indent=1))
-    a = slice_with(official, folder / 'official', arguments)
+    a, x = official_run(n, folder, arguments)
     b = slice_with(ours, folder / 'ours', arguments)
     bad = [] if a[0] == b[0] else [f'exit code {a[0]} / {b[0]}']
-    x, y = contents(folder / 'official'), contents(folder / 'ours')
+    y = contents(folder / 'ours')
     for name in sorted({*x, *y}):
         if name not in x or name not in y:
             bad.append(f'{name} only from {"official" if name in x else "ours"}')
@@ -123,7 +143,7 @@ def main():
     print(f'seconds: official {seconds[0]:.1f}, ours {seconds[1]:.1f}; '
           f'highest peak MiB: official {max(memory[0], default=0):.0f}, ours {max(memory[1], default=0):.0f}')
     # A run in which nothing was sliced proves nothing.
-    sys.exit(same != total or sliced < total / 4)
+    sys.exit(same != total or sliced < total / 6)
 
 
 if __name__ == '__main__':

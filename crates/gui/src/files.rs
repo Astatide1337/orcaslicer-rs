@@ -61,12 +61,21 @@ pub(super) fn accepted_path(path: &Path) -> bool {
 fn project_path(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
 }
+/// The full path without links, written as other programs write it.
+pub(crate) fn absolute(path: &Path) -> std::io::Result<PathBuf> {
+    let full = path.canonicalize()?;
+    // Windows answers with \\?\C:\..., which the original and the shell do not understand.
+    match full.to_str().and_then(|p| p.strip_prefix(r"\\?\")).filter(|p| p.as_bytes().get(1) == Some(&b':')) {
+        Some(plain) if cfg!(windows) => Ok(plain.into()),
+        _ => Ok(full),
+    }
+}
 impl App {
     pub fn remember_project(&mut self, path: &Path) {
         self.files.project = Some(path.into());
         self.mark_saved();
-        self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
-        self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.into()));
+        self.pages.covers.remove(&absolute(path).unwrap_or_else(|_| path.into()));
+        self.desktop.remember(&absolute(path).unwrap_or_else(|_| path.into()));
     }
     fn mark_saved(&mut self) {
         self.files.saved = self.editor.saved_state();
@@ -685,7 +694,10 @@ mod tests {
         let mut fresh = App::new(temp.path());
         drop(app);
         assert!(fresh.desktop.start(temp.path(), &[]).unwrap());
-        assert_eq!(fresh.desktop.recent().into_iter().map(PathBuf::from).collect::<Vec<_>>(), [b.clone(), a.clone()]);
+        assert_eq!(
+            fresh.desktop.recent().into_iter().map(PathBuf::from).collect::<Vec<_>>(),
+            [&b, &a].map(|p| absolute(p).unwrap())
+        );
         fresh.load(&a);
         assert_eq!(fresh.editor.scene.model.objects.len(), 2);
         assert_eq!(fresh.files.project, Some(a));

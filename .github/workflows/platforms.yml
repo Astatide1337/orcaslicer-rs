@@ -78,13 +78,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        os: [windows-2025, macos-15-intel, ubuntu-24.04]
         shard: [0, 1]
         include:
           - { shard: 0, options: "5" }
           - { shard: 1, options: "4 3 1 2" }
     runs-on: ${{ matrix.os }}
-    steps:
+    env:
+      ORCA_ROOT: ${{ github.workspace }}
+      ORCA_KEEP: kept
+    steps: &steps
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -99,19 +102,50 @@ jobs:
         with:
           name: orca-slicer-${{ matrix.os }}
           path: ours/bin
-      - run: bash oracle/platforms/official.sh official
+      - run: pip install --break-system-packages psutil
+      - if: matrix.from == ''
+        run: bash oracle/platforms/official.sh official
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: pip install --break-system-packages psutil
+      - if: matrix.from != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: official-${{ matrix.from }}-${{ matrix.shard }}
+          path: kept
       - name: compare
         run: |
           chmod +x ours/bin/orca-slicer* || true
-          python3 oracle/platforms/native.py "$(cat official/program)" ours/bin/orca-slicer out \
+          official=kept
+          if [ -z "${{ matrix.from }}" ]; then official=$(cat official/program); fi
+          python3 oracle/platforms/native.py "$official" ours/bin/orca-slicer out \
             $(( ${{ inputs.seed || 7100 }} + ${{ matrix.shard }} )) ${{ inputs.count || 120 }} 3 ${{ matrix.options }} | tee -a "$GITHUB_STEP_SUMMARY"
-        env:
-          ORCA_ROOT: ${{ github.workspace }}
+      - if: ${{ !cancelled() && matrix.from == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-${{ matrix.os }}-${{ matrix.shard }}
+          path: kept
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: differences-${{ matrix.os }}-${{ matrix.shard }}
           path: out
+
+  # Compilers for ARM fuse multiplications with additions, so the official releases for ARM and for x86-64 disagree.
+  # Ours has to give the same as the one for x86-64.
+  compare-arm:
+    needs: compare
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04-arm]
+        shard: [0, 1]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+          - { os: macos-15, from: macos-15-intel }
+          - { os: ubuntu-24.04-arm, from: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    env:
+      ORCA_ROOT: ${{ github.workspace }}
+    steps: *steps

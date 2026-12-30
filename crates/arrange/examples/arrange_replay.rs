@@ -171,6 +171,10 @@ fn models() {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference_cases() {
     for (i, line) in include_str!("../fixtures.txt").lines().enumerate() {
         let (case, expected) = line.split_once('\t').unwrap();

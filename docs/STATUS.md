@@ -34,11 +34,15 @@ Shift-drag selects projected triangles, including hidden geometry. The object tr
 
 ## Platform checks
 
-Run `oracle/platforms/check.sh` for Windows GNU x64, Intel and ARM macOS and
-ARM Linux. These checks compile test code without running it. Compare CLI
-slices with `python3 oracle/platforms/compare.py linux.gcode win.gcode`.
-The AppImage recipe is in `scripts/appimage.sh`. Native macOS, Windows GUI,
-ARM Linux runtime and a hosted matrix remain unverified.
+`.github/workflows/platforms.yml` runs the workspace tests on Windows, ARM macOS
+and ARM Linux, builds the program there and on Intel macOS and x86-64 Linux, and
+slices random cases with the official release for that system and with ours
+(`python3 oracle/platforms/native.py OFFICIAL OURS OUT SEED COUNT`). Exit codes
+and every output byte except the time stamp have to match. Tests whose results
+were recorded with glibc and depend on the last digit of its sine and cosine run
+on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
+systems on Linux. The AppImage recipe is in `scripts/appimage.sh`. The window has
+not been driven on Windows or macOS.
 
 ## Units
 

@@ -1,4 +1,4 @@
-//! slic3r/GUI/PostProcessor.cpp, Unix script handling. The host supplies
+//! slic3r/GUI/PostProcessor.cpp. The host supplies
 //! the slicing-pipeline plugin runner. Environment changes stay in the child.
 use crate::GCodeError;
 use orca_config::{DynamicConfig, Value};
@@ -29,6 +29,116 @@ fn strings<'a>(c: &'a DynamicConfig, key: &str) -> &'a [String] {
 }
 fn error(e: impl std::fmt::Display) -> GCodeError {
     GCodeError(e.to_string())
+}
+
+/// The shell of the user runs the script with the G-code file as the last argument.
+#[cfg(not(windows))]
+fn script_command(script: &str, path: &Path) -> Result<Command, GCodeError> {
+    let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+    let mut command = Command::new(shell);
+    command.arg("-c").arg(format!("{script} '{}'", path.to_string_lossy().replace('\'', "'\\''")));
+    Ok(command)
+}
+/// Perl scripts run with the bundled interpreter, batch files with cmd.exe and all others directly.
+#[cfg(windows)]
+fn script_command(script: &str, path: &Path) -> Result<Command, GCodeError> {
+    use std::os::windows::process::CommandExt;
+    let mut arguments = split_arguments(script);
+    let program = arguments.remove(0);
+    if !Path::new(&program).exists() {
+        return Err(error(format!("The configured post-processing script does not exist: {program}")));
+    }
+    let lower = program.to_ascii_lowercase();
+    let mut command = if lower.ends_with(".pl") {
+        let perl = env::current_exe().map_err(error)?.with_file_name("perl").join("perl.exe");
+        if !perl.exists() {
+            return Err(error(format!("Perl interpreter {} does not exist.", perl.display())));
+        }
+        Command::new(perl)
+    } else if lower.ends_with(".bat") {
+        let mut shell = Command::new("cmd.exe");
+        shell.raw_arg("/C");
+        shell
+    } else {
+        Command::new(&program)
+    };
+    if lower.ends_with(".pl") || lower.ends_with(".bat") {
+        command.raw_arg(quote_argument(&program));
+    }
+    for argument in arguments {
+        command.raw_arg(quote_argument(&argument));
+    }
+    command.raw_arg(quote_argument(&path.to_string_lossy()));
+    Ok(command)
+}
+/// `CommandLineToArgvW`
+#[cfg(any(windows, test))]
+fn split_arguments(line: &str) -> Vec<String> {
+    // The first word ends at the next quote or blank, and backslashes in it mean nothing.
+    let (first, mut rest) = match line.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+        None => line.split_at(line.find([' ', '\t']).unwrap_or(line.len())),
+    };
+    let mut out = vec![first.to_owned()];
+    loop {
+        rest = rest.trim_start_matches([' ', '\t']);
+        if rest.is_empty() {
+            return out;
+        }
+        let (mut word, mut quoted) = (String::new(), false);
+        let mut chars = rest.char_indices().peekable();
+        let mut end = rest.len();
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '\\' => {
+                    let mut count = 1;
+                    while chars.next_if(|&(_, c)| c == '\\').is_some() {
+                        count += 1
+                    }
+                    if chars.peek().is_some_and(|&(_, c)| c == '"') {
+                        word.extend(std::iter::repeat_n('\\', count / 2));
+                        if count % 2 == 1 {
+                            chars.next();
+                            word.push('"')
+                        }
+                    } else {
+                        word.extend(std::iter::repeat_n('\\', count))
+                    }
+                }
+                '"' if quoted && chars.next_if(|&(_, c)| c == '"').is_some() => word.push('"'),
+                '"' => quoted = !quoted,
+                ' ' | '\t' if !quoted => {
+                    end = i;
+                    break;
+                }
+                _ => word.push(c),
+            }
+        }
+        out.push(word);
+        rest = &rest[end..]
+    }
+}
+/// `quote_argv_winapi`
+#[cfg(any(windows, test))]
+fn quote_argument(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '\n', '\x0b', '"']) {
+        return argument.into();
+    }
+    let mut out = String::from('"');
+    let mut backslashes = 0;
+    for c in argument.chars() {
+        if c == '\\' {
+            backslashes += 1;
+            continue;
+        }
+        let count = if c == '"' { backslashes * 2 + 1 } else { backslashes };
+        out.extend(std::iter::repeat_n('\\', count));
+        backslashes = 0;
+        out.push(c)
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes * 2));
+    out.push('"');
+    out
 }
 
 pub fn run_post_process_scripts(
@@ -72,11 +182,7 @@ pub fn run_post_process_scripts(
             vars.push((format!("SLIC3R_{}", key.to_ascii_uppercase()), v.serialize().map_err(error)?));
         }
         for script in scripts.iter().flat_map(|s| s.split(['\r', '\n'])).map(str::trim).filter(|s| !s.is_empty()) {
-            let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
-            let command = format!("{script} '{}'", path.to_string_lossy().replace('\'', "'\\''"));
-            let run = Command::new(shell)
-                .arg("-c")
-                .arg(command)
+            let run = script_command(script, &path)?
                 .envs(vars.iter().map(|(k, v)| (k, v)))
                 .env("SLIC3R_PP_HOST", host)
                 .env("SLIC3R_PP_OUTPUT_NAME", &*output)
@@ -150,8 +256,14 @@ mod tests {
         let original = dir.join("test's.gcode");
         fs::write(&original, "G1 X1\n; end").unwrap();
         let mut c = DynamicConfig::new(&orca_config::defs::PRINT_CONFIG);
-        let command = r#"sh -c 'echo "$SLIC3R_PP_HOST" >> "$1"; echo updated.gcode > "$1.output_name"' sh"#;
-        c.set("post_process", Value::Strings(vec![command.into()])).unwrap();
+        let command = if cfg!(windows) {
+            let script = dir.join("post process.bat");
+            fs::write(&script, "@echo %SLIC3R_PP_HOST%>>%2\r\n@echo updated.gcode>\"%~2.output_name\"\r\n").unwrap();
+            format!("\"{}\" first", script.display())
+        } else {
+            r#"sh -c 'echo "$SLIC3R_PP_HOST" >> "$1"; echo updated.gcode > "$1.output_name"' sh"#.into()
+        };
+        c.set("post_process", Value::Strings(vec![command])).unwrap();
         let mut path = original.clone();
         let mut name = path.to_string_lossy().to_string();
         assert!(
@@ -160,10 +272,23 @@ mod tests {
         assert_eq!(path, original.with_added_extension("pp"));
         assert_eq!(Path::new(&name), dir.join("updated.gcode"));
         add_line_numbers(&path, true).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "N1 G1 X1\nN2 ; endFile\n");
+        let end = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(fs::read_to_string(&path).unwrap(), format!("N1 G1 X1\nN2 ; endFile{end}"));
         assert_eq!(fs::read_to_string(&original).unwrap(), "G1 X1\n; end");
         fs::remove_file(path).unwrap();
         fs::remove_file(original).unwrap();
-        fs::remove_dir(dir).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn windows_command_lines() {
+        assert_eq!(
+            split_arguments(r#""C:\My scripts\a.exe" -x "b c" d\"e "f\\" g\\h"#),
+            [r"C:\My scripts\a.exe", "-x", "b c", "d\"e", r"f\", r"g\\h"]
+        );
+        assert_eq!(split_arguments(r"C:\a.exe"), [r"C:\a.exe"]);
+        // Quoting and splitting undo each other.
+        for text in ["", "a", "a b", r"C:\a b\", r#"say "hi""#, r#"\\" x"#, "tab\there", r"\\server\x"] {
+            assert_eq!(split_arguments(&format!("p {}", quote_argument(text))), ["p", text]);
+        }
     }
 }

@@ -258,6 +258,10 @@ mod tests {
 
     /// `oracle/gui/belt_tower.py` writes the cases. BELT_TOWER_CASES names a file with more of them.
     #[test]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_env = "gnu")),
+        ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+    )]
     fn sizes_match_reference() {
         let more = std::env::var("BELT_TOWER_CASES").map(|p| std::fs::read_to_string(p).unwrap());
         let mut count = 0;

@@ -62,6 +62,10 @@ fn main() {
     }
 }
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference_layout() {
     let input = include_str!("../../../oracle/edit/layout.txt");
     let expected = include_str!("../../../oracle/edit/layout_expected.txt");

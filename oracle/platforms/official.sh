@@ -32,7 +32,7 @@ case "$file" in
         hdiutil detach volume > /dev/null
         program=$PWD/OrcaSlicer.app/Contents/MacOS/OrcaSlicer ;;
     *.zip)
-        unzip -q "$file"
+        7z x -y "$file" > /dev/null
         program=$(cygpath -m "$(find "$PWD" -name orca-slicer.exe | head -1)") ;;
 esac
 rm "$file"

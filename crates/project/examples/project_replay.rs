@@ -502,6 +502,10 @@ fn reference_svg_prism() {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference_step_cylinder() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
     let model = load_step_exact(&folder.join("cylinder.step")).unwrap();
@@ -528,6 +532,10 @@ fn assimp_scene_paint() {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference_step_sphere() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
     let p = load("step-coarse", &folder.join("sphere.step")).unwrap();
