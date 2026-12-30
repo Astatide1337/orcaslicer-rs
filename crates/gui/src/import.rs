@@ -44,6 +44,7 @@ pub struct Paint {
     count: usize,
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
+    confirmed: bool,
 }
 fn local(p: &Path) -> bool {
     p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
@@ -126,6 +127,7 @@ impl Batch {
             assignments,
             count: colors.len(),
             slots: vec![0; colors.len()],
+            confirmed: false,
             colors,
         })
     }
@@ -300,7 +302,18 @@ impl App {
         Ok(())
     }
     pub fn import_dialog(&mut self, ctx: &Context) {
-        let Some(mut prompt) = self.files.import.take() else { return };
+        let mut prompt = match self.files.import.take() {
+            None => return,
+            Some(Prompt::Colors(paint)) if paint.confirmed => {
+                if self.settings.profiles.wizard.is_some() {
+                    self.files.import = Some(Prompt::Colors(paint));
+                } else if let Err(e) = self.finish_import(*paint, true) {
+                    self.message = e;
+                }
+                return;
+            }
+            Some(prompt) => prompt,
+        };
         let mut answer = None;
         let modal = Modal::new(Id::new("model import")).show(ctx, |ui| {
             match &mut prompt {
@@ -403,6 +416,17 @@ impl App {
         let result = match prompt {
             Prompt::Archive(batch) => self.step_prompt(batch),
             Prompt::Step(batch) => self.prepare_import(batch),
+            // Startup opens input files before the first printer exists.
+            // Keep confirmed assignments until setup supplies a filament to copy.
+            Prompt::Colors(mut paint)
+                if apply
+                    && self.settings.profiles.wizard.is_some()
+                    && self.settings.bundle.as_ref().is_some_and(|b| b.printers.edited.is_none()) =>
+            {
+                paint.confirmed = true;
+                self.files.import = Some(Prompt::Colors(paint));
+                Ok(())
+            }
             Prompt::Colors(paint) => self.finish_import(*paint, apply),
         };
         if let Err(e) = result {
@@ -451,6 +475,41 @@ mod tests {
         assert_eq!(actual.objects.len(), expected.objects.len(), "{}", app.message);
         assert_eq!(actual.objects[0].name, expected.objects[0].name);
         assert_eq!(actual.objects[0].volumes[0].mesh.indices(), expected.objects[0].volumes[0].mesh.indices());
+        app.editor.command("undo").unwrap();
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+    #[test]
+    fn first_launch_import_keeps_confirmed_colors_through_setup() {
+        let resources = std::env::var_os("ORCA_PRESET_RESOURCES").map(PathBuf::from);
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(resources.as_deref().unwrap_or(root.path()));
+        assert!(app.desktop.start(root.path(), &[]).unwrap());
+        app.start_profiles().unwrap();
+        assert!(app.settings.profiles.wizard.is_some());
+        let ctx = Context::default();
+        app.begin_import(vec![fixture("external.gltf")], false, true);
+        assert!(matches!(app.files.import, Some(Prompt::Colors(_))));
+        let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx));
+        key(&mut app, &ctx, Key::Enter);
+        assert!(app.message.is_empty(), "{}", app.message);
+        assert!(app.editor.scene.model.objects.is_empty());
+        let Some(Prompt::Colors(paint)) = &app.files.import else { panic!("lost import") };
+        assert!(paint.confirmed);
+        let expected: Vec<_> = paint.colors.iter().map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")).collect();
+        assert!(!expected.is_empty());
+        if resources.is_none() {
+            return;
+        }
+        app.install_printer("BBL", "Bambu Lab A1", "0.4").unwrap();
+        app.settings.profiles.wizard = None;
+        for _ in 0..2 {
+            let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx));
+        }
+        assert!(app.files.import.is_none());
+        assert_eq!(app.editor.scene.model.objects.len(), 1, "{}", app.message);
+        assert!(app.settings.bundle.as_ref().unwrap().filament_names.len() > 1);
+        let colors = app.editor.scene.config.strings("filament_colour").unwrap();
+        assert!(colors.ends_with(&expected));
         app.editor.command("undo").unwrap();
         assert!(app.editor.scene.model.objects.is_empty());
     }
