@@ -325,6 +325,7 @@ impl Editor {
                     })
             }
             "fill_copies" | "fill_instances" => self.fill_source().is_some(),
+            "move_plate_front" => self.scene.current > 0 && self.scene.calibration.is_none(),
             "delete_plate" => self.scene.plates.plates.len() > 1,
             "add_instance" => self.scene.selected.len() == 1,
             "remove_instance" => {
@@ -416,6 +417,12 @@ impl Editor {
                 "add_plate" => {
                     s.current = s.plates.create_plate(&mut s.model, true)?;
                     s.selected.clear();
+                }
+                "move_plate_front" => {
+                    s.plates.move_plate_to_index(&mut s.model, &mut s.config, s.current, 0)?;
+                    s.current = 0;
+                    s.selected.clear();
+                    s.focus = None;
                 }
                 "delete_plate" => {
                     s.plates.delete_plate(&mut s.model, s.current)?;
