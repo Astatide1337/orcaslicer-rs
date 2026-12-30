@@ -334,7 +334,12 @@ impl App {
                 )?;
             }
             "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
-            "export_toolpaths" => self.preview.export_obj(path)?,
+            "export_toolpaths" => {
+                if !self.enabled(id) {
+                    return Err("Slice again before export".into());
+                }
+                self.preview.export_obj(path)?;
+            }
             "export_project" => {
                 replace(path, &self.editor.scene.project_snapshot(true, self.settings.bundle.as_ref())?)?
             }
