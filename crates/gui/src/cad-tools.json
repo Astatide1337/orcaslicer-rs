@@ -151,6 +151,80 @@
         }
       ],
       "summary": "Revolve a profile about a plane axis. Give an explicit `profile` offset from the axis (or a rectangle) — angle degrees about axis 0=plane X / 1=plane Y."
+    },
+    {
+      "name": "transform",
+      "params": [
+        {
+          "default": -1,
+          "description": "target body; omit for the last body",
+          "name": "body",
+          "type": "integer"
+        },
+        {
+          "default": 0,
+          "name": "dx",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "name": "dy",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "name": "dz",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "name": "axis_x",
+          "type": "number"
+        },
+        {
+          "default": 0,
+          "name": "axis_y",
+          "type": "number"
+        },
+        {
+          "default": 1,
+          "name": "axis_z",
+          "type": "number"
+        },
+        {
+          "default": 0,
+          "name": "pivot_x",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "name": "pivot_y",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "name": "pivot_z",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "name": "angle",
+          "type": "number",
+          "unit": "deg"
+        },
+        {
+          "default": false,
+          "name": "copy",
+          "type": "boolean"
+        }
+      ],
+      "summary": "Move and/or rotate a body (B-rep transform). copy=true keeps the source and appends the transformed copy as a new body."
     }
   ]
 }

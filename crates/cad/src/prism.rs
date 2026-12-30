@@ -251,17 +251,21 @@ impl Body {
         let mut result = self.clone();
         result.integrated_volume = None;
         let mirror = f.kind == CadFeatureType::Mirror;
-        let origin = W::from(if mirror { f.plane.origin } else { f.xf_pivot });
+        let rotate = !mirror && f.xf_angle_deg.abs() > 1e-12;
+        let origin = if mirror {
+            W::from(f.plane.origin)
+        } else if rotate {
+            W::from(f.xf_pivot)
+        } else {
+            W::ZERO
+        };
         let axis = W::from(if mirror { f.plane.normal } else { f.xf_axis });
-        if (mirror || f.xf_angle_deg != 0.) && axis.length() < 1e-9 {
-            return Err("Degenerate axis");
+        if (mirror || rotate) && axis.length() < 1e-9 {
+            return Err(if mirror { "Degenerate axis" } else { "transform: rotation axis is degenerate" });
         }
         let direction = axis.normalize_or_zero();
-        let rotation = if mirror || f.xf_angle_deg == 0. {
-            DQuat::IDENTITY
-        } else {
-            DQuat::from_axis_angle(direction, f.xf_angle_deg.to_radians())
-        };
+        let rotation =
+            if !rotate { DQuat::IDENTITY } else { DQuat::from_axis_angle(direction, f.xf_angle_deg.to_radians()) };
         for p in &mut result.vertices {
             let q = W::from(*p) - origin;
             let moved = origin
