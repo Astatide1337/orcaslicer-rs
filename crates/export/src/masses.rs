@@ -15,6 +15,48 @@ impl Island {
         self.bounds.contains(p) && (self.alone && !crowded || self.shape.contains(p, true))
     }
 }
+/// The islands of a layer, their boxes widened by `margin` for beads reaching past an outline.
+/// Where islands must be told apart, only a box that no other overlaps vouches for its island.
+fn locator(shapes: &[ExPolygon], margin: f64, tell_apart: bool) -> Vec<Island> {
+    let mut islands: Vec<_> = shapes
+        .iter()
+        .map(|shape| {
+            let mut bounds = BoundingBox::from_points(&shape.contour.points, false);
+            bounds.offset(margin);
+            Island { bounds, shape: shape.clone(), alone: true, body: None }
+        })
+        .collect();
+    if tell_apart {
+        let mut order: Vec<_> = (0..islands.len()).collect();
+        order.sort_unstable_by_key(|&i| islands[i].bounds.min.x);
+        for (n, &i) in order.iter().enumerate() {
+            for &j in &order[n + 1..] {
+                if islands[j].bounds.min.x > islands[i].bounds.max.x {
+                    break;
+                }
+                if islands[i].bounds.overlap(islands[j].bounds) {
+                    islands[i].alone = false;
+                    islands[j].alone = false;
+                }
+            }
+        }
+    }
+    islands
+}
+/// The first island holding the point, else the nearest one whose box does, with the squared distance.
+fn find(islands: &[Island], p: Point, strict: bool) -> Option<(usize, f64)> {
+    let mut nearest: Option<(usize, f64)> = None;
+    for (i, s) in islands.iter().enumerate().filter(|(_, s)| s.bounds.contains(p)) {
+        if s.holds(p, strict) {
+            return Some((i, 0.));
+        }
+        let distance = (s.shape.point_projection(p) - p).norm_squared();
+        if nearest.is_none_or(|(_, best)| distance < best) {
+            nearest = Some((i, distance));
+        }
+    }
+    nearest
+}
 struct CopyLocation {
     shift: Point,
     footprint: BoundingBox,
@@ -54,31 +96,10 @@ pub fn install(processor: &mut GCodeProcessor, print: &Print) {
             .iter()
             .enumerate()
             .map(|(z, l)| {
-                let mut islands: Vec<_> = l
-                    .lslices
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| {
-                        let mut bounds = BoundingBox::from_points(&s.contour.points, false);
-                        bounds.offset(scale.scaled(1.) as f64);
-                        footprint.merge_box(bounds);
-                        Island { bounds, shape: s.clone(), alone: true, body: (count > 1).then(|| ids[z][i]) }
-                    })
-                    .collect();
-                if count > 1 {
-                    let mut order: Vec<_> = (0..islands.len()).collect();
-                    order.sort_unstable_by_key(|&i| islands[i].bounds.min.x);
-                    for (n, &i) in order.iter().enumerate() {
-                        for &j in &order[n + 1..] {
-                            if islands[j].bounds.min.x > islands[i].bounds.max.x {
-                                break;
-                            }
-                            if islands[i].bounds.overlap(islands[j].bounds) {
-                                islands[i].alone = false;
-                                islands[j].alone = false;
-                            }
-                        }
-                    }
+                let mut islands = locator(&l.lslices, scale.scaled(1.) as f64, count > 1);
+                for (i, island) in islands.iter_mut().enumerate() {
+                    footprint.merge_box(island.bounds);
+                    island.body = (count > 1).then(|| ids[z][i]);
                 }
                 (l.print_z, islands)
             })
@@ -149,25 +170,11 @@ pub fn install(processor: &mut GCodeProcessor, print: &Print) {
             let l = obj.layers.partition_point(|(h, _)| *h < z);
             let Some((_, islands)) = obj.layers.get(l) else { continue };
             for (c, copy) in obj.copies.iter().enumerate() {
-                let q = p - copy.shift;
-                let mut local = None;
-                let mut distance = f64::MAX;
-                for (i, s) in islands.iter().enumerate().filter(|(_, s)| s.bounds.contains(q)) {
-                    let hit = (o, c, l, i);
-                    if s.holds(q, copy.crowded) {
-                        last = Some(hit);
-                        return location(hit);
-                    }
-                    let d = (s.shape.point_projection(q) - q).norm_squared();
-                    if d < distance {
-                        distance = d;
-                        local = Some(hit);
-                    }
-                }
-                if let Some(hit) = local {
+                if let Some((i, distance)) = find(islands, p - copy.shift, copy.crowded) {
+                    let local = Some((o, c, l, i));
                     if distance == 0. || !copy.crowded {
                         last = local;
-                        return location(hit);
+                        return location((o, c, l, i));
                     }
                     if distance < best {
                         best = distance;
@@ -246,4 +253,63 @@ fn bodies_are_numbered_per_instance_and_modifiers_do_not_add_bodies() {
     assert_eq!(usage[1].instance, 1);
     assert_eq!(usage[1].support_mass, bead.mass);
     assert_eq!(usage[0].mass, 2. * bead.mass);
+}
+
+/// The IslandLocator scenarios of the pinned tests/libslic3r/test_connected_bodies.cpp.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orca_geometry::{Polygon, Scale};
+
+    const S: Scale = Scale::Standard;
+
+    fn at(x: f64, y: f64) -> Point {
+        Point::new(S.scaled(x), S.scaled(y))
+    }
+    fn square(from: f64, to: f64) -> Polygon {
+        Polygon::new(vec![at(from, from), at(to, from), at(to, to), at(from, to)])
+    }
+    /// A ring with a hole from 5 to 25 mm, an island in that hole and one alone.
+    fn ring_inner_alone() -> Vec<ExPolygon> {
+        let mut hole = square(5., 25.);
+        hole.points.reverse();
+        let solid = |contour| ExPolygon { contour, holes: vec![] };
+        vec![
+            ExPolygon { contour: square(0., 30.), holes: vec![hole] },
+            solid(square(10., 20.)),
+            solid(square(40., 50.)),
+        ]
+    }
+    fn squared(mm: f64) -> f64 {
+        (S.scaled(mm) as f64).powi(2)
+    }
+
+    #[test]
+    fn outlines_are_tested_only_where_boxes_overlap() {
+        let islands = locator(&ring_inner_alone(), S.scaled(1.) as f64, true);
+        let found = |x, y| find(&islands, at(x, y), false).map(|f| f.0);
+        assert_eq!(found(2., 2.), Some(0));
+        assert_eq!(found(15., 15.), Some(1));
+        assert_eq!(found(7., 15.), Some(0));
+        assert_eq!(found(9.5, 15.), Some(1));
+        assert_eq!(found(50.5, 45.), Some(2));
+        let (nearest, distance) = find(&islands, at(50.5, 45.), true).unwrap();
+        assert_eq!(nearest, 2);
+        assert!((distance - squared(0.5)).abs() <= 1e-6 * squared(0.5));
+        assert!(!islands[2].holds(at(50.5, 45.), true));
+        assert!(islands[2].holds(at(50.5, 45.), false));
+        assert!(!islands[1].holds(at(7., 15.), false));
+        assert_eq!(found(35., 45.), None);
+    }
+
+    #[test]
+    fn islands_not_told_apart_are_found_by_their_boxes() {
+        let islands = locator(&ring_inner_alone(), S.scaled(1.) as f64, false);
+        assert!(islands[0].holds(at(7., 15.), false));
+        assert_eq!(find(&islands, at(7., 15.), false), Some((0, 0.)));
+        assert!(!islands[0].holds(at(7., 15.), true));
+        let (nearest, distance) = find(&islands, at(7., 15.), true).unwrap();
+        assert_eq!(nearest, 0);
+        assert!((distance - squared(2.)).abs() <= 1e-6 * squared(2.));
+    }
 }
