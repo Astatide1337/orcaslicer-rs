@@ -539,12 +539,7 @@ impl Dialog {
             messages.push(cat.tr(text).to_owned());
         }
         let (source, target) = (self.sliced_for.0.as_str(), self.printer.0.as_str());
-        if !source.is_empty()
-            && !target.is_empty()
-            && source != target
-            && !(source == "C12" && s.readiness.upgraded)
-            && !matches!((source, target), ("C11", "C12") | ("C12", "C11"))
-        {
+        if model_warning(source, target, s.readiness.upgraded) {
             messages.push(cat.tr("The printer type selected when generating G-code is not consistent with the currently selected printer. It is recommended that you use the same printer type for slicing.").to_owned());
         }
         for n in notices.iter().filter(|n| n.status == PrintStatus::FilamentCaution) {
@@ -911,4 +906,27 @@ fn traditional_compatibility_warning_only_appears_once() {
         |on| slice_confirmations(&warnings, on).map(|s| s.split_whitespace().next().unwrap()).collect::<Vec<_>>();
     assert_eq!(first_words(true), ["Enabling", "The", "Smooth"]);
     assert_eq!(first_words(false), ["The"]);
+}
+
+/// SelectMachineDialog::is_same_printer_model treats matching model IDs with
+/// an installed upgrade differently from the C11/C12 interchange case.
+fn model_warning(source: &str, target: &str, upgraded: bool) -> bool {
+    match (source, target) {
+        ("", _) | (_, "") | ("C11", "C12") | ("C12", "C11") => false,
+        (a, b) if a == b => upgraded,
+        ("C12", _) if upgraded => false,
+        _ => true,
+    }
+}
+
+#[test]
+fn upgraded_printer_can_require_confirmation_even_for_the_same_model() {
+    assert!(model_warning("C11", "C11", true));
+    assert!(!model_warning("C11", "C11", false));
+    assert!(!model_warning("C12", "C11", true));
+    assert!(!model_warning("C11", "C12", false));
+    assert!(!model_warning("C12", "other", true));
+    assert!(model_warning("C12", "other", false));
+    assert!(!model_warning("", "C11", true));
+    assert!(!model_warning("C11", "", false));
 }
