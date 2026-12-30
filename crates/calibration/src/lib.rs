@@ -57,6 +57,7 @@ pub mod drawing;
 pub mod flow;
 mod model;
 mod pattern;
+pub use pattern::refresh_pressure_pattern;
 mod setup;
 pub use setup::*;
 

@@ -542,7 +542,11 @@ pub fn slice(
     if s.current != 0 || s.plates.plates.len() != 1 {
         return Err("Calibration requires one plate".into());
     }
-    s.model.custom_gcode = s.model.plates_custom_gcodes.get(&0).cloned().unwrap_or_default();
+    if let Some((PressurePattern, params)) = &s.calibration {
+        orca_calibration::refresh_pressure_pattern(&mut s.model, &s.config, params)?;
+    } else {
+        s.model.custom_gcode = s.model.plates_custom_gcodes.get(&0).cloned().unwrap_or_default();
+    }
     let mut print = Print::default();
     // Match cli/slice.rs::is_bambu before Print::validate and export.
     let bambu = s
@@ -1080,6 +1084,21 @@ mod tests {
                 "{case} differs at byte {:?}",
                 got.bytes().zip(expected.bytes()).position(|(a, b)| a != b)
             );
+            if case == "pattern" {
+                let mut moved = app.editor.scene.clone();
+                moved.model.objects[0].translate_instances([7., -4., 0.]);
+                let mut reference = String::new();
+                flate2::read::GzDecoder::new(std::fs::File::open(dir.join("moved.gcode.gz")).unwrap())
+                    .read_to_string(&mut reference)
+                    .unwrap();
+                let (actual, _) = slice(moved, |_, _| Ok(())).unwrap();
+                let (actual, reference) = (unstamped(actual), unstamped(reference));
+                assert!(
+                    actual == reference,
+                    "moved pattern differs at byte {:?}",
+                    actual.bytes().zip(reference.bytes()).position(|(a, b)| a != b)
+                );
+            }
             app.preview.sliced(&output, &app.editor).unwrap();
             assert!(app.preview.active);
             app.editor.command("undo").unwrap();
