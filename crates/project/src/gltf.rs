@@ -290,6 +290,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     }
     let mut stack: Vec<_> = roots.iter().rev().map(|n| (n, ID)).collect();
     let mut seen = std::collections::HashSet::new();
+    let mut checked_targets = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
     let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
@@ -317,7 +318,9 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         if node.get("skin").is_some() {
             return Err(bad());
         }
-        for p in doc["meshes"][index(mesh)?]["primitives"].as_array().ok_or_else(bad)? {
+        let mesh = index(mesh)?;
+        let first_instance = checked_targets.insert(mesh);
+        for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
             if mode > 6 {
                 return Err(bad());
@@ -325,7 +328,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
             // Assimp stores the deltas in aiAnimMesh. Orca imports the base
             // aiMesh even if a mesh or node supplies nonzero default weights.
-            if let Some(targets) = p.get("targets") {
+            if first_instance && let Some(targets) = p.get("targets") {
                 for target in targets.as_array().ok_or_else(bad)? {
                     for (semantic, id) in target.as_object().ok_or_else(bad)? {
                         if matches!(semantic.as_str(), "POSITION" | "NORMAL" | "TANGENT") {

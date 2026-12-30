@@ -45,11 +45,19 @@ def compare(cpp, rust):
                         same += 1
                     else:
                         print(mode, case, kind, a == twin, a[:18], b[:18])
+        morph(path, 4, 1)
+        doc = json.loads(path.read_text())
+        doc['nodes'].append(dict(mesh=0, translation=[25, 0, 0]))
+        doc['scenes'][0]['nodes'].append(1)
+        path.write_text(json.dumps(doc))
+        a, b = (dump(exe, path, 'assimp') for exe in [cpp, rust])
+        if a == b and a.count(b'@f ') == 4:
+            same += 1
         morph(path, 4, 0, True)
         if all(dump(exe, path, 'assimp') == b'@error\n' for exe in [cpp, rust]):
             same += 1
-    print(f'{same} of 73 identical morph target dumps')
-    return same == 73
+    print(f'{same} of 74 identical morph target dumps')
+    return same == 74
 
 
 if __name__ == '__main__':
