@@ -588,9 +588,13 @@ fn validate_material(doc: &Json, id: usize, transforms: bool) -> Result<()> {
 }
 
 pub fn load_gltf(path: &Path) -> Result<Model> {
-    Ok(read_scene(path, false)?.0)
+    Ok(read_scene(path, false, None)?.0)
 }
-pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3]>)> {
+pub(super) fn read_scene(
+    path: &Path,
+    colors: bool,
+    mut preview: Option<&mut super::TextureSet>,
+) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut samples = vec![];
     let mut textures = std::collections::HashMap::new();
     let mut budget = 128usize << 20;
@@ -757,6 +761,9 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     if colors && corner == 2 {
                         if mirror {
                             uv.swap(0, 2);
+                        }
+                        if let (Some(set), Some(image)) = (preview.as_deref_mut(), texture) {
+                            set.record(image, samples.len(), uv);
                         }
                         samples.push(texture.map_or(solid, |t| t.sample(uv)));
                     }

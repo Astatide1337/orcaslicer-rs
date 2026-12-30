@@ -7,16 +7,20 @@ struct Camera {
 
 struct Vertex {
     @builtin(position) position: vec4f,
-    @location(0) point: vec3f,
+    @location(0) light: f32,
     @location(1) color: vec3f,
 }
-@vertex fn model(@location(0) p: vec3f, @location(1) color: vec4f) -> Vertex {
+// OpenGL global ambient (0.2) plus the preview light ambient (0.3).
+fn lighting(normal: vec3f) -> f32 {
+    let n = (camera.view * vec4f(normal, 0.)).xyz;
+    return 0.5 + 0.8 * max(0., dot(n, normalize(vec3f(0.5, 1., 1.))));
+}
+@vertex fn model(@location(0) p: vec3f, @location(1) color: vec4f, @location(2) normal: vec3f) -> Vertex {
     let point = camera.view * vec4f(p, 1.);
-    return Vertex(camera.projection * point, point.xyz, color.rgb);
+    return Vertex(camera.projection * point, 1., min(color.rgb * lighting(normal), vec3f(1.)));
 }
 @fragment fn shade(v: Vertex) -> @location(0) vec4f {
-    let n = normalize(cross(dpdy(v.point), dpdx(v.point)));
-    return vec4f(v.color * (0.45 + 0.55 * max(0., dot(n, normalize(vec3f(0.3, 0.5, 1.))))), 1.);
+    return vec4f(v.color * v.light, 1.);
 }
 // Clear just the modal viewport. The plate shares this render pass.
 @vertex fn background(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -24,4 +28,15 @@ struct Vertex {
 }
 @fragment fn clear() -> @location(0) vec4f {
     return camera.background;
+}
+
+@group(1) @binding(0) var original_image: texture_2d<f32>;
+@group(1) @binding(1) var filtering: sampler;
+@vertex fn original(@location(0) p: vec3f, @location(1) uv: vec2f, @location(2) normal: vec3f) -> Vertex {
+    let point = camera.view * vec4f(p, 1.);
+    return Vertex(camera.projection * point, min(lighting(normal), 1.), vec3f(uv, 0.));
+}
+@fragment fn textured(v: Vertex) -> @location(0) vec4f {
+    let rgb = textureSample(original_image, filtering, v.color.xy).rgb;
+    return vec4f(rgb * v.light, 1.);
 }

@@ -7,12 +7,13 @@ use std::{
     path::Path,
 };
 
+#[derive(Clone)]
 pub(super) struct Texture {
     width: usize,
     height: usize,
     channels: usize,
     orientation: u8,
-    pixels: Vec<u8>,
+    pixels: std::sync::Arc<Vec<u8>>,
 }
 
 impl Texture {
@@ -76,7 +77,7 @@ impl Texture {
                 }
                 pixels.truncate(size / 4 * 3);
             }
-            return Ok(Self { width, height, channels: 3, orientation, pixels });
+            return Ok(Self { width, height, channels: 3, orientation, pixels: pixels.into() });
         }
         Self::decode(std::io::Cursor::new(bytes), budget)
     }
@@ -93,10 +94,30 @@ impl Texture {
             height: frame.height as usize,
             channels: frame.color_type.samples(),
             orientation: 1,
-            pixels,
+            pixels: pixels.into(),
         })
     }
 
+    fn size(&self) -> (usize, usize) {
+        match self.orientation {
+            5..=8 => (self.height, self.width),
+            _ => (self.width, self.height),
+        }
+    }
+    fn pixel(&self, x: usize, y: usize, k: usize) -> u8 {
+        let (width, height) = self.size();
+        let (x, y) = match self.orientation {
+            2 => (width - 1 - x, y),
+            3 => (width - 1 - x, height - 1 - y),
+            4 => (x, height - 1 - y),
+            5 => (y, x),
+            6 => (y, width - 1 - x),
+            7 => (height - 1 - y, width - 1 - x),
+            8 => (height - 1 - y, x),
+            _ => (x, y),
+        };
+        self.pixels[(y * self.width + x) * self.channels + if self.channels < 3 { 0 } else { k }]
+    }
     pub(super) fn sample(&self, uv: [[f32; 2]; 3]) -> [u8; 3] {
         let axis = |values: [f32; 3], size: usize| {
             let t = (values[0] + values[1] + values[2]) / 3.;
@@ -106,35 +127,110 @@ impl Texture {
         };
         // OpenCV applies EXIF before sampling. Map the four bilinear
         // neighbors back to storage instead of copying the rotated image.
-        let (width, height) = match self.orientation {
-            5..=8 => (self.height, self.width),
-            _ => (self.width, self.height),
-        };
+        let (width, height) = self.size();
         let (x0, x1, wx) = axis(uv.map(|v| v[0]), width);
         let (y0, y1, wy) = axis(uv.map(|v| v[1]), height);
         std::array::from_fn(|k| {
-            let at = |x: usize, y: usize| {
-                let (x, y) = match self.orientation {
-                    2 => (width - 1 - x, y),
-                    3 => (width - 1 - x, height - 1 - y),
-                    4 => (x, height - 1 - y),
-                    5 => (y, x),
-                    6 => (y, width - 1 - x),
-                    7 => (height - 1 - y, width - 1 - x),
-                    8 => (height - 1 - y, x),
-                    _ => (x, y),
-                };
-                f32::from(self.pixels[(y * self.width + x) * self.channels + if self.channels < 3 { 0 } else { k }])
-            };
+            let at = |x: usize, y: usize| f32::from(self.pixel(x, y, k));
             let row = |y| at(x0, y) * (1. - wx) + at(x1, y) * wx;
             (row(y0) * (1. - wy) + row(y1) * wy) as u8
         })
     }
 }
 
+/// Original UVs are only retained for interactive previews. Keep the
+/// decoder's storage shared until the dialog closes.
+pub struct TextureSet {
+    limit: usize,
+    remaining: usize,
+    layers: Vec<TextureLayer>,
+    indices: BTreeMap<usize, usize>,
+}
+pub struct TextureLayer {
+    image: Texture,
+    pub faces: Vec<(usize, [[f32; 2]; 3])>,
+}
+impl Default for TextureSet {
+    fn default() -> Self {
+        Self::with_limit(128 << 20)
+    }
+}
+impl TextureSet {
+    pub fn with_limit(limit: usize) -> Self {
+        Self { limit, remaining: limit, layers: vec![], indices: BTreeMap::new() }
+    }
+    pub fn remaining(&self) -> usize {
+        self.remaining
+    }
+    pub(super) fn reset(&mut self) {
+        *self = Self::with_limit(self.limit);
+    }
+
+    pub fn layers(&self) -> &[TextureLayer] {
+        &self.layers
+    }
+    pub(super) fn record(&mut self, image: &Texture, face: usize, uv: [[f32; 2]; 3]) {
+        // The layer owns a reference to each nonempty allocation, so its
+        // address stays unique for the duration of this import.
+        let key = image.pixels.as_ptr() as usize;
+        let index = if let Some(&index) = self.indices.get(&key) {
+            index
+        } else {
+            // Charge shared decoded pixels once, including spare capacity left
+            // by in-place CMYK conversion. Bound small layers' overhead too.
+            let charge = image.pixels.capacity() + std::mem::size_of::<TextureLayer>() + 128;
+            if charge > self.remaining {
+                return;
+            }
+            self.remaining -= charge;
+            self.layers.push(TextureLayer { image: image.clone(), faces: Vec::new() });
+            let index = self.layers.len() - 1;
+            self.indices.insert(key, index);
+            index
+        };
+        let faces = &mut self.layers[index].faces;
+        if faces.len() == faces.capacity() {
+            let entry = std::mem::size_of::<(usize, [[f32; 2]; 3])>();
+            let additional = faces.capacity().max(4).min(self.remaining / entry);
+            if additional == 0 {
+                return;
+            }
+            faces.reserve_exact(additional);
+            self.remaining -= additional * entry;
+        }
+        faces.push((face, uv));
+    }
+}
+impl TextureLayer {
+    pub fn size(&self) -> (usize, usize) {
+        self.image.size()
+    }
+    pub fn rgba(&self) -> Vec<[u8; 4]> {
+        let (w, h) = self.size();
+        (0..h)
+            .flat_map(|y| {
+                (0..w).map(move |x| {
+                    [self.image.pixel(x, y, 0), self.image.pixel(x, y, 1), self.image.pixel(x, y, 2), 255]
+                })
+            })
+            .collect()
+    }
+}
+
 /// Sample PNG and JPEG textures at triangle centroids. The CLI deliberately skips
 /// texture painting when it constructs an assembly.
 pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Vec<[u8; 3]>> {
+    obj_texture_samples(info, dir, faces, None)
+}
+pub fn obj_texture_samples(
+    info: &ObjInfo,
+    dir: &Path,
+    faces: usize,
+    mut preview: Option<&mut TextureSet>,
+) -> Result<Vec<[u8; 3]>> {
+    if let Some(set) = preview.as_deref_mut() {
+        set.reset();
+    }
     if faces == 0 || faces > 8_000_000 || info.pngs.is_empty() {
         return Err(bad());
     }
@@ -167,10 +263,39 @@ pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Ve
                 .and_then(|s| info.materials.get(&s.name));
             let texture = m.map_or(fallback, |m| textures.get(&m.map_kd));
             if let Some(Some(t)) = texture {
-                t.sample(info.uvs.get(i).copied().unwrap_or_default().map(|[u, v]| [u, 1. - v]))
+                let uv = info.uvs.get(i).copied().unwrap_or_default().map(|[u, v]| [u, 1. - v]);
+                if let Some(set) = preview.as_deref_mut() {
+                    set.record(t, i, uv);
+                }
+                t.sample(uv)
             } else {
                 m.map_or([192; 3], |m| m.kd.map(|v| (v * 255.) as u8))
             }
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn original_preview_preserves_uv_order_without_changing_samples() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/external.gltf");
+        let mut textures = TextureSet::default();
+        let (_, samples) = crate::load_textured_scene(&path, Some(&mut textures)).unwrap();
+        assert_eq!(samples, crate::load_scene_samples(&path).unwrap().1);
+        let [layer] = textures.layers() else { panic!("expected one shared image") };
+        assert_eq!(layer.size(), (7, 5));
+        assert_eq!(layer.rgba()[0], [253, 63, 235, 255]);
+        assert_eq!(layer.faces.len(), 4);
+        let data = include_bytes!("../examples/fixtures/mesh data.bin");
+        let uv = |i: usize| {
+            let f = |offset: usize| f32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            [f(48 + 8 * i), 1. - f(52 + 8 * i)]
+        };
+        for (i, indices) in [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]].into_iter().enumerate() {
+            assert_eq!(layer.faces[i], (i, indices.map(uv)));
+        }
+    }
 }
