@@ -68,6 +68,7 @@ pub struct Desktop {
     revision: u64,
     backup: Option<PathBuf>,
     recovery: Option<PathBuf>,
+    startup_files: Vec<String>,
 }
 impl Desktop {
     pub fn flag(&self, key: &str) -> bool {
@@ -312,6 +313,46 @@ impl Desktop {
 }
 
 impl App {
+    pub(super) fn open_startup_files(&mut self, inputs: &[String], ctx: &Context) {
+        if self.desktop.recovery.is_some() {
+            self.desktop.startup_files = inputs.to_vec();
+        } else {
+            self.open_inputs(inputs, ctx);
+        }
+    }
+
+    // Plater asks about the previous session in a modal dialog. Until it is
+    // resolved, edits could neither be backed up nor safely replaced by Restore.
+    pub(super) fn recovery_pending(&mut self, ctx: &Context) -> bool {
+        if let Some(path) = self.desktop.recovery.clone() {
+            Window::new(self.tr("Unsaved projects")).collapsible(false).show(ctx, |ui| {
+                if !self.message.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                }
+                ui.label(self.tr("Previously unsaved items have been detected. Do you want to restore them?"));
+                if ui.button(self.tr("Restore")).clicked() {
+                    self.load(&path);
+                    if self.message.is_empty() {
+                        self.desktop.recovery = None;
+                    }
+                }
+                if ui.button(self.tr("Discard")).clicked() {
+                    match fs::remove_file(&path) {
+                        Ok(()) => self.desktop.recovery = None,
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+            });
+            if self.desktop.recovery.is_none() {
+                let inputs = std::mem::take(&mut self.desktop.startup_files);
+                self.open_inputs(&inputs, ctx);
+                ctx.request_repaint();
+            }
+            return true;
+        }
+        false
+    }
+
     pub fn desktop_frame(&mut self, ctx: &Context) {
         if self.desktop.path.is_none() {
             return;
@@ -337,23 +378,6 @@ impl App {
                 Ok(None) => (),
                 Err(e) => self.message = e.to_string(),
             }
-        }
-        if let Some(path) = self.desktop.recovery.clone() {
-            Window::new(self.tr("Unsaved projects")).collapsible(false).show(ctx, |ui| {
-                ui.label(self.tr("Previously unsaved items have been detected. Do you want to restore them?"));
-                if ui.button(self.tr("Restore")).clicked() {
-                    self.load(&path);
-                    if self.message.is_empty() {
-                        self.desktop.recovery = None;
-                    }
-                }
-                if ui.button(self.tr("Discard")).clicked() {
-                    match fs::remove_file(&path) {
-                        Ok(()) => self.desktop.recovery = None,
-                        Err(e) => self.message = e.to_string(),
-                    }
-                }
-            });
         }
         let d = &mut self.desktop;
         if d.revision != self.editor.revision {
@@ -564,6 +588,17 @@ fn confirmed_close_retires_only_the_current_backup() -> Result<(), String> {
     let mut app = App::new(dir.path());
     assert!(app.desktop.start(dir.path(), &[]).unwrap());
     assert_eq!(app.desktop.recovery.as_ref(), Some(&path));
+    let launch = ["../../oracle/export/cases/s3913_29/20mm_cube.obj".to_owned()];
+    app.open_startup_files(&launch, &ctx);
+    assert_eq!(app.desktop.startup_files, launch);
+    let mut raw = RawInput::default();
+    raw.dropped_files.push(DroppedFile {
+        path: Some("../../oracle/export/cases/s3913_29/20mm_cube.obj".into()),
+        ..Default::default()
+    });
+    let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
+    assert!(app.editor.scene.model.objects.is_empty(), "drop bypassed the recovery decision");
+    assert!(!app.files.modal());
     app.request(files::Next::Close, &ctx);
     assert_eq!(fs::read(&path).unwrap(), original);
     drop(app);

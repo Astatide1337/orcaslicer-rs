@@ -166,7 +166,7 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             if app.settings.profiles.wizard.is_none() {
                 app.check_filament_migration(false);
             }
-            app.open_inputs(inputs, &cc.egui_ctx);
+            app.open_startup_files(inputs, &cc.egui_ctx);
             if let Some(e) = startup_error {
                 app.message = format!("{e} {}", app.message);
             }
@@ -947,6 +947,9 @@ impl App {
         visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
+        if self.recovery_pending(ctx) {
+            return;
+        }
         self.file_input(ctx);
         #[cfg(unix)]
         self.poll_control(ctx);
