@@ -319,6 +319,7 @@ impl App {
                     .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
                     self.editor.clear_history();
+                    self.design.reset_body_view();
                     self.publish = Default::default();
                     if let Some(import) = import {
                         self.files.project = None;
