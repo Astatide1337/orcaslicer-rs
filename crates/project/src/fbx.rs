@@ -447,6 +447,7 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                     let solid = material_color(material)?;
                     let texture = diffuse.get(&mat).copied();
                     if colors
+                        && budget > 0
                         && let Some(tex) = texture
                         && let std::collections::hash_map::Entry::Vacant(e) = images.entry(tex)
                     {
