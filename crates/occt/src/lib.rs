@@ -641,9 +641,12 @@ fn with_interior(
 
 // DefaultRangeSplitter computes a physical distance along three isocurves,
 // even for a plane. The rounding in these additions decides cocircular ties.
-/// Parameter-space length after the planar range splitter samples a straight axis.
+/// Parameter change per unit of sampled length along a planar axis.
+pub fn planar_delta(origin: f64, direction: f64, first: f64, last: f64) -> f64 {
+    axis_delta([origin, 0.], [direction, 0.], first, last)
+}
 pub fn planar_span(origin: f64, direction: f64, first: f64, last: f64) -> f64 {
-    (last - first) / axis_delta([origin, 0.], [direction, 0.], first, last)
+    (last - first) / planar_delta(origin, direction, first, last)
 }
 
 fn axis_delta(origin: Point, dir: Point, first: f64, last: f64) -> f64 {

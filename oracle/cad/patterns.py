@@ -13,6 +13,12 @@ def cases():
             for spacing in range(1, width + 1):
                 for sign in (-1, 1):
                     yield 20, 10, 5, count, axis, sign * spacing
+    for axis, width in enumerate((20, 10)):
+        for sign in (-1, 1):
+            for spacing in (width, width / 2, width / 3):
+                yield 20, 10, -5, 3, axis, sign * spacing
+            for gap in (-5e-8, 5e-8):
+                yield 20, 10, 5, 3, axis, sign * (width + gap)
     rng = random.Random(174)
     for i in range(192):
         count = rng.randint(2, 9)
@@ -53,5 +59,5 @@ if __name__ == '__main__':
             if not (mass and mesh):
                 print(case, 'volume', mass, 'ordered triangles', mesh, flush=True)
     print(f'{total} rows, {volumes} volumes, {triangles} meshes, {exact} exact')
-    if total != 672 or exact != total:
+    if total != 692 or exact != total:
         sys.exit(1)
