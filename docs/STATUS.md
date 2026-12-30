@@ -401,7 +401,11 @@ for the GUI cross-read and restart tests. The full template catalogue,
 official colour catalogue, gradient editing details and multi-extruder AMS are open.
 The filament picker reads up to 24 favourites. Saving the current preview moves
 the exact ordered RGBA selection to the front and retains 16 entries. The original
-preview restores the opening selection. Cancel keeps saved favourites. Exercise
+preview restores the opening selection. Cancel keeps saved favourites and the
+palette sidebar preferences in `color_picker_ui`. Palette searches match words
+across translated and English names, codes and hex colours. Solid palette choices
+preserve opacity on the active stop. The search field remains visible in the
+expanded sidebar and palette names use tooltips in the native grid. Exercise
 this with `ORCA_GUI_COLOR=1 python3 oracle/gui/flow.py OUTPUT`. Native slider
 layout, the extra save button and right-click deletion differ from the web dialog.
 Prepare can create, edit and remove mixed slots and open color decomposition from a

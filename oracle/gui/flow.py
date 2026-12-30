@@ -1087,6 +1087,12 @@ def drive():
                 side(29, 349)
                 flush(.6)
                 capture('color_picker')
+                click(618, 258)  # open Palettes
+                def palette_ui():
+                    return json.loads(config.read_text()).get('color_picker_ui')
+                if palette_ui() != {'sidebar_open': '1', 'palette': 'basic'}:
+                    raise RuntimeError(('Opening the palette was not persisted', palette_ui()))
+                capture('palette_open')
                 click(710, 264)
                 flush(.6)
                 capture('gradient')
@@ -1153,6 +1159,34 @@ def drive():
                 flush(.6)
                 if history() != saved or selected()['filament_multi_colors'] != ' '.join(colors):
                     raise RuntimeError('Cancel must retain favourites and leave the filament unchanged')
+                side(29, 349)
+                flush(.6)
+                click(425, 263)
+                capture('palette_menu')
+                click(389, 323)  # RAL Classic
+                capture('palette_ral')
+                if palette_ui() != {'sidebar_open': '1', 'palette': 'ral'}:
+                    raise RuntimeError(('RAL palette was not saved', palette_ui()))
+                key('Escape')
+                flush(.6)
+                side(29, 349)
+                flush(.6)
+                click(379, 283)
+                for word in ('beige', '716f', '1000'):
+                    for char in word:
+                        key(char)
+                    key('space')
+                capture('palette_filter')
+                click(353, 309)
+                click(852, 288)
+                capture('palette_choice')
+                ral = {'type': 'gradient', 'colors': ['#716F52FF', favorite['colors'][1]]}
+                if history() != [ral, *saved]:
+                    raise RuntimeError(('Filtered RAL colour did not edit the first stop', history()))
+                key('Escape')
+                flush(.6)
+                if selected()['filament_multi_colors'] != ' '.join(colors):
+                    raise RuntimeError('Cancelling a palette choice changed the project')
                 print('Favorite and saved gradient match', colors)
                 return
             if os.environ.get('ORCA_GUI_OVERRIDES'):

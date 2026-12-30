@@ -130,6 +130,32 @@ struct Entry {
     name: String,
     colors: Swatch,
 }
+const PALETTES: [&str; 4] = ["basic", "orca", "ral", "gradient"];
+impl Entry {
+    fn label(&self, translate: impl Fn(&str) -> String) -> String {
+        if let Some((code, name)) = self.name.split_once(' ')
+            && code.len() == 4
+            && code.bytes().all(|b| b.is_ascii_digit())
+        {
+            return format!("{code} {}", translate(name));
+        }
+        if let Some(id) = self.name.strip_prefix('%')
+            && !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_digit())
+        {
+            return self.name.clone();
+        }
+        translate(&self.name)
+    }
+    fn matches(&self, label: &str, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
+        let colors = self.colors.iter().map(|c| hex(*c, true)).collect::<Vec<_>>().join("-");
+        let text = format!("{label} {} {colors}", self.name).to_lowercase();
+        query.split_whitespace().all(|word| text.contains(word.strip_prefix('#').unwrap_or(word)))
+    }
+}
 fn palette(root: &Path) -> Vec<Entry> {
     // Read the shipped palette as data. Never execute the JavaScript.
     let mut group = 4;
@@ -194,6 +220,7 @@ pub(crate) struct Picker {
     multi: bool,
     favorites: Option<Vec<Swatch>>,
     palette: Vec<Entry>,
+    sidebar: bool,
     group: usize,
     filter: String,
     draft: Option<String>,
@@ -218,12 +245,35 @@ impl Picker {
             multi: false,
             favorites: read(d)?,
             palette: palette(root),
-            group: 0,
+            sidebar: d.config.settings["color_picker_ui"]["sidebar_open"] == "1",
+            group: PALETTES.iter().position(|id| d.config.settings["color_picker_ui"]["palette"] == *id).unwrap_or(0),
             filter: String::new(),
             draft: None,
         };
         picker.choose(original);
         Ok(picker)
+    }
+    fn store_palette(&self, d: &mut Desktop) -> orca_presets::Result<()> {
+        d.save_with(|config| {
+            let section = &mut config.settings["color_picker_ui"];
+            if !section.is_null() && !section.is_object() {
+                return Err("Invalid color picker preferences".into());
+            }
+            section["sidebar_open"] = if self.sidebar { "1" } else { "0" }.into();
+            section["palette"] = PALETTES[self.group].into();
+            Ok(())
+        })
+    }
+    fn palette_selection(&self, entry: &Entry) -> Swatch {
+        // The shipped six-digit palette colours use setHex, preserving the active stop's alpha.
+        if let [color] = entry.colors.as_slice() {
+            let mut colors = self.colors().to_vec();
+            let active = if self.multi { self.active } else { 0 };
+            colors[active][..3].copy_from_slice(&color[..3]);
+            colors
+        } else {
+            entry.colors.clone()
+        }
     }
     fn choose(&mut self, colors: Swatch) {
         self.multi = colors.len() > 1;
@@ -354,47 +404,57 @@ impl Picker {
         let mut save_current = false;
         let mut next = None;
         let mut update = None;
+        let previous = (self.sidebar, self.group);
         let r = Modal::new(Id::new("filament-picker")).show(ctx, |ui| {
-            ui.heading(cat.tr("Color Picker"));
+            ui.horizontal(|ui| {
+                ui.heading(cat.tr("Color Picker"));
+                ui.toggle_value(&mut self.sidebar, cat.tr("Palettes"));
+            });
+            if !self.sidebar {
+                ui.set_max_width(305.);
+            }
             if self.fallback {
                 ui.label(cat.tr("The current multi-color selection is kept until you choose a different color."));
             }
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(288.);
-                    let names = ["Basic Colors", "Orca Palette", "RAL Classic", "Gradients"];
-                    ComboBox::from_id_salt("palettes").selected_text(cat.tr(names[self.group])).show_ui(ui, |ui| {
-                        for (i, s) in names.iter().enumerate() {
-                            ui.selectable_value(&mut self.group, i, cat.tr(s));
-                        }
-                    });
-                    ui.add(TextEdit::singleline(&mut self.filter).hint_text(cat.tr("Search")));
-                    let filter = self.filter.to_lowercase();
-                    ScrollArea::vertical().max_height(240.).show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            let mut count = 0;
-                            for entry in self.palette.iter().filter(|e| {
-                                e.group == self.group
-                                    && (e.name.to_lowercase().contains(&filter)
-                                        || e.colors.iter().any(|c| hex(*c, true).to_lowercase().contains(&filter)))
-                            }) {
-                                count += 1;
-                                if swatch(ui, &entry.colors, vec2(24., 24.)).on_hover_text(&entry.name).clicked() {
-                                    let mut v = entry.colors.clone();
-                                    if self.multi && v.len() == 1 {
-                                        let mut g = self.gradient.clone();
-                                        g[self.active] = v[0];
-                                        v = g;
-                                    }
-                                    next = Some(v);
-                                }
-                            }
-                            if count == 0 {
-                                ui.label(cat.tr("No matching colors"));
+                if self.sidebar {
+                    ui.vertical(|ui| {
+                        ui.set_width(288.);
+                        let names = ["Basic Colors", "Orca Palette", "RAL Classic", "Gradients"];
+                        ComboBox::from_id_salt("palettes").selected_text(cat.tr(names[self.group])).show_ui(ui, |ui| {
+                            for (i, s) in names.iter().enumerate() {
+                                ui.selectable_value(&mut self.group, i, cat.tr(s));
                             }
                         });
+                        let search = ui.make_persistent_id("palette-search");
+                        if ui.memory(|m| m.has_focus(search))
+                            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+                        {
+                            self.filter.clear();
+                            ui.memory_mut(|m| m.surrender_focus(search));
+                        }
+                        ui.add(TextEdit::singleline(&mut self.filter).id(search).hint_text(cat.tr("Search colors")));
+                        let filter = self.filter.to_lowercase();
+                        ScrollArea::vertical().max_height(240.).auto_shrink([false, false]).show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                let mut count = 0;
+                                for entry in self.palette.iter().filter(|e| e.group == self.group) {
+                                    let label = entry.label(|s| cat.tr(s).to_owned());
+                                    if !entry.matches(&label, &filter) {
+                                        continue;
+                                    }
+                                    count += 1;
+                                    if swatch(ui, &entry.colors, vec2(24., 24.)).on_hover_text(label).clicked() {
+                                        next = Some(self.palette_selection(entry));
+                                    }
+                                }
+                                if count == 0 {
+                                    ui.label(cat.tr("No matching colors"));
+                                }
+                            });
+                        });
                     });
-                });
+                }
                 ui.vertical(|ui| {
                     ui.set_width(305.);
                     save_current = self.edit(ui, cat);
@@ -440,6 +500,12 @@ impl Picker {
                 }
             });
         });
+        if previous != (self.sidebar, self.group)
+            && let Err(err) = self.store_palette(d)
+        {
+            (self.sidebar, self.group) = previous;
+            return Err(err);
+        }
         if let Some(v) = next {
             self.choose(v);
         }
@@ -530,4 +596,43 @@ fn hex_edits_preserve_opacity_and_reject_incomplete_input() {
     for invalid in ["", "ff00", "1234567", "##123456", "ABCDEFxx"] {
         assert_eq!(edit_hex(invalid, 255), None);
     }
+}
+
+#[test]
+fn reopen_picker_with_the_saved_palette() -> orca_presets::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut d = Desktop::default();
+    assert!(d.start(dir.path(), &[])?);
+    d.save_with(|c| {
+        c.settings["color_picker_ui"] = json!({"palette":"ral","sidebar_open":"1"});
+        Ok(())
+    })?;
+    let mut picker = Picker::open(dir.path(), &mut d, &DynamicConfig::default(), 0, 0)?;
+    assert_eq!(picker.group, 2);
+    assert!(picker.sidebar);
+    let solid = Entry { group: 0, name: "Blue".into(), colors: vec![[0, 0, 255, 255]] };
+    picker.choose(vec![[10, 11, 12, 90]]);
+    assert_eq!(picker.palette_selection(&solid), [[0, 0, 255, 90]]);
+    picker.choose(vec![[1, 2, 3, 4], [5, 6, 7, 8]]);
+    picker.active = 1;
+    assert_eq!(picker.palette_selection(&solid), [[1, 2, 3, 4], [0, 0, 255, 8]]);
+    picker.sidebar = false;
+    picker.group = 3;
+    picker.store_palette(&mut d)?;
+    let again = Picker::open(dir.path(), &mut d, &DynamicConfig::default(), 0, 0)?;
+    assert!(!again.sidebar);
+    assert_eq!(again.group, 3);
+    Ok(())
+}
+
+#[test]
+fn palette_matches_words_across_ral_code_translation_name_and_hex() {
+    let entry = Entry { group: 2, name: "1000 Green beige".into(), colors: vec![[0x71, 0x6f, 0x52, 255]] };
+    let label = entry.label(|name| {
+        assert_eq!(name, "Green beige");
+        "Grünbeige".into()
+    });
+    assert_eq!(label, "1000 Grünbeige");
+    assert!(entry.matches(&label, "  beige  #716f 1000 grün green "));
+    assert!(!entry.matches(&label, "green 1001"));
 }
