@@ -154,6 +154,75 @@ fn plane(f: Face, verts: &[[f32; 3]]) -> ([f64; 3], [f64; 3]) {
     (n, a)
 }
 
+// close_cracks: a collinear three-edge boundary is a T-junction.
+// Split the long edge at the existing vertex and stitch both halves.
+fn stitch(border: &[(usize, usize)], faces: &mut Vec<Face>, points: &[[f32; 3]]) -> bool {
+    let ids = [border[0].0, border[1].0, border[2].0];
+    if plane(ids, points).0 != [0.; 3] {
+        return false;
+    }
+    let Some(k) = (0..3).find(|&k| {
+        let [p, q, r] = [ids[k], ids[(k + 1) % 3], ids[(k + 2) % 3]].map(|i| points[i]);
+        p != q && q != r && (0..3).all(|j| (p[j].min(r[j])..=p[j].max(r[j])).contains(&q[j]))
+    }) else {
+        return false;
+    };
+    let (a, m, b) = (ids[k], ids[(k + 1) % 3], ids[(k + 2) % 3]);
+    let adjacent = |u, v| {
+        faces
+            .iter()
+            .enumerate()
+            .find_map(|(i, f)| (0..3).find(|&j| f[j] == u && f[(j + 1) % 3] == v).map(|j| (i, f[(j + 2) % 3])))
+    };
+    let (Some((i, x)), Some((j, y)), Some((long, c))) = (adjacent(a, m), adjacent(m, b), adjacent(b, a)) else {
+        return false;
+    };
+    if c == m || x == b || y == a || faces.iter().any(|f| f.contains(&m) && f.contains(&c)) {
+        return false;
+    }
+    // zip_boundary_cycle starts at the successor of the first border
+    // halfedge. The replaced pair becomes the face's new halfedge.
+    if k == 0 {
+        faces[i] = [m, x, a];
+        faces[j] = [b, y, m];
+        faces[long] = [c, b, m];
+        faces.push([m, a, c]);
+    } else {
+        faces[long] = [m, c, b];
+        faces.push([a, c, m]);
+    }
+    true
+}
+
+type EdgeOrder = HashMap<(usize, usize), usize>;
+
+fn close_part(
+    faces: &mut Vec<Face>,
+    points: &[[f32; 3]],
+    stats: &mut RepairStats,
+    order: Option<&EdgeOrder>,
+) -> Result<(), &'static str> {
+    let mut border = orient(faces, points, stats)?;
+    if let Some(order) = order {
+        // Splitting an edge leaves the other halfedge handles in place.
+        border.sort_by_key(|&(a, b)| order.get(&(a.min(b), a.max(b))).copied().unwrap_or(usize::MAX));
+    }
+    for boundary in hole::cycles(&border)? {
+        if boundary.len() == 3 && stitch(&boundary, faces, points) {
+            stats.modified = true;
+            continue;
+        }
+        if boundary.len() == 3 {
+            let (a, b) = boundary[0];
+            faces.push([boundary[1].1, b, a]);
+        } else {
+            faces.extend(hole::fill(&boundary, faces, points)?);
+        }
+        stats.filled_holes += 1;
+    }
+    Ok(())
+}
+
 pub fn repair_mesh(
     mesh: &Mesh,
     mut progress: impl FnMut(usize, usize) -> bool,
@@ -174,17 +243,12 @@ pub fn repair_mesh(
     }
     // MeshRepair compacts in first-use order before orienting the soup.
     let mut points = compact(&soup, &mut faces);
-    let border = orient(&mut faces, &points, &mut stats)?;
-    let dirty = merged != 0 || stats.removed_triangles > 0 || stats.reversed_shells > 0 || !border.is_empty();
-    for boundary in hole::cycles(&border)? {
-        if boundary.len() == 3 {
-            let (a, b) = boundary[0];
-            faces.push([boundary[1].1, b, a]);
-        } else {
-            faces.extend(hole::fill(&boundary, &faces, &points)?);
-        }
-        stats.filled_holes += 1;
-    }
+    close_part(&mut faces, &points, &mut stats, None)?;
+    let dirty = stats.modified
+        || merged != 0
+        || stats.removed_triangles > 0
+        || stats.reversed_shells > 0
+        || stats.filled_holes > 0;
     if !dirty {
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
@@ -319,4 +383,21 @@ fn two_sided_regions_keep_the_first_copy_unless_a_face_survives() {
     let patch =
         Mesh::new(cube.vertices().to_vec(), vec![[0, 1, 2], [2, 1, 0], [2, 3, 4], [4, 3, 2], [4, 5, 6]]).unwrap();
     assert_eq!(clean(&patch), [[4, 5, 6]]);
+}
+
+#[test]
+fn stitch_a_split_edge_without_adding_a_flat_cap() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut points = cube.vertices().to_vec();
+    points.push([20., 10., 0.]);
+    let mut faces = cube.indices().to_vec();
+    faces[0] = [0, 8, 2];
+    faces.push([8, 1, 2]);
+    let mesh = Mesh::new(points, faces).unwrap();
+    let (fixed, stats) = repair_mesh(&mesh, |_, _| true).unwrap();
+    assert!(stats.modified);
+    assert_eq!(stats.filled_holes, 0);
+    assert_eq!(fixed.indices().len(), 14);
+    assert_eq!(fixed.triangle(5), [[20., 10., 0.], [20., 0., 20.], [20., 0., 0.]]);
+    assert_eq!(fixed.triangle(13), [[20., 0., 20.], [20., 10., 0.], [20., 20., 0.]]);
 }
