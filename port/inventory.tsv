@@ -1716,9 +1716,9 @@ tests/libslic3r/test_arrange.cpp	1175	todo
 tests/libslic3r/test_assemble_list.cpp	272	ported	crates/project	crates/project/src/assemble.rs:upstream; all scenarios
 tests/libslic3r/test_bambu_networking.cpp	101	todo		
 tests/libslic3r/test_belt_brim.cpp	435	ported	crates/export	crates/export/src/belt_brim.rs:tests; all scenarios (degenerate pitch cannot occur: the pitch is clamped to 1)
-tests/libslic3r/test_buildvolume.cpp	89	todo		
+tests/libslic3r/test_buildvolume.cpp	89	ported	orca-plates	crates/plates/tests/upstream_buildvolume.rs: all 3 scenarios
 tests/libslic3r/test_caddocument.cpp	9305	partial	crates/cad/tests/document.rs	oracle/cad/cases.py
-tests/libslic3r/test_calib.cpp	115	todo		
+tests/libslic3r/test_calib.cpp	115	ported	orca-calibration	crates/calibration/tests/upstream_calib.rs: both scenarios, checked through refresh_pressure_pattern output
 tests/libslic3r/test_clipper_offset.cpp	221	ported	crates/geometry	crates/geometry/tests/upstream_clipper_offset.rs; all scenarios
 tests/libslic3r/test_clipper_utils.cpp	813	ported	crates/geometry	crates/geometry/tests/upstream_clipper_utils.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_config.cpp	2041	verified	crates/config/tests/upstream_config.rs; crates/presets/tests/upstream_config.rs	79 active cases ported, including Rust equivalents of C++ application and equality; 1 already covered, 2 C++-specific, 1 disabled.
@@ -1727,7 +1727,7 @@ tests/libslic3r/test_connected_bodies.cpp	214	partial	crates/slicer,crates/expor
 tests/libslic3r/test_cut_connectors.cpp	168	ported	crates/edit	crates/edit/tests/upstream_cut_connectors.rs; all scenarios
 tests/libslic3r/test_drc.cpp	80	todo		
 tests/libslic3r/test_drop_oldest_queue.cpp	97	todo		
-tests/libslic3r/test_edge_grid.cpp	33	todo		
+tests/libslic3r/test_edge_grid.cpp	33	ported	orca-geometry	crates/geometry/tests/upstream_edge_grid.rs: the signed distance scenario
 tests/libslic3r/test_elephant_foot_compensation.cpp	614	ported	crates/slices	crates/slices/tests/upstream_elephant.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_exclusion_volumes.cpp	601	todo		
 tests/libslic3r/test_filament_mixer.cpp	310	todo		
