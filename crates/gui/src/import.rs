@@ -59,6 +59,8 @@ pub struct Paint {
     slots: Vec<usize>,
     auto_merge: bool,
     mixed: Option<mixing::Mapping>,
+    decompose: Option<(usize, Box<crate::colour::decompose_dialog::Decompose>)>,
+    auto_mixed: bool,
     mix_mode: &'static str,
     rows: Vec<usize>,
     retained: texture_import::Retained,
@@ -68,6 +70,7 @@ pub struct Paint {
 }
 impl Paint {
     fn rematch(&mut self, existing: &[String], sort: bool) {
+        self.auto_mixed = false;
         if sort {
             self.mixed = None;
             self.retained = Default::default();
@@ -206,6 +209,8 @@ impl Decoded {
             auto_merge: true,
             rows: Vec::new(),
             mixed: None,
+            decompose: None,
+            auto_mixed: false,
             mix_mode: "CMYW",
             retained: Default::default(),
             confirmed: false,
@@ -443,6 +448,13 @@ impl App {
             }
             Some(prompt) => prompt,
         };
+        if let Prompt::Colors(paint) = &mut prompt
+            && paint.decompose.is_some()
+        {
+            self.decompose_row(ctx, paint);
+            self.files.import = Some(prompt);
+            return;
+        }
         let mut answer = None;
         let mut pending = false;
         let reminder = self.tr("Reminder: parameters changed, click Apply to take effect");

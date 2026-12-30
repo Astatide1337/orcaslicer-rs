@@ -91,6 +91,33 @@ impl Mapping {
         }
         self.add(original, recipe.color, Some(formula))
     }
+    // Manual decomposition always creates a new mixture. A standard base
+    // can reuse an official Basic filament, or one staged by this dialog.
+    fn manual(&self, row: usize, materials: &[mixed_dialog::Material<'_>], recipe: &decompose::Recipe) -> Option<Self> {
+        if recipe.components.len() < 2 {
+            return None;
+        }
+        let mut next = self.clone();
+        let mut mix = Formula { ids: vec![], ratios: vec![] };
+        for c in &recipe.components {
+            let id = if c.slot != 0 {
+                materials.iter().find(|m| m.id == c.slot)?.id as usize
+            } else if let Some(m) = materials.iter().find(|m| {
+                (m.name.contains("Bambu PLA Basic") || m.name.contains("Bambu PETG Basic"))
+                    && m.color.eq_ignore_ascii_case(&c.color)
+            }) {
+                m.id as usize
+            } else {
+                next.physical_color(self.original, c.color.clone())?
+            };
+            mix.ids.push(id);
+            mix.ratios.push(c.ratio);
+        }
+        next.slots[row] = next.add(self.original, recipe.color.clone(), Some(mix))?;
+        next.reorder(self.original, |_| true);
+        Some(next)
+    }
+
     // Keep a base even if its only use is inside a selected recipe.
     fn compact(&mut self, original: usize) {
         let mut keep = self.slots.clone();
@@ -241,6 +268,7 @@ impl Paint {
         if changed {
             mapping.compact(existing.len());
             self.mixed = Some(mapping);
+            self.auto_mixed = true;
         }
     }
     pub(super) fn pick(&mut self, row: usize, slot: usize, original: usize) {
@@ -260,6 +288,29 @@ impl Paint {
 }
 
 impl App {
+    pub(super) fn decompose_row(&self, ctx: &eframe::egui::Context, paint: &mut Paint) {
+        use eframe::egui::{Id, Modal};
+        let Some((row, mut dialog)) = paint.decompose.take() else { return };
+        let Some(b) = self.settings.bundle.as_ref() else { return };
+        let materials = mixed_dialog::materials(b);
+        let mapping = paint.mapping(&self.import_filaments());
+        let stage = |recipe: &decompose::Recipe| mapping.manual(row, &materials, recipe);
+        let modal = Modal::new(Id::new("texture decompose"))
+            .show(ctx, |ui| dialog.controls(ui, b, Some(&|r| stage(r).is_some())));
+        if modal.should_close() {
+            return;
+        }
+        match modal.inner {
+            Some(true) => {
+                if let Some(next) = dialog.selected_recipe().and_then(stage) {
+                    paint.mixed = Some(next)
+                }
+            }
+            Some(false) => (),
+            None => paint.decompose = Some((row, dialog)),
+        }
+    }
+
     pub(super) fn mapping_controls(&self, ui: &mut Ui, paint: &mut Paint, existing: &[String]) {
         ui.label(self.tr("Filament Mapping"));
         if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
@@ -279,7 +330,7 @@ impl App {
             })
             .response
             .on_hover_text(self.tr("Choose the one-click auto-mix mode for texture color import"));
-            if paint.mixed.is_some()
+            if paint.auto_mixed
                 && ui
                     .button(self.tr("Reset"))
                     .on_hover_text(self.tr("Reset filament mapping to the state before one-click mixing"))
@@ -321,6 +372,19 @@ impl App {
                         }
                     };
                     ComboBox::from_id_salt(i).selected_text(label(slot)).show_ui(ui, |ui| {
+                        if let Some(b) = &self.settings.bundle
+                            && at > 0
+                            && ui.button(self.tr("Decompose Color")).clicked()
+                        {
+                            let dialog = crate::colour::decompose_dialog::Decompose::for_target(
+                                None,
+                                paint.colors[i],
+                                b,
+                                &self.root,
+                            );
+                            paint.decompose = Some((i, Box::new(dialog)));
+                            ui.close();
+                        }
                         for &i in &choices {
                             ui.selectable_value(&mut slot, i, label(i));
                         }
@@ -385,5 +449,39 @@ mod tests {
         m.prepare_confirm(1).unwrap();
         assert_eq!(m.slots, [5, 4]);
         assert_eq!(m.added[3].mix.as_ref().unwrap().ids, [2, 3]);
+    }
+
+    #[test]
+    fn material_list_reuses_explicit_slots_in_recipe_order() {
+        let materials =
+            [1, 3].map(|id| mixed_dialog::Material { id, name: "Generic PLA", color: "#FFFFFF", kind: "PLA" });
+        let m = Mapping { original: 3, slots: vec![1], ..Default::default() };
+        let mut recipe = recipe([20, 80]);
+        recipe.components[0].slot = 3;
+        recipe.components[1].slot = 1;
+        let next = m.manual(0, &materials, &recipe).unwrap();
+        assert_eq!(next.slots, [4]);
+        assert_eq!(next.added[0].mix.as_ref().unwrap().ids, [3, 1]);
+        recipe.components[1].slot = 2;
+        assert!(m.manual(0, &materials, &recipe).is_none());
+        recipe.components.pop();
+        assert!(m.manual(0, &materials, &recipe).is_none());
+    }
+
+    #[test]
+    fn manual_recipe_reuses_only_official_bases_and_counts_staged_slots() {
+        let materials = [(1, "Generic PLA", "#0086D6"), (2, "Bambu PLA Basic @BBL A1", "#EC008C")]
+            .map(|(id, name, color)| mixed_dialog::Material { id, name, color, kind: "PLA" });
+        let mut m = Mapping { original: 2, slots: vec![1, 2], ..Default::default() };
+        let recipe = recipe([20, 80]);
+        let first = m.manual(0, &materials, &recipe).unwrap();
+        assert_eq!(first.added[1].mix.as_ref().unwrap().ids, [3, 2]);
+        let second = first.manual(1, &materials, &recipe).unwrap();
+        assert_eq!(second.slots, [4, 5]);
+        assert_eq!(second.physical(), 1);
+        m.original = 30;
+        let full = m.manual(0, &materials, &recipe).unwrap();
+        assert!(full.manual(1, &materials, &recipe).is_none());
+        assert_eq!(full.slots, [32, 2]);
     }
 }
