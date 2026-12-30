@@ -287,7 +287,7 @@ pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, 
 // OCCT keeps triangles to the left of a frontier. A bounded region
 // therefore needs a positive outer wire and only negative direct children.
 // Each component contributes v-2 triangles and each hole contributes v+2.
-fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths: &[usize]) -> Option<usize> {
+fn cap_regions(points: &[Point], wire: &[usize], next: &[usize], lengths: &[usize]) -> Option<(usize, Vec<bool>)> {
     let mut offset = 0;
     let mut loops = Vec::with_capacity(lengths.len());
     for &len in lengths {
@@ -298,7 +298,8 @@ fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths:
         offset += len;
     }
     let mut counts: Vec<_> = loops.iter().map(|(part, _)| part.len() - 2).collect();
-    for &(part, area) in &loops {
+    let mut parents = vec![None; loops.len()];
+    for (child, &(part, area)) in loops.iter().enumerate() {
         let [x, y] = points[part[0]];
         let parent = loops
             .iter()
@@ -317,6 +318,7 @@ fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths:
             })
             .min_by(|(_, a), (_, b)| a.1.abs().total_cmp(&b.1.abs()));
         if let Some((i, _)) = parent {
+            parents[child] = Some(i);
             if area > 0. {
                 counts[i] = 0;
             } else if counts[i] != 0 {
@@ -324,8 +326,20 @@ fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths:
             }
         }
     }
-    let count = loops.iter().zip(counts).filter(|((_, area), _)| *area > 0.).map(|(_, n)| n).sum::<usize>();
-    (count > 0).then_some(count)
+    let mut active = vec![false; points.len()];
+    let mut count = 0;
+    for (i, &(part, area)) in loops.iter().enumerate() {
+        let outer = if area > 0. { Some(i) } else { parents[i] };
+        if outer.is_some_and(|j| loops[j].1 > 0. && counts[j] > 0) {
+            if area > 0. {
+                count += counts[i];
+            }
+            for &v in part {
+                active[v] = true;
+            }
+        }
+    }
+    (count > 0).then_some((count, active))
 }
 
 fn with_interior(
@@ -364,7 +378,8 @@ fn with_interior(
         return None;
     }
 
-    let expected = if lengths.len() == 1 { n - 2 } else { cap_triangle_count(points, wire, &next, lengths)? };
+    let (expected, active) =
+        if lengths.len() == 1 { (n - 2, Vec::new()) } else { cap_regions(points, wire, &next, lengths)? };
     let mut m = Mesh {
         domain: Domain::default(),
         grid: None,
@@ -493,7 +508,7 @@ fn with_interior(
         });
     }
     if result.len() < expected {
-        frontier_adjust(points, wire, &next, expected, &mut result, &m)?;
+        frontier_adjust(points, wire, &next, &active, expected, &mut result, &m)?;
     }
     if result.len() != expected {
         return None;
@@ -825,6 +840,7 @@ fn frontier_adjust(
     points: &[Point],
     wire: &[usize],
     next_node: &[usize],
+    active: &[bool],
     expected: usize,
     out: &mut Vec<(usize, Face)>,
     mesh: &Mesh,
@@ -833,7 +849,9 @@ fn frontier_adjust(
     let n = points.len();
     let mut gaps = std::collections::BTreeSet::new();
     for i in 0..n {
-        gaps.insert((wire[i], next_node[wire[i]]));
+        if active.is_empty() || active[wire[i]] {
+            gaps.insert((wire[i], next_node[wire[i]]));
+        }
     }
     for &(_, face) in out.iter() {
         for j in 0..3 {

@@ -556,3 +556,15 @@ fn separate_strokes_are_not_holes() {
     assert_eq!(stats.number_of_parts, 2);
     assert_eq!(stats.open_edges, 0);
 }
+
+#[test]
+fn nested_same_winding_leaves_outer_walls_open() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h49v17h-49Z M1 1h47v15h-47Z"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("nested.svg")).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 212);
+    assert_eq!(stats.open_edges, 72);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(format!("{:.6}", stats.volume), "12603.335938");
+}
