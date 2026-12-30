@@ -167,7 +167,9 @@ impl Dialog {
                     if field(ui, cat.tr(label), value, " ℃").lost_focus() {
                         let (n, msg) = dialog::temperature_field(*value as u32);
                         *value = n.into();
-                        self.error = msg.unwrap_or_default().into();
+                        if msg.is_some() {
+                            self.error = cat.tr("Supported range: 170%s - 500%s").replace("%s", cat.tr("℃"));
+                        }
                     }
                 }
                 ui.label(format!("{}5 ℃", cat.tr("Temp step: ")));
@@ -435,7 +437,32 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let accepted = d.confirm.is_some();
-        if let Some(notice) = &d.confirm {
+        let blocked = accepted || !d.error.is_empty();
+        Window::new(self.tr(d.title())).enabled(!blocked).open(&mut open).collapsible(false).show(ctx, |ui| {
+            let layer = ui.layer_id();
+            ui.memory_mut(|memory| memory.set_modal_layer(layer));
+            d.fields(ui, &self.editor.scene.config, &self.cat);
+            ui.horizontal(|ui| {
+                submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
+                cancel = ui.button(self.tr("Cancel")).clicked();
+            });
+        });
+        if !d.error.is_empty() {
+            // A validation warning always returns to the same form. Acknowledging
+            // it must never take the path that accepts a proposed adjustment.
+            let warning = Modal::new(Id::new("Calibration warning")).show(ctx, |ui| {
+                ui.set_width(430.);
+                ui.label(self.cat.tr(&d.error));
+                let ok = ui.button(self.tr("OK"));
+                if ui.memory(|m| m.focused().is_none()) {
+                    ok.request_focus();
+                }
+                ok.clicked()
+            });
+            if warning.inner || (!warning.backdrop_response.clicked() && warning.should_close()) {
+                d.error.clear();
+            }
+        } else if let Some(notice) = &d.confirm {
             let modal = Modal::new(Id::new("Calibration notice")).show(ctx, |ui| {
                 ui.set_width(430.);
                 ui.heading(self.tr(d.title()));
@@ -464,19 +491,8 @@ impl App {
                     submit = self.job.is_none();
                 }
             }
-        } else {
-            Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
-                d.fields(ui, &self.editor.scene.config, &self.cat);
-                if !d.error.is_empty() {
-                    ui.colored_label(ui.visuals().error_fg_color, self.cat.tr(&d.error));
-                }
-                ui.horizontal(|ui| {
-                    submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
-                    cancel = ui.button(self.tr("Cancel")).clicked();
-                });
-            });
         }
-        if submit {
+        if submit && d.error.is_empty() {
             d.confirm = None;
             match d.project(self, accepted) {
                 Ok(Some(project)) => {
@@ -769,6 +785,37 @@ mod tests {
         assert_eq!(notice.text, "NOTE: High values may cause Layer shift (>20.000)");
         let result = d.project(&app, true).unwrap().unwrap();
         assert_eq!(result.params.end, 21.);
+    }
+
+    #[test]
+    fn dismissing_invalid_calibration_keeps_the_form_without_starting_a_project() {
+        for key in [Key::Escape, Key::Enter] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = App::new(root.path());
+            let mut d = Dialog::new(Some(Cornering), &app.editor.scene.config);
+            d.p.end = 101.;
+            d.error = d.project(&app, false).err().unwrap();
+            app.calibration = Some(d);
+            let ctx = Context::default();
+            for _ in 0..2 {
+                let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            }
+            let view = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            assert!(
+                view.shapes.iter().any(|s| matches!(&s.shape,
+                    Shape::Text(t) if t.galley.text() == app.tr("Ringing Tower")
+                )),
+                "the warning should leave the form visible"
+            );
+            let events =
+                vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+            let d = app.calibration.as_ref().unwrap();
+            assert!(d.error.is_empty(), "warning still open after {key:?}");
+            assert_eq!(d.p.end, 101.);
+            assert!(d.confirm.is_none());
+            assert!(app.editor.scene.model.objects.is_empty());
+        }
     }
 
     #[test]

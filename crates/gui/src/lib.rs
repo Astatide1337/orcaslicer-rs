@@ -969,6 +969,7 @@ impl App {
             && self.prepare.dial.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
+            && self.calibration.is_none()
             && !self.keys
             && !self.publish.open()
         {

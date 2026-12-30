@@ -247,6 +247,9 @@ impl App {
             .movable(false)
             .anchor(Align2::RIGHT_BOTTOM, [-82., -76.])
             .show(ctx, |ui| {
+                if self.calibration.is_some() {
+                    ui.disable();
+                }
                 ui.set_width(330.);
                 ui.set_max_height(ctx.content_rect().height() * 0.56);
                 ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.56).show(ui, |ui| {

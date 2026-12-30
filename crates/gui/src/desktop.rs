@@ -319,7 +319,7 @@ impl App {
         if self.desktop.owner.is_some() {
             ctx.request_repaint_after(Duration::from_millis(500))
         }
-        if !self.files.modal() && self.desktop.recovery.is_none() {
+        if self.calibration.is_none() && !self.files.modal() && self.desktop.recovery.is_none() {
             match self.desktop.next_launch() {
                 Ok(Some(args)) => {
                     ctx.send_viewport_cmd(ViewportCommand::Focus);

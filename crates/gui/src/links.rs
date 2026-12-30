@@ -146,7 +146,7 @@ impl App {
         }
         for rx in std::mem::take(&mut self.requests.pending) {
             // A previous response in this frame may itself have opened a file dialog.
-            if self.files.modal() {
+            if self.files.modal() || self.calibration.is_some() {
                 self.requests.pending.push(rx);
                 continue;
             }
@@ -183,6 +183,28 @@ fn loopback_versions_and_host_boundaries() {
     for host in ["evilprintables.com", "printables.com.evil.org", "printables.com@evil.org"] {
         assert!(target(&format!("prusaslicer://open?file=https://{host}/x.stl")).is_none())
     }
+}
+
+#[test]
+fn calibration_keeps_downloads_queued_until_the_form_closes() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = App::new(root.path());
+    let ctx = Context::default();
+    let (tx, rx) = mpsc::channel();
+    tx.send(Response::File(Path::new("../project/examples/fixtures/vertices.obj").to_owned())).unwrap();
+    app.requests.pending.push(rx);
+    app.command("calib_pressure_advance", "", &ctx);
+    for _ in 0..2 {
+        let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+    }
+    app.poll_requests(&ctx);
+    assert_eq!(app.requests.pending.len(), 1);
+    assert!(!app.files.modal());
+    assert!(ctx.memory(|m| m.top_modal_layer().is_some()));
+    app.calibration = None;
+    app.poll_requests(&ctx);
+    assert!(app.requests.pending.is_empty());
+    assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
 }
 
 #[test]
