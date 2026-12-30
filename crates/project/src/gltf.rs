@@ -165,6 +165,8 @@ impl<'a> Accessor<'a> {
         let id = index(id)?;
         let a = &doc["accessors"][id];
         let width = match (kind, a["type"].as_str(), index(&a["componentType"])?) {
+            ("VEC2", Some("VEC2"), 5121) => 2,
+            ("VEC2", Some("VEC2"), 5123) => 4,
             ("VEC2", Some("VEC2"), 5126) => 8,
             ("VEC3", Some("VEC3"), 5126) => 12,
             ("SCALAR", Some("SCALAR"), 5121) => 1,
@@ -288,6 +290,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     }
     let mut stack: Vec<_> = roots.iter().rev().map(|n| (n, ID)).collect();
     let mut seen = std::collections::HashSet::new();
+    let mut checked_targets = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
     let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
@@ -315,12 +318,25 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         if node.get("skin").is_some() {
             return Err(bad());
         }
-        for p in doc["meshes"][index(mesh)?]["primitives"].as_array().ok_or_else(bad)? {
+        let mesh = index(mesh)?;
+        let first_instance = checked_targets.insert(mesh);
+        for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
-            if mode > 6 || p.get("targets").is_some() {
+            if mode > 6 {
                 return Err(bad());
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
+            // Assimp stores the deltas in aiAnimMesh. Orca imports the base
+            // aiMesh even if a mesh or node supplies nonzero default weights.
+            if first_instance && let Some(targets) = p.get("targets") {
+                for target in targets.as_array().ok_or_else(bad)? {
+                    for (semantic, id) in target.as_object().ok_or_else(bad)? {
+                        if matches!(semantic.as_str(), "POSITION" | "NORMAL" | "TANGENT") {
+                            Accessor::new(&doc, &bin, id, "VEC3", &mut sparse)?;
+                        }
+                    }
+                }
+            }
             let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, "SCALAR", &mut sparse)).transpose()?;
             let n = ids.as_ref().map_or(pos.count, |a| a.count);
             let count = match mode {
@@ -371,7 +387,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     coords = p["attributes"]
                         .get("TEXCOORD_0")
                         .map(|id| Accessor::new(&doc, &bin, id, "VEC2", &mut sparse))
-                        .transpose()?;
+                        .transpose()?
+                        .filter(|a| a.count == pos.count);
                 }
             }
             let before = faces.len();
@@ -392,9 +409,12 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 }
                 for (corner, j) in tri.into_iter().enumerate() {
                     if let Some(attr) = &coords {
-                        let b = attr.at(j)?;
-                        let u = f32::from_le_bytes(read(b)?);
-                        let v = 1. - f32::from_le_bytes(read(&b[4..])?);
+                        // Pinned Assimp copies raw UV bytes into a zeroed aiVector3D,
+                        // even for normalized integer streams.
+                        let mut pair = [0; 8];
+                        pair[..attr.width].copy_from_slice(attr.at(j)?);
+                        let u = f32::from_le_bytes(read(&pair)?);
+                        let v = 1. - f32::from_le_bytes(read(&pair[4..])?);
                         uv[corner] = [u, if data.starts_with(b"glTF") { 1. - v } else { v }];
                     }
                     if colors && corner == 2 {
