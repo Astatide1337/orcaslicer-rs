@@ -48,6 +48,7 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 - **glTF inverse bind matrices**. In the pinned Assimp source, `Skin::Read` makes the matrix accessor optional but `glTF2Importer.cpp` unconditionally dereferences it and indexes one matrix per joint. Rust accepts omitted matrices for static geometry and rejects arrays shorter than the joint list. These two cases are unit-tested without executing the potentially invalid reference memory accesses.
 
+- **FBX global axes**. The pinned `FBXConverter::correctRootTransform` indexes three-component vectors using file metadata. Rust rejects indices outside 0 through 2 before indexing. Negative and oversized indices are tested only on the Rust side.
 - **FBX polygon work limit**. The reference tests candidate triangles against all corners of each polygon. To bound CPU use on untrusted input, Rust charges each candidate the original corner count against a file-wide limit of 64 million for faces larger than quads. Exhaustion rejects the import instead of keeping a partial model. This can reject large or complex polygons that Assimp accepts. Triangle and quad faces bypass this limit.
 
 - **Malformed HMS items** (`DevHMS.cpp`). The original appends entries with uninitialized identifiers when `attr` or `code` is missing and asserts on wrong JSON types with assertions enabled. The pinned `DevHMS.cpp` aborts with `Parse HMS items failed` when given `[{"attr":[],"code":0}]` in this build. Rust drops malformed entries and applies the valid entries in the same report.
