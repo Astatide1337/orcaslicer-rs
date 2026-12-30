@@ -215,14 +215,20 @@ The window adds the purge bar (`crates/gui/src/belt_tower.rs`) when a plate uses
 
 ### Speed
 
-`python3 oracle/cli/speed.py PROGRAM MODEL...` runs the official program and the port five times each with the same settings (X1 Carbon 0.4 nozzle, 0.20 mm Standard, Bambu PLA Basic) and compares the G-code. Medians on 2026-12-29 on 16 cores, with identical G-code:
+`python3 oracle/cli/speed.py PROGRAM [RUNS [NAME...]]` runs the official program and the port in turn with the same settings (X1 Carbon 0.4 nozzle, 0.20 mm Standard, Bambu PLA Basic) and compares the G-code. On 2026-12-30 on 16 cores that other work kept busy, one run each, official / port:
 
-| Model | Official: wall / CPU | Port: wall / CPU |
-|---|---|---|
-| 3DBenchy | 1.41 s / 6.96 s | 1.25 s / 5.54 s |
-| Stanford Bunny | 2.13 s / 16.14 s | 1.87 s / 14.14 s |
+| Workload | Wall | CPU | Peak memory |
+|---|---|---|---|
+| Orca cube | 8.97 / 2.81 s | 8.5 / 6.9 s | 327 / 174 MiB |
+| 3DBenchy | 4.46 / 2.41 s | 9.4 / 7.1 s | 393 / 224 MiB |
+| 3DBenchy, 0.08 mm layers | 2.74 / 1.93 s | 12.8 / 10.8 s | 465 / 263 MiB |
+| 3DBenchy, normal supports | 31.4 / 17.0 s | 15.8 / 13.4 s | 398 / 235 MiB |
+| Stanford Bunny | 4.63 / 3.96 s | 19.3 / 18.1 s | 587 / 420 MiB |
+| Stanford Bunny, Arachne and gyroid | 11.4 / 9.7 s | 60.3 / 46.7 s | 865 / 637 MiB |
+| Stanford Bunny, tree supports | 53.8 / 32.4 s | 48.5 / 38.9 s | 545 / 456 MiB |
+| Printer test plate | 4.22 / 3.34 s | 11.4 / 9.2 s | 459 / 237 MiB |
 
-These are two models on one computer with one set of settings. Large projects, supports and several materials are not measured.
+The G-code was the same in all of them. The wall times say little by themselves because of the other load, but both programs met it. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects and several materials are not measured.
 
 ## Command line
 
