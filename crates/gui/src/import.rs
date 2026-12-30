@@ -1,5 +1,6 @@
 //! Stage model files before changing the editor. Cancel, failed decodes
 //! and failed material assignments must leave the current project intact.
+mod preview;
 use crate::{
     App, filaments,
     texture_import::{self, Assignment, Source},
@@ -49,6 +50,7 @@ pub struct Paint {
     rows: Vec<usize>,
     retained: texture_import::Retained,
     confirmed: bool,
+    preview: preview::Preview,
 }
 impl Paint {
     fn rematch(&mut self, existing: &[String], sort: bool) {
@@ -161,6 +163,7 @@ impl Batch {
             rows: Vec::new(),
             retained: Default::default(),
             confirmed: false,
+            preview: Default::default(),
             colors,
         })
     }
@@ -347,7 +350,7 @@ impl App {
         self.desktop.log("Model opened");
         Ok(())
     }
-    pub fn import_dialog(&mut self, ctx: &Context) {
+    pub fn import_dialog(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         let mut prompt = match self.files.import.take() {
             None => return,
             Some(Prompt::Colors(paint)) if paint.confirmed => {
@@ -396,82 +399,98 @@ impl App {
                     if paint.rows.is_empty() {
                         paint.rematch(&existing, true);
                     }
-                    ui.horizontal(|ui| {
-                        ui.label(self.tr("Color Count"));
-                        for n in [4, 8, 16] {
-                            ui.selectable_value(&mut paint.count, n, n.to_string());
-                        }
-                    });
-                    ui.add(Slider::new(&mut paint.count, 1..=32));
-                    ui.horizontal(|ui| {
-                        let auto = ui.button(self.tr("Auto")).clicked();
-                        if auto || ui.button(self.tr("Apply")).clicked() {
-                            if let Some((colors, assignments)) = texture_import::convert(
-                                &paint.sources,
-                                &paint.model,
-                                if auto { 0 } else { paint.count },
-                            ) {
-                                if colors.len() >= 2 {
-                                    paint.count = colors.len();
-                                }
-                                paint.applied_count = paint.count;
-                                paint.colors = colors;
-                                paint.assignments = assignments;
-                                paint.rematch(&existing, true);
-                            } else {
-                                self.message = self.tr("Failed to convert model colors");
-                            }
-                        }
-                    });
-                    pending = paint.count != paint.applied_count;
-                    if pending {
-                        ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
-                    }
-                    ui.label(self.tr("Filament Mapping"));
-                    if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
-                        paint.rematch(&existing, false);
-                    }
-                    let (resolved, added, dropped) =
-                        texture_import::resolve(&paint.colors, &paint.slots, &existing, &paint.retained);
-                    let installed = existing.len();
-                    let mut available = existing;
-                    available.extend(added);
-                    if dropped {
-                        ui.colored_label(
-                            Color32::from_rgb(255, 111, 0),
-                            self.tr("The project supports up to %d filaments. Extra filaments will be discarded.")
-                                .replace("%d", "32"),
-                        );
-                    }
-                    ScrollArea::vertical().max_height(300.).show(ui, |ui| {
-                        for &i in &paint.rows {
-                            let [r, g, b] = paint.colors[i];
-                            let slot = &mut paint.slots[i];
-                            ui.horizontal(|ui| {
-                                ui.colored_label(Color32::from_rgb(r, g, b), "■");
-                                ui.monospace(format!("#{r:02X}{g:02X}{b:02X}"));
-                                let label = |i: usize| {
-                                    if i == 0 {
-                                        self.tr("Add filament")
-                                    } else {
-                                        format!("{}  {}", i, available.get(i - 1).map_or("", String::as_str))
-                                    }
-                                };
-                                ComboBox::from_id_salt(i).selected_text(label(resolved[i])).show_ui(ui, |ui| {
-                                    for i in 0..=installed.min(32) {
-                                        ui.selectable_value(slot, i, label(i));
-                                    }
-                                });
+                    ui.horizontal_top(|ui| {
+                        let size = ctx.content_rect().size();
+                        if let Some(rs) = rs {
+                            ui.vertical(|ui| {
+                                let width = (size.x - 345.).clamp(140., 620.);
+                                ui.set_width(width);
+                                paint.canvas(self, ui, rs, &existing, vec2(width, (size.y - 172.).clamp(150., 520.)));
                             });
                         }
+                        ui.vertical(|ui| {
+                            ui.set_width(280.);
+                            ui.horizontal(|ui| {
+                                ui.label(self.tr("Color Count"));
+                                for n in [4, 8, 16] {
+                                    ui.selectable_value(&mut paint.count, n, n.to_string());
+                                }
+                            });
+                            ui.add(Slider::new(&mut paint.count, 1..=32));
+                            ui.horizontal(|ui| {
+                                let auto = ui.button(self.tr("Auto")).clicked();
+                                if auto || ui.button(self.tr("Apply")).clicked() {
+                                    if let Some((colors, assignments)) = texture_import::convert(
+                                        &paint.sources,
+                                        &paint.model,
+                                        if auto { 0 } else { paint.count },
+                                    ) {
+                                        if colors.len() >= 2 {
+                                            paint.count = colors.len();
+                                        }
+                                        paint.applied_count = paint.count;
+                                        paint.colors = colors;
+                                        paint.assignments = assignments;
+                                        paint.preview.invalidate();
+                                        paint.rematch(&existing, true);
+                                    } else {
+                                        self.message = self.tr("Failed to convert model colors");
+                                    }
+                                }
+                            });
+                            pending = paint.count != paint.applied_count;
+                            if pending {
+                                ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
+                            }
+                            ui.label(self.tr("Filament Mapping"));
+                            if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
+                                paint.rematch(&existing, false);
+                            }
+                            let (resolved, added, dropped) =
+                                texture_import::resolve(&paint.colors, &paint.slots, &existing, &paint.retained);
+                            let installed = existing.len();
+                            let mut available = existing;
+                            available.extend(added);
+                            if dropped {
+                                ui.colored_label(
+                                    Color32::from_rgb(255, 111, 0),
+                                    self.tr(
+                                        "The project supports up to %d filaments. Extra filaments will be discarded.",
+                                    )
+                                    .replace("%d", "32"),
+                                );
+                            }
+                            ScrollArea::vertical().max_height(300.).show(ui, |ui| {
+                                for &i in &paint.rows {
+                                    let [r, g, b] = paint.colors[i];
+                                    let slot = &mut paint.slots[i];
+                                    ui.horizontal(|ui| {
+                                        ui.colored_label(Color32::from_rgb(r, g, b), "■");
+                                        ui.monospace(format!("#{r:02X}{g:02X}{b:02X}"));
+                                        let label = |i: usize| {
+                                            if i == 0 {
+                                                self.tr("Add filament")
+                                            } else {
+                                                format!("{}  {}", i, available.get(i - 1).map_or("", String::as_str))
+                                            }
+                                        };
+                                        ComboBox::from_id_salt(i).selected_text(label(resolved[i])).show_ui(ui, |ui| {
+                                            for i in 0..=installed.min(32) {
+                                                ui.selectable_value(slot, i, label(i));
+                                            }
+                                        });
+                                    });
+                                }
+                            });
+                            if ui
+                                .button(self.tr("Skip Matching"))
+                                .on_hover_text(self.tr("Skip filament mapping and import as a single-color model"))
+                                .clicked()
+                            {
+                                answer = Some(false);
+                            }
+                        });
                     });
-                    if ui
-                        .button(self.tr("Skip Matching"))
-                        .on_hover_text(self.tr("Skip filament mapping and import as a single-color model"))
-                        .clicked()
-                    {
-                        answer = Some(false);
-                    }
                 }
             }
             ui.horizontal(|ui| {
@@ -569,7 +588,7 @@ mod tests {
         let ctx = Context::default();
         app.begin_import(vec![fixture("external.gltf")], false, true);
         assert!(matches!(app.files.import, Some(Prompt::Colors(_))));
-        let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx));
+        let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx, None));
         key(&mut app, &ctx, Key::Enter);
         assert!(app.message.is_empty(), "{}", app.message);
         assert!(app.editor.scene.model.objects.is_empty());
@@ -583,7 +602,7 @@ mod tests {
         app.install_printer("BBL", "Bambu Lab A1", "0.4").unwrap();
         app.settings.profiles.wizard = None;
         for _ in 0..2 {
-            let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx));
+            let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx, None));
         }
         assert!(app.files.import.is_none());
         assert_eq!(app.editor.scene.model.objects.len(), 1, "{}", app.message);
@@ -746,7 +765,7 @@ mod tests {
                 .join("../../oracle/texture/fixtures/two_color_sphere/test_two_color_sphere.obj"),
         );
         let ctx = Context::default();
-        let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx));
+        let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx, None));
         let Some(Prompt::Colors(paint)) = &app.files.import else { panic!() };
         assert_eq!(paint.slots, [0, 0]);
         key(&mut app, &ctx, Key::Enter);

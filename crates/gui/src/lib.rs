@@ -1052,7 +1052,7 @@ impl App {
             });
         });
         self.keys = open;
-        self.file_dialogs(ctx);
+        self.file_dialogs(ctx, rs);
         self.operation_dialog(ctx);
         self.poll_edit(ctx);
         self.speed_dial(ctx);
