@@ -176,6 +176,13 @@ fn speed_dial_ams_sync_uses_the_selected_printer_report() {
     )
     .unwrap();
     let mut monitor = Monitor::new(link, root.path());
+    tx.send(json!({"print":{"command":"push_status","mc_percent":0}}).to_string()).unwrap();
+    monitor.poll().unwrap();
+    app.monitor = Some(monitor);
+    app.command("sync_ams", "", &ctx);
+    let (_, message) = app.settings.profiles.tools.sync_warning.take().unwrap();
+    assert!(message.contains("no filament system"), "{message}");
+    let mut monitor = app.monitor.take().unwrap();
     tx.send(json!({"print":{"command":"push_status","gcode_state":"IDLE"}}).to_string()).unwrap();
     monitor.poll().unwrap();
     app.monitor = Some(monitor);
@@ -186,6 +193,15 @@ fn speed_dial_ams_sync_uses_the_selected_printer_report() {
     tx.send(json!({"print":{"command":"push_status","gcode_state":"IDLE","ams":{"ams_exist_bits":"1","tray_exist_bits":"2","ams":[{"id":"0","tray":[{"id":"0"},{"id":"1","tray_type":"PLA","tray_info_idx":"GFL99","tray_color":"00FF00FF"}]}]}}}).to_string()).unwrap();
     monitor.poll().unwrap();
     assert_eq!(monitor.sync_trays().iter().filter(|t| t.ready).count(), 1);
+    let readiness = &mut monitor.device.status.readiness;
+    let nozzle = orca_device::Nozzle { material: "brass", ..Default::default() };
+    readiness.nozzles = vec![nozzle];
+    app.monitor = Some(monitor);
+    app.command("sync_ams", "", &ctx);
+    let (_, message) = app.settings.profiles.tools.sync_warning.take().unwrap();
+    assert!(message.contains("Printer not connected"), "{message}");
+    let mut monitor = app.monitor.take().unwrap();
+    monitor.device.status.readiness.nozzles[0].material = "";
     app.monitor = Some(monitor);
     app.command("sync_ams", "", &ctx);
     assert!(app.settings.profiles.tools.active(), "missing AMS dialog");

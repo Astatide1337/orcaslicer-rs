@@ -43,6 +43,9 @@ pub struct NozzleReading {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct MachineStatus {
+    /// A status push can arrive before the printer reports its print state.
+    #[serde(skip)]
+    pub received_status: bool,
     #[serde(skip)]
     decoder: PushDecoder,
     #[serde(skip)]
@@ -229,6 +232,7 @@ impl MachineStatus {
     }
 
     fn push_status(&mut self, print: &Value) {
+        self.received_status = true;
         self.axis.apply(print);
         if let Some(ids) = print["s_obj"].as_array() {
             self.skipped_objects = ids.iter().filter_map(int).collect();

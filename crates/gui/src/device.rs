@@ -116,6 +116,13 @@ impl controls::Controls {
     }
 }
 impl Monitor {
+    // Plater::check_printer_initialized skips extruders with an unknown nozzle type.
+    fn missing_nozzle_flow(&self) -> bool {
+        let r = &self.device.status.readiness;
+        r.extruders
+            .iter()
+            .any(|e| r.nozzles.iter().any(|n| n.id == e.nozzle && !n.material.is_empty() && n.flow.is_none()))
+    }
     // DevPrinterConfigUtil::is_printer_model_compatible
     fn accepts_model(&self, source: &str) -> bool {
         let target = &self.link.printer.dev_type;
@@ -627,13 +634,16 @@ impl App {
         };
         let trays = monitor.sync_trays();
         let name = self.editor.scene.config.string("printer_model").unwrap_or_default();
+        let not_connected = || {
+            self.tr("Printer not connected. Please go to the device page to connect %s before syncing.")
+                .replace("%s", &name.replacen("Bambu Lab", "", 1))
+        };
         let mut title = "Sync printer information";
         let warning = if trays.is_empty() {
-            if monitor.live && !monitor.disconnected {
+            if monitor.device.status.received_status && !monitor.disconnected {
                 self.tr("%s is connected, but no filament system (AMS, CFS or other multi-material unit) was found on it, so there are no filaments to synchronize.").replace("%s",&monitor.link.printer.dev_name.replacen("Bambu Lab","",1))
             } else {
-                self.tr("Printer not connected. Please go to the device page to connect %s before syncing.")
-                    .replace("%s", &name.replacen("Bambu Lab", "", 1))
+                not_connected()
             }
         } else if !trays.iter().any(|t| t.loaded || !t.filament.material.is_empty()) {
             self.tr(if monitor.device.status.readiness.extruders.iter().any(|e|e.has_filament) {
@@ -641,6 +651,8 @@ impl App {
             } else {
                 "There are no filaments on the printer. Please load the filaments on the printer first."
             })
+        } else if monitor.missing_nozzle_flow() {
+            not_connected()
         } else if let Some(source) = self.settings.bundle.as_ref().and_then(|b| {
             b.vendors.values().flat_map(|v| v.models.values()).find(|m| m.name == name).map(|m| m.model_id.as_str())
         }) && !monitor.accepts_model(source)
