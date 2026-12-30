@@ -1,6 +1,6 @@
 //! What a project file says about the printer, process and filaments that it was made with, and its plates.
 
-use crate::presets::{Loaded, Presets};
+use crate::presets::Loaded;
 use crate::report::{
     DATA_FILE_ERROR, Exit, FILE_VERSION_NOT_SUPPORTED, FILELIST_INVALID_ORDER, INVALID_PARAMS,
     MODIFIED_PARAMS_TO_PRINTER, POSTPROCESS_NOT_SUPPORTED, Result, SLICING_ERROR,
@@ -241,13 +241,13 @@ fn current_filament_name<'a>(printer: &str, name: &'a str) -> &'a str {
 
 impl Source {
     /// The filament in `slot` (from 0 up) as its vendor sells it now.
-    pub fn current_filament(&self, presets: &mut Presets, slot: usize) -> Option<Loaded> {
+    pub fn current_filament(&self, run: &mut Run, slot: usize) -> Option<Loaded> {
         let system = self.filaments[slot].system.as_str();
         if system.is_empty() {
             return None;
         }
         let name = current_filament_name(&self.printer.name, system);
-        let config = presets.current(Kind::Filament, name)?.clone();
+        let config = run.project_preset(Kind::Filament, name, Some(slot + 1))?.clone();
         let ids = self.config.strings("filament_ids").unwrap_or_default();
         Some(Loaded {
             config,
@@ -281,7 +281,7 @@ impl Source {
     /// does not know get a value. `column` is where the project lists what it changed. With `only_new` it keeps all that it has.
     pub fn refresh(
         &self,
-        presets: &mut Presets,
+        run: &mut Run,
         config: &mut DynamicConfig,
         kind: Kind,
         column: usize,
@@ -316,7 +316,7 @@ impl Source {
         let mut whole = kind.defaults();
         let keys: Vec<&str> = kind.keys().filter(|k| !PRIVATE.contains(k)).collect();
         whole.apply_only(config, keys.iter().copied(), true).map_err(invalid)?;
-        if let Some(now) = presets.current(kind, system) {
+        if let Some(now) = run.project_preset(kind, system, None) {
             let mut different = vec![];
             unescape_strings(self.different.get(column).map_or("", String::as_str), &mut different);
             let different: Vec<&str> = different.iter().map(String::as_str).chain(UNCOMPARED.iter().copied()).collect();
