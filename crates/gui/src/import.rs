@@ -46,16 +46,16 @@ pub struct Paint {
     slots: Vec<usize>,
     auto_merge: bool,
     rows: Vec<usize>,
-    retained: Vec<String>,
+    retained: texture_import::Retained,
     confirmed: bool,
 }
 impl Paint {
     fn rematch(&mut self, existing: &[String], sort: bool) {
         if sort {
-            self.retained.clear();
+            self.retained = Default::default();
         } else {
             // Toggling auto-merge preserves the virtual colors still in use.
-            self.retained = texture_import::resolve(&self.colors, &self.slots, existing, &self.retained).1;
+            self.retained.update(&self.colors, &self.slots, existing);
         }
         if self.auto_merge {
             // Before the first draw prepare_import has already found the nearest slots.
@@ -156,7 +156,7 @@ impl Batch {
             slots: vec![0; colors.len()],
             auto_merge: true,
             rows: Vec::new(),
-            retained: Vec::new(),
+            retained: Default::default(),
             confirmed: false,
             colors,
         })

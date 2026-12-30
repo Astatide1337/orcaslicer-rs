@@ -112,23 +112,45 @@ pub fn apply_threshold(colors: &[Rgb], filaments: &[String], slots: &mut [usize]
     }
 }
 
+#[derive(Default)]
+pub struct Retained {
+    added: Vec<String>,
+    // Indices relative to the end of the installed palette. A cluster may
+    // have used a different virtual color because the last match hit the cap.
+    by_cluster: Vec<Option<usize>>,
+}
+
+impl Retained {
+    pub fn update(&mut self, colors: &[Rgb], requests: &[usize], existing: &[String]) {
+        let (resolved, added, _) = resolve(colors, requests, existing, self);
+        self.added = added;
+        self.by_cluster = resolved.iter().map(|i| i.checked_sub(existing.len() + 1)).collect();
+    }
+}
+
 // Once full, use the closest entry including colors added earlier in this import.
 pub fn resolve(
     colors: &[Rgb],
     slots: &[usize],
     filaments: &[String],
-    retained: &[String],
+    retained: &Retained,
 ) -> (Vec<usize>, Vec<String>, bool) {
     let mut available = palette(filaments);
     let original = available.len();
-    available.extend(palette(retained).into_iter().take(32 - original));
+    available.extend(palette(&retained.added).into_iter().take(32 - original));
     let mut dropped = false;
     let mut resolved: Vec<usize> = colors
         .iter()
         .zip(slots)
-        .map(|(&c, &slot)| {
+        .enumerate()
+        .map(|(row, (&c, &slot))| {
             if slot != 0 {
                 return slot;
+            }
+            if let Some(&Some(i)) = retained.by_cluster.get(row)
+                && original + i < available.len()
+            {
+                return original + i + 1;
             }
             if let Some(i) = available[original..].iter().position(|&p| p == c) {
                 return original + i + 1;
@@ -158,7 +180,8 @@ pub fn resolve(
 #[test]
 fn excess_colors_use_nearest_including_new_filaments() {
     let existing = vec!["#FF0000".to_owned(); 31];
-    let (slots, added, dropped) = resolve(&[[0, 0, 255], [0, 0, 240], [248, 1, 0]], &[0; 3], &existing, &[]);
+    let (slots, added, dropped) =
+        resolve(&[[0, 0, 255], [0, 0, 240], [248, 1, 0]], &[0; 3], &existing, &Retained::default());
     assert_eq!(slots, [32, 32, 1]);
     assert_eq!(added, ["#0000FF"]);
     assert!(dropped);
@@ -178,9 +201,23 @@ fn new_filaments_for_poor_matches() {
 fn turning_off_merge_keeps_the_last_blue_slot() {
     let existing = vec!["#FF0000".to_owned(); 31];
     let colors = [[255, 0, 0], [0, 0, 255]];
-    let (_, added, _) = resolve(&colors, &[1, 0], &existing, &[]);
+    let mut added = Retained::default();
+    added.update(&colors, &[1, 0], &existing);
     let (slots, kept, dropped) = resolve(&colors, &[0, 0], &existing, &added);
     assert!(dropped);
     assert_eq!(kept, ["#0000FF"]);
     assert_eq!(slots, [1, 32]);
+}
+
+#[test]
+fn toggle_reuses_an_overflow_assignment_without_another_warning() {
+    let existing = vec!["#FF0000".to_owned(); 31];
+    let colors = [[0, 0, 255], [0, 0, 240]];
+    let mut retained = Retained::default();
+    assert!(resolve(&colors, &[0, 0], &existing, &retained).2);
+    retained.update(&colors, &[0, 0], &existing);
+    let (slots, added, dropped) = resolve(&colors, &[0, 0], &existing, &retained);
+    assert_eq!(slots, [32, 32]);
+    assert_eq!(added, ["#0000FF"]);
+    assert!(!dropped);
 }
