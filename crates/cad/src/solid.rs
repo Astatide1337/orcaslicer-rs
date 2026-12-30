@@ -54,42 +54,53 @@ impl PolygonProfile {
         if upper.is_empty() || lower.is_empty() {
             return Ok(Vec::new());
         }
-        let n = ring.len();
-        let mut queue = std::collections::VecDeque::from([(0, 0)]);
-        let mut seen = vec![[false; 2]; n + 1];
-        let mut out = Vec::with_capacity(6 * n - 4);
-        while let Some((wall, side)) = queue.pop_front() {
-            if std::mem::replace(&mut seen[wall][side], true) {
-                continue;
-            }
-            let faces = if side == 0 { &upper } else { &lower };
-            let part = if wall == n {
-                queue.extend((0..n).map(|i| (i, side)));
-                &faces[3 * n - 2..]
-            } else {
-                queue.extend([((wall + n - 1) % n, side), ((wall + 1) % n, side), (wall, 1 - side), (n, side)]);
-                &faces[2 * wall..2 * wall + 2]
-            };
-            for face in part {
-                let mut f = face.map(|index| {
-                    let i = index as usize;
-                    let layer = if i < n {
-                        2
-                    } else if (side == 0) == (up > 0.) {
-                        1
-                    } else {
-                        0
-                    };
-                    (layer * n + i % n) as u32
-                });
-                if side == 1 {
-                    f.swap(1, 2);
-                }
-                out.push(f);
-            }
-        }
-        Ok(out)
+        Ok(fused_walls(&[ring.len()], &upper, &lower, up))
     }
+}
+
+// Both halves share the sketch plane. Each contour has its own cycle of
+// neighbouring walls, and all cycles meet the same cap on each side.
+pub(super) fn fused_walls(lengths: &[usize], upper: &[[u32; 3]], lower: &[[u32; 3]], up: f64) -> Vec<[u32; 3]> {
+    let n = lengths.iter().sum::<usize>();
+    let mut adjacent = Vec::with_capacity(n);
+    for &count in lengths {
+        let start = adjacent.len();
+        adjacent.extend((0..count).map(|i| (start + (i + count - 1) % count, start + (i + 1) % count)));
+    }
+    let mut queue = std::collections::VecDeque::from([(0, 0)]);
+    let mut seen = vec![[false; 2]; n + 1];
+    let mut out = Vec::with_capacity(6 * n - 4);
+    while let Some((wall, side)) = queue.pop_front() {
+        if std::mem::replace(&mut seen[wall][side], true) {
+            continue;
+        }
+        let faces = if side == 0 { upper } else { lower };
+        let part = if wall == n {
+            queue.extend((0..n).map(|i| (i, side)));
+            &faces[n + faces.len() / 2..]
+        } else {
+            queue.extend([(adjacent[wall].0, side), (adjacent[wall].1, side), (wall, 1 - side), (n, side)]);
+            &faces[2 * wall..2 * wall + 2]
+        };
+        for face in part {
+            let mut f = face.map(|index| {
+                let i = index as usize;
+                let layer = if i < n {
+                    2
+                } else if (side == 0) == (up > 0.) {
+                    1
+                } else {
+                    0
+                };
+                (layer * n + i % n) as u32
+            });
+            if side == 1 {
+                f.swap(1, 2);
+            }
+            out.push(f);
+        }
+    }
+    out
 }
 
 impl Section {

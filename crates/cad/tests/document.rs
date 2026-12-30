@@ -818,3 +818,90 @@ fn wall_height_sampling_selects_the_reference_diagonal() {
     let body = &doc.recompute().unwrap()[0];
     assert_eq!(body.triangles[14].map(|i| body.vertices[i as usize]), [[10., 62., -3.], [0., 62., -3.], [0., 62., 0.]]);
 }
+
+#[test]
+fn imported_art_uses_symmetric_depth_even_for_two_sided() {
+    let mut d = Document::default();
+    d.recipe.features.push(Feature {
+        imported_regions: vec![vec![
+            vec![[0., 0.], [12., 0.], [12., 10.], [0., 10.]],
+            vec![[2., 2.], [2., 4.], [6., 4.], [6., 2.]],
+        ]],
+        ..Default::default()
+    });
+    for (end, lo, hi, count) in [
+        (ExtrudeEnd::Blind, -6., 0., 32),
+        (ExtrudeEnd::Symmetric, -3., 3., 48),
+        (ExtrudeEnd::TwoSided, -3., 3., 48),
+        (ExtrudeEnd::ThroughAll, -50000., 50000., 48),
+    ] {
+        d.recipe.features.push(Feature {
+            kind: CadFeatureType::Extrude,
+            sketch_ref: 0,
+            extrude_end: end,
+            flip: true,
+            distance: 6.,
+            distance2: 7.,
+            ..Default::default()
+        });
+        let b = &d.recompute().unwrap()[0];
+        assert_eq!(b.bounds(), [[0., 0., lo], [12., 10., hi]]);
+        assert_eq!(b.volume, 112. * (hi - lo));
+        assert_eq!(b.triangles.len(), count);
+        assert!(b.signed_mesh_volume() > 0.);
+        d.recipe.features.pop();
+    }
+}
+
+#[test]
+fn sketch_art_preserves_underlying_edges_after_wire_orientation_repair() {
+    let mut d = Document::default();
+    d.recipe.features = vec![
+        Feature {
+            imported_regions: vec![vec![
+                vec![[0., 10.], [12., 10.], [12., 0.], [0., 0.], [0., 0.0005], [0., 10.]],
+                vec![[6., 2.], [6., 4.], [2., 4.], [2., 2.]],
+            ]],
+            ..Default::default()
+        },
+        Feature {
+            kind: CadFeatureType::Extrude,
+            sketch_ref: 0,
+            extrude_end: ExtrudeEnd::TwoSided,
+            distance: 6.,
+            distance2: 7.,
+            ..Default::default()
+        },
+    ];
+    let b = &d.recompute().unwrap()[0];
+    let triangle = |i: usize| b.triangles[i].map(|j| b.vertices[j as usize]);
+    assert_eq!(b.triangles.len(), 48);
+    assert_eq!(triangle(0), [[12., 10., 0.], [0., 10., 0.], [0., 10., 3.]]);
+    assert_eq!(triangle(8), [[2., 4., 3.], [0., 0., 3.], [2., 2., 3.]]);
+    assert_eq!(triangle(30), [[6., 2., 0.], [2., 2., 0.], [2., 2., 3.]]);
+}
+
+#[test]
+fn collapsed_glyph_keeps_blind_walls_but_cannot_fuse() {
+    let flat = vec![vec![[20., 0.], [21., 0.], [22., 0.], [22., 0.0005]]];
+    let rect = vec![vec![[0., 0.], [12., 0.], [12., 10.], [0., 10.]]];
+    let mut d = Document::default();
+    d.recipe.features = vec![
+        Feature { imported_regions: vec![rect, flat], ..Default::default() },
+        Feature { kind: CadFeatureType::Extrude, sketch_ref: 0, distance: 6., flip: true, ..Default::default() },
+    ];
+    let mixed = &d.recompute().unwrap()[0];
+    assert_eq!(mixed.volume, 720.);
+    assert_eq!(mixed.triangles.len(), 18);
+    d.recipe.features[1].extrude_end = ExtrudeEnd::Symmetric;
+    let remaining = &d.recompute().unwrap()[0];
+    assert_eq!(remaining.triangles.len(), 20);
+    assert_eq!(remaining.bounds(), [[0., 0., -3.], [12., 10., 3.]]);
+    d.recipe.features[0].imported_regions.remove(0);
+    assert!(d.recompute().is_err());
+    d.recipe.features[1].extrude_end = ExtrudeEnd::Blind;
+    let sheet = &d.recompute().unwrap()[0];
+    assert_eq!(sheet.volume, 0.);
+    assert_eq!(sheet.triangles.len(), 6);
+    assert_eq!(sheet.triangles[0].map(|i| sheet.vertices[i as usize]), [[21., 0., 0.], [20., 0., -6.], [20., 0., 0.]]);
+}
