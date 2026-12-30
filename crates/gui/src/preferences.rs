@@ -78,7 +78,7 @@ impl App {
         if self.desktop.info {
             Window::new(self.tr("System Info")).open(&mut self.desktop.info).show(ctx, |ui| {
                 ui.monospace(&self.desktop.system);
-                if ui.button(self.cat.tr("Copy to Clipboard")).clicked() {
+                if ui.button(self.cat.tr("Copy to clipboard")).clicked() {
                     ctx.copy_text(self.desktop.system.clone());
                 }
             });

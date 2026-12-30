@@ -73,7 +73,7 @@ impl Tab {
                         if ui
                             .add_enabled(
                                 ready || self.source.is_none(),
-                                Button::new(if ready { tr("All plates") } else { tr("Slice all") }).selected(self.all),
+                                Button::new(if ready { tr("All Plates") } else { tr("Slice all") }).selected(self.all),
                             )
                             .clicked()
                         {

@@ -240,7 +240,7 @@ impl App {
         let mut leave = false;
         ui.horizontal(|ui| {
             ui.heading(self.cat.tr("Assembly View"));
-            if ui.add(Slider::new(&mut a.ratio, 1.0..=3.).text(self.cat.tr("Explosion ratio"))).changed() {
+            if ui.add(Slider::new(&mut a.ratio, 1.0..=3.).text(self.cat.tr("Explosion Ratio"))).changed() {
                 a.scene = Some(assembly_scene(&self.editor.scene, a.ratio));
                 a.measure = None;
                 self.view = None;

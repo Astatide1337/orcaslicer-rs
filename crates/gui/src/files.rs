@@ -259,7 +259,7 @@ impl App {
         Ok(())
     }
     pub fn file_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button(self.tr("Recent projects"), |ui| {
+        ui.menu_button(self.tr("Recent Projects"), |ui| {
             for p in self.desktop.recent().into_iter().map(PathBuf::from) {
                 if ui.button(p.to_string_lossy()).clicked() {
                     ui.close();

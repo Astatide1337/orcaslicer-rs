@@ -36,7 +36,7 @@ impl App {
                     self.open_grouping(crate::filament_grouping::Scope::Global);
                     ui.close();
                 }
-                if ui.button(self.tr("Plate settings")).clicked() {
+                if ui.button(self.tr("Plate Settings")).clicked() {
                     self.open_grouping(crate::filament_grouping::Scope::Plate(plate));
                     ui.close();
                 }

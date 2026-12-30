@@ -214,7 +214,7 @@ impl App {
             ui.set_max_width(430.);
             match &mut dialog {
                 Dialog::Unsaved(switch, kind, keys) => {
-                    ui.heading(self.tr("Unsaved Changes"));
+                    ui.heading(self.tr("Transfer or discard changes"));
                     if let Some(b) = &self.settings.bundle {
                         let coll = b.collection(*kind);
                         if let Ok(p) = coll.selected()
@@ -393,7 +393,7 @@ impl App {
                             },
                         );
                         if let Some(p) = coll.edited.as_ref().filter(|_| active) {
-                            if ui.small_button("↓").on_hover_text(self.cat.tr("Save preset as")).clicked() {
+                            if ui.small_button("↓").on_hover_text(self.cat.tr("Save preset")).clicked() {
                                 save = Some(kind);
                             }
                             if ui
