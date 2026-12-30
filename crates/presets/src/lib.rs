@@ -335,31 +335,40 @@ impl PresetBundle {
         source: Option<&str>,
         ctx: &mut SubstitutionContext,
     ) -> Result<Self> {
-        let mut b = Self::default();
-        let mut library = Bases::new();
-        for id in names.iter().filter(|s| *s == LIBRARY).chain(names.iter().filter(|s| *s != LIBRARY)) {
-            if !valid_name(id) {
-                return Err("invalid vendor name".into());
-            }
+        let rule = match ctx.rule {
+            orca_config::SubstitutionRule::EnableSystemSilent => orca_config::SubstitutionRule::EnableSilent,
+            orca_config::SubstitutionRule::EnableSilentDisableSystem => orca_config::SubstitutionRule::Disable,
+            rule => rule,
+        };
+        let load = |id: &String, library: &Bases| {
             let mut one = Self::default();
-            let mut local = SubstitutionContext::new(match ctx.rule {
-                orca_config::SubstitutionRule::EnableSystemSilent => orca_config::SubstitutionRule::EnableSilent,
-                orca_config::SubstitutionRule::EnableSilentDisableSystem => orca_config::SubstitutionRule::Disable,
-                rule => rule,
-            });
+            let mut local = SubstitutionContext::new(rule);
             let allow_cache = source.is_none()
                 || (id == LIBRARY && source != Some(LIBRARY) && !root.join(format!("{id}.json")).exists());
-            match one.vendor(root, id, &library, &mut local, allow_cache) {
-                Ok(bases) => {
-                    if id == LIBRARY {
-                        library = bases
-                    }
-                }
-                Err(e) => {
-                    b.failed_vendors.insert(id.clone(), e.to_string());
-                    if id != LIBRARY {
-                        continue;
-                    }
+            let bases = one.vendor(root, id, library, &mut local, allow_cache);
+            (one, local, bases)
+        };
+        if !names.iter().all(|id| valid_name(id)) {
+            return Err("invalid vendor name".into());
+        }
+        // The filaments of the vendors build on the library.
+        let (first, others): (Vec<_>, Vec<_>) = names.iter().partition(|id| *id == LIBRARY);
+        let mut library = Bases::new();
+        let mut loaded = vec![];
+        for id in first {
+            let (one, local, bases) = load(id, &library);
+            loaded.push((id, one, local, bases.map(|bases| library = bases)));
+        }
+        loaded.par_extend(others.into_par_iter().map(|id| {
+            let (one, local, bases) = load(id, &library);
+            (id, one, local, bases.map(drop))
+        }));
+        let mut b = Self::default();
+        for (id, mut one, local, result) in loaded {
+            if let Err(e) = result {
+                b.failed_vendors.insert(id.clone(), e.to_string());
+                if id != LIBRARY {
+                    continue;
                 }
             }
             ctx.substitutions.extend(local.substitutions);

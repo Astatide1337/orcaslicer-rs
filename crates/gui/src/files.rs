@@ -714,6 +714,7 @@ mod tests {
     fn generated(app: &mut App) {
         app.load(&cube());
         let project = orca_calibration::Project {
+            object_plates: vec![],
             model: app.editor.scene.model.clone(),
             settings: app.editor.scene.config.clone(),
             mode: Some(orca_calibration::Mode::PressureTower),

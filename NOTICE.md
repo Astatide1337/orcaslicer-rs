@@ -6,6 +6,8 @@ Ported third-party libraries:
 
 | Crate | Origin | Licence |
 |---|---|---|
+| `crates/edit/src/boolean/mcut.rs` | MCUT, © 2021–2022 Floyd M. Chitalu, all rights reserved | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) |
+| `crates/edit/src/boolean/mcut/cdt.rs` | [CDT](https://github.com/artem-ogre/CDT) as distributed with MCUT | MPL-2.0 or GPL-3.0 |
 | `crates/clipper2` | Clipper2 2.0.1, © Angus Johnson 2010-2025 | BSL-1.0 |
 | `crates/voronoi` | Boost.Polygon Voronoi, © Andrii Sydorchuk 2010-2012 | BSL-1.0 |
 | `crates/occt` | Open CASCADE Technology 8.0.1, © OPEN CASCADE SAS | [LGPL-2.1](crates/occt/LICENSE_LGPL_21.txt) with [OCCT exception](crates/occt/OCCT_LGPL_EXCEPTION.txt) |

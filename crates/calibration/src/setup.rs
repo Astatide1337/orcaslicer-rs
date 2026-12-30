@@ -5,7 +5,10 @@ use super::{
     model::{cut, load},
 };
 use orca_config::{
-    DynamicConfig as Config, FloatOrPercent, SubstitutionContext, SubstitutionRule, Value, enums::GCodeFlavor,
+    DynamicConfig as Config, FloatOrPercent, SubstitutionContext, SubstitutionRule, Value,
+    enums::{ConfigEnum, ExtruderType, GCodeFlavor, NozzleVolumeType},
+    option::get_at,
+    variants::{Columns, FILAMENT, PROCESS},
 };
 use orca_geometry::EPSILON;
 use orca_toolpath::{Flow, FlowRole};
@@ -19,7 +22,23 @@ pub(crate) fn set(c: &mut Config, items: &[(&str, &str)]) -> Result<()> {
 }
 
 pub(crate) fn first(c: &Config, k: &str) -> Result<f64> {
-    c.floats(k).and_then(|v| v.first()).copied().ok_or_else(|| format!("Missing {k}"))
+    at(c, k, 0)
+}
+
+pub(crate) fn at(c: &Config, k: &str, i: usize) -> Result<f64> {
+    c.floats(k).filter(|v| !v.is_empty()).map(|v| *get_at(v, i)).ok_or_else(|| format!("Missing {k}"))
+}
+// CalibUtils.cpp uses the chosen variant of the edited filament preset and
+// uses the logical extruder ID only for process options.
+pub(crate) fn speed_columns(c: &Config) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let count = c.floats("nozzle_diameter").map_or(0, |v| v.len());
+    (0..count).map(|i| {
+        let enum_at = |key| c.enums(key).filter(|v| !v.is_empty()).map_or(0, |v| *get_at(v, i));
+        let drive = ExtruderType::from_i32(enum_at("extruder_type")).unwrap_or(ExtruderType::DirectDrive);
+        let volume = NozzleVolumeType::from_i32(enum_at("nozzle_volume_type")).unwrap_or(NozzleVolumeType::Standard);
+        let column = |kind| c.get_index_for_extruder(i as i32 + 1, kind, drive, volume, 1).unwrap_or(0);
+        (column(PROCESS), column(Columns { id: "", ..FILAMENT }))
+    })
 }
 pub(crate) fn fill(c: &mut Config, k: &str, x: f64) {
     if let Some(opt) = c.get_mut(k) {
@@ -150,13 +169,19 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
         return crate::pattern::prepare(settings, p);
     }
 
-    let n = first(c, "nozzle_diameter")?;
-    if c.floats("nozzle_diameter").is_some_and(|v| v.len() != 1) {
-        return Err("Calibration requires one nozzle".into());
-    }
-    if !n.is_finite() || n <= 0. {
-        return Err("Invalid nozzle diameter".into());
-    }
+    let n = if matches!(mode, Temperature | Vfa) {
+        c.floats("nozzle_diameter")
+            .and_then(|v| v.get(p.extruder).or(v.last()))
+            .copied()
+            .filter(|n| n.is_finite() && *n > 0.)
+            .unwrap_or(0.4)
+    } else {
+        let n = first(c, "nozzle_diameter")?;
+        if !n.is_finite() || n <= 0. {
+            return Err("Invalid nozzle diameter".into());
+        }
+        n
+    };
     let center = [(left + right) / 2., (front + back) / 2., 0.];
     if mode == Temperature && c.bool("belt_printer") == Some(true) {
         return crate::belt::temperature(settings, p, center, n);
@@ -193,9 +218,17 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
             let height = c.float("layer_height").ok_or("Missing layer height")?;
             let area =
                 Flow::new(width, height as f32, n as f32).and_then(Flow::mm3_per_mm).map_err(|e| e.to_string())?;
-            let speed = first(c, "filament_max_volumetric_speed")? / area;
-            for k in ["outer_wall_speed", "inner_wall_speed"] {
-                fill(c, k, speed)
+            let speeds = speed_columns(c)
+                .map(|(process, filament)| Ok((process, at(c, "filament_max_volumetric_speed", filament)? / area)))
+                .collect::<Result<Vec<_>>>()?;
+            for key in ["outer_wall_speed", "inner_wall_speed"] {
+                if let Some(Value::Floats(values)) = c.get_mut(key).map(|o| &mut o.value) {
+                    for &(column, speed) in &speeds {
+                        if let Some(value) = values.get_mut(column) {
+                            *value = speed;
+                        }
+                    }
+                }
             }
             shell(&mut o.config, 2, 0);
             brim(&mut o.config, "brim_ears", 6.)?;
@@ -340,7 +373,7 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
         }
     }
     crate::belt::apply(c, &mut model)?;
-    Ok(Project { model, settings, mode: Some(mode), params: p })
+    Ok(Project { model, object_plates: vec![], settings, mode: Some(mode), params: p })
 }
 
 macro_rules! commands {

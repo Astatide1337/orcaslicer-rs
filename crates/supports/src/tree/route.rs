@@ -94,7 +94,7 @@ fn grow(ps: &[Polygon], distance: i64, wall: &[Polygon], safe: i64, last: i64, m
 }
 
 impl TreeModelVolumes<'_> {
-    pub(super) fn status(&mut self, p: Point, i: usize) -> LineStatus {
+    pub(super) fn status(&self, p: Point, i: usize) -> LineStatus {
         use LineStatus::*;
         let s = self.settings;
         let min = s.xy > s.minimum;
@@ -110,7 +110,7 @@ impl TreeModelVolumes<'_> {
         }
         if s.on_model && !contains(&self.collision(s.tip, min)[i], p) { ToModel } else { Invalid }
     }
-    pub(super) fn can_descend(&mut self, p: Point, i: usize, status: LineStatus) -> bool {
+    pub(super) fn can_descend(&self, p: Point, i: usize, status: LineStatus) -> bool {
         use LineStatus::*;
         let s = self.settings;
         let min = s.xy > s.minimum;
@@ -155,7 +155,7 @@ pub(super) struct Node {
     height: usize,
     foot: f64,
 }
-fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Node> {
+fn descend(v: &TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Node> {
     use Avoidance::*;
     let s = v.settings;
     let i = parent.layer;
@@ -186,7 +186,7 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
     let step = if step == 0 { 100000 } else { step };
     let independent = r / step - i64::from(s.fast + extra < r + step) > (s.slow + extra + slow + step - 1) / step;
     let wall = v.wall(r, i, min);
-    let regular = grow(area, s.slow + extra + slow, wall, step, if independent { step + r } else { 0 }, 2);
+    let regular = grow(area, s.slow + extra + slow, &wall, step, if independent { step + r } else { 0 }, 2);
     let mut fast = None;
 
     let choices = if safe {
@@ -222,16 +222,16 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
             let lines: Vec<_> = area.iter().filter_map(|q| q.split_at_index(0)).collect();
             let mut ps = orca_geometry::offset_lines(&lines, 5000., MITER, orca_geometry::EndType::Butt, 0.);
             ps.extend_from_slice(area);
-            grow(&union(&ps), ((s.fast + extra) as f64 * 1.5) as i64, v.wall(r, i, min), step, step + r, 1)
+            grow(&union(&ps), ((s.fast + extra) as f64 * 1.5) as i64, &v.wall(r, i, min), step, step + r, 1)
         } else if fixed {
             area.to_vec()
         } else if quick {
             fast.get_or_insert_with(|| {
                 let wall = v.wall(r, i, min);
                 if independent {
-                    grow(area, s.fast + extra, wall, step, step + r, 1)
+                    grow(area, s.fast + extra, &wall, step, step + r, 1)
                 } else {
-                    grow(&regular, s.fast - s.slow - slow, wall, step, step + r, 1)
+                    grow(&regular, s.fast - s.slow - slow, &wall, step, step + r, 1)
                 }
             })
             .clone()
@@ -244,7 +244,7 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
             }
             let mut next = height + usize::from(bigger);
             let mut radius = s.radius(next, foot);
-            let available = |v: &mut TreeModelVolumes<'_>, radius, model| {
+            let available = |v: &TreeModelVolumes<'_>, radius, model| {
                 let blocked = v.avoidance(radius, kind, model, minimum);
                 diff_clipped(&expanded, &blocked[i - 1], Safety::None, Scale::Standard)
             };
@@ -260,7 +260,7 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
                 continue;
             }
             let before = radius;
-            let valid = |v: &mut TreeModelVolumes<'_>, rad| {
+            let valid = |v: &TreeModelVolumes<'_>, rad| {
                 if v.ceil_radius(rad, minimum) <= v.ceil_radius(radius, minimum) {
                     true
                 } else if model && !gracious {
@@ -349,7 +349,7 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
 fn large(ps: &[Polygon]) -> bool {
     ps.iter().map(Polygon::area).sum::<f64>() > TINY_AREA
 }
-fn merge(v: &mut TreeModelVolumes<'_>, a: &mut Node, b: &mut Node) -> bool {
+fn merge(v: &TreeModelVolumes<'_>, a: &mut Node, b: &mut Node) -> bool {
     let s = v.settings;
     if a.min != b.min || a.gracious != b.gracious || (a.min && a.depth.min(b.depth) < s.tip_layers) {
         return false;
@@ -365,7 +365,8 @@ fn merge(v: &mut TreeModelVolumes<'_>, a: &mut Node, b: &mut Node) -> bool {
         return false;
     }
     let r = s.radius(small.height, small.foot);
-    let collision = &v.collision(r, a.min)[a.layer];
+    let column = v.collision(r, a.min);
+    let collision = &column[a.layer];
     let overlap = |x: &[Polygon], y: &[Polygon]| {
         let grown = if delta == 0 {
             diff_clipped(&union(x), collision, Safety::None, Scale::Standard)
@@ -428,7 +429,7 @@ fn merge(v: &mut TreeModelVolumes<'_>, a: &mut Node, b: &mut Node) -> bool {
     a.radius = s.radius(a.height.max(a.depth.min(s.tip_layers)), a.foot);
     true
 }
-fn merge_layer(v: &mut TreeModelVolumes<'_>, nodes: Vec<Node>) -> Vec<Node> {
+fn merge_layer(v: &TreeModelVolumes<'_>, nodes: Vec<Node>) -> Vec<Node> {
     if nodes.len() < 2 {
         return nodes;
     }
@@ -448,10 +449,13 @@ fn merge_layer(v: &mut TreeModelVolumes<'_>, nodes: Vec<Node>) -> Vec<Node> {
     let mut groups = vec![];
     let mut iter = ordered.into_iter();
     loop {
-        let mut group: Vec<_> = iter.by_ref().take(4).collect();
+        let group: Vec<_> = iter.by_ref().take(4).collect();
         if group.is_empty() {
             break;
         }
+        groups.push(group)
+    }
+    groups.par_iter_mut().for_each(|group| {
         let mut i = 0;
         while i + 1 < group.len() {
             let mut j = i + 1;
@@ -468,13 +472,15 @@ fn merge_layer(v: &mut TreeModelVolumes<'_>, nodes: Vec<Node>) -> Vec<Node> {
                 i += 1
             }
         }
-        groups.push(group)
-    }
+    });
     while groups.len() > 1 {
         let mut it = groups.into_iter();
-        groups = vec![];
-        while let Some(mut dst) = it.next() {
-            if let Some(mut src) = it.next() {
+        let mut pairs = vec![];
+        while let Some(dst) = it.next() {
+            pairs.push((dst, it.next()))
+        }
+        let join = |(mut dst, src): (Vec<Node>, Option<Vec<Node>>)| {
+            if let Some(mut src) = src {
                 let mut first = 0;
                 for i in 0..src.len() {
                     if let Some(k) = dst.iter_mut().position(|n| merge(v, n, &mut src[i])) {
@@ -493,15 +499,13 @@ fn merge_layer(v: &mut TreeModelVolumes<'_>, nodes: Vec<Node>) -> Vec<Node> {
                 }
                 dst.extend(src.into_iter().skip(first));
             }
-            groups.push(dst)
-        }
+            dst
+        };
+        groups = pairs.into_par_iter().map(join).collect();
     }
     groups.pop().unwrap()
 }
-pub(super) fn route(
-    v: &mut TreeModelVolumes<'_>,
-    tips: Vec<(Point, usize, LineStatus, usize, usize, bool)>,
-) -> Vec<Node> {
+pub(super) fn route(v: &TreeModelVolumes<'_>, tips: Vec<(Point, usize, LineStatus, usize, usize, bool)>) -> Vec<Node> {
     let s = v.settings;
     let count = tips.iter().map(|t| t.1 + 1).max().unwrap_or_default();
     let mut levels: Vec<Vec<Node>> = (0..count).map(|_| vec![]).collect();
@@ -532,8 +536,10 @@ pub(super) fn route(
             break;
         }
         let mut next = vec![];
-        for (idx, parent) in nodes.iter_mut().enumerate().skip(start) {
-            if let Some(n) = descend(v, parent, idx) {
+        let below: Vec<_> =
+            nodes[start..].par_iter().enumerate().map(|(k, parent)| descend(v, parent, start + k)).collect();
+        for (parent, below) in nodes[start..].iter_mut().zip(below) {
+            if let Some(n) = below {
                 next.push(n)
             } else {
                 parent.gracious = false;
@@ -549,7 +555,7 @@ pub(super) fn route(
                 true
             }
         });
-        free.extend(merge_layer(v, next).into_iter().map(|mut n| {
+        free.par_extend(merge_layer(v, next).into_par_iter().map(|mut n| {
             n.area = union(&n.area);
             n
         }));
@@ -567,7 +573,7 @@ pub(super) fn route(
                 continue;
             }
             if n.layer > 0 && n.model && n.gracious {
-                let valid = |v: &mut TreeModelVolumes<'_>, e: &Node| {
+                let valid = |v: &TreeModelVolumes<'_>, e: &Node| {
                     !intersection(&e.area, &v.placeable(s.radius(e.height, e.foot))[e.layer]).is_empty()
                 };
                 if valid(v, n) {

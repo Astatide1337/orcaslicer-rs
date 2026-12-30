@@ -20,6 +20,33 @@ fn single(p: V) -> V {
     p.map(|x| x as f32 as f64)
 }
 
+/// Neighbouring edges of a contour, which are skipped together when all are out of reach.
+struct Edges {
+    min: V,
+    max: V,
+    /// Start and vector to the end, in mm.
+    lines: Vec<(V, V)>,
+}
+impl Edges {
+    fn of_layer(paths: &Paths) -> Vec<Self> {
+        let mut out = vec![];
+        for poly in paths {
+            let points: Vec<V> = poly.points.iter().chain(poly.points.first()).copied().map(mm).collect();
+            for start in (0..poly.points.len()).step_by(16) {
+                let part = &points[start..(start + 17).min(points.len())];
+                let bound = |f: fn(f64, f64) -> f64| [0, 1].map(|k| part.iter().map(|p| p[k]).reduce(f).unwrap());
+                let lines = part.windows(2).map(|w| (w[0], sub(w[1], w[0]))).collect();
+                out.push(Self { min: bound(f64::min), max: bound(f64::max), lines })
+            }
+        }
+        out
+    }
+    /// The margin is far more than what rounding could change.
+    fn out_of_reach(&self, p: V, r: f64) -> bool {
+        (0..2).any(|k| p[k] < self.min[k] - r - 1e-3 || p[k] > self.max[k] + r + 1e-3)
+    }
+}
+
 pub(super) fn smooth(s: &TreeSettings, p: &SlicingParameters, collision: &[Paths], nodes: &mut [route::Node]) {
     let mut centers: Vec<_> = nodes.iter().map(|n| [n.point.x, n.point.y].map(|v| (v as f32 * 1e-6) as f64)).collect();
     let radius = |i: usize| nodes[i].radius;
@@ -32,30 +59,32 @@ pub(super) fn smooth(s: &TreeSettings, p: &SlicingParameters, collision: &[Paths
         let top = top.min(z + radius(i) as f32 * 1e-6);
         ends.push(s.layer_index(p, top as f64, false).max(n.layer));
     }
+    let last = ends.iter().max().map_or(0, |&end| (end + 1).min(collision.len()));
+    let edges: Vec<_> = collision[..last].par_iter().map(Edges::of_layer).collect();
     let mut prev = centers.clone();
     for _ in 0..100 {
         prev.copy_from_slice(&centers);
-        let mut moved = false;
-        for (i, n) in nodes.iter().enumerate() {
+        // Every node only looks at where the others were before this round.
+        let step = |(i, (n, out)): (usize, (&route::Node, &mut V))| {
             if n.parents.is_empty() || (n.child.is_none() && n.layer > 0) {
-                continue;
+                return false;
             }
+            let mut moved = false;
             let r = radius(i) as f32 * 1e-6;
             let mut depth = 0.;
             let mut hit = [0.; 2];
             let mut center = prev[i];
-            for (j, paths) in collision.iter().enumerate().take(ends[i] + 1).skip(n.layer) {
+            for (j, layer) in edges.iter().enumerate().take(ends[i] + 1).skip(n.layer) {
                 let r2 = (r * r) as f64 - ((j - n.layer) as f64 * p.layer_height).powi(2);
                 if r2 <= 0. {
                     break;
                 }
-                for poly in paths {
-                    for (&a, &b) in poly.points.iter().zip(poly.points.iter().cycle().skip(1)) {
-                        let a = mm(a);
-                        let d = sub(mm(b), a);
+                let reach = r2.sqrt();
+                for part in layer.iter().filter(|part| !part.out_of_reach(center, reach)) {
+                    for &(a, d) in &part.lines {
                         let t = (dot(sub(center, a), d) / dot(d, d)).clamp(0., 1.);
                         let q = shift(a, d, t);
-                        let overlap = r2.sqrt() - len(sub(center, q));
+                        let overlap = reach - len(sub(center, q));
                         if overlap > depth {
                             depth = overlap;
                             hit = single(q)
@@ -103,8 +132,11 @@ pub(super) fn smooth(s: &TreeSettings, p: &SlicingParameters, collision: &[Paths
             });
             let d = sub(shift(center.map(|x| x * 0.5), avg, 0.5), center);
             let length = len(d);
-            centers[i] = if length > 0. { limit(center, shift(center, d, length.min(0.2) / length)) } else { center };
-        }
+            *out = if length > 0. { limit(center, shift(center, d, length.min(0.2) / length)) } else { center };
+            moved
+        };
+        let moved =
+            nodes.par_iter().zip(&mut centers).enumerate().with_min_len(16).map(step).reduce(|| false, |a, b| a | b);
         if !moved {
             break;
         }

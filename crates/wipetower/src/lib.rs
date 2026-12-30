@@ -2,7 +2,7 @@
 //! from GCode/WipeTower.cpp and GCode/WipeTower2.cpp.
 use orca_config::{
     DynamicConfig, Value,
-    enums::{ConfigEnum, PrimeVolumeMode, PrintSequence, TimelapseType, WipeTowerType, WipeTowerWallType},
+    enums::{ConfigEnum, GCodeFlavor, PrimeVolumeMode, PrintSequence, TimelapseType, WipeTowerType, WipeTowerWallType},
     mixer::{expand_mixed_filaments, has_any_mixed_filament},
 };
 use orca_geometry::*;
@@ -34,6 +34,20 @@ fn choice<T: ConfigEnum>(c: &DynamicConfig, k: &str, fallback: T) -> T {
 fn smooth(c: &DynamicConfig) -> bool {
     choice(c, "timelapse_type", TimelapseType::Traditional) == TimelapseType::Smooth
 }
+/// WipeTower.cpp: flush_planner_queue_command.
+pub fn flush_planner_queue_command(flavor: GCodeFlavor) -> &'static str {
+    if flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" }
+}
+
+/// WipeTower.cpp: wait_command. Klipper takes whole milliseconds.
+pub fn wait_command(flavor: GCodeFlavor, seconds: f32) -> String {
+    if flavor == GCodeFlavor::Klipper {
+        format!("G4 P{}\n", (seconds * 1000.).round() as i32)
+    } else {
+        format!("G4 S{seconds:.3}\n")
+    }
+}
+
 pub fn prime_tower_is_printed(
     c: &DynamicConfig,
     sequence: PrintSequence,

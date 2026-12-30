@@ -2,6 +2,7 @@
 use super::{GeneratorLayer as G, Kind};
 use orca_geometry::*;
 use orca_slicer::{print::Layer, slicing::SlicingParameters};
+use rayon::prelude::*;
 
 fn intermediate(bottom_z: f64, print_z: f64, height: f64) -> G {
     G { kind: Kind::Intermediate, bottom_z, print_z, height, ..G::default() }
@@ -115,7 +116,7 @@ pub fn generate_base_layers(
     if top.is_empty() {
         return;
     }
-    for l in mid.iter_mut() {
+    mid.par_iter_mut().for_each(|l| {
         let mut trim = Vec::new();
         let end = top.partition_point(|t| t.bottom_z <= l.print_z - EPSILON);
         for t in top[..end].iter().rev() {
@@ -147,7 +148,7 @@ pub fn generate_base_layers(
         }
         l.kind = Kind::Base;
         l.polygons = if trim.is_empty() { paths } else { diff_with(&paths, &trim, Safety::Offset) };
-    }
+    });
     trim_by_object(p, object, mid, input.sharp_tails, input.gap_xy, input.bridges);
 }
 
@@ -159,13 +160,13 @@ pub(crate) fn trim_by_object(
     gap_xy: f64,
     bridges: &[BridgeClearance],
 ) {
-    for l in layers {
+    layers.par_iter_mut().for_each(|l| {
         if l.polygons.is_empty() || l.print_z < p.raft_contact_top_z + EPSILON {
-            continue;
+            return;
         }
         let trim = trim_regions(p, object, l, sharp_tails, gap_xy, bridges, p.gap_support_object);
         l.polygons = diff(&l.polygons, &trim);
-    }
+    });
 }
 
 pub(crate) fn trim_regions(

@@ -53,6 +53,7 @@ fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
         shaper_type: words.next().unwrap().into(),
         ..Default::default()
     };
+    params.extruder = words.next().map_or(0, |i| i.parse().unwrap());
     params.print_numbers = mode == Some(PressureLine) && params.test_model == 1;
     if mode == Some(PressurePattern) && params.test_model != 0 {
         params.speeds = vec![80., 100.];
@@ -116,6 +117,8 @@ fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
 
 fn slice(project: Project) -> Result<String, String> {
     let mut print = Print::default();
+    print.settings.is_bbl_printer =
+        project.settings.string("printer_model").is_some_and(|name| name.starts_with("Bambu Lab"));
     print.apply(project.model, project.settings).unwrap();
     if let Some(issue) = print.validate().error {
         return Err(issue.message);
@@ -146,7 +149,7 @@ fn main() {
 )]
 fn original_calibration_files() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/calibration/cases");
-    for name in ["tower", "line", "retraction", "pattern", "belt"] {
+    for name in ["tower", "line", "retraction", "pattern", "belt", "dual-line", "dual-tower"] {
         let case = dir.join(name);
         let (project, model) = setup(&std::fs::read_to_string(case.join("input")).unwrap(), &dir);
         assert_eq!(model, std::fs::read(case.join("cpp")).unwrap(), "{name} setup");

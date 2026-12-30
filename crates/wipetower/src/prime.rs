@@ -346,7 +346,7 @@ fn prime_matrix(
     let flavor = choice(c, "gcode_flavor", GCodeFlavor::MarlinLegacy);
     let marlin = matches!(flavor, GCodeFlavor::MarlinLegacy | GCodeFlavor::MarlinFirmware);
     let klipper = flavor == GCodeFlavor::Klipper;
-    let sync = if klipper { "M400\n" } else { "G4 S0\n" };
+    let sync = crate::flush_planner_queue_command(flavor);
     let flush = if klipper { "" } else { sync };
     let single = flag(c, "single_extruder_multi_material");
     let travel = floats("travel_speed", column) as f32 * 60.;
@@ -512,13 +512,9 @@ impl Writer {
         let x = self.pos[0] + if target > self.pos[0] { dx } else { -dx };
         self.explicit([x, self.pos[1]], e, vx * 60., false, false)
     }
-    fn wait(&mut self, delay: f32, klipper: bool) {
+    fn wait(&mut self, delay: f32, flavor: GCodeFlavor) {
         if delay != 0. {
-            if klipper {
-                writeln!(self.result.gcode, "G4 P{}", (delay * 1000.).round() as i32).unwrap()
-            } else {
-                writeln!(self.result.gcode, "G4 S{delay:.3}").unwrap()
-            }
+            self.result.gcode.push_str(&crate::wait_command(flavor, delay));
         }
     }
 }
@@ -610,7 +606,6 @@ impl Exchange<'_> {
         let xl = left + pw;
         let xr = right - pw;
         let sync = self.sync;
-        let klipper = self.flavor == GCodeFlavor::Klipper;
         let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
         let (width, step, speeds, dt, ram) = self.ramming();
         let pitch = width * step * spacing;
@@ -635,7 +630,7 @@ impl Exchange<'_> {
         }
         if self.mk4 {
             writeln!(w.result.gcode, "{sync}M591 S0").unwrap();
-            w.wait(1.5, klipper);
+            w.wait(1.5, self.flavor);
         }
         let mut forward = true;
         if ram {
@@ -760,7 +755,7 @@ impl Exchange<'_> {
         }
         if self.enabled && self.single {
             w.result.gcode.push_str("; Cooling park\n");
-            w.wait(self.value("filament_toolchange_delay"), klipper);
+            w.wait(self.value("filament_toolchange_delay"), self.flavor);
             let e = -tube / 2. + self.value("parking_pos_retraction") - retract;
             if e != 0. {
                 w.load(-e, 2000.)

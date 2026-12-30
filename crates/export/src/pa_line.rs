@@ -23,7 +23,7 @@ impl Exporter<'_> {
         let [[x, y], [u, v]] = bed;
         let (w, h) = (u - x, v - y);
         let long = 40. + (w - 120.).min(0.);
-        let n = self.c.nozzle_diameter[0];
+        let n = *get_at(&self.c.nozzle_diameter, self.tool());
         [x + (w - 40. - long - 20.) / 2., y, h, long, n * if n < 0.51 { 1.5 } else { 1.05 }]
     }
     pub(crate) fn pressure_lines(&mut self, p: &Params) -> Result<String> {
@@ -33,14 +33,19 @@ impl Exporter<'_> {
         let count = (((p.end - p.start) / p.step).ceil() as usize + 1).min(((h - 10.) / PITCH) as usize);
         let y = base + (h - count as f64 * PITCH) / 2.;
         let layer = c.initial_layer_print_height;
-        let nozzle = c.nozzle_diameter[0];
+        let tool = self.tool();
+        let nozzle = *get_at(&c.nozzle_diameter, tool);
         let area = |w: f64| Flow::new(w as f32, layer as f32, nozzle as f32).and_then(Flow::mm3_per_mm).map_err(fail);
         let volume = area(width)?;
         let e = |v| self.writer.tools.e_per_mm(self.filament(), v * self.r.print_flow_ratio);
         let (thick, thin) = (e(volume), e(area(nozzle)?));
-        let speed = get_at(&self.r.outer_wall_speed, self.ni())
+        let options = &self.print.settings.full_config;
+        let column = self.writer.tools.config_index(self.filament());
+        let speed = options
+            .abs_value_at("outer_wall_speed", tool)
+            .map_err(fail)?
             .max(100.)
-            .min(*get_at(&c.filament_max_volumetric_speed, self.fi()) / volume)
+            .min(options.abs_value_at("filament_max_volumetric_speed", column).map_err(fail)? / volume)
             .floor();
         let slow = (speed / 10.).max(10.);
         let fast = if speed < slow + 5. { slow + 5. } else { speed };
