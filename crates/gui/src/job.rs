@@ -151,11 +151,15 @@ fn slice(
             if control.lock().unwrap().cancelled { Err("Slicing cancelled".to_owned()) } else { Ok(()) }
         };
         check()?;
-        let crate::calibration::Slice { gcode, warnings, pattern } = crate::calibration::slice(scene, |p, text| {
-            check()?;
-            tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
-        })?;
+        let crate::calibration::Slice { gcode, warnings, pattern, postprocess } =
+            crate::calibration::slice(scene, |p, text| {
+                check()?;
+                tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
+            })?;
         check()?;
+        for warning in postprocess {
+            let _ = tx.send(Event::Issue(warning, Default::default(), true));
+        }
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
         return Ok(Output { conflicts: vec![], pattern, dir, plates: vec![1], warnings, towers: vec![], all: false });
     }
@@ -204,6 +208,9 @@ fn slice(
             let _ = tx.send(Event::Lifecycle(event.into()));
         } else if let Some((plate, shape)) = line.strip_prefix("ORCA_TOWER ").and_then(|v| v.split_once(' ')) {
             towers.extend(plate.parse().ok().zip(serde_json::from_str(shape).ok()));
+        } else if let Some(warning) = line.strip_prefix("ORCA_POSTPROCESS ").and_then(|s| serde_json::from_str(s).ok())
+        {
+            let _ = tx.send(Event::Issue(warning, Default::default(), true));
         } else if let Some(details) = line.strip_prefix("ORCA_CONFLICT ") {
             conflicts.push(serde_json::from_str::<(usize, f32, [String; 2])>(details));
         } else if let Some(event) = progress(&line) {
