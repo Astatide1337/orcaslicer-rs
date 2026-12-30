@@ -359,17 +359,28 @@ impl App {
                 ui.label(&notice.text);
                 ui.horizontal(|ui| {
                     let label = if notice.question { "Yes" } else { "OK" };
-                    submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr(label))).clicked();
+                    let accept = ui.add_enabled(self.job.is_none(), Button::new(self.tr(label)));
+                    submit = accept.clicked();
                     if notice.question {
                         let no = ui.button(self.tr("No"));
                         if ui.memory(|m| m.focused().is_none()) {
                             no.request_focus();
                         }
                         cancel = no.clicked();
+                    } else if ui.memory(|m| m.focused().is_none()) {
+                        accept.request_focus();
                     }
                 });
             });
-            cancel |= modal.should_close();
+            // The original ignores the return value of the informational OK dialog.
+            // A backdrop click is not a dismissal in the native dialog.
+            if !modal.backdrop_response.clicked() && modal.should_close() {
+                if notice.question {
+                    cancel = true;
+                } else {
+                    submit = self.job.is_none();
+                }
+            }
         } else {
             Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
                 d.fields(ui, &self.editor.scene.config, &self.cat);
@@ -612,6 +623,44 @@ mod tests {
         d.p.nozzle_based_resize = false;
         assert!(d.project(&app, false).unwrap().is_none());
         assert!(d.confirm.as_ref().unwrap().text.contains("Auto-scale for nozzle"));
+    }
+
+    #[test]
+    fn vfa_notice_keyboard_distinguishes_information_from_a_question() {
+        for (question, key) in [(true, Key::Enter), (true, Key::Escape), (false, Key::Escape), (false, Key::Enter)] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = crate::preset_dialogs::tests::test_app(root.path()).unwrap();
+            let prints = &mut app.settings.bundle.as_mut().unwrap().prints;
+            prints
+                .presets
+                .get_mut("High strength")
+                .unwrap()
+                .config
+                .insert("layer_height", orca_config::Value::Float(0.1));
+            let c = &mut app.editor.scene.config;
+            c.insert("filament_max_volumetric_speed", orca_config::Value::Floats(vec![10.]));
+            let mut d = Dialog::new(Some(Vfa), c);
+            d.auto = !question;
+            assert!(d.project(&app, false).unwrap().is_none());
+            assert_eq!(d.confirm.as_ref().unwrap().question, question);
+            app.calibration = Some(d);
+            let ctx = Context::default();
+            for _ in 0..2 {
+                let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            }
+            let events =
+                vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+            if question {
+                let form = app.calibration.unwrap();
+                assert!(form.confirm.is_none(), "{key:?}");
+                assert_eq!(form.p.end, 200.);
+                assert!(app.editor.scene.calibration.is_none());
+            } else {
+                assert!(app.calibration.is_none(), "{key:?}");
+                assert_eq!(app.editor.scene.calibration.unwrap().1.vfa_layer_height, 0.1);
+            }
+        }
     }
 
     #[test]
