@@ -141,6 +141,24 @@ fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
     IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
 }
 
+// An external identifier may contain '>' inside either kind of quote.
+fn no_internal_subset(declaration: &str) -> bool {
+    let mut quote = None;
+    for c in declaration.chars() {
+        match quote {
+            Some(q) if q == c => quote = None,
+            Some(_) => {}
+            None => match c {
+                '\'' | '"' => quote = Some(c),
+                '[' => return false,
+                '>' => return true,
+                _ => {}
+            },
+        }
+    }
+    false
+}
+
 /// Parses the XML and refuses oversized, deeply nested and unsupported documents.
 fn document(data: &[u8], model: bool) -> Result<usvg::roxmltree::Document<'_>> {
     if data.len() > 8 << 20 {
@@ -150,9 +168,7 @@ fn document(data: &[u8], model: bool) -> Result<usvg::roxmltree::Document<'_>> {
     // external identifier. Keep internal subsets and entity declarations
     // disabled, and preserve the stricter emboss parser.
     let text = std::str::from_utf8(data).map_err(|_| bad())?;
-    let allow_dtd = model
-        && !text.contains("<!ENTITY")
-        && text.split("<!DOCTYPE").skip(1).all(|d| d.split_once('>').is_some_and(|(prefix, _)| !prefix.contains('[')));
+    let allow_dtd = model && !text.contains("<!ENTITY") && text.split("<!DOCTYPE").skip(1).all(no_internal_subset);
     let doc = Document::parse_with_options(text, roxmltree::ParsingOptions { nodes_limit: 4_000_000, allow_dtd })
         .map_err(|_| bad())?;
     if doc
@@ -263,6 +279,8 @@ fn model_import_ignores_editor_metadata_and_unresolved_copies() {
 
 #[test]
 fn external_resources_and_entity_definitions_are_not_resolved() {
+    assert!(document(br#"<!DOCTYPE svg SYSTEM 'a>b'><svg/>"#, true).is_ok());
+    assert!(document(br#"<!DOCTYPE svg SYSTEM "a>b" [<!ELEMENT svg ANY>]><svg/>"#, true).is_err());
     assert!(document(br#"<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///missing">]><svg/>"#, true).is_err());
     assert!(document(br#"<!DOCTYPE svg [<!ENTITY x "abc">]><svg/>"#, true).is_err());
     assert!(parse_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><use href="remote.svg"/></svg>"#).is_err());
