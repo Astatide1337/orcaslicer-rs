@@ -36,9 +36,19 @@ run() (
     unset DISPLAY WAYLAND_DISPLAY
     export HOME=$PWD XDG_CONFIG_HOME=$PWD/.config TMPDIR=$PWD
     status=0
-    local extra=() additional_models=()
+    local extra=() additional_models=() plate=0
+    local settings=(
+        --load-settings "$profiles/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;$profiles/process/0.20mm Standard @BBL X1C.json"
+        --load-filaments "$profiles/filament/Bambu PLA Basic @BBL X1C.json"
+    )
     local model="$ORCA_ROOT/reference/tests/data/20mm_cube.obj"
     case "$mode" in
+        repetitions)
+            # Both implementations reopen the same project from the original.
+            model="$work/original-archive-3/test.3mf"
+            settings=()
+            plate=1
+            extra=(--repetitions 3) ;;
         archive) extra=(--export-3mf test.3mf) ;;
         placed)
             # The CLI has no --center switch. Supply a cube already on the bed.
@@ -55,9 +65,7 @@ run() (
         reload) extra=(--load-slicedata "$work/$3-export-5/data") ;;
         missing) mkdir empty; extra=(--load-slicedata "$PWD/empty") ;;
     esac
-    LD_PRELOAD="$work/clock.so" "$2" "${extra[@]}" --mstpp "$limit" --slice 0 --outputdir "$PWD" \
-        --load-settings "$profiles/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;$profiles/process/0.20mm Standard @BBL X1C.json" \
-        --load-filaments "$profiles/filament/Bambu PLA Basic @BBL X1C.json" \
+    LD_PRELOAD="$work/clock.so" "$2" "${extra[@]}" --mstpp "$limit" --slice "$plate" --outputdir "$PWD" "${settings[@]}" \
         "$model" "${additional_models[@]}" >run.log 2>&1 || status=$?
     if [[ $status != "$expected" ]]; then
         cat run.log >&2
@@ -116,3 +124,4 @@ compare combined 3 0
 # Cloning happens between the move out of the reader and the move into the model list.
 compare clones 3 0
 compare merged_clones 3 0
+compare repetitions 3 0

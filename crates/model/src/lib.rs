@@ -423,7 +423,6 @@ impl ModelObject {
         let mut copy = self.clone();
         copy.id = ObjectId::allocate(3);
         copy.backup_id = None;
-        copy.layer_height_profile.id = ObjectId(copy.id.0 + 2);
         for volume in &mut copy.volumes {
             volume.id = ObjectId::allocate(14);
         }
@@ -432,6 +431,9 @@ impl ModelObject {
             instance.loaded_id = None;
             instance.print_volume_state = PrintVolumeState::Inside;
         }
+        // ModelObject::assign_new_unique_ids_recursive assigns the layer
+        // profile again after the volumes and instances.
+        copy.layer_height_profile.id = ObjectId::allocate(1);
         copy
     }
 }

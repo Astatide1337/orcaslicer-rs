@@ -9,7 +9,7 @@ use crate::settings::check_technology;
 use orca_config::Value;
 use orca_geometry::{BoundingBoxf3, EPSILON, Transformation, Vec3d};
 use orca_mesh::Axis;
-use orca_model::{Model, ModelObject, ObjectId};
+use orca_model::{Model, ObjectId};
 use std::f64::consts::PI;
 use std::path::Path;
 
@@ -126,19 +126,11 @@ fn push_model(models: &mut Vec<Model>, model: Model) {
     models.push(model);
 }
 
-// ModelObject::assign_new_unique_ids_recursive assigns the profile
-// once more after assigning volume and instance IDs.
-fn copy_object(object: &ModelObject) -> ModelObject {
-    let mut copy = object.duplicate();
-    copy.layer_height_profile.id = ObjectId::allocate(1);
-    copy
-}
-
 fn clone_objects(model: &mut Model, count: usize) {
     for index in 0..model.objects.len() {
         let name = model.objects[index].name.clone();
         for number in 2..=count {
-            let mut copy = copy_object(&model.objects[index]);
+            let mut copy = model.objects[index].duplicate();
             copy.name = format!("{name}_{number}");
             model.objects.push(copy);
         }
@@ -155,7 +147,7 @@ pub fn merge(mut models: Vec<Model>) -> Option<Model> {
     // fresh IDs recursively. File-supplied instance IDs survive the copy.
     let mut merged = Model::default();
     for object in models.into_iter().flat_map(|m| m.objects) {
-        let mut copy = copy_object(&object);
+        let mut copy = object.duplicate();
         for (new, old) in copy.instances.iter_mut().zip(object.instances) {
             new.loaded_id = old.loaded_id;
         }
