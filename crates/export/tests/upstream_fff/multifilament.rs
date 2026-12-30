@@ -672,7 +672,7 @@ fn temperature_commands(gcode: &str) -> impl Iterator<Item = (i32, Option<i32>)>
     })
 }
 
-fn size_flush_to_nozzles(config: &mut DynamicConfig, filaments: usize, nozzles: usize) {
+pub(super) fn size_flush_to_nozzles(config: &mut DynamicConfig, filaments: usize, nozzles: usize) {
     let matrix = config.floats("flush_volumes_matrix").unwrap()[..filaments * filaments].repeat(nozzles);
     config.insert("flush_volumes_matrix", Value::Floats(matrix));
     for key in ["flush_multiplier", "flush_multiplier_fast"] {

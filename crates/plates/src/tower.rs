@@ -239,6 +239,63 @@ impl PartPlateList {
         Ok(())
     }
 }
+#[cfg(test)]
+mod upstream {
+    //! OrcaSlicer v2.5.5, tests/fff_print/test_wipe_tower.cpp, "The wipe tower
+    //! placement clamp follows a non-rectangular bed outline".
+    use super::*;
+
+    const S: Scale = Scale::Standard;
+
+    fn square_at(x: f64, y: f64, side: f64) -> BoundingBox {
+        BoundingBox::new(Point::new_scale(S, x, y), Point::new_scale(S, x + side, y + side))
+    }
+
+    fn lands_inside(mut tower: BoundingBox, bed: &Polygon, shift: [f32; 2], pad: i64) -> bool {
+        tower.translate(Point::new_scale(S, shift[0].into(), shift[1].into()));
+        tower.offset(pad as f64);
+        diff_clipped(&[tower.polygon()], std::slice::from_ref(bed), Safety::None, S).is_empty()
+    }
+
+    fn near(shift: [f32; 2], expected: [f32; 2]) {
+        assert!(
+            (shift[0] - expected[0]).abs() <= 1e-6 && (shift[1] - expected[1]).abs() <= 1e-6,
+            "{shift:?} is not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn placement_clamp_follows_a_non_rectangular_bed_outline() {
+        let margin = S.scale(1.) as i64;
+        // make_circle_num_segments(100 mm, 6).
+        let hexagon = Polygon::new(
+            (0..6)
+                .map(|i| {
+                    let a = f64::from(i) * std::f64::consts::PI / 3.;
+                    Point::rounded(S.scale(100.) * a.cos(), S.scale(100.) * a.sin())
+                })
+                .collect(),
+        );
+        let square = Polygon::new(
+            [[0., 0.], [200., 0.], [200., 200.], [0., 200.]].map(|[x, y]| Point::new_scale(S, x, y)).to_vec(),
+        );
+        let clamp = |tower, bed: &Polygon, margin| move_inside(tower, bed.clone(), margin, S);
+
+        near(clamp(square_at(50., 50., 30.), &square, margin), [0., 0.]);
+        near(clamp(square_at(185., 50., 30.), &square, margin), [-16., 0.]);
+        near(clamp(square_at(-15., -15., 30.), &hexagon, margin), [0., 0.]);
+
+        let corner = square_at(55., 50., 30.);
+        assert!(!lands_inside(corner, &hexagon, [0., 0.], margin));
+        assert!(lands_inside(corner, &hexagon, clamp(corner, &hexagon, margin), margin));
+        // An unresolved automatic brim width arrives as a negative margin.
+        let brim = S.scale(-0.5) as i64;
+        assert!(lands_inside(corner, &hexagon, clamp(corner, &hexagon, brim), 0));
+
+        near(clamp(square_at(-200., -200., 400.), &hexagon, margin), [0., 0.]);
+    }
+}
+
 // GCode/WipeTower.cpp: move_box_inside_polygon.
 fn move_inside(mut tower: BoundingBox, bed: Polygon, margin: i64, s: Scale) -> [f32; 2] {
     let b = BoundingBox::from_points(&bed.points, false);

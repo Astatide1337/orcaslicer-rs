@@ -2233,6 +2233,8 @@ mod multifilament;
 mod skirt_brim;
 #[path = "upstream_fff/tool_ordering.rs"]
 mod tool_ordering;
+#[path = "upstream_fff/wipe_tower.rs"]
+mod wipe_tower;
 #[path = "upstream_fff/wipe.rs"]
 mod wipe;
 
