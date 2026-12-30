@@ -139,7 +139,7 @@ impl<'a> Planner<'a> {
             enabled: flag(self.c, "enable_filament_ramming"),
             mk4: notes.contains("PRINTER_MODEL_MK4") && notes.contains("MMU"),
             flavor: self.flavor,
-            sync: if self.flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" },
+            sync: crate::flush_planner_queue_command(self.flavor),
             pw: self.pw,
             travel: self.travel,
             ram_depth: 0.,
@@ -251,7 +251,7 @@ impl<'a> Planner<'a> {
         let mut w = self.writer(l, self.entry(change, traversed, index == 0), false);
         let flavor = self.flavor;
         let marlin = matches!(flavor, GCodeFlavor::MarlinLegacy | GCodeFlavor::MarlinFirmware);
-        let sync = if flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" };
+        let sync = crate::flush_planner_queue_command(flavor);
         let flush = if flavor == GCodeFlavor::Klipper { "" } else { sync };
         let material = |i| {
             self.c.strings("filament_type").and_then(|v| v.get(i).or_else(|| v.first())).map_or("PLA", String::as_str)

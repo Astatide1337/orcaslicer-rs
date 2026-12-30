@@ -57,12 +57,14 @@ pub mod drawing;
 pub mod flow;
 mod model;
 mod pattern;
-pub use pattern::refresh_pressure_pattern;
+pub use pattern::{refresh_pressure_pattern, refresh_pressure_pattern_on_plate};
 mod setup;
 pub use setup::*;
 
 pub struct Project {
     pub model: orca_model::Model,
+    /// Plate of each PA pattern handle, in object order. Other tests use plate zero.
+    pub object_plates: Vec<usize>,
     /// Merged printer, process and filament presets after Plater's edits.
     pub settings: orca_config::DynamicConfig,
     /// Flow projects use ordinary slicing, with no per-layer calibration.

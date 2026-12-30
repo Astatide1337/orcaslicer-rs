@@ -2,7 +2,7 @@
 use crate::{
     Mode, Params, Project, Result,
     drawing::{BoxStyle, Drawing},
-    setup::{fill, first, set},
+    setup::{at, fill, first, set},
 };
 use orca_arrange::{ArrangeParams, Bed, arrange, get_instance_arrange_poly, get_shrink_bedpts};
 use orca_config::{
@@ -58,7 +58,15 @@ impl Pattern {
             .unwrap()
             .min(5)
     }
-    fn draw(&self, c: &Config, p: &Params, object: &ModelObject, speed: f64, accel: f64) -> Result<Info> {
+    fn draw(
+        &self,
+        c: &Config,
+        p: &Params,
+        object: &ModelObject,
+        speed: f64,
+        accel: f64,
+        origin: [f64; 2],
+    ) -> Result<Info> {
         let mut cfg = PrintConfig::default();
         cfg.apply(c).map_err(|e| e.to_string())?;
         let z_offset = cfg.z_offset;
@@ -70,9 +78,14 @@ impl Pattern {
             let area = area(width, h, nozzle)?;
             Ok(area * (ratio as f32 as f64) / (std::f64::consts::PI * (filament as f64 / 2.).powi(2)))
         };
-        let mut writer = GCodeWriter::new(cfg, vec![0]);
+        let filament_id = usize::try_from(object.volumes[0].extruder_id(&object.config))
+            .ok()
+            .filter(|&id| id <= cfg.filament_diameter.len())
+            .unwrap_or(0);
+        let mut writer = GCodeWriter::new(cfg, vec![filament_id]);
+        writer.offset = origin;
         writer.bbl = c.string("printer_model").is_some_and(|s| s.starts_with("Bambu Lab"));
-        writer.set_extruder(0);
+        writer.set_extruder(filament_id);
         let mut d = Drawing::new(&mut writer, String::new());
         let bb = object.instance_bounding_box(object.instances.first().ok_or("Missing PA pattern instance")?, false);
         let x = bb.min[0] - 1.2;
@@ -86,7 +99,7 @@ impl Pattern {
         d.travel([x, y], "Move to start XY position");
         d.text += &d.w.travel_to_z(z, "Move to start Z position", false);
         d.text += &d.w.set_pressure_advance(p.start, -1);
-        let first_speed = first(c, "initial_layer_speed")?;
+        let first_speed = at(c, "initial_layer_speed", p.extruder)?;
         let frame = BoxStyle {
             width: self.first_width,
             layer: self.first,
@@ -199,8 +212,8 @@ fn area(width: f64, h: f64, nozzle: f32) -> Result<f64> {
 
 pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     let nozzle = first(&c, "nozzle_diameter")?;
-    if !nozzle.is_finite() || nozzle <= 0. || c.floats("nozzle_diameter").unwrap().len() != 1 {
-        return Err("PA patterns require one nozzle".into());
+    if !nozzle.is_finite() || nozzle <= 0. {
+        return Err("Invalid nozzle diameter".into());
     }
     if p.speeds.iter().chain(&p.accelerations).any(|v| !v.is_finite() || *v <= 0.) {
         return Err("Invalid pattern speed or acceleration".into());
@@ -208,7 +221,8 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     let first_height = c.float("initial_layer_print_height").ok_or("Missing initial layer height")?;
     let layer = c.float("layer_height").ok_or("Missing layer height")?;
     let pattern = Pattern::new(&p, nozzle * 112.5 / 100., nozzle * 140. / 100., first_height, layer, 3);
-    let fallback = |keys: [&str; 3]| keys.iter().filter_map(|k| first(&c, k).ok()).find(|v| *v != 0.).unwrap_or(0.);
+    let fallback =
+        |keys: [&str; 3]| keys.iter().filter_map(|k| at(&c, k, p.extruder).ok()).find(|v| *v != 0.).unwrap_or(0.);
     let accel =
         p.accelerations.iter().copied().reduce(f64::max).unwrap_or_else(|| {
             fallback(["outer_wall_acceleration", "inner_wall_acceleration", "default_acceleration"])
@@ -232,7 +246,7 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     fill(&mut c, "outer_wall_acceleration", accel);
     if crate::dialog::junction(&c) {
         fill(&mut c, "default_junction_deviation", 0.);
-    } else if first(&c, "default_jerk")? > 0. {
+    } else if at(&c, "default_jerk", p.extruder)? > 0. {
         for key in
             ["default_jerk", "outer_wall_jerk", "inner_wall_jerk", "top_surface_jerk", "infill_jerk", "travel_jerk"]
         {
@@ -285,20 +299,15 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     resize(cube, [pattern.length + 4., pattern.frame + label + 2. + pattern.first_width + 4., z]);
     let item = get_instance_arrange_poly(cube, &cube.instances[0], scale).map_err(|e| format!("{e:?}"))?;
     let count = speeds.len().saturating_mul(accels.len());
-    let bed_size = bounds.size();
-    let bed_area = scale.unscaled(bed_size.x) * scale.unscaled(bed_size.y);
-    if count as f64 * pattern.length * pattern.frame > bed_area {
-        return Err("Pressure patterns require multiple plates".into());
-    }
     let mut items = vec![item; count];
     let bed = Bed::from_points(get_shrink_bedpts(pts, &params), scale);
     arrange(&mut items, &[], &bed, &params, &mut ());
     resize(cube, [5., 5., z]);
     let prototype = cube.clone();
+    let mut object_plates = Vec::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
-        if item.bed_idx != 0 {
-            return Err("Pressure patterns do not fit on a single plate".into());
-        }
+        let plate = usize::try_from(item.bed_idx).map_err(|_| "Pressure pattern exceeds the printable area")?;
+        object_plates.push(plate);
         let (speed, accel) = (speeds[idx % speeds.len()], accels[idx / speeds.len()]);
         if idx > 0 {
             model.objects.push(prototype.duplicate());
@@ -318,18 +327,44 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
         ]);
         obj.ensure_on_bed(false);
     }
-    refresh_pressure_pattern(&mut model, &c, &p)?;
-    Ok(Project { model, settings: c, mode: Some(Mode::PressurePattern), params: p })
+    for plate in 0..=object_plates.iter().copied().max().unwrap_or(0) {
+        let objects = model.objects.iter().zip(&object_plates).filter(|(_, i)| **i == plate).map(|(o, _)| o);
+        model.plates_custom_gcodes.insert(plate, pattern_gcode(objects, &c, &p, [0.; 2])?);
+    }
+    model.custom_gcode = model.plates_custom_gcodes[&0].clone();
+    Ok(Project { model, object_plates, settings: c, mode: Some(Mode::PressurePattern), params: p })
 }
 
 // Plater::_calib_pa_pattern_gen_gcode refreshes the pattern from the current
 // handle positions and their object/volume settings immediately before slicing.
 pub fn refresh_pressure_pattern(model: &mut Model, c: &Config, p: &Params) -> Result<()> {
+    refresh_pressure_pattern_on_plate(model, c, p, 0, [0.; 2])
+}
+
+pub fn refresh_pressure_pattern_on_plate(
+    model: &mut Model,
+    c: &Config,
+    p: &Params,
+    plate: usize,
+    origin: [f64; 2],
+) -> Result<()> {
+    let merged = pattern_gcode(model.objects.iter(), c, p, origin)?;
+    model.plates_custom_gcodes.insert(plate, merged.clone());
+    model.custom_gcode = merged;
+    Ok(())
+}
+
+fn pattern_gcode<'a>(
+    objects: impl Iterator<Item = &'a ModelObject>,
+    c: &Config,
+    p: &Params,
+    origin: [f64; 2],
+) -> Result<Info> {
     if p.step <= 0. || p.end < p.start || !(0. ..=1e6).contains(&((p.end - p.start) / p.step)) {
         return Err("Invalid pressure pattern range".into());
     }
     let mut merged = Info::default();
-    for obj in &model.objects {
+    for obj in objects {
         let mut config = c.clone();
         config.apply(&obj.config, true).map_err(|e| e.to_string())?;
         let volume = obj.volumes.first().ok_or("Missing PA pattern volume")?;
@@ -337,7 +372,7 @@ pub fn refresh_pressure_pattern(model: &mut Model, c: &Config, p: &Params) -> Re
         let nozzle = first(&config, "nozzle_diameter")?;
         let first_height = config.float("initial_layer_print_height").ok_or("Missing initial layer height")?;
         let layer = config.float("layer_height").ok_or("Missing layer height")?;
-        let width = |key| match config.get(key).map(|v| &v.value) {
+        let width = |key, nozzle: f64| match config.get(key).map(|v| &v.value) {
             Some(Value::FloatOrPercent(v)) if v.abs_value(nozzle) > 0. => v.abs_value(nozzle),
             _ => f64::from(Flow::auto_extrusion_width(orca_toolpath::FlowRole::ExternalPerimeter, nozzle as f32)),
         };
@@ -346,11 +381,17 @@ pub fn refresh_pressure_pattern(model: &mut Model, c: &Config, p: &Params) -> Re
         if !(0..=1000).contains(&walls) {
             return Err("Invalid pressure pattern wall count".into());
         }
-        let pattern =
-            Pattern::new(p, width("line_width"), width("initial_layer_line_width"), first_height, layer, walls);
-        let speed = first(&config, "outer_wall_speed")?;
-        let accel = first(&config, "outer_wall_acceleration")?;
-        let info = pattern.draw(&config, p, obj, speed, accel)?;
+        let pattern = Pattern::new(
+            p,
+            width("line_width", nozzle),
+            width("initial_layer_line_width", at(&config, "nozzle_diameter", p.extruder)?),
+            first_height,
+            layer,
+            walls,
+        );
+        let speed = at(&config, "outer_wall_speed", p.extruder)?;
+        let accel = at(&config, "outer_wall_acceleration", p.extruder)?;
+        let info = pattern.draw(&config, p, obj, speed, accel, origin)?;
         if merged.gcodes.is_empty() {
             merged = info;
         } else {
@@ -359,7 +400,5 @@ pub fn refresh_pressure_pattern(model: &mut Model, c: &Config, p: &Params) -> Re
             }
         }
     }
-    model.plates_custom_gcodes.insert(0, merged.clone());
-    model.custom_gcode = merged;
-    Ok(())
+    Ok(merged)
 }

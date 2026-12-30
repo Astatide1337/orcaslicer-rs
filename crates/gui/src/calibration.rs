@@ -8,7 +8,7 @@ use orca_calibration::{
     flow::{self, Pass, Pattern},
 };
 use orca_config::DynamicConfig;
-use orca_slicer::print::Print;
+use orca_slicer::print::{Print, grouping::AmsSlots};
 
 struct Notice {
     text: String,
@@ -427,10 +427,20 @@ impl App {
             });
         });
     }
-    pub(super) fn install_calibration(&mut self, project: Project) -> Result<(), String> {
+    pub(super) fn install_calibration(&mut self, mut project: Project) -> Result<(), String> {
+        let mut plates = scene::bed(&project.settings);
+        for _ in 0..project.object_plates.iter().copied().max().unwrap_or(0) {
+            plates.create_plate(&mut project.model, false)?;
+        }
+        for plate in &mut plates.plates {
+            plate.config.remove("filament_map_mode");
+        }
+        for (object, plate) in project.model.objects.iter_mut().zip(&project.object_plates) {
+            object.translate_instances(plates.plates[*plate].origin);
+        }
         self.editor.edit(|s| {
             *s = scene::Scene {
-                plates: scene::bed(&project.settings),
+                plates,
                 model: project.model,
                 config: project.settings,
                 calibration: project.mode.map(|m| (m, project.params)),
@@ -535,7 +545,8 @@ impl App {
 
 #[derive(Debug)]
 pub struct Slice {
-    pub archive: Vec<u8>,
+    pub sliced: orca_project::Sliced,
+    pub config: DynamicConfig,
     pub filename: Result<String, String>,
     pub postprocess: Vec<String>,
     pub gcode: String,
@@ -546,28 +557,51 @@ pub struct Slice {
 // Calibration parameters are transient in Plater. A 3MF round trip alone would
 // silently drop per-layer changes, so use the same export entry as the oracle.
 pub fn slice(
-    mut s: scene::Scene,
+    s: &scene::Scene,
+    current: usize,
     filename_base: &str,
+    inventory: Option<AmsSlots>,
     mut progress: impl FnMut(u32, &str) -> Result<(), String>,
 ) -> Result<Slice, String> {
-    if s.current != 0 || s.plates.plates.len() != 1 {
-        return Err("Calibration requires one plate".into());
+    let part = &s.plates.plates[current];
+    let mut config = s.config.clone();
+    config.apply(&part.config, false).map_err(|e| e.to_string())?;
+    let mut model = s.model.clone();
+    if s.plates.plates.len() > 1 {
+        let mut object = 0;
+        model.objects.retain_mut(|o| {
+            let mut instance = 0;
+            o.instances.retain(|_| {
+                let keep = part.contain_instance((object, instance));
+                instance += 1;
+                keep
+            });
+            object += 1;
+            !o.instances.is_empty()
+        });
     }
     if let Some((PressurePattern, params)) = &s.calibration {
-        orca_calibration::refresh_pressure_pattern(&mut s.model, &s.config, params)?;
+        let [x, y, _] = part.origin;
+        orca_calibration::refresh_pressure_pattern_on_plate(&mut model, &config, params, current, [x, y])?;
     } else {
-        s.model.custom_gcode = s.model.plates_custom_gcodes.get(&0).cloned().unwrap_or_default();
+        model.custom_gcode = model.plates_custom_gcodes.get(&current).cloned().unwrap_or_default();
     }
     let mut print = Print::default();
+    print.settings.plate_index = current;
+    print.settings.plate_name.clone_from(&part.name);
+    print.settings.origin = part.origin;
     // Match cli/slice.rs::is_bambu before Print::validate and export.
-    let bambu = s
-        .config
+    let bambu = config
         .string("printer_model")
         .filter(|name| !name.is_empty())
-        .or_else(|| s.config.string("printer_settings_id"))
+        .or_else(|| config.string("printer_settings_id"))
         .is_some_and(|name| name.starts_with("Bambu Lab"));
-    print.apply(s.model, s.config).map_err(|e| e.to_string())?;
+    print.apply(model, config).map_err(|e| e.to_string())?;
     print.settings.is_bbl_printer = bambu;
+    print.settings.ams_slots = inventory;
+    if print.objects.is_empty() {
+        return Err("Nothing to slice on this plate".into());
+    }
     let validation = print.validate();
     if let Some(e) = validation.error {
         return Err(e.message);
@@ -597,28 +631,11 @@ pub fn slice(
         .chain(std::mem::take(&mut result.notices))
         .collect::<Vec<_>>()
         .join("\n");
-    // Keep the calibration-specific paths. Re-slicing the saved project would
-    // lose the transient per-layer instructions.
-    let part = &s.plates.plates[0];
-    let bed = part.get_build_volume(false);
-    let config = &print.settings.full_config;
+    let config = print.settings.full_config.clone();
     let gcode = result.gcode.clone();
-    let sliced = orca_export::sliced::describe(config, &print, &plate, part, result, Default::default());
+    let sliced = orca_export::sliced::describe(&config, &print, &plate, part, result, Default::default());
     let pattern = matches!(s.calibration, Some((PressurePattern, _))).then(|| print.model.custom_gcode.clone());
-    let mut project = orca_project::Project {
-        model: print.model,
-        config: config.clone(),
-        plates: s.plates.store_to_3mf_structure()?,
-        export_plate: Some(0),
-        ..Default::default()
-    };
-    project.plates[0].sliced = Some(sliced);
-    project.plates[0].settings.insert("gcode_file".into(), "Metadata/plate_1.gcode".into());
-    project.render_plate(0, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Sliced, false);
-    use orca_project::SaveStrategy as Save;
-    let archive = orca_project::store_bbs_3mf(&project, Save::WITH_GCODE | Save::SKIP_MODEL | Save::SILENCE)
-        .map_err(|e| e.to_string())?;
-    Ok(Slice { archive, filename, gcode, warnings, pattern, postprocess })
+    Ok(Slice { sliced, config, filename, gcode, warnings, pattern, postprocess })
 }
 
 #[cfg(test)]
@@ -1050,6 +1067,46 @@ mod tests {
     }
 
     #[test]
+    fn pressure_pattern_slices_each_arranged_plate() {
+        let mut app = App::new(Path::new("."));
+        let config = &mut app.editor.scene.config;
+        let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
+        config.set_deserialize("nozzle_diameter", "0.4,0.6", &mut context).unwrap();
+        config.set_deserialize("printable_area", "0x0,108x0,108x108,0x108", &mut context).unwrap();
+        config.set_deserialize("layer_change_gcode", "G92 E0", &mut context).unwrap();
+        let mut dialog = Dialog::new(Some(PressurePattern), config);
+        dialog.p.end = 0.02;
+        dialog.p.step = 0.005;
+        dialog.speeds = "80,100".into();
+        dialog.accelerations = "500,1000".into();
+        let project = dialog.project(&app, false).unwrap().unwrap();
+        app.install_calibration(project).unwrap();
+        let scene = &app.editor.scene;
+        assert!(scene.plates.plates.len() > 1);
+        assert_eq!(scene.model.objects.len(), 4);
+        let job = job::Job::start(scene.clone(), app.editor.revision, PathBuf::new(), true);
+        let output = loop {
+            if let job::Event::Done(result) = job.events.recv().unwrap() {
+                break result.unwrap();
+            }
+        };
+        assert!(output.all);
+        for (i, plate) in scene.plates.plates.iter().enumerate() {
+            let initial = &scene.model.plates_custom_gcodes[&i];
+            let refreshed = &output.patterns[&i];
+            assert_eq!(refreshed.gcodes, initial.gcodes, "pattern changed coordinates on plate {i}");
+            let pattern_count = plate.instances().count();
+            let gcode = std::fs::read_to_string(output.path(i)).unwrap();
+            assert_eq!(gcode.matches("; start pressure advance pattern for layer").count(), 4 * pattern_count);
+            let upload = output.upload(i, true, None).unwrap();
+            let mut archive = zip::ZipArchive::new(upload).unwrap();
+            let mut embedded = String::new();
+            archive.by_name(&format!("Metadata/plate_{}.gcode", i + 1)).unwrap().read_to_string(&mut embedded).unwrap();
+            assert!(gcode == embedded, "archive contents differ on plate {i}");
+        }
+    }
+
+    #[test]
     fn dialog_to_preview_matches_cpp() {
         for (case, mode) in [
             ("tower", PressureTower),
@@ -1057,6 +1114,8 @@ mod tests {
             ("pattern", PressurePattern),
             ("retraction", Retraction),
             ("belt", PressureTower),
+            ("dual-line", PressureLine),
+            ("dual-tower", PressureTower),
         ] {
             let dir = Path::new("../../oracle/calibration/cases").join(case);
             let input = std::fs::read_to_string(dir.join("input")).unwrap();
@@ -1072,13 +1131,16 @@ mod tests {
             dialog.p.start = args[1].parse().unwrap();
             dialog.p.end = args[2].parse().unwrap();
             dialog.p.step = args[3].parse().unwrap();
+            if mode == PressureLine {
+                dialog.p.print_numbers = args[4] == "1";
+            }
             dialog.p.nozzle_based_resize = args[5] == "1";
             let project = dialog.project(&app, false).unwrap().unwrap();
             app.request(files::Next::Calibration(Box::new(project)), &Context::default());
             assert!(app.message.is_empty(), "{}", app.message);
             if case == "tower" {
                 let mut reached = vec![];
-                let stopped = slice(app.editor.scene.clone(), "", |p, _| {
+                let stopped = slice(&app.editor.scene, 0, "", None, |p, _| {
                     reached.push(p);
                     if p == 15 { Err("Slicing cancelled".into()) } else { Ok(()) }
                 });
@@ -1125,7 +1187,10 @@ mod tests {
                 .unwrap();
             let time = expected
                 .lines()
-                .find_map(|line| line.strip_prefix("; estimated printing time (normal mode) = "))
+                .find_map(|line| {
+                    line.strip_prefix("; estimated printing time (normal mode) = ")
+                        .or_else(|| line.split_once("; total estimated time: ").map(|(_, time)| time))
+                })
                 .unwrap()
                 .replace(' ', "");
             assert_eq!(output.names[&1], Ok(format!("{case}_PLA_{time}.gcode")));
@@ -1143,7 +1208,7 @@ mod tests {
                 flate2::read::GzDecoder::new(std::fs::File::open(dir.join("moved.gcode.gz")).unwrap())
                     .read_to_string(&mut reference)
                     .unwrap();
-                let actual = slice(moved, "", |_, _| Ok(())).unwrap().gcode;
+                let actual = slice(&moved, 0, "", None, |_, _| Ok(())).unwrap().gcode;
                 let (actual, reference) = (unstamped(actual), unstamped(reference));
                 assert!(
                     actual == reference,
@@ -1188,7 +1253,7 @@ mod tests {
                 let mut edited = app.editor.scene.clone();
                 let mut invalid = edited.clone();
                 invalid.config.set("wall_loops", orca_config::Value::Int(i32::MAX)).unwrap();
-                assert!(slice(invalid, "", |_, _| Ok(())).is_err());
+                assert!(slice(&invalid, 0, "", None, |_, _| Ok(())).is_err());
                 let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
                 for (key, v) in [
                     ("initial_layer_speed", "22"),
@@ -1205,7 +1270,7 @@ mod tests {
                 flate2::read::GzDecoder::new(std::fs::File::open(dir.join("edited.gcode.gz")).unwrap())
                     .read_to_string(&mut reference)
                     .unwrap();
-                let actual = slice(edited, "", |_, _| Ok(())).unwrap().gcode;
+                let actual = slice(&edited, 0, "", None, |_, _| Ok(())).unwrap().gcode;
                 let (actual, reference) = (unstamped(actual), unstamped(reference));
                 assert!(
                     actual == reference,

@@ -8,6 +8,7 @@ use orca_toolpath::{
     ExtrusionAttributes as Attr, ExtrusionEntity as Entity, ExtrusionEntityCollection as Collection,
     ExtrusionRole as Role, Flow, FlowError,
 };
+use rayon::prelude::*;
 const SCALE: Scale = Scale::Standard;
 
 struct Filler {
@@ -256,17 +257,16 @@ impl Params {
         let top_enabled = self.counts.top > 0;
         let bottom_enabled = self.counts.bottom > 0;
         let transition_density = if top_enabled || !bottom_enabled { self.top_density } else { self.bottom_density };
-        for (i, l) in layers.iter_mut().enumerate() {
-            if i < p.raft_layers().saturating_sub(1) {
-                self.raft_paths(p, i, l, &groups.raft[i], groups.base)?;
-                continue;
-            }
-            let z = l.print_z;
-            let mut top = groups.take(1, z);
-            let mut bottom = groups.take(0, z);
-            let mut base = groups.take(4, z);
-            let mut dense = groups.take(2, z);
-            let mut transition = groups.take(3, z);
+        let first = p.raft_layers().saturating_sub(1).min(layers.len());
+        for (i, l) in layers[..first].iter_mut().enumerate() {
+            self.raft_paths(p, i, l, &groups.raft[i], groups.base)?;
+        }
+        let taken: Vec<_> =
+            layers[first..].iter().map(|l| [0, 1, 2, 3, 4].map(|group| groups.take(group, l.print_z))).collect();
+        let generate = |(k, (l, parts)): (usize, (&mut SupportLayer, [Part; 5]))| {
+            let i = first + k;
+            let [mut bottom, mut top, mut dense, mut transition, mut base] = parts;
+            let (mut iron, mut unfinished) = (None, vec![]);
             let raft = p.interface_raft_layers > 0
                 && top.kind == Kind::TopContact
                 && (top.print_z - p.raft_contact_top_z).abs() < EPSILON;
@@ -276,7 +276,7 @@ impl Params {
             let mut top_clip = None;
             if top_enabled {
                 if self.ironing && !top.polygons.is_empty() {
-                    iron.push((i, angle, top.polygons.clone()));
+                    iron = Some((i, angle, top.polygons.clone()));
                 }
                 if self.interface_loops && !top.polygons.is_empty() {
                     top_clip = Some(contact_loops(&top, self.interface, &mut paths[1])?);
@@ -443,14 +443,27 @@ impl Params {
                 }
             }
             l.islands = union_ex(&polygons);
+            Ok((parts, iron, unfinished))
+        };
+        let layers_with_parts = layers[first..].par_iter_mut().zip(taken).enumerate();
+        for layer in layers_with_parts.map(generate).collect::<Vec<Result<_, FlowError>>>() {
+            let (parts, ironed, sources) = layer?;
+            iron.extend(ironed);
+            unfinished.extend(sources);
             for part in parts {
                 groups.put_back(part);
             }
         }
         // The overlaps below a layer include what those layers were merged with.
-        for (i, (group, j), mut paths) in unfinished {
-            let part = &[&*groups.bottom, groups.top, groups.interfaces, groups.transitions, groups.base][group][j];
-            modulate(&mut paths, part, &groups)?;
+        let finished: Vec<_> = unfinished
+            .into_par_iter()
+            .map(|(i, (group, j), mut paths)| {
+                let part = &[&*groups.bottom, groups.top, groups.interfaces, groups.transitions, groups.base][group][j];
+                modulate(&mut paths, part, &groups).map(|()| (i, paths))
+            })
+            .collect();
+        for layer in finished {
+            let (i, mut paths) = layer?;
             layers[i].fills.entities.append(&mut paths);
         }
         for (i, angle, paths) in iron {
@@ -840,7 +853,6 @@ pub(crate) fn tree_columns(
     let mut roof_id = 0;
     let mut floor_id = 0;
     let mut iron = vec![];
-    let mut drawings = vec![];
     let bands: Vec<_> = o
         .layers
         .iter()
@@ -860,9 +872,9 @@ pub(crate) fn tree_columns(
         .collect();
     let outlines: Vec<Vec<_>> =
         o.layers.iter().map(|l| l.lslices.iter().flat_map(|x| x.simplify(200000.)).collect()).collect();
-    for (i, level) in levels.iter().enumerate() {
+    let draw = |(i, level): (usize, &crate::TreeLevel)| {
         if level.contacts.is_empty() || level.height < EPSILON {
-            continue;
+            return None;
         }
         let obj = level.object_layer;
         let gap = if obj == 0 { SCALE.scale(c.support_object_first_layer_gap) as f32 } else { xy };
@@ -1088,11 +1100,12 @@ pub(crate) fn tree_columns(
                 sz.x >= 2_000_000 || sz.y >= 2_000_000
             });
         }
-        drawings.push(BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra });
-    }
+        Some(BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra })
+    };
+    let mut drawings: Vec<_> = levels.par_iter().enumerate().filter_map(draw).collect();
     // TreeSupport::draw_circles copies these contours before hole propagation.
     let slices = drawings
-        .iter()
+        .par_iter()
         .map(|d| if d.index < contour_layers { union_ex(&d.regions().cloned().collect::<Vec<_>>()) } else { vec![] })
         .collect::<Vec<_>>();
     if c.support_base_pattern == Base::None || (!hybrid && c.support_base_pattern == Base::Default) {
@@ -1110,9 +1123,16 @@ pub(crate) fn tree_columns(
         Default::default()
     };
     let raft_layers = out.len();
-    for (BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra }, lslices) in
-        drawings.into_iter().zip(slices)
-    {
+    let mut ids = vec![];
+    for d in &drawings {
+        ids.push((roof_id, floor_id));
+        roof_id += usize::from(!d.roofs.is_empty() || !d.lower.is_empty() || !d.base_roofs.is_empty());
+        floor_id += usize::from(!d.floors.is_empty());
+    }
+    let fill = |(k, ((areas, lslices), (roof_id, floor_id)))| {
+        let BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra } = areas;
+        let mut iron = vec![];
+        let bottom = k == 0 && raft_layers == 0;
         let level = &levels[i];
         let mut fills = Collection::default();
         let height = level.height as f32;
@@ -1124,19 +1144,19 @@ pub(crate) fn tree_columns(
         for ex in &base {
             let mut entities = vec![];
             let filler = Filler {
-                pattern: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
+                pattern: if bottom && q.belt.is_none() && !o.slicing.has_raft() {
                     Pattern::Rectilinear
                 } else {
                     q.base_pattern
                 },
-                flow: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() { q.first } else { flow },
+                flow: if bottom && q.belt.is_none() && !o.slicing.has_raft() { q.first } else { flow },
                 angle: c.support_angle.to_radians() as f32,
-                spacing: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
+                spacing: if bottom && q.belt.is_none() && !o.slicing.has_raft() {
                     q.first.spacing as f64
                 } else {
                     spacing * density
                 },
-                density: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
+                density: if bottom && q.belt.is_none() && !o.slicing.has_raft() {
                     q.first_density
                 } else {
                     density as f32
@@ -1144,7 +1164,7 @@ pub(crate) fn tree_columns(
                 role: Role::SupportMaterial,
                 ironing: None,
             };
-            if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
+            if bottom && q.belt.is_none() && !o.slicing.has_raft() {
                 filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
             } else {
                 let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(ex), &columns).is_empty();
@@ -1191,13 +1211,7 @@ pub(crate) fn tree_columns(
             }
         }
         let id = if q.interface_mode == Interface::RectilinearInterlaced { roof_id } else { 0 };
-        if !roofs.is_empty() || !lower.is_empty() || !base_roofs.is_empty() {
-            roof_id += 1
-        }
         let fid = if q.interface_mode == Interface::RectilinearInterlaced { floor_id } else { 0 };
-        if !floors.is_empty() {
-            floor_id += 1
-        }
         for (areas, first, as_base, floor) in [
             (roofs, false, false, false),
             (base_roofs, false, true, false),
@@ -1242,11 +1256,11 @@ pub(crate) fn tree_columns(
                     )?
                 }
                 if !ironing.is_empty() {
-                    iron.push((out.len(), raft_layers + i, fills.entities.len(), filler.angle, ironing))
+                    iron.push((raft_layers + k, raft_layers + i, fills.entities.len(), filler.angle, ironing))
                 }
             }
         }
-        out.push(SupportLayer {
+        let layer = SupportLayer {
             id: raft_layers + i,
             tree: Some(orca_slicer::print::TreeSupport { base_areas: base, lslices }),
             print_z: level.print_z,
@@ -1254,7 +1268,14 @@ pub(crate) fn tree_columns(
             interface_id: 0,
             islands: vec![],
             fills,
-        });
+        };
+        orca_slicer::print::Result::Ok((layer, iron))
+    };
+    let filled: Vec<_> = drawings.into_par_iter().zip(slices).zip(ids).enumerate().map(fill).collect();
+    for layer in filled {
+        let (layer, ironed) = layer?;
+        out.push(layer);
+        iron.extend(ironed);
     }
     for (i, layer_id, at, angle, mut areas) in iron.into_iter().rev() {
         let z = out[i].print_z;
@@ -1278,9 +1299,9 @@ pub(crate) fn tree_columns(
         .fill(&mut entities, areas)?;
         out[i].fills.entities.splice(at..at, entities);
     }
-    for layer in &mut out[raft_layers..] {
+    out[raft_layers..].par_iter_mut().for_each(|layer| {
         chain_and_reorder_extrusion_entities(&mut layer.fills.entities, None, false, SCALE);
-    }
+    });
     Ok(out)
 }
 

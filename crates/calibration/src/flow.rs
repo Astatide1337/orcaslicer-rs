@@ -1,7 +1,7 @@
 //! Plater::calib_flowrate, adjust_settings_for_flowrate_calib and CalibUtils.cpp.
 use crate::{
     Project, Result,
-    setup::{first, set},
+    setup::{at, first, set, speed_columns},
 };
 use orca_config::{DynamicConfig, FloatOrPercent, Value};
 use orca_geometry::{EPSILON, Transformation};
@@ -44,9 +44,6 @@ impl Pass {
 
 /// Load the original calibration 3MF from the application's resources directory.
 pub fn flowrate(resources: &Path, c: &DynamicConfig, pass: Pass, pattern: Pattern) -> Result<Project> {
-    if c.floats("nozzle_diameter").is_none_or(|v| v.len() != 1) {
-        return Err("Flow calibration requires one nozzle".into());
-    }
     let path = resources.join("calib/filament_flow").join(pass.file());
     let mut model = read_archive(&path, LoadStrategy::LOAD_MODEL | LoadStrategy::ADD_DEFAULT_INSTANCES)
         .map_err(|e| e.to_string())?
@@ -93,13 +90,32 @@ pub fn flowrate(resources: &Path, c: &DynamicConfig, pass: Pass, pattern: Patter
     }
     let width = nozzle * 1.2;
     let area = Flow::new(width, height as f32, nozzle).and_then(Flow::mm3_per_mm).map_err(|e| e.to_string())?;
-    let max = first(c, "filament_max_volumetric_speed")?
-        / match pass {
-            Pass::Coarse => area * 1.2,
-            Pass::Fine => area,
-            Pass::Yolo => area * (ratio + 0.05) / ratio,
-            Pass::Perfectionist => area * (ratio + 0.035) / ratio,
-        };
+    let variants = c.enums("nozzle_volume_type").map_or(1, |v| v.len().max(1));
+    let caps = speed_columns(c)
+        .map(|(process, filament)| {
+            let flow = at(c, "filament_flow_ratio", filament)?;
+            let max = at(c, "filament_max_volumetric_speed", filament)?
+                / match pass {
+                    Pass::Coarse => area * 1.2,
+                    Pass::Fine => area,
+                    Pass::Yolo => area * (flow + 0.05) / flow,
+                    Pass::Perfectionist => area * (flow + 0.035) / flow,
+                };
+            Ok((process, max))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let speeds = ["internal_solid_infill_speed", "top_surface_speed"].map(|key| -> Result<_> {
+        let mut values = Vec::with_capacity(caps.len() * variants);
+        for &(process, max) in &caps {
+            let speed = at(c, key, process)?;
+            // std::min leaves a nil process override in the first operand.
+            let speed = if max < speed { max } else { speed };
+            values.extend(std::iter::repeat_n(speed.floor(), variants));
+        }
+        Ok((key, values))
+    });
+    let [internal, top] = speeds;
+    let speeds = [internal?, top?];
     let pattern = match pattern {
         Pattern::ArchimedeanChords => "archimedeanchords",
         Pattern::Monotonic => "monotonic",
@@ -146,8 +162,8 @@ pub fn flowrate(resources: &Path, c: &DynamicConfig, pass: Pass, pattern: Patter
         }
         let key = "top_solid_infill_flow_ratio";
         cfg.set(key, Value::Floats(vec![1.; cfg.floats(key).map_or(1, |v| v.len())])).map_err(|e| e.to_string())?;
-        for key in ["internal_solid_infill_speed", "top_surface_speed"] {
-            cfg.set(key, Value::Floats(vec![first(c, key)?.min(max).floor()])).map_err(|e| e.to_string())?;
+        for (key, values) in &speeds {
+            cfg.set(key, Value::Floats(values.clone())).map_err(|e| e.to_string())?;
         }
         let suffix = o.name.get(9..).ok_or("Invalid flow model name")?;
         let modifier = suffix.replacen('m', "-", 1).parse::<f32>().unwrap_or(1.);
@@ -171,5 +187,5 @@ pub fn flowrate(resources: &Path, c: &DynamicConfig, pass: Pass, pattern: Patter
     settings.insert("layer_height", Value::Float(height));
     settings.insert("initial_layer_print_height", Value::Float(initial));
     crate::belt::apply(&mut settings, &mut model)?;
-    Ok(Project { model, settings, mode: None, params: Default::default() })
+    Ok(Project { model, object_plates: vec![], settings, mode: None, params: Default::default() })
 }

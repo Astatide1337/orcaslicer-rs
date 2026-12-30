@@ -4,6 +4,7 @@ use orca_config::enums::SupportType;
 use orca_geometry::{EndType, ExPolygon, Polyline, SurfaceType, diff_pl, offset_lines};
 use orca_slicer::print::{PrintObject, PrintSettings, Result};
 use orca_toolpath::{ExtrusionEntity as Entity, ExtrusionRole as Role, FlowError, FlowRole};
+use rayon::prelude::*;
 
 /// Masks are indexed by object layer. Bridge edges are also indexed by region.
 #[derive(Default)]
@@ -238,11 +239,12 @@ pub fn generate_with_contours(
             (i, detector)
         })
         .collect();
-    for (i, detector) in &detectors {
+    let detect = |(i, detector): &(usize, Detection)| {
         let i = *i;
+        let (mut sharp, mut cantilevers) = (vec![], vec![]);
         let slices = &object[i].lslices;
         if i == 0 {
-            sharp[i] = slices
+            sharp = slices
                 .iter()
                 .filter(|ex| {
                     let size = ex.extents().size();
@@ -250,13 +252,17 @@ pub fn generate_with_contours(
                 })
                 .cloned()
                 .collect();
-            areas[i] =
-                orca_geometry::union_ex(&slices.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>());
+            let paths: Vec<_> = slices.iter().flat_map(ExPolygon::contours).cloned().collect();
+            (i, orca_geometry::union_ex(&paths), sharp, cantilevers)
         } else {
             let lower = &object[i - 1];
             let paths: Vec<_> = lower.lslices.iter().flat_map(ExPolygon::contours).cloned().collect();
-            areas[i] = detector.overhangs(&paths, &lower.lslices, lower.height, &mut sharp[i], &mut cantilevers[i]);
+            let area = detector.overhangs(&paths, &lower.lslices, lower.height, &mut sharp, &mut cantilevers);
+            (i, area, sharp, cantilevers)
         }
+    };
+    for (i, area, tails, unheld) in detectors.par_iter().map(detect).collect::<Vec<_>>() {
+        (areas[i], sharp[i], cantilevers[i]) = (area, tails, unheld);
     }
     if c.support_type == SupportType::NormalAuto && o.has_support() {
         crate::base::propagate(object, width, &mut sharp, &masks.blockers, &mut areas);
@@ -264,13 +270,13 @@ pub fn generate_with_contours(
     if c.support_remove_small_overhang {
         crate::detect::remove_small(&mut areas, &sharp, &cantilevers, width);
     }
-    let mut projected = vec![];
-    for (i, detector) in detectors {
+    let project = |(i, detector): (usize, Detection)| {
+        let mut projected = vec![];
         let l = &object[i];
         let raw = areas[i].iter().flat_map(ExPolygon::contours).cloned().collect();
         let contact = detector.contacts(&l.lslices, i.checked_sub(1).map(|j| object[j].lslices.as_slice()), raw);
         if contact.contact.is_empty() && contact.overhang.is_empty() {
-            continue;
+            return projected;
         }
         let bridge = (c.thick_bridges
             && l.regions.iter().any(|r| {
@@ -300,7 +306,9 @@ pub fn generate_with_contours(
             projection.fill_contact(&mut layer, &contact.margin, contact.min_width);
             projected.push(layer);
         }
-    }
+        projected
+    };
+    let projected = detectors.into_par_iter().flat_map_iter(project).collect();
     let mut top = merge_contact_layers(projected, p.first_print_layer_height, q.min_height);
     if top.is_empty() {
         return Ok(vec![]);

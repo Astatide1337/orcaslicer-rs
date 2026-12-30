@@ -2209,7 +2209,7 @@ fn organic_support_blockers_follow_the_object_layers_above_a_raft() {
     assert!(last - first > raft);
     let [x, y, _] = object.trafo_sliced(scale).transform_point(at);
     let center = Point::new_scale(scale, x, y);
-    let mut volumes = TreeModelVolumes::new(&tree, &object.layers, &blockers, &[]);
+    let volumes = TreeModelVolumes::new(&tree, &object.layers, &blockers, &[]);
     let collision = volumes.collision(0, false);
     let collides = |layer: usize| collision[layer].iter().any(|polygon| polygon.contains(center, false));
     assert!(collides(raft + first));
@@ -2225,6 +2225,8 @@ mod perimeters;
 
 #[path = "upstream_fff/fill.rs"]
 mod fill;
+#[path = "upstream_fff/gcodeprocessor.rs"]
+mod gcodeprocessor;
 #[path = "upstream_fff/multifilament.rs"]
 mod multifilament;
 #[path = "upstream_fff/skirt_brim.rs"]
@@ -2233,6 +2235,8 @@ mod skirt_brim;
 mod tool_ordering;
 #[path = "upstream_fff/wipe.rs"]
 mod wipe;
+#[path = "upstream_fff/wipe_tower.rs"]
+mod wipe_tower;
 
 #[path = "upstream_fff/extrusion_processor.rs"]
 mod extrusion_processor;

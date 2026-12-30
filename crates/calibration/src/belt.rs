@@ -101,7 +101,7 @@ pub fn temperature(mut settings: Config, params: Params, center: [f64; 3], n: f6
         }
         model.custom_gcode = info.clone();
         model.plates_custom_gcodes.insert(0, info);
-        return Ok(Project { model, settings, params, mode: None });
+        return Ok(Project { model, object_plates: vec![], settings, params, mode: None });
     }
     let cot = 1. / tilt(&settings).map_or(0., |(a, _)| a.abs()).tan().max(0.1);
     let mut cursor = 20.;
@@ -140,5 +140,5 @@ pub fn temperature(mut settings: Config, params: Params, center: [f64; 3], n: f6
     settings.insert("enable_wrapping_detection", Value::Bool(false));
     settings.insert("initial_layer_print_height", Value::Float(n / 2.));
     settings.insert("skirt_loops", Value::Int(0));
-    Ok(Project { model, settings, params, mode: Some(Mode::Temperature) })
+    Ok(Project { model, object_plates: vec![], settings, params, mode: Some(Mode::Temperature) })
 }
