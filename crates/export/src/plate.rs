@@ -191,7 +191,11 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
 }
 
 /// Report the same milestones as Print and PrintObject to interactive callers.
-pub fn process_valid_with_progress(print: &mut Print, seed: u32, progress: impl FnMut(u32, &str)) -> Result<Plate> {
+pub fn process_valid_with_progress(
+    print: &mut Print,
+    seed: impl Into<Option<u32>>,
+    progress: impl FnMut(u32, &str),
+) -> Result<Plate> {
     process_with_cache(print, seed, progress, &[])
 }
 
@@ -199,7 +203,7 @@ pub fn process_valid_with_progress(print: &mut Print, seed: u32, progress: impl 
 /// The cache does not store shared duplicates or plate-level tool ordering.
 pub fn process_with_cache(
     print: &mut Print,
-    seed: u32,
+    seed: impl Into<Option<u32>>,
     mut progress: impl FnMut(u32, &str),
     loaded: &[bool],
 ) -> Result<Plate> {
@@ -217,10 +221,11 @@ pub fn process_with_cache(
 /// Stop before the next stage if an interactive caller cancels the print.
 pub fn try_process_with_cache(
     print: &mut Print,
-    seed: u32,
+    seed: impl Into<Option<u32>>,
     mut progress: impl FnMut(u32, &str) -> Result<()>,
     loaded: &[bool],
 ) -> Result<Plate> {
+    let seed = seed.into();
     let cached = |i: usize| loaded.get(i).copied().unwrap_or(false);
     let needs_slicing = |(i, o): &(usize, &mut PrintObject)| o.shared.is_none() && !cached(*i);
     // Print::process dispatches only with an installed pipeline hook. The
