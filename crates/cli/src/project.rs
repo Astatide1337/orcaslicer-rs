@@ -422,6 +422,9 @@ pub fn plates(run: &Run, source: &Source, model: Option<&mut Model>, config: &mu
         list.set_shapes(Shapes { bed, excluded: excluded(&source.config), ..Shapes::default() });
     }
     list.load_from_3mf_structure(model, &source.plates).map_err(failed)?;
+    // Loading replaces even the initial plate. Each create_plate(false)
+    // constructs a PartPlate and a Print with its model and wipe tower.
+    orca_model::ObjectId::allocate(4 * source.plates.len());
     let smooth = is_smooth_timelapse(run, config);
     let occupied: Vec<_> = list.plates.iter().map(|p| occupied(p, model, config, smooth)).collect::<Result<_>>()?;
     if translate {
