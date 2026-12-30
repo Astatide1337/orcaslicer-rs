@@ -139,7 +139,7 @@ impl Settings {
         b.load_project_embedded_presets(&project.presets)?;
         b.load_config(&scene.config)?;
         if b.limit_purge_mode() {
-            scene.config.insert("prime_volume_mode", orca_config::Value::Enum(0));
+            scene.config.set("prime_volume_mode", orca_config::Value::Enum(0))?;
         }
         scene.artwork = artwork(root, b, &scene.config);
         Ok(())

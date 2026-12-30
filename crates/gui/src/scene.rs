@@ -81,8 +81,8 @@ pub struct Editor {
     clipboard: Vec<ModelObject>,
     part_clipboard: Option<ModelObject>,
     pub revision: u64,
-    /// The revisions that the undo history accounts for.
-    history: u64,
+    /// Revisions accounted for by the undo stack or the saved configuration.
+    tracked: u64,
     dragging: bool,
     pub placement: crate::arranging::Placement,
     /// What the last arranging has to say.
@@ -144,22 +144,28 @@ impl Editor {
     pub fn configure(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         self.end_drag();
         let (past, future) = (std::mem::take(&mut self.past), std::mem::take(&mut self.future));
-        let (state, history) = (self.scene.state, self.history);
+        let (state, history) = (self.scene.state, self.tracked);
         let result = self.edit(f);
         // No step takes this back, so it counts as a change outside the history.
-        (self.scene.state, self.history) = (state, history);
+        (self.scene.state, self.tracked) = (state, history);
         (self.past, self.future) = (past, future);
         result
     }
+    /// Only for edits whose entire effect is represented by the configuration.
+    /// Other operations (e.g. remapping filaments) can also modify model geometry.
+    pub fn configure_fields(&mut self, apply: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+        self.configure(apply)?;
+        self.tracked += 1;
+        Ok(())
+    }
     fn changed(&mut self) {
         self.revision += 1;
-        self.history += 1;
+        self.tracked += 1;
         self.scene.state = self.revision;
     }
-    /// Equal to an earlier one when nothing is different for a saved project: the state of the history,
-    /// and the number of revisions made outside it.
+    /// The undo position and revisions outside both history and field edits.
     pub fn saved_state(&self) -> (u64, u64) {
-        (self.scene.state, self.revision - self.history)
+        (self.scene.state, self.revision - self.tracked)
     }
     /// `Plater::priv::undo_redo_to`: the settings stay as they are, and the towers get their places back.
     fn step(&mut self, undo: bool) -> Result<(), String> {
@@ -185,7 +191,7 @@ impl Editor {
             self.settle(false);
         }
         self.revision += 1;
-        self.history += 1;
+        self.tracked += 1;
         Ok(())
     }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
@@ -216,7 +222,7 @@ impl Editor {
         }
         self.changed();
         if kept && !opened {
-            self.history -= 1;
+            self.tracked -= 1;
         }
         Ok(())
     }

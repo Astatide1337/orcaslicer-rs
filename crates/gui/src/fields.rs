@@ -160,6 +160,7 @@ impl Change {
         if edits.is_empty() {
             return Ok(None);
         }
+        let resize = matches!(self.key, "printable_area" | "printable_height" | "bed_exclude_area");
         let apply = |s: &mut Scene| {
             let target = self.scope.target(s).ok_or("Missing object")?;
             for (k, v) in edits {
@@ -169,12 +170,18 @@ impl Change {
                     target.remove(&k);
                 }
             }
-            if matches!(self.key, "printable_area" | "printable_height" | "bed_exclude_area") {
+            if resize {
                 s.refresh_bed()?;
             }
             Ok(())
         };
-        if global { editor.configure(apply) } else { editor.edit(apply) }?;
+        if !global {
+            editor.edit(apply)?;
+        } else if resize {
+            editor.configure(apply)?;
+        } else {
+            editor.configure_fields(apply)?;
+        }
         Ok(None)
     }
 }
@@ -197,6 +204,33 @@ mod tests {
             answers: Default::default(),
         }
     }
+    #[test]
+    fn reverting_global_fields_restores_the_saved_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        app.write_file("save_project_as", &temp.path().join("original.3mf")).unwrap();
+        let original = app.editor.scene.config.int("wall_loops").unwrap().to_string();
+        let set = |app: &mut crate::App, text: &str| {
+            let mut pending = change(&app.editor, Scope::Global, "wall_loops", text);
+            assert!(pending.commit(&mut app.editor).unwrap().is_none());
+        };
+        set(&mut app, "7");
+        assert!(app.dirty());
+        set(&mut app, &original);
+        assert!(!app.dirty(), "manual reversal should return to the saved state");
+        set(&mut app, "7");
+        app.save_file("save_project").unwrap();
+        set(&mut app, &original);
+        assert!(app.dirty());
+        app.editor.command("add_instance").unwrap();
+        set(&mut app, "7");
+        assert!(app.dirty(), "a field reversal must not discard geometry changes");
+        app.editor.command("undo").unwrap();
+        assert!(!app.dirty());
+    }
+
     #[test]
     fn spiral_answers_are_atomic() {
         let mut e = Editor::default();

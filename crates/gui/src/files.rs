@@ -28,6 +28,7 @@ pub enum Next {
 pub struct Files {
     pub project: Option<PathBuf>,
     saved: (u64, u64),
+    saved_config: Option<orca_config::DynamicConfig>,
     pending: Option<Next>,
     pub import: Option<crate::import::Prompt>,
     multi: Option<(Vec<PathBuf>, bool)>,
@@ -56,12 +57,25 @@ fn project_path(path: &Path) -> bool {
 impl App {
     pub fn remember_project(&mut self, path: &Path) {
         self.files.project = Some(path.into());
-        self.files.saved = self.editor.saved_state();
+        self.mark_saved();
         self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
         self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.into()));
     }
+    fn mark_saved(&mut self) {
+        self.files.saved = self.editor.saved_state();
+        self.files.saved_config = Some(self.editor.scene.config.clone());
+    }
     pub fn dirty(&self) -> bool {
-        self.files.saved != self.editor.saved_state()
+        let current = &self.editor.scene.config;
+        (self.files.saved != self.editor.saved_state()
+            || self.files.saved_config.as_ref().is_some_and(|saved| {
+                // diff() alone skips keys present on just one side.
+                saved.len() != current.len()
+                    || saved
+                        .iter()
+                        .zip(current.iter())
+                        .any(|((k, a), (key, b))| k != key || !a.equals(b).unwrap_or(false))
+            }))
             && (!self.editor.scene.model.objects.is_empty()
                 || self.files.project.is_some()
                 || self.editor.scene.cad.is_some())
@@ -135,7 +149,7 @@ impl App {
                 self.editor.revision = revision;
                 self.files.project = None;
                 self.publish = Default::default();
-                self.files.saved = self.editor.saved_state();
+                self.mark_saved();
                 self.output = None;
                 self.preview.leave_file();
                 self.home = false;
@@ -239,7 +253,7 @@ impl App {
         {
             let Some(path) = dialog::save("Design.bin", "bin")? else { return Ok(false) };
             replace(&path, cad)?;
-            self.files.saved = self.editor.saved_state();
+            self.mark_saved();
             return Ok(true);
         }
         let ext = match id {
@@ -516,6 +530,32 @@ mod tests {
             assert_eq!(app.message, "Unable to add models in preview mode");
         }
         assert!(app.editor.scene.model.objects.is_empty());
+    }
+
+    #[test]
+    fn unsupported_purge_mode_is_clean_after_open() -> Result<(), String> {
+        use orca_config::{Value, enums::PrimeVolumeMode as Mode};
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.editor.scene.config.set("prime_volume_mode", Value::Enum(Mode::Fast as i32)).unwrap();
+        let file = temp.path().join("fast.3mf");
+        app.write_file("save_project_as", &file)?;
+        let bytes = std::fs::read(&file).unwrap();
+        let raw = orca_project::read_archive(
+            &file,
+            orca_project::LoadStrategy::LOAD_CONFIG | orca_project::LoadStrategy::LOAD_MODEL,
+        )
+        .unwrap();
+        assert_eq!(raw.config.enumeration::<Mode>("prime_volume_mode"), Some(Mode::Fast));
+        app.load(&file);
+        assert!(app.message.is_empty(), "{}", app.message);
+        assert_eq!(app.editor.scene.config.enumeration::<Mode>("prime_volume_mode"), Some(Mode::Default));
+        assert_eq!(app.editor.scene.config.get("prime_volume_mode").unwrap().serialize().unwrap(), "Default");
+        assert!(!app.dirty(), "normalizing a project on open should not prompt on close");
+        assert_eq!(std::fs::read(file).unwrap(), bytes);
+        Ok(())
     }
 
     #[test]
