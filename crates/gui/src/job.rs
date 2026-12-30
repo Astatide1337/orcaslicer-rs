@@ -76,6 +76,15 @@ pub struct Conflict {
 
 pub type Processor<'a> = dyn FnMut(&Path) -> Result<(), String> + 'a;
 
+pub(super) fn printer_archive(
+    gcode: &Path,
+    file: &mut fs::File,
+    current: usize,
+    process: Option<&mut Processor<'_>>,
+) -> Result<(), String> {
+    archive::selected(&gcode.with_file_name("sliced.gcode.3mf"), file, current + 1, archive::Scope::Printer, process)
+}
+
 pub enum Export {
     Gcode,
     Plate,
@@ -136,13 +145,7 @@ impl Output {
         let path = self.path(current);
         if bundle {
             let mut file = tempfile::tempfile().map_err(|e| e.to_string())?;
-            archive::selected(
-                &path.with_file_name("sliced.gcode.3mf"),
-                &mut file,
-                current + 1,
-                archive::Scope::Printer,
-                process,
-            )?;
+            printer_archive(&path, &mut file, current, process)?;
             file.rewind().map_err(|e| e.to_string())?;
             return Ok(file);
         }

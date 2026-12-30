@@ -25,6 +25,7 @@ pub(super) struct Printers {
 }
 #[derive(Default)]
 struct SendFile {
+    bundle: bool,
     revision: (u64, usize),
     name: String,
     groups: Vec<String>,
@@ -33,6 +34,27 @@ struct SendFile {
     store: usize,
     print: bool,
     confirm: Option<Action>,
+}
+impl SendFile {
+    fn suffix(&self) -> &'static str {
+        if self.bundle { ".3mf" } else { ".gcode" }
+    }
+
+    fn upload(&self, source: &Path, action: Action) -> Upload {
+        let mut upload = Upload {
+            source: source.to_owned(),
+            destination: self.name.clone(),
+            action,
+            storage: self.storage.get(self.store).map(|s| s.path.clone()).unwrap_or_default(),
+            group: self.groups.get(self.group).cloned().unwrap_or_default(),
+            use_3mf: self.bundle,
+            ..Default::default()
+        };
+        if self.bundle {
+            upload.extended.insert("plateindex".into(), (self.revision.1 + 1).to_string());
+        }
+        upload
+    }
 }
 enum Reply {
     Test(String),
@@ -188,7 +210,7 @@ impl Printers {
             let _ = tx.send(run());
         });
     }
-    fn prepare(&mut self, revision: (u64, usize)) {
+    fn prepare(&mut self, revision: (u64, usize), bundle: bool) {
         if !self.configured() {
             self.configure();
             return;
@@ -202,7 +224,8 @@ impl Printers {
                 revision,
                 groups,
                 storage,
-                name: format!("plate_{}.gcode", revision.1 + 1),
+                bundle,
+                name: format!("plate_{}.gcode{}", revision.1 + 1, if bundle { ".3mf" } else { "" }),
                 print: host.post_upload_actions().contains(&Action::StartPrint),
                 ..Default::default()
             }))
@@ -213,7 +236,7 @@ impl Printers {
         source: &Path,
         send: &SendFile,
         action: Action,
-        process: impl FnOnce(&Path, &Path) -> Result<(), String>,
+        mut process: impl FnMut(&Path, &Path) -> Result<(), String>,
     ) -> Result<(), String> {
         let host = hosts::from_config(&self.saved.config, "en").map_err(|e| e.to_string())?;
         let address = host.host().to_owned();
@@ -221,20 +244,19 @@ impl Printers {
             return Err("Unsupported upload action".into());
         }
         // Slicing again deletes the previous job directory. The queue owns a private copy.
-        let file = NamedTempFile::new().map_err(|e| e.to_string())?;
-        std::fs::copy(source, file.path()).map_err(|e| e.to_string())?;
-        // BackgroundSlicingProcess::prepare_upload runs the pipeline on this private
-        // copy. A plugin may replace the path, so query the final size by name.
-        process(file.path(), Path::new(&send.name))?;
+        let mut file = NamedTempFile::new().map_err(|e| e.to_string())?;
+        let name = Path::new(&send.name);
+        if send.bundle {
+            // Plater::send_gcode -> export_3mf runs the pipeline on the embedded
+            // toolpaths. The host must receive the finished archive unchanged.
+            job::printer_archive(source, file.as_file_mut(), send.revision.1, Some(&mut |path| process(path, name)))?;
+        } else {
+            std::fs::copy(source, file.path()).map_err(|e| e.to_string())?;
+            process(file.path(), name)?;
+        }
+        // A plugin may replace the path, so query the final size by name.
         let size = file.path().metadata().map_err(|e| e.to_string())?.len();
-        let upload = Upload {
-            source: file.path().to_owned(),
-            destination: send.name.clone(),
-            action,
-            storage: send.storage.get(send.store).map(|s| s.path.clone()).unwrap_or_default(),
-            group: send.groups.get(send.group).cloned().unwrap_or_default(),
-            ..Default::default()
-        };
+        let upload = send.upload(file.path(), action);
         if self.queue.is_none() {
             self.queue = Some(hosts::JobQueue::new().map_err(|e| e.to_string())?);
         }
@@ -375,7 +397,7 @@ impl Printers {
         ctx: &Context,
         output: Option<&job::Output>,
         revision: (u64, usize),
-        process: impl FnOnce(&Path, &Path) -> Result<(), String>,
+        process: impl FnMut(&Path, &Path) -> Result<(), String>,
     ) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -417,7 +439,10 @@ impl Printers {
                 ui.label(self.saved.config.string("print_host").unwrap_or_default());
                 ui.label("Upload to Printer Host with the following filename:");
                 if let Some(a) = send.confirm {
-                    ui.label("Upload filename doesn't end with \".gcode\". Do you wish to continue?");
+                    ui.label(format!(
+                        "Upload filename doesn't end with \"{}\". Do you wish to continue?",
+                        send.suffix()
+                    ));
                     ui.label(&send.name);
                     if ui.button("Yes").clicked() {
                         action = Some(a);
@@ -454,7 +479,7 @@ impl Printers {
                         canceled = true;
                     }
                 });
-                if !send.name.to_lowercase().ends_with(".gcode") {
+                if !send.name.to_lowercase().ends_with(send.suffix()) {
                     send.confirm = action.take();
                 }
             });
@@ -566,7 +591,10 @@ impl App {
         }
     }
     pub fn print(&mut self) {
-        self.printers.prepare((self.editor.revision, self.editor.scene.current));
+        self.printers.prepare(
+            (self.editor.revision, self.editor.scene.current),
+            self.editor.scene.config.bool("use_3mf").unwrap_or_default(),
+        );
     }
     pub fn device(&mut self, ctx: &Context) {
         if self.monitor.is_some()
@@ -621,6 +649,20 @@ mod tests {
         assert_eq!(fresh.selected_full_name(), "Renamed * Machine");
         Ok(())
     }
+    #[test]
+    fn only_bundled_uploads_name_the_one_based_plate() {
+        let mut send = SendFile { revision: (11, 2), ..Default::default() };
+        let path = Path::new("upload");
+        assert_eq!(send.suffix(), ".gcode");
+        let plain = send.upload(path, Action::None);
+        assert!(!plain.use_3mf && !plain.extended.contains_key("plateindex"));
+        send.bundle = true;
+        let bundle = send.upload(path, Action::StartPrint);
+        assert_eq!(send.suffix(), ".3mf");
+        assert!(bundle.use_3mf);
+        assert_eq!(bundle.extended["plateindex"], "3");
+    }
+
     #[test]
     fn queued_octoprint_matches_cpp() {
         octoprint(false);
