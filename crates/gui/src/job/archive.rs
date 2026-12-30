@@ -15,15 +15,23 @@ const INFO: &str = "Metadata/slice_info.config";
 const SEQUENCE: &str = "Metadata/filament_sequence.json";
 const COVERS: &str = "_rels/.rels";
 
+#[derive(PartialEq)]
+pub(super) enum Scope {
+    Plate,
+    All,
+    Printer,
+}
+
 /// Writes `input`, an archive that our CLI sliced, into `file` with the G-code of `plate`
 /// (counted from 1) alone, or all sliced plates. Both omit the source meshes.
 pub(super) fn selected(
     input: &Path,
     file: &mut File,
     plate: usize,
-    all: bool,
+    scope: Scope,
     mut process: Option<&mut super::Processor<'_>>,
 ) -> Result<(), String> {
+    let all = scope == Scope::All;
     let mut source = ZipArchive::new(File::open(input).map_err(text)?).map_err(text)?;
     let gcode = format!("Metadata/plate_{plate}.gcode");
     if source.index_for_name(&gcode).is_none() {
@@ -39,7 +47,7 @@ pub(super) fn selected(
     for i in 0..source.len() {
         let entry = source.by_index_raw(i).map_err(text)?;
         let name = entry.name().map_err(text)?.into_owned();
-        if !wanted(&name, plate, all) {
+        if !wanted(&name, plate, all) || (scope == Scope::Printer && name.starts_with("Auxiliaries/")) {
             continue;
         }
         if let Some(process) = process.as_deref_mut()
@@ -228,12 +236,13 @@ fn cover_links(old: &str, covers: &[(u8, String, &str)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::selected;
+    use super::{Scope, selected};
     use orca_project::{LoadStrategy, Plate, Project, SaveStrategy, Sliced, load_bbs_3mf, store_bbs_3mf};
     use std::{fs, io::Read, path::Path};
 
     fn sliced_project(path: &Path) {
         let mut project = Project::default();
+        project.parts.insert("Auxiliaries/private.txt".into(), b"private".to_vec());
         let object = project.model.add_object();
         object.name = "cube".into();
         object.add_instance(Default::default());
@@ -266,7 +275,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (all, one) = (dir.path().join("all.gcode.3mf"), dir.path().join("one.gcode.3mf"));
         sliced_project(&all);
-        selected(&all, &mut fs::File::create(&one).unwrap(), 2, false, None).unwrap();
+        selected(&all, &mut fs::File::create(&one).unwrap(), 2, Scope::Plate, None).unwrap();
 
         let archive = zip::ZipArchive::new(fs::File::open(&one).unwrap()).unwrap();
         let names: Vec<_> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
@@ -296,7 +305,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (source, result) = (dir.path().join("source.3mf"), dir.path().join("result.gcode.3mf"));
         sliced_project(&source);
-        selected(&source, &mut fs::File::create(&result).unwrap(), 2, true, None).unwrap();
+        selected(&source, &mut fs::File::create(&result).unwrap(), 2, Scope::All, None).unwrap();
         for entry in [super::INFO, super::LINKS, super::SEQUENCE, "Metadata/plate_1.gcode", "Metadata/plate_2.gcode"] {
             assert_eq!(read(&result, entry), read(&source, entry));
         }
@@ -320,6 +329,41 @@ mod tests {
             towers: vec![],
             retained: Default::default(),
         };
+        assert_eq!(read(&source, "Auxiliaries/private.txt"), "private");
+        let mut upload = zip::ZipArchive::new(
+            output
+                .upload(
+                    1,
+                    true,
+                    Some(&mut |path| {
+                        fs::write(path, "modified").unwrap();
+                        Ok(())
+                    }),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(upload.index_for_name("Auxiliaries/private.txt").is_none());
+        assert!(upload.index_for_name("Metadata/plate_1.gcode").is_none());
+        assert!(!upload.file_names().any(|n| n.unwrap().starts_with("3D/Objects/")));
+        let mut data = String::new();
+        upload.by_name("Metadata/plate_2.gcode").unwrap().read_to_string(&mut data).unwrap();
+        assert_eq!(data, "modified");
+        fs::write(output.path(1), "original").unwrap();
+        let mut raw = output
+            .upload(
+                1,
+                false,
+                Some(&mut |path| {
+                    fs::write(path, "processed").unwrap();
+                    Ok(())
+                }),
+            )
+            .unwrap();
+        data.clear();
+        raw.read_to_string(&mut data).unwrap();
+        assert_eq!(data, "processed");
+        assert_eq!(fs::read(output.path(1)).unwrap(), b"original");
         let path = output.dir.path().join("result.gcode.3mf");
         for all in [false, true] {
             let mut count = 0;
@@ -362,7 +406,7 @@ mod tests {
         sliced_project(&all);
         for plate in [0, 3, 4] {
             let mut file = tempfile::tempfile().unwrap();
-            assert!(selected(&all, &mut file, plate, false, None).is_err(), "plate {plate}");
+            assert!(selected(&all, &mut file, plate, Scope::Plate, None).is_err(), "plate {plate}");
         }
     }
 }

@@ -121,6 +121,39 @@ impl Output {
         self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
     }
+    /// Give the upload worker an independent handle at byte zero, even when the
+    /// user starts another slice immediately after clicking Print.
+    pub fn upload(
+        &self,
+        current: usize,
+        bundle: bool,
+        process: Option<&mut Processor<'_>>,
+    ) -> Result<fs::File, String> {
+        use std::io::Seek;
+        if !self.contains(current) {
+            return Err("Slice again before export".into());
+        }
+        let path = self.path(current);
+        if bundle {
+            let mut file = tempfile::tempfile().map_err(|e| e.to_string())?;
+            archive::selected(
+                &path.with_file_name("sliced.gcode.3mf"),
+                &mut file,
+                current + 1,
+                archive::Scope::Printer,
+                process,
+            )?;
+            file.rewind().map_err(|e| e.to_string())?;
+            return Ok(file);
+        }
+        let Some(process) = process else {
+            return fs::File::open(path).map_err(|e| e.to_string());
+        };
+        let tmp = tempfile::Builder::new().suffix(".gcode").tempfile().map_err(|e| e.to_string())?.into_temp_path();
+        fs::copy(path, &tmp).map_err(|e| e.to_string())?;
+        process(&tmp)?;
+        fs::File::open(&tmp).map_err(|e| e.to_string())
+    }
     pub fn export(
         &self,
         path: &Path,
@@ -137,9 +170,13 @@ impl Output {
         let path_for_plate = self.path(current);
         let package = path_for_plate.with_file_name("sliced.gcode.3mf");
         match kind {
-            Export::Plate | Export::All => {
-                archive::selected(&package, file.as_file_mut(), current + 1, matches!(kind, Export::All), process)?
-            }
+            Export::Plate | Export::All => archive::selected(
+                &package,
+                file.as_file_mut(),
+                current + 1,
+                if matches!(kind, Export::All) { archive::Scope::All } else { archive::Scope::Plate },
+                process,
+            )?,
             Export::Gcode => {
                 std::io::copy(&mut fs::File::open(path_for_plate).map_err(|e| e.to_string())?, &mut file)
                     .map_err(|e| e.to_string())?;
