@@ -22,7 +22,7 @@ fn kind<'a>(m: &Material<'a>) -> &'a str {
 }
 
 pub struct Decompose {
-    slot: usize,
+    slot: Option<usize>,
     target: [u8; 3],
     material: String,
     base_material: &'static str,
@@ -35,11 +35,16 @@ pub struct Decompose {
 
 impl Decompose {
     pub fn new(slot: usize, bundle: &PresetBundle, root: &Path) -> Self {
+        let target = decompose::rgb(choices::color(&bundle.project_config, slot)).unwrap_or([128; 3]);
+        Self::for_target(Some(slot), target, bundle, root)
+    }
+
+    pub fn for_target(slot: Option<usize>, target: [u8; 3], bundle: &PresetBundle, root: &Path) -> Self {
         let filaments = materials(bundle);
-        let source = filaments.iter().find(|m| m.id as usize == slot + 1);
+        let source = filaments.iter().find(|m| Some(m.id as usize - 1) == slot);
         let material = source.or_else(|| filaments.first()).map_or("PLA", kind).into();
         let base_material = if source.is_some_and(|m| matches!(kind(m), "PETG" | PETG)) { PETG } else { BASIC };
-        let target = decompose::rgb(choices::color(&bundle.project_config, slot)).unwrap_or([128; 3]);
+
         let standards = std::fs::read_to_string(root.join("filament_mixing/standard_color_recipes.json"))
             .map_or_else(|_| vec![], |file| decompose::standards(&file));
         let official = std::fs::read(root.join("profiles/BBL/filament/filaments_color_codes.json"))
@@ -82,7 +87,7 @@ impl Decompose {
         let materials = materials(b);
         let filaments: Vec<_> = materials
             .iter()
-            .filter(|m| m.id as usize != self.slot + 1)
+            .filter(|m| Some(m.id as usize - 1) != self.slot)
             .map(|m| Filament { slot: m.id, color: m.color, material: kind(m), mixed: false })
             .collect();
         let enough = filaments.iter().filter(|f| decompose::material_matches(f.material, &self.material)).count() >= 2;
@@ -106,8 +111,19 @@ impl Decompose {
                         components: vec![Component { slot: 0, color, ratio: 100, base: (*base).into() }],
                     })
                 });
-                self.recipes[mode] =
-                    exact.or_else(|| decompose::standard(&self.standards, self.target, MODES[mode], BASIC));
+                self.recipes[mode] = exact
+                    .or_else(|| decompose::standard(&self.standards, self.target, MODES[mode], BASIC))
+                    .or_else(|| {
+                        // ColorDecomposeDialog::fallback_result truncates each averaged byte.
+                        let (color, second) = if mode == 1 { ("#7FFF7F", "#00FFFF") } else { ("#7F7F7F", "#0000FF") };
+                        Some(Recipe {
+                            color: color.into(),
+                            components: ["#FFFF00", second]
+                                .into_iter()
+                                .map(|color| Component { slot: 0, color: color.into(), ratio: 50, base: String::new() })
+                                .collect(),
+                        })
+                    });
             }
         }
         if self.recipes[self.mode].is_none() {
@@ -127,7 +143,7 @@ impl Decompose {
                 let slot = physical
                     .iter()
                     .find(|m| {
-                        m.id as usize != self.slot + 1
+                        Some(m.id as usize - 1) != self.slot
                             && decompose::rgb(m.color) == decompose::rgb(&color)
                             && (decompose::material_matches(m.kind, self.base_material)
                                 || m.name.contains(&preset_name)
@@ -143,7 +159,7 @@ impl Decompose {
         let name = format!("Bambu {}", self.base_material);
         let loaded_prefix = format!("{name} @BBL ");
         b.filament_names
-            .get(self.slot)
+            .get(self.slot?)
             .filter(|preset| preset.contains(&name))
             .or_else(|| b.filament_names.iter().find(|preset| preset.starts_with(&loaded_prefix)))
             .or_else(|| {
@@ -182,6 +198,19 @@ impl Decompose {
     }
 
     pub fn show(&mut self, ui: &mut Ui, b: &PresetBundle) -> Option<bool> {
+        self.controls(ui, b, None)
+    }
+
+    pub fn selected_recipe(&self) -> Option<&Recipe> {
+        self.recipes[self.mode].as_ref()
+    }
+
+    pub fn controls(
+        &mut self,
+        ui: &mut Ui,
+        b: &PresetBundle,
+        can_stage: Option<&dyn Fn(&Recipe) -> bool>,
+    ) -> Option<bool> {
         ui.set_width(440.);
         ui.heading("Decompose Color");
         if self.confirm {
@@ -253,12 +282,12 @@ impl Decompose {
                 chip(ui, rgb(&recipe.color), "");
                 ui.monospace(&recipe.color);
             });
-            if self.mode != 0 {
+            if self.mode != 0 && can_stage.is_none() {
                 missing = self.standard_slots(b, recipe).iter().filter(|(slot, _)| slot.is_none()).count();
             }
             if recipe.components.len() < 2 {
                 validation = Some("This color already exists");
-            } else if b.filament_names.len() + missing + 1 > MAX_SLOTS {
+            } else if can_stage.map_or(b.filament_names.len() + missing + 1 > MAX_SLOTS, |fits| !fits(recipe)) {
                 validation = Some("Maximum number of filaments reached");
             } else if missing > 0 && self.preset(b).is_none() {
                 validation = Some("A compatible Bambu Basic preset is required");
@@ -283,5 +312,22 @@ impl Decompose {
             None
         })
         .inner
+    }
+}
+
+#[test]
+fn missing_standard_table_uses_truncated_half_blends_for_import() {
+    let b = PresetBundle::default();
+    let root = tempfile::tempdir().unwrap();
+    let mut dialog = Decompose::for_target(None, [47, 81, 39], &b, root.path());
+    dialog.material = BASIC.into();
+    dialog.search(&b);
+    for (mode, expected, second) in [(1, "#7FFF7F", "#00FFFF"), (2, "#7F7F7F", "#0000FF")] {
+        let recipe = dialog.recipes[mode].as_ref().unwrap();
+        assert_eq!(recipe.color, expected);
+        assert_eq!(recipe.components.len(), 2);
+        assert_eq!(recipe.components[0].color, "#FFFF00");
+        assert_eq!(recipe.components[1].color, second);
+        assert!(recipe.components.iter().all(|p| p.ratio == 50 && p.slot == 0));
     }
 }
