@@ -43,3 +43,35 @@ fn svg_info_keeps_volume_before_centering() {
     let output = String::from_utf8(result.stdout).unwrap();
     assert_eq!(output.lines().last(), Some("volume = 14119.964844"));
 }
+
+/// An object beside the bed stays in the project but is not sliced.
+#[test]
+fn slicing_a_project_skips_objects_beside_the_bed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, left) in [("on.obj", 50), ("off.obj", 300)] {
+        let mut mesh = String::new();
+        for (x, y, z) in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)] {
+            mesh += &format!("v {} {} {}\n", left + x * 10, 50 + y * 10, z * 2);
+        }
+        for face in
+            ["1 3 4", "1 4 2", "5 6 8", "5 8 7", "1 2 6", "1 6 5", "2 4 8", "2 8 6", "4 3 7", "4 7 8", "3 1 5", "3 5 7"]
+        {
+            mesh += &format!("f {face}\n");
+        }
+        std::fs::write(dir.path().join(name), mesh).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
+            .current_dir(dir.path())
+            .args(["--arrange", "0"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    run(&["--export-3mf", "both.3mf", "on.obj", "off.obj"]);
+    run(&["--layer-change-gcode", "G92 E0", "--slice", "0", "--outputdir", ".", "both.3mf"]);
+    let gcode = std::fs::read_to_string(dir.path().join("plate_1.gcode")).unwrap();
+    assert!(gcode.contains("; printing object on.obj"));
+    assert!(!gcode.contains("; printing object off.obj"));
+}
