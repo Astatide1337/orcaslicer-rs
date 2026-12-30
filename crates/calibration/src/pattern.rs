@@ -71,7 +71,7 @@ impl Pattern {
         writer.bbl = c.string("printer_model").is_some_and(|s| s.starts_with("Bambu Lab"));
         writer.set_extruder(0);
         let mut d = Drawing::new(&mut writer, String::new());
-        let bb = object.bounding_box_exact();
+        let bb = object.instance_bounding_box(object.instances.first().ok_or("Missing PA pattern instance")?, false);
         let x = bb.min[0] - 1.2;
         let y = bb.max[1] - (FRAC_PI_4.sin() * 30. + bb.size()[1] / 2.);
         let digits = self.digits(p, accel);
@@ -305,15 +305,39 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
             z / 2.,
         ]);
         obj.ensure_on_bed(false);
-        let info = pattern.draw(&c, &p, obj, speed, accel)?;
-        if idx == 0 {
-            model.custom_gcode = info;
+    }
+    refresh_pressure_pattern(&mut model, &c, &p)?;
+    Ok(Project { model, settings: c, mode: Some(Mode::PressurePattern), params: p })
+}
+
+// Plater::_calib_pa_pattern_gen_gcode refreshes the pattern from the current
+// handle positions and their object/volume settings immediately before slicing.
+pub fn refresh_pressure_pattern(model: &mut Model, c: &Config, p: &Params) -> Result<()> {
+    if p.step <= 0. || p.end < p.start || !(0. ..=1e6).contains(&((p.end - p.start) / p.step)) {
+        return Err("Invalid pressure pattern range".into());
+    }
+    let mut merged = Info::default();
+    for obj in &model.objects {
+        let mut config = c.clone();
+        config.apply(&obj.config, true).map_err(|e| e.to_string())?;
+        let volume = obj.volumes.first().ok_or("Missing PA pattern volume")?;
+        config.apply(&volume.config, true).map_err(|e| e.to_string())?;
+        let nozzle = first(&config, "nozzle_diameter")?;
+        let first_height = config.float("initial_layer_print_height").ok_or("Missing initial layer height")?;
+        let layer = config.float("layer_height").ok_or("Missing layer height")?;
+        let pattern = Pattern::new(p, nozzle, first_height, layer);
+        let speed = first(&config, "outer_wall_speed")?;
+        let accel = first(&config, "outer_wall_acceleration")?;
+        let info = pattern.draw(&config, p, obj, speed, accel)?;
+        if merged.gcodes.is_empty() {
+            merged = info;
         } else {
-            for (layer, other) in model.custom_gcode.gcodes.iter_mut().zip(info.gcodes) {
+            for (layer, other) in merged.gcodes.iter_mut().zip(info.gcodes) {
                 layer.extra += &other.extra;
             }
         }
     }
-    model.plates_custom_gcodes.insert(0, model.custom_gcode.clone());
-    Ok(Project { model, settings: c, mode: Some(Mode::PressurePattern), params: p })
+    model.plates_custom_gcodes.insert(0, merged.clone());
+    model.custom_gcode = merged;
+    Ok(())
 }

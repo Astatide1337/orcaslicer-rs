@@ -70,6 +70,9 @@ FLOW
     cat <<'PATTERN'
     auto &info = m.plates_custom_gcodes[0];
     for (auto *obj: m.objects) {
+        // Optional moved-handle regression. The original five arguments keep the default placement.
+        if (argc == 7 && std::string(argv[6]) == "--move-pattern")
+            obj->translate_instances(Vec3d(7.,-4.,0.));
         auto next = pa_pattern.generate_custom_gcodes(c,false,*obj,Vec3d::Zero());
         if (info.gcodes.empty()) info=std::move(next);
         else for(size_t i=0;i<info.gcodes.size();++i) info.gcodes[i].extra+=next.gcodes[i].extra;
