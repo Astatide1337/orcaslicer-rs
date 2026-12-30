@@ -792,11 +792,15 @@ mod tests {
         };
         apply(&mut app);
         assert_eq!(counts(&app), [12, 12]);
-        assert!(app.message.contains("Custom supports and color painting were removed"), "{}", app.message);
+        assert!(app.message.is_empty(), "{}", app.message);
+        let notice = app.notices.last_short_info();
+        assert!(notice.contains("Custom supports and color painting were removed"), "{notice}");
         let revision = app.editor.revision;
         apply(&mut app);
         assert_eq!(app.editor.revision, revision);
-        assert!(app.message.contains("needed no repair"), "{}", app.message);
+        assert!(app.message.is_empty(), "{}", app.message);
+        let notice = app.notices.last_short_info();
+        assert!(notice.contains("needed no repair"), "{notice}");
         app.editor.command("undo")?;
         assert_eq!(counts(&app), [10, 10]);
         let id = app.editor.scene.model.objects[0].volumes[1].id;

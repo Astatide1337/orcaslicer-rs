@@ -8,7 +8,6 @@ struct Shell {
     hi: [f32; 3],
     sign: i32,
     crossing: bool,
-    repaired: bool,
 }
 
 // Odd-even ray along X. A half-open edge rule counts a shared projected
@@ -37,56 +36,77 @@ fn contains(shell: &Shell, points: &[[f32; 3]], sample: [f32; 3]) -> bool {
     inside
 }
 
+// take_closed_shells partitions by vertex connectivity before clean_soup.
+// Four-use edges can pair all halfedges, so also reject repeated directions.
+fn partition(mesh: &Mesh) -> (Vec<Face>, Vec<Face>) {
+    let mut parent: Vec<_> = (0..mesh.vertices().len()).collect();
+    let mut edges = std::collections::HashSet::new();
+    let mut damaged = vec![false; parent.len()];
+    for face in mesh.indices() {
+        for k in 0..3 {
+            let (a, b) = (face[k], face[(k + 1) % 3]);
+            let x = super::root(&mut parent, a);
+            let y = super::root(&mut parent, b);
+            parent[x.max(y)] = x.min(y);
+            if !edges.insert((a, b)) || a == b {
+                damaged[a] = true;
+            }
+        }
+    }
+    for &(a, b) in &edges {
+        if damaged[a] || !edges.contains(&(b, a)) {
+            damaged[super::root(&mut parent, a)] = true;
+        }
+    }
+    mesh.indices().iter().copied().partition(|f| !damaged[super::root(&mut parent, f[0])])
+}
+
 pub(super) fn closed(
     mesh: &Mesh,
     progress: &mut impl FnMut(usize, usize) -> bool,
 ) -> Result<Option<(Mesh, RepairStats)>, &'static str> {
-    // A four-use edge can pair every halfedge while still being
-    // non-manifold. Cancel duplicate triangles before grouping it.
-    let cleaned;
-    let faces = super::clean(mesh);
-    let removed = mesh.indices().len() - faces.len();
-    let mut touched = vec![false; mesh.vertices().len()];
-    let mesh = if removed != 0 && !faces.is_empty() {
-        let mut retained = faces.iter().peekable();
-        for f in mesh.indices() {
-            if retained.peek() == Some(&f) {
-                retained.next();
-            } else {
-                for &v in f {
-                    touched[v] = true;
-                }
-            }
+    let tolerance = shell::tolerance(mesh);
+    let (intact, mut damaged) = partition(mesh);
+    let dirty = !damaged.is_empty();
+    let mut removed = 0;
+    let mut welded_vertices = 0;
+    let mut combined;
+    let mesh = if dirty {
+        // Coincident vertices connect damaged regions for duplicate cancellation.
+        // A closed shell touching the soup at the same coordinates stays separate.
+        let vertices = super::compact(mesh, &mut damaged);
+        let mut soup = Mesh::new(vertices, damaged).map_err(|_| "invalid triangle soup")?;
+        soup.merge_vertices();
+        let mut faces = super::clean(&soup);
+        removed = soup.indices().len() - faces.len();
+        let vertices = super::compact(&soup, &mut faces);
+        soup = Mesh::new(vertices, faces).map_err(|_| "invalid cleaned shell")?;
+        let original = soup.face_neighbors();
+        if original.iter().flatten().any(Option::is_none) {
+            let Some((candidate, count)) = super::weld::close(&soup, &original) else {
+                return Ok(None);
+            };
+            welded_vertices = count;
+            soup = candidate;
         }
-        cleaned = Mesh::new(mesh.vertices().to_vec(), faces).map_err(|_| "invalid cleaned shell")?;
-        &cleaned
+        if intact.is_empty() {
+            combined = soup;
+        } else {
+            combined = Mesh::new(mesh.vertices().to_vec(), intact).map_err(|_| "invalid intact shell")?;
+            combined.merge(&soup);
+        }
+        &combined
     } else {
         mesh
     };
-    let original = mesh.face_neighbors();
-    let open = original.iter().flatten().any(Option::is_none);
-    let mut welded_vertices = 0;
-    let welded;
-    let closed;
-    let (mesh, neighbors) = if open {
-        let Some((candidate, count)) = super::weld::close(mesh, &original) else {
-            return Ok(None);
-        };
-        welded_vertices = count;
-        welded = candidate;
-        closed = welded.face_neighbors();
-        if closed.iter().flatten().any(Option::is_none) {
-            return Ok(None);
-        }
-        (&welded, &closed)
-    } else {
-        (mesh, &original)
-    };
+    let neighbors = mesh.face_neighbors();
+    if neighbors.iter().flatten().any(Option::is_none) {
+        return Ok(None);
+    }
     let points = mesh.vertices();
     let mut seen = vec![false; neighbors.len()];
     let mut shells = vec![];
     let mut flat = 0;
-    let tolerance = shell::tolerance(mesh);
     let mut owner = vec![None; points.len()];
     for start in 0..neighbors.len() {
         if seen[start] {
@@ -101,13 +121,10 @@ pub(super) fn closed(
             group.push(i);
             pending.extend(neighbors[i].iter().flatten().copied());
         }
-        if !open && group.len() == neighbors.len() {
+        if !dirty && group.len() == neighbors.len() {
             return Ok(None);
         }
         group.sort_unstable();
-        let repaired = group.iter().any(|&i| {
-            original[i].iter().any(Option::is_none) || (!open && mesh.indices()[i].iter().any(|&v| touched[v]))
-        });
         let faces: Vec<_> = group.iter().map(|&i| mesh.indices()[i]).collect();
         let mut lo = [f32::INFINITY; 3];
         let mut hi = [f32::NEG_INFINITY; 3];
@@ -128,7 +145,7 @@ pub(super) fn closed(
             continue;
         };
         let sign = if inward { -1 } else { 1 };
-        shells.push(Shell { faces, lo, hi, sign, repaired, crossing: false });
+        shells.push(Shell { faces, lo, hi, sign, crossing: false });
     }
     if shells.is_empty() {
         return Err("The mesh does not enclose any volume.");
@@ -161,8 +178,6 @@ pub(super) fn closed(
             }
         }
     }
-    // The reference extracts intact shells before repairing open components.
-    shells.sort_by_key(|s| s.repaired);
     let mut enclosing = vec![vec![]; shells.len()];
     for i in 0..shells.len() {
         if !progress(i, shells.len()) {
@@ -221,7 +236,7 @@ pub(super) fn closed(
             .collect();
         output.merge(&Mesh::new(vertices, faces).map_err(|_| "invalid shell")?);
     }
-    stats.modified = removed != 0 || open || stats.removed_shells + stats.reversed_shells > 0;
+    stats.modified = dirty || stats.removed_shells + stats.reversed_shells > 0;
     if !progress(shells.len(), shells.len()) {
         return Err("repair cancelled");
     }
@@ -247,5 +262,25 @@ fn nested_solid_is_removed_but_cavity_and_separate_parts_survive() {
             assert_eq!(result.indices(), outer.indices());
             assert_eq!(result.vertices(), outer.vertices());
         }
+    }
+}
+
+#[test]
+fn merge_coincident_vertices_only_in_damaged_components_before_cancellation() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    for split in [true, false] {
+        let mut faces = cube.indices().to_vec();
+        faces.extend(cube.indices().iter().map(|&[a, b, c]| [a, c, b]));
+        let mut mesh = Mesh::new(cube.vertices().to_vec(), faces).unwrap();
+        let mut other = cube.indices().to_vec();
+        let mut points: Vec<_> = cube.vertices().iter().map(|p| p.map(|x| x + 20.)).collect();
+        if split {
+            other[0][2] = points.len();
+            points.push(points[2]);
+        }
+        mesh.merge(&Mesh::new(points, other).unwrap());
+        let (fixed, stats) = super::repair_mesh(&mesh, |_, _| true).unwrap();
+        assert_eq!(fixed.indices().len(), if split { 12 } else { 24 });
+        assert_eq!(stats.removed_triangles, if split { 24 } else { 12 });
     }
 }
