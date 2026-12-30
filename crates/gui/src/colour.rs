@@ -427,7 +427,7 @@ impl Picker {
                             }
                         });
                         let search = ui.make_persistent_id("palette-search");
-                        if ui.memory(|m| m.has_focus(search))
+                        if ui.memory(|m| m.had_focus_last_frame(search))
                             && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
                         {
                             self.filter.clear();

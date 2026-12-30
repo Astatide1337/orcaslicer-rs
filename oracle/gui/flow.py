@@ -1172,17 +1172,26 @@ def drive():
                 side(29, 349)
                 flush(.6)
                 click(379, 283)
-                for word in ('beige', '716f', '1000'):
-                    for char in word:
-                        key(char)
-                    key('space')
-                capture('palette_filter')
-                click(353, 309)
-                click(852, 288)
-                capture('palette_choice')
-                ral = {'type': 'gradient', 'colors': ['#716F52FF', favorite['colors'][1]]}
-                if history() != [ral, *saved]:
-                    raise RuntimeError(('Filtered RAL colour did not edit the first stop', history()))
+                key('x')
+                key('Escape')  # clear the search without cancelling the gradient edit
+                flush(.6)
+                capture('palette_escape')
+                expected = saved
+                for code, digits in [('1000', '716F52'), ('1001', '9B8E79')]:
+                    click(379, 283)
+                    select_all()
+                    for word in ('beige', digits[:4].lower(), code):
+                        for char in word:
+                            key(char)
+                        key('space')
+                    capture('palette_filter_' + code)
+                    click(353, 309)
+                    click(852, 288)
+                    capture('palette_choice_' + code)
+                    ral = {'type': 'gradient', 'colors': ['#' + digits + 'FF', favorite['colors'][1]]}
+                    expected = [ral, *expected]
+                    if history() != expected:
+                        raise RuntimeError(('Filtered RAL colour did not edit the first stop', code, history()))
                 key('Escape')
                 flush(.6)
                 if selected()['filament_multi_colors'] != ' '.join(colors):
