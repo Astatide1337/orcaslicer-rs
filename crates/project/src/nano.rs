@@ -516,10 +516,13 @@ pub(super) fn parse(doc: &Document<'_>, path: &Path) -> Option<Model> {
         if rings.is_empty() {
             continue;
         }
-        let its = mesh(rings)?;
+        // from_stl computes statistics before ModelVolume centers the f32 vertices.
+        let mesh = orca_mesh::TriangleMesh::new(mesh(rings)?);
+        let stats = *mesh.stats();
         let n = obj.volumes.len();
         let source = obj.input_file.clone();
-        let v = obj.add_volume(its, Kind::ModelPart);
+        let v = obj.add_volume(mesh.into_its(), Kind::ModelPart);
+        v.loaded_stats = Some(stats);
         v.name = format!("part_{}", n + 1);
         v.source.input_file = source;
         v.source.object_idx = Some(0);

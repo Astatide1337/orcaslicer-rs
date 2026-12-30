@@ -1,4 +1,4 @@
-//! The CLI logs a failed STL open but still writes a successful report.
+//! SVG inspection and STL export through the command-line program.
 #[test]
 fn failed_stl_open() {
     for level in ["1", "0"] {
@@ -27,4 +27,19 @@ fn failed_stl_open() {
             assert!(!log.exists());
         }
     }
+}
+
+#[test]
+fn svg_info_keeps_volume_before_centering() {
+    let dir = tempfile::tempdir().unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h97v43H0Z M4 6v31h89v-31Z"/></svg>"#;
+    std::fs::write(dir.path().join("compound.svg"), svg).unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
+        .current_dir(dir.path())
+        .args(["--arrange", "0", "--info", "compound.svg"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let output = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(output.lines().last(), Some("volume = 14119.964844"));
 }
