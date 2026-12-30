@@ -163,15 +163,7 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             if app.settings.profiles.wizard.is_none() {
                 app.check_filament_migration(false);
             }
-            if inputs.len() > 1
-                && inputs.iter().all(|s| import::model_file(Path::new(s)) && !s.to_ascii_lowercase().ends_with(".3mf"))
-            {
-                app.import_paths(inputs.iter().map(PathBuf::from).collect(), &cc.egui_ctx);
-            } else {
-                for path in inputs {
-                    app.load(Path::new(path));
-                }
-            }
+            app.open_inputs(inputs, &cc.egui_ctx);
             if let Some(e) = startup_error {
                 app.message = format!("{e} {}", app.message);
             }

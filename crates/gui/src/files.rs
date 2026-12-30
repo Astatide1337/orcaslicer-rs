@@ -51,6 +51,12 @@ pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub(super) fn is_gcode(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g"))
 }
+fn accepted_path(path: &Path) -> bool {
+    is_gcode(path)
+        || path.extension().is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("zip") || (!ext.eq_ignore_ascii_case("xml") && crate::import::model_file(path))
+        })
+}
 fn project_path(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
 }
@@ -160,6 +166,19 @@ impl App {
             }
         }
     }
+    /// OrcaSlicer.cpp selects the viewer only for an all-.gcode command line.
+    /// GUI_App opens its first file, or passes the whole regular batch to Plater.
+    pub(super) fn open_inputs(&mut self, inputs: &[String], ctx: &Context) {
+        let Some(first) = inputs.first() else { return };
+        if (inputs.len() == 1 && crate::is_link(first))
+            || inputs.iter().all(|s| Path::new(s).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gcode")))
+        {
+            self.load(Path::new(first));
+            return;
+        }
+        let paths = inputs.iter().map(PathBuf::from).filter(|p| accepted_path(p)).collect();
+        self.import_paths(paths, ctx);
+    }
     pub fn file_input(&mut self, ctx: &Context) {
         if ctx.input(|i| i.viewport().close_requested())
             && !self.files.closing
@@ -170,19 +189,7 @@ impl App {
             self.files.pending = Some(Next::Close);
         }
         let paths: Vec<_> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.as_ref())
-                .filter(|p| {
-                    is_gcode(p)
-                        || p.extension().is_some_and(|ext| {
-                            ext.eq_ignore_ascii_case("zip")
-                                || (!ext.eq_ignore_ascii_case("xml") && crate::import::model_file(p))
-                        })
-                })
-                .cloned()
-                .collect()
+            i.raw.dropped_files.iter().filter_map(|f| f.path.as_ref()).filter(|p| accepted_path(p)).cloned().collect()
         });
         if !paths.is_empty() && !self.files.modal() {
             self.import_paths(paths, ctx);
@@ -439,6 +446,43 @@ mod tests {
     fn cube() -> PathBuf {
         PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
     }
+    #[test]
+    fn startup_keeps_the_first_project_and_appends_the_other_files() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        let first = temp.path().join("a.3mf");
+        let last = temp.path().join("z.3mf");
+        app.load(&cube());
+        app.write_file("save_project_as", &first)?;
+        let original = std::fs::read(&first).unwrap();
+        std::fs::write(&last, &original).unwrap();
+        let args = [last.clone(), cube(), first.clone(), "notes.txt".into()].map(|p| p.display().to_string());
+        app.open_inputs(&args, &Context::default());
+        assert_eq!(app.files.project.as_ref(), Some(&first));
+        assert_eq!(app.editor.scene.model.objects.len(), 3, "{}", app.message);
+        assert!(app.save_file("save_project")?);
+        let saved = orca_project::read_archive(&first, orca_project::LoadStrategy::LOAD_MODEL).unwrap();
+        assert_eq!(saved.model.objects.len(), 3);
+        assert_eq!(std::fs::read(last).unwrap(), original);
+        Ok(())
+    }
+
+    #[test]
+    fn startup_distinguishes_viewer_from_mixed_input() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let ctx = Context::default();
+        let path = "../gcode-viewer/tests/small.gcode".to_string();
+        app.open_inputs(&[path.clone(), cube().display().to_string()], &ctx);
+        assert_eq!(app.message, "G-code files and models cannot be loaded together!");
+        assert!(!app.preview.external());
+        assert!(app.editor.scene.model.objects.is_empty());
+        app.open_inputs(&[path, "missing.GCODE".into()], &ctx);
+        assert_eq!(app.preview.external_name().as_deref(), Some("small.gcode"));
+        assert!(app.message.is_empty());
+    }
+
     #[test]
     fn mixed_drop_opens_the_first_sorted_project_and_imports_the_rest_as_models() -> Result<(), String> {
         let temp = tempfile::tempdir().unwrap();
