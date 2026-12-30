@@ -44,7 +44,89 @@ fn pattern() {
     }
 }
 
+fn sketch_input() {
+    use std::io::Write;
+    let mut doc = Document::default();
+    doc.auto_close = std::env::args().nth(2).as_deref() != Some("open");
+    for i in 0..128 {
+        let r = i as f64 * 0.125 + 1.;
+        let mut f = Feature::default();
+        let p = [0., -r];
+        let q = [3. * r, -r];
+        let s = [3. * r, r];
+        let t = [0., r];
+        let line = |p0, p1| SketchEntity { p0, p1, ..Default::default() };
+        let angle = std::f64::consts::FRAC_PI_2;
+        let cap = SketchEntity {
+            kind: EntityType::Arc,
+            center: [3. * r, 0.],
+            radius: r,
+            p0: q,
+            p1: s,
+            start_angle: -angle,
+            end_angle: angle,
+            ..Default::default()
+        };
+        f.entities = vec![line(p, q), cap, if i % 2 == 0 { line(t, s) } else { line(s, t) }, line(t, p)];
+        if i % 3 == 0 {
+            f.entities.pop();
+        }
+        if i % 4 == 0 {
+            f.entities.reverse();
+        }
+        for kind in
+            [EntityType::Point, EntityType::Circle, EntityType::Ellipse, EntityType::EllipseArc, EntityType::BSpline]
+        {
+            let mut e = SketchEntity {
+                kind,
+                p0: p,
+                p1: t,
+                center: [0., 0.],
+                construction: i % 2 == 0,
+                radius: r,
+                rminor: r / 2.,
+                rotation: r / 5.,
+                start_angle: -angle,
+                end_angle: angle,
+                ..Default::default()
+            };
+            if kind == EntityType::BSpline {
+                e.ctrl = vec![p, q, s, t];
+            }
+            f.entities.push(e);
+        }
+        f.entities.extend([line([100., 0.], [110., 0.]), line([110.0005, 0.], [110.0005, 10.])]);
+        doc.recipe.features.push(f);
+    }
+    std::io::stdout().write_all(&doc.encode()).unwrap();
+}
+
+fn sketch_ops() {
+    use std::io::Write;
+    let bytes = std::fs::read(std::env::args_os().nth(2).unwrap()).unwrap();
+    let mut doc = Document::decode(&bytes).unwrap();
+    assert_eq!(doc.encode(), bytes);
+    assert_eq!(doc.recipe.features.len(), 128);
+    let mut lines = std::io::stdin().lines();
+    for f in &mut doc.recipe.features {
+        let args: Vec<f64> = lines.next().unwrap().unwrap().split_whitespace().map(|s| s.parse().unwrap()).collect();
+        let [ax, ay, bx, by, d] = args[..] else { panic!() };
+        let shifted = offset_entities(&f.entities, d, doc.auto_close);
+        f.entities = mirror_entities(std::mem::take(&mut f.entities), [ax, ay], [bx, by]);
+        f.entities.extend(shifted);
+    }
+    assert!(lines.next().is_none());
+    std::io::stdout().write_all(&doc.encode()).unwrap();
+}
+
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--sketch-input")) {
+        return sketch_input();
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--sketch-ops")) {
+        return sketch_ops();
+    }
+
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--pattern")) {
         return pattern();
     }

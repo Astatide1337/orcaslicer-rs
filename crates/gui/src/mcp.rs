@@ -560,6 +560,7 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
         }
         "sketch_add" | "sketch_mirror" | "sketch_offset" => {
             let n = items.len();
+            let auto_close = app.editor.design_doc()?.auto_close;
             let add = if method != "sketch_add" {
                 let ids = if let Some(v) = p.get("entities") {
                     serde_json::from_value::<Vec<i32>>(v.clone())
@@ -584,7 +585,7 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
                     if src.is_empty() {
                         return Err("nothing to offset".into());
                     }
-                    let out = orca_cad::offset_entities(&src, d);
+                    let out = orca_cad::offset_entities(&src, d, auto_close);
                     if out.is_empty() {
                         return Err("offset produced nothing (ellipses and splines are not offset)".into());
                     }
@@ -605,7 +606,7 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             }
             let added = add.len();
             items.extend(add);
-            let constraints = orca_cad::inference::scripted(items, n, &draft.entity_constraints)
+            let constraints = orca_cad::inference::scripted(items, n, &draft.entity_constraints, auto_close)
                 .inspect_err(|_| items.truncate(n))?;
             if draft.entity_constraints.len() + constraints.len() > 65_536 {
                 items.truncate(n);

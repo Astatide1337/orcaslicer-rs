@@ -4,10 +4,6 @@ use super::{EntityType::*, SketchEntity as Entity};
 use glam::DVec2 as V;
 use std::f64::consts::TAU;
 
-fn same(a: [f64; 2], b: [f64; 2]) -> bool {
-    V::from(a).distance_squared(b.into()) <= 1e-3 * 1e-3
-}
-
 fn offset(e: &Entity, d: f64) -> Option<Entity> {
     let mut out = e.clone();
     match e.kind {
@@ -124,7 +120,9 @@ fn join(a: &mut Entity, b: &mut Entity) {
     }
 }
 
-pub fn offset_entities(src: &[Entity], distance: f64) -> Vec<Entity> {
+pub fn offset_entities(src: &[Entity], distance: f64, auto_close: bool) -> Vec<Entity> {
+    let tol = if auto_close { 1e-3 } else { 1e-6 };
+    let same = |a: [f64; 2], b: [f64; 2]| V::from(a).distance_squared(b.into()) <= tol * tol;
     let mut out = Vec::new();
     let mut open = Vec::new();
     for e in src {
@@ -192,10 +190,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disabled_auto_close_keeps_a_half_micron_gap_open() {
+        let src = [
+            Entity { p0: [0., 0.], p1: [10., 0.], ..Default::default() },
+            Entity { p0: [10.0005, 0.], p1: [10.0005, 10.], ..Default::default() },
+        ];
+        let together = offset_entities(&src, 1., true);
+        assert_eq!(together[0].p1, [9.0005, 1.]);
+        assert_eq!(together[1].p0, together[0].p1);
+        let separate = offset_entities(&src, 1., false);
+        assert_eq!(separate[0].p1, [10., 1.]);
+        assert_eq!(separate[1].p0, [9.0005, 0.]);
+    }
+    #[test]
     fn reversed_segments_and_circles_keep_the_left_side() {
         let e = |p0, p1| Entity { p0, p1, ..Default::default() };
         let circle = Entity { kind: Circle, center: [4., 7.], radius: 3., ..Default::default() };
-        let result = offset_entities(&[e([5., 0.], [5., 4.]), e([0., 0.], [5., 0.]), circle], 1.);
+        let result = offset_entities(&[e([5., 0.], [5., 4.]), e([0., 0.], [5., 0.]), circle], 1., true);
         assert_eq!(result.len(), 3);
         assert_eq!(result[0].kind, Circle);
         assert_eq!(result[0].radius, 2.);
