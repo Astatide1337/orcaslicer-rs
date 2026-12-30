@@ -323,7 +323,7 @@ mod tests {
             dir,
             plates: vec![1, 2],
             all: true,
-            pattern: None,
+            patterns: Default::default(),
             warnings: String::new(),
             conflicts: vec![],
             towers: vec![],

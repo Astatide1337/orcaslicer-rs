@@ -68,8 +68,10 @@ impl Exporter<'_> {
         let mut labels = String::new();
         if self.bbl() {
             time = ";_GP_ESTIMATED_PRINTING_TIME_PLACEHOLDER\n";
-            let ids: Vec<_> = self.state.label_ids.iter().map(ToString::to_string).collect();
-            labels = format!("; model label id: {}\n", ids.join(","));
+            if self.calibration.is_none() {
+                let ids: Vec<_> = self.state.label_ids.iter().map(ToString::to_string).collect();
+                labels = format!("; model label id: {}\n", ids.join(","));
+            }
         }
         Ok(vec![
             "; HEADER_BLOCK_START\n".into(),

@@ -6,6 +6,7 @@
 #include "CutUtils.hpp"
 #include "Arrange.hpp"
 #include "GCode.hpp"
+#include "ParameterUtils.hpp"
 #include "Format/DRC.hpp"
 using namespace Slic3r;
 #include "helpers.hpp"
@@ -64,12 +65,18 @@ int main(int argc, char **argv) {
     params.mode = CalibMode(mode);
     params.print_numbers = params.mode == CalibMode::Calib_PA_Line && params.test_model == 1;
     std::string line;
+    std::getline(in, line);
+    std::istringstream(line) >> params.extruder_id;
     while (getline(in, line))
         if (!line.empty()) {
             size_t pos = line.find('=');
             c.set_deserialize_strict(line.substr(0, pos), line.substr(pos + 1));
         }
     auto before = c;
+    const bool is_bbl_machine = c.opt_string("printer_model").rfind("Bambu Lab", 0) == 0;
+    const auto extruder_count = c.option<ConfigOptionFloats>("nozzle_diameter")->size();
+    const auto *drive = c.option<ConfigOptionEnumsGeneric>("extruder_type");
+    const auto *volume = c.option<ConfigOptionEnumsGeneric>("nozzle_volume_type");
     auto *printer_config = &c, *print_config = &c, *filament_config = &c;
     Model m;
     const auto center = get_extents(c.option<ConfigOptionPoints>("printable_area")->values).center();
@@ -127,17 +134,6 @@ int main(int argc, char **argv) {
         m.delete_object(size_t(i));
         m.add_object(*parts.at(0))->ensure_on_bed();
     };
-    // CalibUtils::update_speed_parameter, one extruder and one variant.
-    auto update_speed_parameter = [&](const std::string &key) {
-        float nozzle = c.option<ConfigOptionFloats>("nozzle_diameter")->values[0];
-        float height = c.opt_float("layer_height");
-        float width = c.get_abs_value("line_width", nozzle);
-        if (width <= 0.)
-            width = Flow::auto_extrusion_width(frPerimeter, nozzle);
-        c.option<ConfigOptionFloatsNullable>(key)->values[0] =
-            c.option<ConfigOptionFloats>("filament_max_volumetric_speed")->values[0] /
-            Flow(width, height, nozzle).mm3_per_mm();
-    };
 #include "setup.hpp"
 
     std::ofstream out(argv[3], std::ios::binary);
@@ -172,6 +168,7 @@ int main(int argc, char **argv) {
         }
     out.close();
     Print print;
+    print.is_BBL_printer() = is_bbl_machine;
     print.apply(m, c);
     if (params.mode != CalibMode::Calib_Flow_Rate && !(belt_temp && params.test_model))
         print.set_calib_params(params);

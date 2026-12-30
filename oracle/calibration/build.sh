@@ -6,8 +6,14 @@ mkdir -p "$out"
 ref=$HOME/.local/share/orcaslicer-rs/reference
 test "$(git -C "$ref" rev-parse HEAD)" = 3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a
 plater=$ref/src/slic3r/GUI/Plater.cpp
+calib_utils=$ref/src/slic3r/Utils/CalibUtils.cpp
 sed -n '384,420p;1410,1422p' "$plater" >"$out/helpers.hpp"
 {
+    echo 'auto update_speed_parameter = [&](const std::string& key) {'
+    echo 'auto &printer_config = c, &filament_config = c, &print_config = c;'
+    echo 'auto extruder_nums=extruder_count;'
+    sed -n '178,193p' "$calib_utils" | sed 's/extruder_types\[i\]/drive->get_at(i)/g; s/nozzle_volume_types\[i\]/volume->get_at(i)/g'
+    echo '};'
     echo 'auto belt_calib_rotation_params=[&](double& angle_rad,Vec3d& axis) { const auto& printer_config=c;'
     sed -n '16777,16792p' "$plater"
     echo '}; double angle_rad=0; Vec3d axis; if (mode>=10 && params.test_model==0 && belt_calib_rotation_params(angle_rad,axis)) m.objects.front()->rotate(M_PI,Vec3d::UnitZ());'
@@ -44,10 +50,10 @@ sed -n '384,420p;1410,1422p' "$plater" >"$out/helpers.hpp"
     auto pattern = params.nozzle_based_resize ? ipArchimedeanChords : ipMonotonic;
     auto generate_max_speed_parameter_value = [&](const std::string &key, float line_width, float layer_height, bool linear, int pass) {
         auto &printer_config = c, &filament_config = c, &print_config = c;
-        int index = 0;
+        auto extruder_nums=extruder_count; const auto &nozzle_volume_types=volume->values;
 FLOW
-    sed -n '207,209p;217,220p;223,224p' "$ref/src/slic3r/Utils/CalibUtils.cpp"
-    echo 'return std::vector<double>{speed_value}; };'
+    sed -n '207,229p' "$calib_utils" | sed 's/extruder_types\[i\]/drive->get_at(i)/g; s/nozzle_volume_types\[i\]/volume->get_at(i)/g'
+    echo '};'
     sed -n '17278p;17282,17289p;17296p' "$plater"
     cat <<'FLOW'
     const auto pivot = m.bounding_box_exact().center();
@@ -65,7 +71,7 @@ FLOW
     sed -n '16923,16926p' "$plater"
     echo 'auto &print_config = c;'
     sed -n '16944,16946p;16951,16967p;16971,17026p;17028,17032p;17036,17040p' "$plater" | sed '/find_optimal_PA_speed(/a\            c,'
-    echo 'const auto &full_config=c; bool is_bbl_machine=false;'
+    echo 'const auto &full_config=c;'
     sed -n '17056,17064p;17073,17116p;17126,17130p;17136p' "$plater" | sed 's/cur_plate->get_origin()/Vec3d::Zero()/g'
     cat <<'PATTERN'
     auto &info = m.plates_custom_gcodes[0];
@@ -81,7 +87,7 @@ FLOW
             obj->config.set_key_value("outer_wall_speed", new ConfigOptionFloatsNullable(1, 75.));
             obj->volumes.front()->config.set_key_value("outer_wall_speed", new ConfigOptionFloatsNullable(1, 65.));
         }
-        auto next = pa_pattern.generate_custom_gcodes(c,false,*obj,Vec3d::Zero());
+        auto next = pa_pattern.generate_custom_gcodes(c,is_bbl_machine,*obj,Vec3d::Zero());
         if (info.gcodes.empty()) info=std::move(next);
         else for(size_t i=0;i<info.gcodes.size();++i) info.gcodes[i].extra+=next.gcodes[i].extra;
     }

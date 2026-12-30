@@ -93,7 +93,8 @@ pub enum Export {
 
 pub struct Output {
     pub conflicts: Vec<Conflict>,
-    pub pattern: Option<orca_model::custom_gcode::Info>,
+    /// Refreshed PA commands by zero-based plate index.
+    pub patterns: std::collections::BTreeMap<usize, orca_model::custom_gcode::Info>,
     pub warnings: String,
     dir: TempDir,
     plates: Vec<usize>,
@@ -237,27 +238,71 @@ fn slice(
             if control.lock().unwrap().cancelled { Err("Slicing cancelled".to_owned()) } else { Ok(()) }
         };
         check()?;
-        let crate::calibration::Slice { archive, filename, gcode, warnings, pattern, postprocess } =
-            crate::calibration::slice(scene, filename_base, |p, text| {
+        let range = if all { 0..scene.plates.plates.len() } else { scene.current..scene.current + 1 };
+        let mut project = orca_project::Project {
+            model: scene.model.clone(),
+            config: scene.config.clone(),
+            plates: scene.plates.store_to_3mf_structure()?,
+            export_plate: (!all).then_some(scene.current),
+            ..Default::default()
+        };
+        let mut patterns = std::collections::BTreeMap::new();
+        let mut names = std::collections::BTreeMap::new();
+        let mut plates = vec![];
+        let mut warnings = String::new();
+        for current in range {
+            let part = &scene.plates.plates[current];
+            if all && part.instances().next().is_none() {
+                continue;
+            }
+            let plate = current + 1;
+            let got = crate::calibration::slice(&scene, current, filename_base, inventory.clone(), |p, text| {
                 check()?;
-                tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
+                tx.send(Event::Progress(plate, p, text.into())).map_err(|e| e.to_string())
             })?;
-        check()?;
-        for warning in postprocess {
-            let _ = tx.send(Event::Issue(warning, Default::default(), true));
+            check()?;
+            for warning in got.postprocess {
+                let _ = tx.send(Event::Issue(warning, Default::default(), true));
+            }
+            if plates.is_empty() {
+                project.config = got.config;
+            }
+            project.plates[current].sliced = Some(got.sliced);
+            project.plates[current].settings.insert("gcode_file".into(), format!("Metadata/plate_{plate}.gcode"));
+            if let Some(pattern) = got.pattern {
+                project.model.plates_custom_gcodes.insert(current, pattern.clone());
+                patterns.insert(current, pattern);
+            }
+            let bed = part.get_build_volume(false);
+            project.render_plate(current, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Sliced, false);
+            save_new(&dir.path().join(format!("plate_{plate}.gcode")), got.gcode.as_bytes())?;
+            plates.push(plate);
+            names.insert(plate, got.filename);
+            if !got.warnings.is_empty() {
+                if !warnings.is_empty() {
+                    warnings.push('\n');
+                }
+                warnings.push_str(&got.warnings);
+            }
         }
+        if plates.is_empty() {
+            return Err("Nothing to slice on this plate".into());
+        }
+        use orca_project::SaveStrategy as Save;
+        let archive = orca_project::store_bbs_3mf(&project, Save::WITH_GCODE | Save::SKIP_MODEL | Save::SILENCE)
+            .map_err(|e| e.to_string())?;
+        check()?;
         save_new(&dir.path().join("sliced.gcode.3mf"), &archive)?;
-        save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
         return Ok(Output {
             conflicts: vec![],
-            pattern,
+            patterns,
             dir,
-            names: [(1, filename)].into(),
+            names,
             retained: Default::default(),
-            plates: vec![1],
+            plates,
             warnings,
             towers: vec![],
-            all: false,
+            all,
         });
     }
     let path = dir.path().join("project.3mf");
@@ -360,7 +405,7 @@ fn slice(
     }
     let mut output = Output {
         conflicts: vec![],
-        pattern: None,
+        patterns: Default::default(),
         dir,
         names,
         retained: Default::default(),
@@ -455,7 +500,7 @@ mod tests {
         app.editor.command("add_plate").unwrap();
         let out = Output {
             conflicts: vec![],
-            pattern: None,
+            patterns: Default::default(),
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
             names: Default::default(),
@@ -512,7 +557,7 @@ mod tests {
         app.editor.command("add_plate").unwrap();
         let out = Output {
             conflicts: vec![],
-            pattern: None,
+            patterns: Default::default(),
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
             names: Default::default(),
@@ -545,7 +590,7 @@ mod tests {
     fn replacing_individual_slices_keeps_the_right_files_until_the_last_user() {
         let batch = |numbers: Vec<usize>| Output {
             conflicts: vec![],
-            pattern: None,
+            patterns: Default::default(),
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
             names: Default::default(),
@@ -625,7 +670,7 @@ mod tests {
         let (tx, events) = mpsc::channel();
         let output = Output {
             conflicts: vec![],
-            pattern: None,
+            patterns: Default::default(),
             dir: tempfile::tempdir().unwrap(),
             names: Default::default(),
             retained: Default::default(),
@@ -681,7 +726,7 @@ mod tests {
 fn export_failure_keeps_previous_file_and_preview() {
     let output = Output {
         conflicts: vec![],
-        pattern: None,
+        patterns: Default::default(),
         warnings: String::new(),
         dir: tempfile::tempdir().unwrap(),
         names: Default::default(),
