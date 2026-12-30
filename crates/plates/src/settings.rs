@@ -10,6 +10,8 @@ const OPTIONS: &[(&str, &str)] = &[
     ("bed_type", "curr_bed_type"),
     ("print_sequence", "print_sequence"),
     ("spiral_mode", "spiral_mode"),
+    ("imex_parallel_mode", "imex_parallel_mode"),
+    ("imex_head_filament_map", "imex_head_filament_map"),
     ("filament_maps", "filament_map"),
     ("filament_map_mode", "filament_map_mode"),
     ("filament_volume_maps", "filament_volume_map"),
@@ -27,6 +29,11 @@ impl PartPlate {
         let c = &mut self.config;
         for &(key, option) in OPTIONS {
             let Some(v) = self.metadata.remove(key) else { continue };
+            if matches!(option, "imex_parallel_mode" | "imex_head_filament_map") {
+                // XML attributes already hold the decoded text, not an INI string.
+                c.insert(option, Value::String(v));
+                continue;
+            }
             if option == "filament_map_mode" && v == "Auto" {
                 continue;
             }
@@ -72,6 +79,7 @@ impl PartPlate {
             s.insert(
                 key.into(),
                 match &v.value {
+                    Value::String(text) => text.clone(),
                     Value::Ints(ids) => ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(" "),
                     Value::Bool(x) => x.to_string(),
                     _ => v.serialize().map_err(|e| e.to_string())?,

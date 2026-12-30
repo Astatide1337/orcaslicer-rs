@@ -359,8 +359,17 @@ fn read_model(
     let settings = settings_bytes.as_ref().map(|s| xml(s.as_bytes())).transpose()?;
     let config = settings.as_ref().map(Document::root_element);
     for n in config.into_iter().flat_map(|c| children(c, "plate")) {
+        let mut settings = metadata(n);
+        // Both spellings update the same option in document order.
+        if settings.remove("ixex_parallel_mode").is_some()
+            && let Some(item) = children(n, "metadata")
+                .filter(|m| matches!(attr(*m, "key"), "ixex_parallel_mode" | "imex_parallel_mode"))
+                .last()
+        {
+            settings.insert("imex_parallel_mode".into(), attr(item, "value").into());
+        }
         p.plates.push(Plate {
-            settings: metadata(n),
+            settings,
             instances: children(n, "model_instance").map(metadata).collect(),
             ..Plate::default()
         })
