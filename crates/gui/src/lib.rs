@@ -155,6 +155,8 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
+            app.prepare.labels = app.desktop.flag("show_labels");
+            app.prepare.collisions = app.desktop.flag("show_collision_volumes");
             if !app.desktop.text("language").is_empty() {
                 app.cat = Language::load(root, app.desktop.text("language"))?;
             }
@@ -532,8 +534,12 @@ impl App {
                 self.home = next == 0;
                 self.preview.active = next == 2;
             }
-            "show_collision_volumes" => self.prepare.collisions = !self.prepare.collisions,
-            "show_labels" => self.prepare.labels = !self.prepare.labels,
+            "show_labels" | "show_collision_volumes" => {
+                let shown = if id == "show_labels" { &mut self.prepare.labels } else { &mut self.prepare.collisions };
+                *shown = !*shown;
+                self.desktop.config.settings["app"][id] = (*shown).into();
+                self.desktop.dirty = true;
+            }
             "collapse_sidebar" => self.prepare.collapsed = !self.prepare.collapsed,
             "print_host_queue" => self.queue(),
             "print_plate" if self.monitor.is_some() => self.device(ctx),
@@ -627,7 +633,17 @@ impl App {
             |ui| {
                 for &id in ids {
                     if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
-                        && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
+                        && ui
+                            .add_enabled(
+                                self.enabled(id),
+                                Button::new(self.tr(label)).shortcut_text(key).selected(match id {
+                                    "show_labels" => self.prepare.labels,
+                                    "show_collision_volumes" => self.prepare.collisions,
+                                    "show_wireframe" => self.prepare.wireframe,
+                                    _ => false,
+                                }),
+                            )
+                            .clicked()
                     {
                         self.action(id, ui.ctx());
                         ui.close();
@@ -1087,6 +1103,16 @@ mod tests {
         assert_eq!(app.editor.scene.model.objects[0].instances.len(), 1);
         key(&mut app, Key::E, Modifiers::COMMAND);
         assert!(app.prepare.labels);
+        assert!(app.desktop.flag("show_labels"));
+        assert!(app.desktop.dirty);
+        for shown in [true, false] {
+            app.desktop.dirty = false;
+            key(&mut app, Key::K, Modifiers::COMMAND | Modifiers::SHIFT);
+            assert_eq!(app.prepare.collisions, shown);
+            assert_eq!(app.desktop.flag("show_collision_volumes"), shown);
+            assert!(app.desktop.dirty);
+            assert!(app.desktop.flag("show_labels"));
+        }
         key(&mut app, Key::Tab, Modifiers::SHIFT);
         assert!(app.prepare.collapsed && !app.preview.active);
         key(&mut app, Key::Tab, Modifiers::SHIFT);

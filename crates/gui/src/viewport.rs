@@ -54,7 +54,10 @@ impl App {
                     self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
                     self.desktop.dirty = true;
                 }
-                ui.checkbox(&mut self.prepare.labels, self.cat.tr("Show Labels"));
+                let mut labels = self.prepare.labels;
+                if ui.checkbox(&mut labels, self.cat.tr("Show Labels")).changed() {
+                    self.action("show_labels", ui.ctx());
+                }
                 if ui.checkbox(&mut self.prepare.wireframe, self.cat.tr("Show wireframe")).changed() {
                     self.view = None;
                 }
