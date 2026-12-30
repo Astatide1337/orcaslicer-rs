@@ -580,3 +580,15 @@ fn crossed_wires_leave_only_prism_walls() {
     assert_eq!(stats.number_of_parts, 2);
     assert_eq!(format!("{:.6}", stats.volume), "8586.659180");
 }
+
+#[test]
+fn a_crossing_within_one_wire_skips_its_caps() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0L20 10L0 10L23 0Z"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("bow.svg")).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 72);
+    assert_eq!(stats.open_edges, 72);
+    assert_eq!(stats.number_of_parts, 1);
+    assert_eq!(format!("{:.6}", stats.volume), "99.999992");
+}

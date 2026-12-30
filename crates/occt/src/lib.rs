@@ -608,7 +608,7 @@ fn axis_delta(origin: Point, dir: Point, first: f64, last: f64) -> f64 {
     (last - first) / (length / 3.)
 }
 
-// BRepMesh_FaceChecker rejects crossings between distinct wires, but
+// BRepMesh_FaceChecker rejects significant crossings, but
 // ignores tangencies under five degrees and contacts at a segment end.
 fn wires_cross(points: &[Point], lengths: &[usize]) -> bool {
     fn on_segment(a: Point, b: Point, p: Point) -> bool {
@@ -621,18 +621,18 @@ fn wires_cross(points: &[Point], lengths: &[usize]) -> bool {
     let mut first = 0;
     for &size in lengths {
         let ring = &points[first..first + size];
-        for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
-            segments.push((a[0].min(b[0]), a[0].max(b[0]), first, a, b));
+        for (index, (&a, &b)) in ring.iter().zip(ring.iter().cycle().skip(1)).enumerate() {
+            segments.push((a[0].min(b[0]), a[0].max(b[0]), first, first + index, a, b));
         }
         first += size;
     }
     segments.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (i, &(_, right, start, a, b)) in segments.iter().enumerate() {
-        for &(left, _, other, c, d) in &segments[i + 1..] {
+    for (i, &(_, right, start, i1, a, b)) in segments.iter().enumerate() {
+        for &(left, _, other, i2, c, d) in &segments[i + 1..] {
             if left > right {
                 break;
             }
-            if start == other || a[1].max(b[1]) < c[1].min(d[1]) || c[1].max(d[1]) < a[1].min(b[1]) {
+            if a[1].max(b[1]) < c[1].min(d[1]) || c[1].max(d[1]) < a[1].min(b[1]) {
                 continue;
             }
             let (u, v, w) = (sub(b, a), sub(d, c), sub(c, a));
@@ -649,6 +649,25 @@ fn wires_cross(points: &[Point], lengths: &[usize]) -> bool {
                 && !on_segment(c, d, b)
                 && det.atan2(u[0] * v[0] + u[1] * v[1]).abs() >= 5f64.to_radians()
             {
+                if start == other {
+                    // FaceChecker tests the area swept between the earlier
+                    // and later edge, with twice the SVG face deflection.
+                    let t = cross(w, v) / det;
+                    let hit = [a[0] + u[0] * t, a[1] + u[1] * t];
+                    let mut prev = [0.; 2];
+                    let mut sum = 0.;
+                    for &point in &points[i1.min(i2) + 1..=i1.max(i2)] {
+                        let next = sub(point, hit);
+                        if norm2(next) >= f64::MIN_POSITIVE {
+                            sum += cross(prev, next);
+                            prev = next;
+                        }
+                    }
+                    let tolerance = 2. * 0.005;
+                    if (sum / 2.).abs() < std::f64::consts::PI * tolerance * tolerance {
+                        continue;
+                    }
+                }
                 return true;
             }
         }
@@ -733,7 +752,7 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
     }
     // A failed cap is skipped by FaceDiscret. The wall faces are
     // independent and remain in the exported mesh.
-    if lengths.len() > 1 && wires_cross(&uv, lengths) {
+    if wires_cross(&uv, lengths) {
         if area > 0. {
             for f in &mut faces {
                 f.swap(1, 2);
