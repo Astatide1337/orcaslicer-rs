@@ -80,11 +80,12 @@ fn scalar(s: &mut &str) -> Option<f32> {
 // single-precision operation order, including the extra segment at 90°.
 fn arc(out: &mut Curves, start: P, end: P, radii: P, rotation: f32, large: bool, sweep: bool) {
     use std::f32::consts::{PI, TAU};
+    let emitted = out.last().map_or(start, |curve| curve[3]);
     let [mut rx, mut ry] = radii.map(f32::abs);
     let [dx, dy] = [start[0] - end[0], start[1] - end[1]];
     let len = |x: f32, y: f32| (x * x + y * y).sqrt();
     if len(dx, dy) < 1e-6 || rx < 1e-6 || ry < 1e-6 {
-        out.push(line(start, end));
+        out.push(line(emitted, end));
         return;
     }
     let (s, c) = (rotation / 180. * PI).sin_cos();
@@ -121,7 +122,7 @@ fn arc(out: &mut Curves, start: P, end: P, radii: P, rotation: f32, large: bool,
     let h = da / n as f32 / 2.;
     let k = (4. / 3. * if h.abs() < 1e-3 { h * 0.5 } else { (1. - h.cos()) / h.sin() }).abs().copysign(da);
     let rotate = |x: f32, y: f32| [x * c - y * s, x * s + y * c];
-    let mut p = start;
+    let mut p = emitted;
     let mut handle = start;
     for i in 0..=n {
         let (y, x) = (a0 + da * (i as f32 / n as f32)).sin_cos();
@@ -167,6 +168,10 @@ fn path_curves(mut s: &str) -> Option<Vec<Curves>> {
         if curves.len() >= 450 {
             return None;
         }
+        // NanoSVG stores each shared endpoint once. The command cursor p
+        // still uses the requested endpoint for relative coordinates and
+        // control points, even when arc conversion rounded the stored one.
+        let emitted = curves.last().map_or(p, |curve: &[P; 4]| curve[3]);
         let old = control.take().unwrap_or(p);
         let reflect = || [2. * p[0] - old[0], 2. * p[1] - old[1]];
         let curve = match cmd.to_ascii_uppercase() {
@@ -190,25 +195,25 @@ fn path_curves(mut s: &str) -> Option<Vec<Curves>> {
                 p = end;
                 continue;
             }
-            'L' => line(p, point(&mut s)?),
-            'H' => line(p, [v(&mut s, 0)?, p[1]]),
-            'V' => line(p, [p[0], v(&mut s, 1)?]),
+            'L' => line(emitted, point(&mut s)?),
+            'H' => line(emitted, [v(&mut s, 0)?, p[1]]),
+            'V' => line(emitted, [p[0], v(&mut s, 1)?]),
             'C' | 'S' => {
                 let a = if cmd.eq_ignore_ascii_case(&'c') { point(&mut s)? } else { reflect() };
                 let b = point(&mut s)?;
                 control = Some(b);
-                [p, a, b, point(&mut s)?]
+                [emitted, a, b, point(&mut s)?]
             }
             'Q' | 'T' => {
                 let q = if cmd.eq_ignore_ascii_case(&'q') { point(&mut s)? } else { reflect() };
                 control = Some(q);
                 let end = point(&mut s)?;
                 let handle = |v: P| std::array::from_fn(|k| v[k] + 2. / 3. * (q[k] - v[k]));
-                [p, handle(p), handle(end), end]
+                [emitted, handle(p), handle(end), end]
             }
             'Z' => {
                 let first = start.take()?;
-                curves.push(line(p, first));
+                curves.push(line(emitted, first));
                 paths.push(std::mem::take(&mut curves));
                 p = first;
                 cmd = ' ';
@@ -529,4 +534,25 @@ pub(super) fn parse(doc: &Document<'_>, path: &Path) -> Option<Model> {
         v.source.volume_idx = Some(n)
     }
     (!obj.volumes.is_empty()).then_some(model)
+}
+
+#[test]
+fn adjacent_arcs_share_the_emitted_endpoint() {
+    let paths = path_curves("M13.84,50.354a19.7,19.7,0,0,0,13.883,5.79A19.944,19.944,0,0,0,41.858,22.182Z").unwrap();
+    let curves = &paths[0];
+    assert_eq!(curves[0][3], [27.722998, 56.144]);
+    assert_eq!(curves[1][0], curves[0][3]);
+}
+
+#[test]
+fn separate_strokes_are_not_holes() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="0.85"><path d="M5 9h14M5 15h14"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("equal.svg")).unwrap();
+    let parts = &model.objects[0].volumes;
+    assert_eq!(parts.len(), 1);
+    let stats = parts[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 48);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(stats.open_edges, 0);
 }
