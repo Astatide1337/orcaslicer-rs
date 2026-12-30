@@ -9,7 +9,7 @@ use crate::settings::check_technology;
 use orca_config::Value;
 use orca_geometry::{BoundingBoxf3, EPSILON, Transformation, Vec3d};
 use orca_mesh::Axis;
-use orca_model::{Model, ObjectId};
+use orca_model::{Model, ModelObject, ObjectId};
 use std::f64::consts::PI;
 use std::path::Path;
 
@@ -76,7 +76,7 @@ pub fn load(run: &mut Run) -> Result<(Vec<Model>, Source)> {
         // tower) before read_from_file returns a second model. These two
         // allocations are observable in the cache file's instance ID.
         ObjectId::allocate(2);
-        let mut model = if file.to_ascii_lowercase().ends_with(".3mf") {
+        let (mut model, native) = if file.to_ascii_lowercase().ends_with(".3mf") {
             let (mut model, source) = crate::project::read(run, file, index == 0)?;
             add_default_instances(&mut model);
             let native = source.native;
@@ -84,17 +84,21 @@ pub fn load(run: &mut Run) -> Result<(Vec<Model>, Source)> {
                 check_technology(run, Some(&source.config))?;
                 project = source;
             }
-            if native {
-                push_model(&mut models, model);
-                continue;
-            }
-            model
+            (model, native)
         } else {
-            read(file).map_err(|e| {
+            let model = read(file).map_err(|e| {
                 eprintln!("{file}: {e}");
                 DATA_FILE_ERROR
-            })?
+            })?;
+            (model, false)
         };
+        // The move out of read_from_file constructs a wipe tower before
+        // --clone-objects assigns IDs to the new instances.
+        ObjectId::allocate(1);
+        if native {
+            push_model(&mut models, model);
+            continue;
+        }
         let filament = run.numbers("load_filament_ids").get(index).copied().unwrap_or(0);
         let clones = run.numbers("clone_objects").get(index).copied().unwrap_or(0);
         if filament > run.list("load_filaments").len() as i32 || clones > MAX_CLONES {
@@ -115,19 +119,26 @@ pub fn load(run: &mut Run) -> Result<(Vec<Model>, Source)> {
 }
 
 fn push_model(models: &mut Vec<Model>, model: Model) {
-    // Each C++ Model move constructs a wipe tower. read_from_file returns
-    // one model, push_back moves it again, and vector growth copies the
+    // push_back constructs another wipe tower and vector growth copies the
     // existing models at capacities 1, 2, 4, ... in the Linux build.
     let n = models.len();
-    ObjectId::allocate(2 + if n.is_power_of_two() { n } else { 0 });
+    ObjectId::allocate(1 + if n.is_power_of_two() { n } else { 0 });
     models.push(model);
+}
+
+// ModelObject::assign_new_unique_ids_recursive assigns the profile
+// once more after assigning volume and instance IDs.
+fn copy_object(object: &ModelObject) -> ModelObject {
+    let mut copy = object.duplicate();
+    copy.layer_height_profile.id = ObjectId::allocate(1);
+    copy
 }
 
 fn clone_objects(model: &mut Model, count: usize) {
     for index in 0..model.objects.len() {
         let name = model.objects[index].name.clone();
         for number in 2..=count {
-            let mut copy = model.objects[index].duplicate();
+            let mut copy = copy_object(&model.objects[index]);
             copy.name = format!("{name}_{number}");
             model.objects.push(copy);
         }
@@ -144,13 +155,10 @@ pub fn merge(mut models: Vec<Model>) -> Option<Model> {
     // fresh IDs recursively. File-supplied instance IDs survive the copy.
     let mut merged = Model::default();
     for object in models.into_iter().flat_map(|m| m.objects) {
-        let mut copy = object.duplicate();
+        let mut copy = copy_object(&object);
         for (new, old) in copy.instances.iter_mut().zip(object.instances) {
             new.loaded_id = old.loaded_id;
         }
-        // ModelObject::assign_new_unique_ids_recursive assigns the profile
-        // once more after the volume and instance IDs.
-        copy.layer_height_profile.id = ObjectId::allocate(1);
         merged.objects.push(copy);
     }
     // Clearing the first source model with a backup path initializes
