@@ -4,7 +4,7 @@ import sys, struct, zlib, random, tempfile, json, base64
 from pathlib import Path
 
 
-def fbx(rng, wide, compress):
+def fbx(rng, wide, compress, properties=None):
     version = 7500 if wide else 7400
     prefix = b'Kaydara FBX Binary  \0\x1a\0' + struct.pack('<I',version)
     fmt = '<QQQB' if wide else '<IIIB'
@@ -18,6 +18,8 @@ def fbx(rng, wide, compress):
             return b'L'+struct.pack('<q',value)
         if isinstance(value,float):
             return b'D'+struct.pack('<d',value)
+        if value[0] == 'enum':
+            return b'I' + struct.pack('<i', value[1])
         dtype,values = value
         b = struct.pack('<'+dtype*len(values),*values)
         if compress:
@@ -34,7 +36,7 @@ def fbx(rng, wide, compress):
         return b+end
     def model(i,name,kind):
         return ('Model',[i,name+'\x00\x01Model',kind],[
-            ('Properties70',[],[('P',['Lcl Translation','Lcl Translation','','A',*(rng.uniform(-5,5) for _ in range(3))],[])])])
+            ('Properties70',[],[('P',['Lcl Translation','Lcl Translation','','A',*(rng.uniform(-5,5) for _ in range(3))],[])] + (properties or {}).get(i, []))])
     x,y,z = (rng.uniform(2,25) for _ in range(3))
     nodes = [
         ('FBXHeaderExtension',[],[('FBXVersion',[version],[])]),

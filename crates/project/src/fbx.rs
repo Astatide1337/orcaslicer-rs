@@ -107,10 +107,91 @@ const ID: Matrix = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0
 fn mul(a: Matrix, b: Matrix) -> Matrix {
     a.map(|row| std::array::from_fn(|i| row[0] * b[0][i] + row[1] * b[1][i] + row[2] * b[2][i] + row[3] * b[3][i]))
 }
-fn local(node: &Node) -> Result<Matrix> {
+fn nonzero(v: [f32; 3]) -> bool {
+    v.iter().map(|x| x * x).sum::<f32>() > f32::EPSILON
+}
+fn translate(m: Matrix, v: [f32; 3]) -> Matrix {
+    if !nonzero(v) {
+        return m;
+    }
+    let mut t = ID;
+    for i in 0..3 {
+        t[i][3] = v[i];
+    }
+    mul(m, t)
+}
+fn rotation(rot: [f32; 3], order: i64) -> Result<Matrix> {
+    // FBXConverter::GetRotationMatrix multiplies the axes in reverse
+    // Euler order, then applies the scale to the completed rotation.
+    let axes = match order {
+        0 => [2, 1, 0],
+        1 => [1, 2, 0],
+        2 => [0, 2, 1],
+        3 => [2, 0, 1],
+        4 => [1, 0, 2],
+        5 => [0, 1, 2],
+        // Assimp logs unsupported spherical rotation and returns identity.
+        6 => return Ok(ID),
+        _ => return Err(bad()),
+    };
+    let mut rotation = ID;
+    if nonzero(rot) {
+        for i in axes {
+            let angle = rot[i].to_radians();
+            if angle.abs() <= f32::EPSILON {
+                continue;
+            }
+            let (s, c) = angle.sin_cos();
+            let mut a = ID;
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            a[j][j] = c;
+            a[j][k] = -s;
+            a[k][j] = s;
+            a[k][k] = c;
+            rotation = mul(rotation, a);
+        }
+    }
+    Ok(rotation)
+}
+
+// Assimp inverts PostRotation with cofactors. A transpose differs in the
+// last bits after rounding. Keep its determinant term order for the 3x3 block.
+fn inverse_rotation(m: Matrix) -> Matrix {
+    let [[a, b, c, _], [d, e, f, _], [g, h, i, _], _] = m;
+    let k = 1.0 / (a * e * i - a * f * h + b * f * g - b * d * i + c * d * h - c * e * g);
+    [
+        [k * (e * i - f * h), k * (c * h - b * i), k * (b * f - c * e), 0.],
+        [k * (f * g - d * i), k * (a * i - c * g), k * (c * d - a * f), 0.],
+        [k * (d * h - e * g), k * (b * g - a * h), k * (a * e - b * d), 0.],
+        // The reciprocal determinant and this cofactor round separately.
+        [0., 0., 0., k * (a * (e * i - f * h) + b * (f * g - d * i) + c * (d * h - e * g))],
+    ]
+}
+struct Transform {
+    mesh: Matrix,
+    children: Matrix,
+}
+fn scaled(m: Matrix, factors: [f32; 3]) -> Matrix {
+    let mut scale = ID;
+    for i in 0..3 {
+        scale[i][i] = factors[i];
+    }
+    mul(m, scale)
+}
+fn transform(parent: Matrix, node: &Node) -> Result<Transform> {
+    let mut geo_translation = [0.; 3];
+    let mut geo_rotation = [0.; 3];
+    let mut geo_scale = [1.; 3];
+    let mut rotation_offset = [0.; 3];
+    let mut rotation_pivot = [0.; 3];
+    let mut scaling_offset = [0.; 3];
+    let mut scaling_pivot = [0.; 3];
     let mut pos = [0.; 3];
     let mut scale = [1.; 3];
     let mut rot = [0.; 3];
+    let mut pre = [0.; 3];
+    let mut post = [0.; 3];
+    let mut order = 0;
     if let Ok(props) = node.child("Properties70") {
         for p in &props.children {
             if p.name != "P" {
@@ -120,37 +201,70 @@ fn local(node: &Node) -> Result<Matrix> {
                 "Lcl Translation" => &mut pos,
                 "Lcl Scaling" => &mut scale,
                 "Lcl Rotation" => &mut rot,
-                "RotationOrder" if p.field(4)?.int()? != 0 => return Err(bad()),
-                "PreRotation"
-                | "PostRotation"
-                | "GeometricRotation"
-                | "GeometricScaling"
-                | "GeometricTranslation"
-                | "RotationPivot"
-                | "ScalingPivot" => return Err(bad()),
+                "RotationOrder" => {
+                    order = p.field(4)?.int()?;
+                    continue;
+                }
+                "PreRotation" => &mut pre,
+                "PostRotation" => &mut post,
+                "GeometricRotation" => &mut geo_rotation,
+                "GeometricScaling" => &mut geo_scale,
+                "GeometricTranslation" => &mut geo_translation,
+                "RotationOffset" => &mut rotation_offset,
+                "RotationPivot" => &mut rotation_pivot,
+                "ScalingOffset" => &mut scaling_offset,
+                "ScalingPivot" => &mut scaling_pivot,
                 _ => continue,
             };
             *dest = [p.field(4)?.num()?, p.field(5)?.num()?, p.field(6)?.num()?];
         }
     }
-    let mut m = ID;
-    for i in 0..3 {
-        m[i][i] = scale[i];
+    // Assimp preserves pivot chains as separate nodes. In that case the
+    // parent is multiplied before each component, which changes f32 rounding.
+    let geo_scaled = nonzero(geo_scale.map(|x| x - 1.));
+    let chain = geo_scaled
+        || [geo_translation, geo_rotation, pre, post, rotation_offset, rotation_pivot, scaling_offset, scaling_pivot]
+            .into_iter()
+            .any(nonzero);
+    let mut m = translate(if chain { parent } else { ID }, pos);
+    m = translate(m, rotation_offset);
+    m = translate(m, rotation_pivot);
+    if nonzero(pre) {
+        m = mul(m, rotation(pre, 0)?);
     }
-    for (i, r) in rot.into_iter().enumerate() {
-        let (s, c) = r.to_radians().sin_cos();
-        let mut a = ID;
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        a[j][j] = c;
-        a[j][k] = -s;
-        a[k][j] = s;
-        a[k][k] = c;
-        m = mul(a, m);
+    m = mul(m, rotation(rot, order)?);
+    if nonzero(post) {
+        m = mul(m, inverse_rotation(rotation(post, 0)?));
     }
-    for i in 0..3 {
-        m[i][3] = pos[i];
+    m = translate(m, rotation_pivot.map(|x| -x));
+    m = translate(m, scaling_offset);
+    m = translate(m, scaling_pivot);
+    if nonzero(scale.map(|x| x - 1.)) {
+        m = scaled(m, scale);
     }
-    Ok(m)
+    m = translate(m, scaling_pivot.map(|x| -x));
+    if !chain {
+        m = mul(parent, m);
+    }
+    // Geometric transforms affect the attached geometry only. Preserve
+    // the f32 rounding of Assimp's inverse nodes before descending.
+    m = translate(m, geo_translation);
+    let r = rotation(geo_rotation, order)?;
+    if nonzero(geo_rotation) {
+        m = mul(m, r);
+    }
+    if geo_scaled {
+        m = scaled(m, geo_scale);
+    }
+    let mesh = m;
+    if geo_scaled && geo_scale.iter().all(|x| x.abs() > f32::EPSILON) {
+        m = scaled(m, geo_scale.map(f32::recip));
+    }
+    if nonzero(geo_rotation) {
+        m = mul(m, inverse_rotation(r));
+    }
+    let children = translate(m, geo_translation.map(|x| -x));
+    Ok(Transform { mesh, children })
 }
 pub fn load_fbx(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
@@ -192,11 +306,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             links.entry(c.field(2)?.int()?).or_default().push(c.field(1)?.int()?);
         }
     }
-    let mut stack = vec![(0, ID)];
+    let mut stack = vec![(0, Transform { mesh: ID, children: ID })];
     let mut seen = HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
-    while let Some((id, m)) = stack.pop() {
+    while let Some((id, Transform { mesh: m, children: parent })) = stack.pop() {
         if !seen.insert(id) {
             return Err(bad());
         }
@@ -206,7 +320,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 continue;
             };
             if node.name == "Model" {
-                stack.push((*child, mul(m, local(node)?)));
+                stack.push((*child, transform(parent, node)?));
             }
         }
         let mut materials = vec![];
