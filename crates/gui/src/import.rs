@@ -1,5 +1,6 @@
 //! Stage model files before changing the editor. Cancel, failed decodes
 //! and failed material assignments must leave the current project intact.
+mod mixing;
 mod preview;
 use crate::{
     App, filaments,
@@ -57,6 +58,8 @@ pub struct Paint {
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
     auto_merge: bool,
+    mixed: Option<mixing::Mapping>,
+    mix_mode: &'static str,
     rows: Vec<usize>,
     retained: texture_import::Retained,
     confirmed: bool,
@@ -65,6 +68,7 @@ pub struct Paint {
 }
 impl Paint {
     fn rematch(&mut self, existing: &[String], sort: bool) {
+        self.mixed = None;
         if sort {
             self.retained = Default::default();
         } else {
@@ -199,6 +203,8 @@ impl Decoded {
             slots: vec![0; colors.len()],
             auto_merge: true,
             rows: Vec::new(),
+            mixed: None,
+            mix_mode: "CMYW",
             retained: Default::default(),
             confirmed: false,
             geometry_only,
@@ -362,27 +368,22 @@ impl App {
         let original = colors.len();
         let mut map = [0u8; 33];
         let mut moves = std::collections::BTreeMap::new();
+        let mut mapping = if apply { paint.mapping(&colors) } else { Default::default() };
         if apply {
-            let (slots, added, _) = texture_import::resolve(&paint.colors, &paint.slots, &colors, &paint.retained);
+            mapping.after_setup(original)?;
             // Plater::apply_textured_mesh_import_result inserts physical colors
             // before mixed entries. Dialog slots, unlike project slots, append.
             let at = self.settings.bundle.as_ref().map_or(original, filaments::physical_end);
-            let n = added.len();
+            let n = mapping.physical();
             if n > 0 {
                 moves.extend((at..original).map(|i| (i, i + n)));
             }
-            colors.extend(added);
-            for (i, slot) in slots.into_iter().enumerate() {
+            colors.extend(mapping.colors().cloned());
+            for (i, slot) in mapping.slots.iter().copied().enumerate() {
                 if slot > 32 || slot > colors.len() {
                     return Err("The material list supports at most 32 colors.".into());
                 }
-                let target = if slot > original {
-                    at + (slot - original)
-                } else if slot > at {
-                    slot + n
-                } else {
-                    slot
-                };
+                let target = mapping.number(slot, original, at);
                 map[i + 1] = target as u8;
             }
         }
@@ -397,9 +398,7 @@ impl App {
             if colors.len() > original {
                 if let Some(b) = &mut self.settings.bundle {
                     backup = Some((b.filament_names.clone(), b.project_config.clone()));
-                    for color in colors.into_iter().skip(original) {
-                        filaments::insert_physical(b, color, None).map_err(|e| e.to_string())?;
-                    }
+                    mapping.install(b)?;
                     config = Some(b.full_config_secure().map_err(|e| e.to_string())?);
                 } else {
                     let mut c = self.editor.scene.config.clone();
@@ -549,46 +548,7 @@ impl App {
                             if pending {
                                 ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
                             }
-                            ui.label(self.tr("Filament Mapping"));
-                            if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
-                                paint.rematch(&existing, false);
-                            }
-                            let (resolved, added, dropped) =
-                                texture_import::resolve(&paint.colors, &paint.slots, &existing, &paint.retained);
-                            let installed = existing.len();
-                            let mut available = existing;
-                            available.extend(added);
-                            if dropped {
-                                ui.colored_label(
-                                    Color32::from_rgb(255, 111, 0),
-                                    self.tr(
-                                        "The project supports up to %d filaments. Extra filaments will be discarded.",
-                                    )
-                                    .replace("%d", "32"),
-                                );
-                            }
-                            ScrollArea::vertical().max_height(300.).show(ui, |ui| {
-                                for &i in &paint.rows {
-                                    let [r, g, b] = paint.colors[i];
-                                    let slot = &mut paint.slots[i];
-                                    ui.horizontal(|ui| {
-                                        ui.colored_label(Color32::from_rgb(r, g, b), "■");
-                                        ui.monospace(format!("#{r:02X}{g:02X}{b:02X}"));
-                                        let label = |i: usize| {
-                                            if i == 0 {
-                                                self.tr("Add filament")
-                                            } else {
-                                                format!("{}  {}", i, available.get(i - 1).map_or("", String::as_str))
-                                            }
-                                        };
-                                        ComboBox::from_id_salt(i).selected_text(label(resolved[i])).show_ui(ui, |ui| {
-                                            for i in 0..=installed.min(32) {
-                                                ui.selectable_value(slot, i, label(i));
-                                            }
-                                        });
-                                    });
-                                }
-                            });
+                            self.mapping_controls(ui, paint, &existing);
                             if ui
                                 .button(self.tr("Skip Matching"))
                                 .on_hover_text(self.tr("Skip filament mapping and import as a single-color model"))
@@ -909,6 +869,44 @@ mod tests {
         drop_file(&mut app, &Context::default(), p);
         assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), mesh.its().indices().len());
     }
+    #[test]
+    fn one_click_mixing_stages_until_confirm_and_reuses_saved_recipe() {
+        let Some(resources) = std::env::var_os("ORCA_PRESET_RESOURCES").map(PathBuf::from) else { return };
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(&resources);
+        assert!(app.desktop.start(root.path(), &[]).unwrap());
+        app.start_profiles().unwrap();
+        app.install_printer("BBL", "Bambu Lab A1", "0.4").unwrap();
+        app.settings.profiles.wizard = None;
+        let b = app.settings.bundle.as_mut().unwrap();
+        filaments::insert_physical(b, "#0086D6".into(), None).unwrap();
+        crate::mixed_dialog::Mixed::from_components(vec![1, 2], vec![20, 80]).save(b).unwrap();
+        app.refresh_profiles().unwrap();
+        for expected in [3, 5] {
+            app.begin_import(vec![fixture("external.gltf")], false, true);
+            let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
+            paint.colors.fill([0x96, 0x5e, 0x9e]);
+            let existing = app.import_filaments();
+            paint.rematch(&existing, true);
+            paint.auto_mix(&app, &existing);
+            assert_eq!(app.import_filaments().len(), expected);
+            let mapping = paint.mapping(&existing);
+            assert!(mapping.slots.iter().all(|&slot| mapping.number(
+                slot,
+                expected,
+                filaments::physical_end(app.settings.bundle.as_ref().unwrap())
+            ) == 5));
+            app.finish_import(*paint, true).unwrap();
+            let b = app.settings.bundle.as_ref().unwrap();
+            assert_eq!(b.filament_names.len(), 5);
+            assert_eq!(b.project_config.strings("filament_colour").unwrap()[2], "#EC008C");
+            let mix = crate::mixed_dialog::Mixed::new(Some(4), b);
+            assert_eq!(mix.components, [2, 3]);
+            assert_eq!(mix.ratios, [20, 80]);
+            assert!(b.is_mixed_filament(3));
+        }
+    }
+
     #[test]
     fn imported_physical_filaments_precede_mixes_and_keep_display_colors() {
         let Some(resources) = std::env::var_os("ORCA_PRESET_RESOURCES").map(PathBuf::from) else { return };
