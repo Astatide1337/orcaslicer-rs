@@ -487,7 +487,9 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
-            self.prepare.brush = None;
+            if self.prepare.brush.is_some() && self.close_brush().is_none() {
+                return;
+            }
             if self.prepare.window().is_none_or(|g| g.id != id) {
                 self.prepare.operation = None;
             }

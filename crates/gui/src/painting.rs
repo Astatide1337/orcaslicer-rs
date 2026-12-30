@@ -1,4 +1,5 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
+mod settings;
 mod uv_editor;
 use super::*;
 use crate::section::Section;
@@ -21,6 +22,7 @@ pub(super) struct Brush {
     textures: Box<[Texture; 8]>,
     options: orca_edit::texture::Options,
     library: texture_library::Library,
+    owner: Option<settings::Owner>,
 }
 
 pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>, slot: usize) -> &FacetsAnnotation {
@@ -106,6 +108,7 @@ impl Brush {
             textures: Box::default(),
             options: Default::default(),
             library: Default::default(),
+            owner: None,
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -181,7 +184,7 @@ struct Texture {
     midlevel: f32,
     smoothing: f32,
     adjustments: orca_edit::texture::Adjustments,
-    png: Vec<u8>,
+    png: Arc<[u8]>,
     blend: usize,
     depth: f32,
 }
@@ -204,7 +207,7 @@ impl Default for Texture {
             midlevel: 0.,
             smoothing: 0.,
             adjustments: Default::default(),
-            png: vec![],
+            png: Arc::default(),
             blend: 0,
             depth: 0.4,
         }
@@ -217,7 +220,7 @@ impl Texture {
             .into_decoder()
             .is_ok_and(|d| image::ImageDecoder::color_type(&d).has_color());
         self.colors &= self.has_color;
-        self.png = png;
+        self.png = png.into();
     }
 
     fn controls(&mut self, ui: &mut Ui, options: &mut orca_edit::texture::Options) {
@@ -225,13 +228,25 @@ impl Texture {
             ("Projection", &mut self.projection, ["Triplanar", "Cylindrical", "Spherical"]),
             ("Tiling", &mut self.tile, ["Off", "Repeat", "Mirror"]),
         ] {
-            ComboBox::from_label(label).selected_text(choices[*index]).show_ui(ui, |ui| {
+            let current = match *index {
+                4 => "View projected",
+                5 => "Model UV",
+                _ => choices[*index],
+            };
+            ComboBox::from_label(label).selected_text(current).show_ui(ui, |ui| {
                 for (i, name) in choices.into_iter().enumerate() {
                     ui.selectable_value(index, i, name);
                 }
             });
         }
-        ui.add(DragValue::new(&mut self.scale).speed(0.1).range(0.01..=10000.).prefix("Size ").suffix(" mm"));
+        ui.add(
+            DragValue::new(&mut self.scale)
+                .speed(0.1)
+                .range(0.01..=10000.)
+                .clamp_existing_to_range(false)
+                .prefix("Size ")
+                .suffix(" mm"),
+        );
         ui.add(DragValue::new(&mut self.angle).prefix("Rotation ").suffix("°"));
         for (v, prefix) in self.offset.iter_mut().zip(["Offset X ", "Y "]) {
             ui.add(DragValue::new(v).speed(0.01).prefix(prefix));
@@ -250,20 +265,32 @@ impl Texture {
         ] {
             ui.add(Slider::new(field, range).text(label));
         }
-        ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        ui.add(Slider::new(&mut self.midlevel, 0.0..=10.).clamping(SliderClamping::Edits).text("Midlevel"));
         if self.unwrap {
             ui.label("UV edits use the original mesh");
             return;
         }
         ui.checkbox(&mut self.refine, "Refine mesh");
         if self.refine {
-            ui.add(DragValue::new(&mut self.edge).speed(0.05).range(0.01..=100.).prefix("Edge length ").suffix(" mm"));
+            ui.add(
+                DragValue::new(&mut self.edge)
+                    .speed(0.05)
+                    .range(0.01..=100.)
+                    .clamp_existing_to_range(false)
+                    .prefix("Edge length ")
+                    .suffix(" mm"),
+            );
             return;
         }
-        ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
+        ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).clamping(SliderClamping::Edits).text("Edge smoothing"));
         ui.checkbox(&mut options.displace_border, "Displace border");
-        ui.add(DragValue::new(&mut options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
-        ui.add(Slider::new(&mut options.smooth_strength, 0.0..=1.).text("Strength"));
+        ui.add(
+            DragValue::new(&mut options.smooth_iterations)
+                .range(0..=100)
+                .clamp_existing_to_range(false)
+                .prefix("Smoothing iterations "),
+        );
+        ui.add(Slider::new(&mut options.smooth_strength, 0.0..=1.).clamping(SliderClamping::Edits).text("Strength"));
     }
 }
 fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::texture::Options) -> Result<(), String> {
@@ -271,6 +298,9 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
     let i = *s.selected.first().ok_or("Select an object")?;
     let o = &mut s.model.objects[i];
     let mut changed = false;
+    if settings.iter().any(|t| !t.png.is_empty() && !t.unwrap && t.projection > 2) {
+        return Err("Cannot apply view-projected or model UV textures".into());
+    }
     let layers: Vec<_> = settings
         .iter()
         .enumerate()
@@ -278,7 +308,8 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         .map(|(slot, settings)| Layer {
             adjustments: settings.adjustments,
             color_enabled: settings.colors && settings.has_color,
-            projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical][settings.projection],
+            projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical]
+                [if settings.unwrap { 0 } else { settings.projection }],
             edge_smoothing: settings.smoothing,
             slot,
             png: &settings.png,
@@ -370,7 +401,8 @@ impl App {
         let Some(brush) = &mut self.prepare.brush else {
             return;
         };
-        let mut bake = None;
+        brush.load_settings(&self.editor.scene);
+        let mut apply = false;
         let mut done = ui.input(|i| i.key_pressed(Key::Escape)) || self.editor.scene.selected.len() != 1;
         ui.horizontal_wrapped(|ui| {
             for (id, name, _) in shortcuts().filter(|r| r.0.starts_with("paint_tool_")) {
@@ -447,7 +479,15 @@ impl App {
                 let t = &mut brush.textures[brush.slot];
                 ui.checkbox(&mut t.unwrap, "Unwrap");
                 if t.unwrap {
-                    if ui.add(DragValue::new(&mut t.seam).range(0.0..=180.).prefix("Seam angle ").suffix("°")).changed()
+                    if ui
+                        .add(
+                            DragValue::new(&mut t.seam)
+                                .range(0.0..=180.)
+                                .clamp_existing_to_range(false)
+                                .prefix("Seam angle ")
+                                .suffix("°"),
+                        )
+                        .changed()
                     {
                         t.uv = None;
                     }
@@ -495,6 +535,7 @@ impl App {
                 ui.add(
                     DragValue::new(&mut t.depth)
                         .range(0.01..=10.)
+                        .clamp_existing_to_range(false)
                         .speed(0.01)
                         .prefix(self.cat.tr("Depth"))
                         .suffix(" mm"),
@@ -512,23 +553,55 @@ impl App {
                 if !t.png.is_empty() && ui.button("Remove texture from slot").clicked() {
                     t.load(vec![]);
                 }
+                // The project stores refinement on the volume, shared by all slots.
+                let (refine, edge) = (t.refine, t.edge);
+                for slot in brush.textures.iter_mut() {
+                    (slot.refine, slot.edge) = (refine, edge);
+                }
                 if ui
                     .add_enabled(brush.textures.iter().any(|t| !t.png.is_empty()), Button::new(self.cat.tr("Apply")))
                     .clicked()
                 {
-                    bake = Some((std::mem::take(&mut brush.textures), brush.options));
+                    apply = true;
                     done = true;
                 }
             }
             done |= ui.button(self.cat.tr("Done")).clicked();
         });
-        if let Some((layers, options)) = bake {
-            self.run_edit(ui.ctx(), move |s| texture(s, layers.as_slice(), options));
+        // Finish one undo step per interaction. An open panel must also reach Save and autosave.
+        if !done
+            && self.prepare.pending.is_none()
+            && brush.channel.is_none()
+            && ui.input(|i| !i.pointer.any_down() && !i.events.is_empty())
+            && let Err(e) = brush.save_settings(&mut self.editor)
+        {
+            self.message = e;
         }
         if done {
-            self.prepare.brush = None;
-            self.view = None;
+            let Some(mut brush) = self.close_brush() else { return };
+            if apply {
+                let (layers, options) = (std::mem::take(&mut brush.textures), brush.options);
+                self.run_edit(ui.ctx(), move |s| texture(s, layers.as_slice(), options));
+            }
         }
+    }
+
+    /// Keeps the displacement settings, then closes the brush. While another edit runs,
+    /// or if they cannot be kept, the brush stays open.
+    pub(super) fn close_brush(&mut self) -> Option<Brush> {
+        let brush = self.prepare.brush.as_mut()?;
+        if brush.channel.is_none() {
+            if self.prepare.pending.is_some() {
+                self.message = "Another edit is still running".into();
+                return None;
+            }
+            if let Err(e) = brush.save_settings(&mut self.editor) {
+                self.message = e;
+                return None;
+            }
+        }
+        self.view = None;
+        self.prepare.brush.take()
     }
 }
 
@@ -550,7 +623,7 @@ mod tests {
         let run = |editor: &mut Editor, stale: bool| -> Result<(), String> {
             let png = png.clone();
             let mut job = crate::edit_worker::Pending::start(editor, &Context::default(), move |s| {
-                texture(s, &[Texture { png, ..Default::default() }], Default::default())
+                texture(s, &[Texture { png: png.into(), ..Default::default() }], Default::default())
             })?;
             if stale {
                 editor.edit(|_| Ok(()))?;
@@ -584,7 +657,7 @@ mod tests {
         let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
         image.fill(resvg::tiny_skia::Color::WHITE);
         let png = image.encode_png().unwrap();
-        e.edit(|s| texture(s, &[Texture { png, ..Default::default() }], Default::default()))?;
+        e.edit(|s| texture(s, &[Texture { png: png.into(), ..Default::default() }], Default::default()))?;
         assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
@@ -702,7 +775,7 @@ mod tests {
             for i in 0..v.mesh.indices().len() {
                 assert!(v.texture_displacement_facets[slot].set_triangle_from_string(i, "4"));
             }
-            brush.textures[slot].png = img.encode_png().unwrap();
+            brush.textures[slot].load(img.encode_png().unwrap());
         }
         brush.textures[7].blend = 1;
         brush.textures[7].depth = 0.2;

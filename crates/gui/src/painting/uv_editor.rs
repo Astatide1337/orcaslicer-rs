@@ -331,8 +331,14 @@ fn edit_cube_and_bake() -> Result<(), String> {
     let mut image = resvg::tiny_skia::Pixmap::new(2, 2).unwrap();
     image.data_mut().copy_from_slice(&[0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
     let png = image.encode_png().unwrap();
-    let mut settings =
-        super::Texture { png, depth: 0.5, unwrap: true, scale: 40., uv: Some(canvas), ..Default::default() };
+    let mut settings = super::Texture {
+        png: png.into(),
+        depth: 0.5,
+        unwrap: true,
+        scale: 40.,
+        uv: Some(canvas),
+        ..Default::default()
+    };
     let mut initial = editor.scene.clone();
     super::texture(&mut initial, std::slice::from_ref(&settings), Default::default())?;
     let canvas = settings.uv.as_mut().unwrap();
