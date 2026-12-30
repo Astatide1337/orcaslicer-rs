@@ -220,7 +220,7 @@ impl Scene {
         let mut hi = -lo;
         // Subtract the source center before applying the camera rotation.
         // Folding it into the matrix loses precision on offset geometry.
-        for source in &paint.sources {
+        for source in paint.sources.iter() {
             for &v in paint.model.objects[source.object].volumes[0].mesh.vertices() {
                 let p = Vec3::from(v);
                 lo = lo.min(p);
