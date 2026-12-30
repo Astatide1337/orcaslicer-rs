@@ -271,9 +271,6 @@ pub fn load_fbx(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
 }
 pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3]>)> {
-    let mut samples = vec![];
-    let mut budget = 128usize << 20;
-    let mut images = HashMap::new();
     let mut data = vec![];
     std::fs::File::open(path)?.take((64 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 64 << 20 {
@@ -284,6 +281,12 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     } else {
         ascii(std::str::from_utf8(&data).map_err(|_| bad())?)?
     };
+    import_scene(path, colors, children)
+}
+fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model, Vec<[u8; 3]>)> {
+    let mut samples = vec![];
+    let mut budget = 128usize << 20;
+    let mut images = HashMap::new();
     let root = Node { name: String::new(), fields: vec![], children };
     let mut objects = HashMap::new();
     for o in &root.child("Objects")?.children {
@@ -309,6 +312,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     }
     let mut stack = vec![(0, Transform { mesh: ID, children: ID })];
     let mut seen = HashSet::new();
+    let mut corners_left = 6_000_000usize;
     // Bound the total quadratic ear search across all meshes in one file.
     let mut ear_budget = 64_000_000usize;
     let mut vertices = vec![];
@@ -366,10 +370,9 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             }
             let Field::Positions(pts) = geo.child("Vertices")?.field(0)? else { return Err(bad()) };
             let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
-            if !pts.len().is_multiple_of(3)
-                || indices.last().is_some_and(|&v| v >= 0)
-                || vertices.len() + indices.len() > 6_000_000
-            {
+            // Count input corners per instance, including discarded points and lines.
+            corners_left = corners_left.checked_sub(indices.len()).ok_or_else(bad)?;
+            if !pts.len().is_multiple_of(3) || indices.last().is_some_and(|&v| v >= 0) {
                 return Err(bad());
             }
             let [a, b, c, _] = m;
@@ -481,4 +484,28 @@ fn scalar(s: &str) -> Result<f32> {
         return Err(bad());
     }
     Ok(if neg { -x } else { x })
+}
+
+#[test]
+fn discarded_lines_count_against_the_instance_corner_limit() {
+    let source = include_str!("../examples/fixtures/test.fbx");
+    let lines = format!(
+        r#"    Geometry: 3, "Geometry::Lines", "Mesh" {{
+        Vertices: *6 {{
+            a: 0,0,0,1,0,0
+        }}
+        PolygonVertexIndex: *6000 {{
+            a: {}
+        }}
+    }}
+"#,
+        "0,-2,".repeat(3000).trim_end_matches(',')
+    );
+    let scene = source.replace("Objects: {", &format!("Objects: {{\n{lines}"));
+    for copies in [1, 1000] {
+        let links = "    C: \"OO\",3,2\n".repeat(copies);
+        let data = scene.replace("Connections: {", &format!("Connections: {{\n{links}"));
+        let result = import_scene(Path::new("lines.fbx"), false, ascii(&data).unwrap());
+        assert_eq!(result.is_ok(), copies == 1, "{copies} instances");
+    }
 }
