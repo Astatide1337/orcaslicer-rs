@@ -252,9 +252,20 @@ pub fn transform(
                 }
             }
             "ground_largest_face" | "ground_face_normal" | "ground_face_point" => {
-                let face = ground_face(key, run.text(key)).ok_or(INVALID_PARAMS)?;
-                if let Some(model) = models {
-                    ground(model, face)?;
+                let face = ground_face(key, run.text(key)).ok_or_else(|| {
+                    run.log_error(&format!(
+                        "Invalid params: {key} expects three comma-separated numbers, got \"{}\"",
+                        run.text(key)
+                    ));
+                    INVALID_PARAMS
+                })?;
+                if let Some(model) = models
+                    && let Err(error) = ground(model, face)
+                {
+                    if error.code == INVALID_PARAMS {
+                        run.log_error(&format!("Invalid params: {key}: no face of any object contains the point"));
+                    }
+                    return Err(error.into());
                 }
             }
             "copy" | "split" | "repair" => {
