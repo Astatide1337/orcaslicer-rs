@@ -202,6 +202,7 @@ pub fn draw(
     saved: Option<&DynamicConfig>,
     draft: &mut Option<(Id, String)>,
     cat: &Language,
+    edit_icon: Option<Image<'static>>,
 ) -> Option<Action> {
     let (rows, grid) = (rows(c), Grid::new(c));
     let mut action = None;
@@ -290,7 +291,10 @@ pub fn draw(
                 if field.on_hover_text(cat.tr(hint)).changed() {
                     action = Some(Action::Template(i, text));
                 }
-                if ui.button("✎").on_hover_text(cat.tr("Edit G-code / browse placeholders")).clicked() {
+                let edit = edit_icon.clone().map_or_else(|| Button::new(cat.tr("Edit")), |icon| {
+                    Button::image(icon.fit_to_exact_size(Vec2::splat(20.))).frame(false)
+                });
+                if ui.add(edit).on_hover_text(cat.tr("Edit G-code / browse placeholders")).clicked() {
                     action = Some(Action::Code(i));
                 }
             });
@@ -323,6 +327,11 @@ impl App {
             let code =
                 crate::gcode_dialog::CodeEditor::new(rows[index].gcode.clone(), change.key, &self.editor.scene.config);
             self.settings.code = Some((change, code));
+            return;
+        }
+        if let Action::Template(i, ref text) = action
+            && rows[i].gcode == *text
+        {
             return;
         }
         let template = matches!(action, Action::Template(_, _));

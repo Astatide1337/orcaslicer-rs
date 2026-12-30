@@ -28,6 +28,7 @@ impl App {
         self.preset_controls(ui);
         self.nozzle_controls(ui);
         self.parameters(ui);
+        let edit_icon = self.icon("edit");
         let scene = &self.editor.scene;
         if scene.config.floats("nozzle_diameter").is_some_and(|v| v.len() == 2) {
             let plate = scene.current;
@@ -208,7 +209,7 @@ impl App {
                                 warnings = field.on_hover_text(cat.tr(tip)).changed().then_some(warn);
                             }
                             let saved = saved.map(|p| &p.config);
-                            modes = crate::modes_editor::draw(ui, c, saved, &mut self.settings.draft, cat);
+                            modes = crate::modes_editor::draw(ui, c, saved, &mut self.settings.draft, cat, edit_icon.clone());
                         }
                         continue;
                     }
