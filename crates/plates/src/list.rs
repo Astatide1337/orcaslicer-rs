@@ -1,5 +1,6 @@
 //! PartPlateList in slic3r/GUI/PartPlate.cpp.
 use super::*;
+use orca_config::{DynamicConfig, Value};
 use orca_project::Plate;
 use std::collections::BTreeSet;
 
@@ -107,6 +108,47 @@ impl PartPlateList {
                 self.unprintable.insert(k);
             }
         }
+        Ok(())
+    }
+    /// Moves a plate to `new`, shifting the plates in between by one. Membership is rebuilt first; the
+    /// instances, per-plate custom G-codes and prime tower positions in `project` then follow their plate.
+    /// The caller makes `new` the current plate.
+    pub fn move_plate_to_index(
+        &mut self,
+        m: &mut Model,
+        project: &mut DynamicConfig,
+        old: usize,
+        new: usize,
+    ) -> Result<()> {
+        let count = self.plates.len();
+        if old == new || old >= count || new >= count {
+            return Err("cannot move plate".into());
+        }
+        self.reload_all_objects(m)?;
+        for key in ["wipe_tower_x", "wipe_tower_y"] {
+            if let Some(Value::Floats(places)) = project.get_mut(key).map(|o| &mut o.value)
+                && let Some(&first) = places.first()
+            {
+                places.resize(places.len().max(count), first);
+                let moved = places.remove(old);
+                places.insert(new, moved);
+            }
+        }
+        let plate = self.plates.remove(old);
+        self.plates.insert(new, plate);
+        m.plates_custom_gcodes = std::mem::take(&mut m.plates_custom_gcodes)
+            .into_iter()
+            .map(|(i, codes)| {
+                let to = match i {
+                    _ if i == old => new,
+                    _ if old < i && i <= new => i - 1,
+                    _ if new <= i && i < old => i + 1,
+                    _ => i,
+                };
+                (to, codes)
+            })
+            .collect();
+        self.position(m, true);
         Ok(())
     }
     pub fn find_instance_bbox(&self, bb: Box3) -> Option<usize> {
@@ -273,4 +315,76 @@ impl PartPlateList {
 }
 fn keys(m: &Model) -> impl Iterator<Item = Key> + '_ {
     m.objects.iter().enumerate().flat_map(|(o, obj)| (0..obj.instances.len()).map(move |i| (o, i)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orca_geometry::Transformation;
+    use orca_model::{ModelVolumeType, custom_gcode};
+
+    fn check(old: usize, new: usize, order: [usize; 5], x: [f64; 5], y: [f64; 5], codes: [usize; 4]) {
+        let bed = vec![[0., 0.], [200., 0.], [200., 200.], [0., 200.]];
+        let mut list = PartPlateList::new([200., 200., 240.], Shapes { bed, ..Default::default() });
+        let mut m = Model::default();
+        for _ in 1..5 {
+            list.create_plate(&mut m, false).unwrap();
+        }
+        let origins: Vec<_> = list.plates.iter().map(|p| p.origin).collect();
+        for (j, origin) in origins.iter().enumerate() {
+            let obj = m.add_object();
+            obj.add_volume(orca_mesh::its_make_cube(10., 10., 10.), ModelVolumeType::ModelPart);
+            obj.add_instance(Transformation::default());
+            // The cube on the last plate hangs over its edge.
+            let inset = if j == 4 { 195. } else { 20. };
+            obj.instances[0].transform.set_offset([origin[0] + inset, origin[1] + 20., 0.]);
+            list.plates[j].name = j.to_string();
+            list.plates[j].locked = j == old;
+            list.plates[j].metadata.insert("tag".into(), j.to_string());
+        }
+        let ids: Vec<_> = m.objects.iter().map(|o| o.instances[0].id.0).collect();
+        // The mode marks which entry is which; 9 belongs to no plate.
+        use custom_gcode::Mode::{MultiAsSingle, MultiExtruder, SingleExtruder};
+        let info = |mode| custom_gcode::Info { mode, gcodes: vec![] };
+        let marks = [SingleExtruder, MultiAsSingle, MultiExtruder, MultiAsSingle];
+        for (i, mode) in [old, new, 2, 9].into_iter().zip(marks) {
+            m.plates_custom_gcodes.insert(i, info(mode));
+        }
+        let mut project = DynamicConfig::default();
+        // A short list is filled with its first value before the move.
+        project.set("wipe_tower_x", Value::Floats(vec![10., 11.])).unwrap();
+        project.set("wipe_tower_y", Value::Floats(vec![20., 21., 22., 23., 24.])).unwrap();
+
+        // Membership is stale here: the move has to rebuild it.
+        list.move_plate_to_index(&mut m, &mut project, old, new).unwrap();
+
+        for (at, &was) in order.iter().enumerate() {
+            let p = &list.plates[at];
+            assert_eq!((p.index, p.origin), (at, origins[at]));
+            assert_eq!((p.name.as_str(), p.metadata["tag"].as_str()), (&*was.to_string(), &*was.to_string()));
+            assert_eq!(p.locked, was == old);
+            assert_eq!(p.instances().collect::<Vec<_>>(), [(was, 0)]);
+            assert_eq!(p.contain_instance_totally((was, 0)), was != 4);
+            let inset = if was == 4 { 195. } else { 20. };
+            let expected = [origins[at][0] + inset, origins[at][1] + 20., 0.];
+            assert_eq!(m.objects[was].instances[0].transform.offset(), expected);
+            assert_eq!(m.objects[was].instances[0].id.0, ids[was]);
+        }
+        assert_eq!(project.floats("wipe_tower_x").unwrap(), x);
+        assert_eq!(project.floats("wipe_tower_y").unwrap(), y);
+        let got: Vec<_> = m.plates_custom_gcodes.iter().map(|(&i, c)| (i, c.mode)).collect();
+        let mut expected: Vec<_> = codes.into_iter().zip(marks).collect();
+        expected.sort_by_key(|e| e.0);
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn a_plate_moved_later_takes_its_contents_along() {
+        check(1, 3, [0, 2, 3, 1, 4], [10., 10., 10., 11., 10.], [20., 22., 23., 21., 24.], [3, 2, 1, 9]);
+    }
+
+    #[test]
+    fn a_plate_moved_earlier_takes_its_contents_along() {
+        check(3, 1, [0, 3, 1, 2, 4], [10., 10., 11., 10., 10.], [20., 23., 21., 22., 24.], [1, 2, 3, 9]);
+    }
 }
