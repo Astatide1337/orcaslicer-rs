@@ -394,8 +394,8 @@ src/libslic3r/MaterialType.hpp	32	ported	orca-export	material.rs typed material 
 src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh,cargo test -p orca-gui open_plane_cannot_enter_assembly
 src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
-src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
-src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
+src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs,crates/edit/src/boolean/mcut.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
+src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs,crates/edit/src/boolean/mcut.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
 src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
@@ -1004,7 +1004,7 @@ src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui	oracle/gui/tab
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/readout.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/measure_rows_source.py
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/readout.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/measure_rows_source.py
-src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/boolean.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,cargo test -p orca-gui crossing_mesh_boolean_undo
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
@@ -1893,7 +1893,7 @@ deps_src/imgui/	49975	na		Bundled library, replaced: egui draws the interface
 deps_src/imguizmo/	3482	todo		
 deps_src/libigl/	138706	todo		
 deps_src/libnest2d/	8649	todo		
-deps_src/mcut/	38650	todo		
+deps_src/mcut/	38650	partial	crates/edit/src/boolean/mcut.rs,crates/edit/src/boolean/mcut/cdt.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
 deps_src/md4c/	9788	todo		
 deps_src/mdns/	3176	todo		
 deps_src/minilzo/	10340	todo		
