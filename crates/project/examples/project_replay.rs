@@ -161,11 +161,13 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
         "step" => load_step(path).map(|model| Project { model, ..Default::default() }),
         "scene-paint" => {
             let mut palette = ObjPalette::default();
-            let model = paint_scene(path, &mut palette)?;
+            // paint.hpp emits the clustered palette before applying face IDs,
+            // even if the mesh later rejects those assignments.
+            let result = paint_scene(path, &mut palette);
             for [r, g, b] in palette.colors {
                 println!("@colour {r:02X}{g:02X}{b:02X}");
             }
-            Ok(Project { model, ..Default::default() })
+            Ok(Project { model: result?, ..Default::default() })
         }
         "scene" => {
             let (model, samples) = load_scene_samples(path)?;
