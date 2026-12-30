@@ -63,7 +63,13 @@ pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Op
                 refined = src.textures.oversample(&v.mesh, samples)?;
                 (&refined.0, refined.1.as_slice())
             };
-            let (m, p, ids) = color::smooth_clusters(mesh, samples, count, level)?;
+            let (m, p, ids) = if let Some(result) = color::smooth_clusters(mesh, samples, count, level) {
+                result
+            } else {
+                let repaired = orca_edit::orient_texture_mesh(mesh)?;
+                let mapped = resample(mesh, samples, &repaired)?;
+                color::smooth_clusters(&repaired, &mapped, count, level)?
+            };
             (Some(m), p, ids)
         };
         let mut slots = Vec::new();
@@ -85,6 +91,20 @@ pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Op
         result.push(Assignment { object: src.object, mesh, labels });
     }
     Some((palette, result))
+}
+
+fn resample(mesh: &IndexedTriangleSet, samples: &[Rgb], repaired: &IndexedTriangleSet) -> Option<Vec<Rgb>> {
+    let tree = orca_geometry::AabbTreeTriangles::new_f32(mesh.vertices(), mesh.indices(), 0.)?;
+    repaired
+        .indices()
+        .iter()
+        .map(|f| {
+            let [a, b, c] = f.map(|i| repaired.vertices()[i]);
+            let center = [0, 1, 2].map(|k| f64::from((a[k] + b[k] + c[k]) / 3.));
+            let (i, _, _) = tree.closest(center, f64::MAX)?;
+            samples.get(i).copied()
+        })
+        .collect()
 }
 
 fn nearest(c: Rgb, palette: &[Rgb]) -> Option<(usize, f64)> {
