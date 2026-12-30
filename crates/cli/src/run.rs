@@ -320,6 +320,12 @@ impl Run {
             Some(Value::Point(p)) => *p,
             _ => [0.5; 2],
         };
+        if assemble.is_empty() {
+            // OrcaSlicer.cpp constructs original_model and its wipe tower
+            // even without repetitions. The plate JSON exposes the IDs of
+            // PrintObjects created later. Assembly lists take another path.
+            orca_model::ObjectId::allocate(2);
+        }
         let options = ArrangeOptions {
             assemble,
             allow_rotations: self.flag("allow_rotations"),
