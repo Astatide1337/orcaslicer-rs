@@ -43,6 +43,11 @@ impl Scene {
         let offset = self.instance_offset() as f32;
         best.map_or([start[0] + offset, start[1] + offset], |b| b.1)
     }
+    pub(super) fn design_cell(&self) -> Result<[f32; 2], String> {
+        let [x, y, _] = self.center();
+        let outlines = self.outlines(&self.model.objects)?;
+        Ok(self.nearest_empty_cell(&outlines, [x as f32, y as f32], [10.; 2]))
+    }
     /// Adds copies of whole objects next to their sources and selects them. Several objects keep their arrangement.
     pub(crate) fn paste_objects(&mut self, sources: &[ModelObject], times: usize) -> Result<(), String> {
         let mut outlines = self.outlines(&self.model.objects)?;

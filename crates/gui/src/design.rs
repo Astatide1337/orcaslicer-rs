@@ -39,27 +39,41 @@ impl Editor {
             Ok(())
         })
     }
-    fn send_body(&mut self, b: &Body) -> Result<(), String> {
-        let mesh = orca_mesh::IndexedTriangleSet::new(
-            b.vertices.iter().map(|v| v.map(|x| x as f32)).collect(),
-            b.triangles.iter().map(|t| t.map(|i| i as usize)).collect(),
-        )
-        .map_err(|_| "Invalid CAD mesh")?;
+    fn send_bodies(&mut self, bodies: &[(&Body, String)], assembly: Option<String>) -> Result<(), String> {
         self.edit(|s| {
             if s.calibration.is_some() {
                 return Err("Start a new project before importing into a calibration print".into());
             }
-            let [x, y, _] = s.center();
-            let index = s.model.objects.len();
-            let obj = s.model.add_object();
-            obj.name = "Design".into();
-            obj.add_volume(mesh, orca_model::ModelVolumeType::ModelPart);
-            obj.center_around_origin(true);
-            obj.add_instance(Default::default());
-            let [cx, cy, _] = obj.bounding_box_exact().center();
-            obj.translate_instances([x - cx, y - cy, 0.]);
-            obj.ensure_on_bed(false);
-            s.selected = [index].into();
+            let first = s.model.objects.len();
+            for (i, (body, label)) in bodies.iter().enumerate() {
+                let mesh = orca_mesh::IndexedTriangleSet::new(
+                    body.vertices.iter().map(|v| v.map(|x| x as f32)).collect(),
+                    body.triangles.iter().map(|t| t.map(|i| i as usize)).collect(),
+                )
+                .map_err(|_| "Invalid CAD mesh")?;
+                if i == 0 || assembly.is_none() {
+                    let obj = s.model.add_object();
+                    obj.name = assembly.as_ref().unwrap_or(label).clone();
+                    obj.add_instance(Default::default());
+                    obj.config.insert("extruder", orca_config::Value::Int(1));
+                }
+                let obj = s.model.objects.last_mut().unwrap();
+                obj.add_volume(mesh, orca_model::ModelVolumeType::ModelPart).name = label.clone();
+                if assembly.is_some() && i + 1 < bodies.len() {
+                    continue;
+                }
+                // ObjectList::load_mesh_object centers the assembly once,
+                // after each volume has retained its own placement.
+                obj.sort_volumes(true);
+                obj.translate(obj.bounding_box_exact().center().map(|x| -x));
+                let [x, y] = s.design_cell()?;
+                let obj = s.model.objects.last_mut().unwrap();
+                obj.translate_instances([x.into(), y.into(), 0.]);
+                obj.ensure_on_bed(false);
+                let inst = &mut obj.instances[0];
+                inst.assemble = Some((inst.transform, [0.; 3]));
+            }
+            s.selected = (first..s.model.objects.len()).collect();
             Ok(())
         })
     }
@@ -195,6 +209,27 @@ fn preview(ui: &mut Ui, body: &Body, movable: bool) -> Option<[f64; 3]> {
     if movable { arrow::arrows(ui, &response, &p, scale) } else { None }
 }
 impl App {
+    fn commit_bodies(&mut self, bodies: &[Body]) -> Result<(), String> {
+        if bodies.is_empty() {
+            return Err(self.tr("Nothing to commit — add a feature first"));
+        }
+        let parts: Vec<_> = bodies
+            .iter()
+            .enumerate()
+            .map(|(i, body)| {
+                let name = if bodies.len() == 1 {
+                    self.tr("Design Body")
+                } else {
+                    self.tr("Design Body %d").replace("%d", &(i + 1).to_string())
+                };
+                (body, name)
+            })
+            .collect();
+        let assembly = (bodies.len() > 1 && self.desktop.text("design_commit_mode") != "bodies")
+            .then(|| self.tr("Design Assembly"));
+        self.editor.send_bodies(&parts, assembly)
+    }
+
     pub fn design_page(&mut self, ui: &mut Ui) {
         if let Err(e) = self.design_ui(ui) {
             self.message = e;
@@ -276,16 +311,32 @@ impl App {
             {
                 files::replace(&path, &d.encode())?;
             }
+            let separate = self.desktop.text("design_commit_mode") == "bodies";
+            let modes = ["Commit to Plate", "Commit to Plate (as bodies)"];
             if ui
-                .add_enabled(bodies.as_ref().is_ok_and(|b| !b.is_empty()), Button::new(self.tr("Send to Prepare")))
+                .add_enabled(
+                    bodies.as_ref().is_ok_and(|b| !b.is_empty()),
+                    Button::new(self.tr(modes[separate as usize])),
+                )
                 .clicked()
             {
-                self.editor.send_body(&bodies.as_ref().unwrap()[body_index.unwrap()])?;
+                self.commit_bodies(bodies.as_ref().unwrap())?;
+                self.pages.selected = None;
                 self.home = false;
                 self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
             }
+            ui.menu_button("▾", |ui| {
+                for (i, mode) in modes.iter().enumerate() {
+                    if ui.selectable_label(i == separate as usize, self.tr(mode)).clicked() {
+                        self.desktop.config.settings["app"]["design_commit_mode"] = ["assembly", "bodies"][i].into();
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text(self.tr("Choose how Commit to Plate sends the bodies"));
             Ok(())
         })
         .inner?;
@@ -569,7 +620,7 @@ mod tests {
         e.command("undo")?;
         assert_eq!(e.design_doc()?.recipe.features.len(), 1);
         e.command("redo")?;
-        e.send_body(&d.recompute()?[0])?;
+        e.send_bodies(&[(&d.recompute()?[0], "Design Body".into())], None)?;
         let path = temp.path().join("design.3mf");
         std::fs::write(&path, e.scene.project()?).unwrap();
         let mut fresh = Editor::default();
@@ -577,6 +628,51 @@ mod tests {
         assert_eq!(fresh.scene.model.objects.len(), 1);
         assert_eq!(fresh.design_doc()?.encode(), d.encode());
         assert_eq!(fresh.design_doc()?.recompute()?[0].volume, 2000.);
+        Ok(())
+    }
+    #[test]
+    fn commit_to_plate_preserves_all_design_bodies() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let mut doc = Document::default();
+        for x in [0., 35.] {
+            let mut base = Feature::default();
+            base.plane.origin = [x, 0., 0.];
+            let sketch_ref = doc.recipe.features.len() as i32;
+            doc.recipe.features.push(base);
+            doc.recipe.features.push(Feature { kind: Kind::Extrude, sketch_ref, distance: 5., ..Default::default() });
+        }
+        app.editor.commit_design(&doc)?;
+        let bodies = doc.recompute()?;
+        app.commit_bodies(&bodies)?;
+        let objects = &app.editor.scene.model.objects;
+        assert_eq!(objects.len(), 1);
+        let assembly = &objects[0];
+        assert_eq!(assembly.volumes.len(), 2);
+        assert_eq!(assembly.name, "Design Assembly");
+        assert_eq!(assembly.volumes[0].name, "Design Body 1");
+        assert_eq!(assembly.volumes[1].name, "Design Body 2");
+        let bounds = assembly.bounding_box_exact();
+        assert_eq!(bounds.max[0] - bounds.min[0], 55.);
+        assert_eq!(bounds.min[2], 0.);
+        assert!(assembly.instances[0].assemble.is_some());
+        let path = temp.path().join("assembly.3mf");
+        std::fs::write(&path, app.editor.scene.project()?).unwrap();
+        let mut reopened = Editor::default();
+        reopened.load(&path)?;
+        let saved = &reopened.scene.model.objects[0];
+        assert_eq!(saved.volumes.len(), 2);
+        assert_eq!(saved.volumes[1].name, "Design Body 2");
+        assert_eq!(saved.bounding_box_exact().size()[0], 55.);
+        assert_eq!(reopened.design_doc()?.encode(), doc.encode());
+        app.editor.command("undo")?;
+        assert!(app.editor.scene.model.objects.is_empty());
+        app.desktop.config.settings["app"]["design_commit_mode"] = "bodies".into();
+        app.commit_bodies(&bodies)?;
+        let objects = &app.editor.scene.model.objects;
+        assert_eq!(objects.len(), 2);
+        assert_eq!(objects[1].name, "Design Body 2");
+        assert!(objects.iter().all(|o| o.volumes.len() == 1));
         Ok(())
     }
 }
