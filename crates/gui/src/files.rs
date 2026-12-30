@@ -17,6 +17,12 @@ pub enum Next {
     /// A new project for the scene benchmark.
     Benchmark,
     Open(PathBuf),
+    /// One save decision covers the entire drop. Only the first 3MF supplies settings.
+    OpenBatch {
+        first: PathBuf,
+        projects: Vec<PathBuf>,
+        models: Vec<PathBuf>,
+    },
 }
 #[derive(Default)]
 pub struct Files {
@@ -40,6 +46,9 @@ pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     file.as_file().sync_all().map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
+}
+pub(super) fn is_gcode(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g"))
 }
 fn project_path(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
@@ -80,6 +89,19 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Next::Open(ref path) => self.load(path),
+            Next::OpenBatch { first, projects, models } => {
+                self.load(&first);
+                // Keep a failed open visible and never append to the previous project.
+                if !self.message.is_empty() || self.preview.external() {
+                    return;
+                }
+                if !projects.is_empty() {
+                    self.begin_import(projects, false, true);
+                }
+                if !models.is_empty() && self.message.is_empty() && self.files.import.is_none() {
+                    self.begin_import(models, false, true);
+                }
+            }
             Next::New | Next::Benchmark => {
                 self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
@@ -134,11 +156,24 @@ impl App {
                 self.load(&path);
             }
         } else if !paths.is_empty() {
-            if paths.iter().any(|p| project_path(p)) {
-                self.message = self.tr("Only one project file can be opened at a time.");
+            let gcode = paths.iter().filter(|path| is_gcode(path)).count();
+            if gcode != 0 {
+                self.message = self.tr(if gcode == paths.len() {
+                    "Only one G-code file can be opened at a time."
+                } else {
+                    "G-code files and models cannot be loaded together!"
+                });
                 return;
             }
-            self.files.multi = Some((paths, true));
+            // Plater::load_files sorts by filename before separating file types.
+            paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+            let (projects, models): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| project_path(p));
+            let mut projects = projects.into_iter();
+            if let Some(first) = projects.next() {
+                self.request(Next::OpenBatch { first, projects: projects.collect(), models }, ctx);
+            } else {
+                self.files.multi = Some((models, true));
+            }
         }
     }
     /// The project's name, or that of its first object.
@@ -356,6 +391,48 @@ mod tests {
     fn cube() -> PathBuf {
         PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
     }
+    #[test]
+    fn mixed_drop_opens_the_first_sorted_project_and_imports_the_rest_as_models() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        let first = temp.path().join("a.3mf");
+        let second = temp.path().join("z.3mf");
+        app.load(&cube());
+        app.editor.scene.model.objects[0].name = "First".into();
+        app.write_file("save_project_as", &first)?;
+        app.editor.scene.model.objects[0].name = "Second".into();
+        app.write_file("save_project_as", &second)?;
+        let ctx = Context::default();
+        app.import_paths(vec![second.clone(), cube(), first.clone()], &ctx);
+        assert_eq!(app.files.project.as_ref(), Some(&first), "{}", app.message);
+        let names: Vec<_> = app.editor.scene.model.objects.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, ["First", "Second", "20mm_cube.obj"], "{}", app.message);
+        assert!(app.dirty());
+        app.import_paths(vec![second, first], &ctx);
+        assert!(app.files.pending.is_some());
+        assert_eq!(app.editor.scene.model.objects.len(), 3);
+        let pending = app.files.pending.take().unwrap();
+        app.proceed(pending, &ctx);
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_drop_rejects_gcode_and_does_not_append_after_a_failed_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let ctx = Context::default();
+        app.import_paths(vec![cube(), "toolpath.G".into()], &ctx);
+        assert_eq!(app.message, "G-code files and models cannot be loaded together!");
+        app.import_paths(vec!["one.g".into(), "two.gcode".into()], &ctx);
+        assert_eq!(app.message, "Only one G-code file can be opened at a time.");
+        app.import_paths(vec![cube(), temp.path().join("missing.3mf")], &ctx);
+        assert!(app.message.contains("missing.3mf"));
+        assert!(app.editor.scene.model.objects.is_empty());
+        assert!(!app.files.modal());
+    }
+
     #[test]
     fn saved_project_has_rendered_plates() -> Result<(), String> {
         use orca_project::{LoadStrategy, Picture, read_archive};
