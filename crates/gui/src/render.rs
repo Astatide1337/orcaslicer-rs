@@ -209,6 +209,8 @@ struct Geometry {
 pub struct View {
     pub revision: u64,
     geometry: Geometry,
+    pub plate: usize,
+    pub ghosts: Vec<(i32, orca_geometry::BoundingBoxf3)>,
 }
 impl View {
     pub fn build(
@@ -348,8 +350,9 @@ impl View {
         solid.append(&mut clear);
         let turn = shared.turn;
         shared.shapes.retain(|s| s.used + 4 > turn);
+        let mut ghosts = vec![];
         if !bed_only && brush.is_none() {
-            imex_and_towers(scene, &mut data);
+            imex_and_towers(scene, &mut data, &mut ghosts);
         }
         if let Some(section) = brush.and_then(|b| b.section) {
             for o in &scene.model.objects {
@@ -384,7 +387,12 @@ impl View {
         let flat = device.create_buffer_init(&vertices(bytemuck::cast_slice(&data)));
         let counts = [plates, data.len() as u32];
         let pipelines = [shared.flat.clone(), shared.parts.clone()];
-        Self { revision, geometry: Geometry { flat, counts, parts, places, projection, group, pipelines } }
+        Self {
+            revision,
+            plate: scene.current,
+            ghosts,
+            geometry: Geometry { flat, counts, parts, places, projection, group, pipelines },
+        }
     }
     pub fn paint(
         self: &std::sync::Arc<Self>,
@@ -441,7 +449,7 @@ fn brighten(color: Vec3) -> Vec3 {
 }
 
 /// The zones and copies of the heads of an IDEX or IQEX printer, and the prime towers. All show what is behind them.
-fn imex_and_towers(scene: &Scene, data: &mut Vec<Corner>) {
+fn imex_and_towers(scene: &Scene, data: &mut Vec<Corner>, bounds: &mut Vec<(i32, orca_geometry::BoundingBoxf3)>) {
     let c = &scene.config;
     let colors = Filaments::new(scene);
     let color = |slot: usize| Vec3::from_slice(&colors.of(slot as i32 + 1));
@@ -499,6 +507,9 @@ fn imex_and_towers(scene: &Scene, data: &mut Vec<Corner>) {
             let o = &scene.model.objects[i];
             for vol in o.volumes.iter().filter(|v| v.is_model_part()) {
                 let t = place.compose(o.instances[k].transform).compose(vol.transform);
+                let (lo, hi) = vol.mesh.bounds();
+                let bbox = orca_geometry::BoundingBoxf3::new(lo.map(f64::from), hi.map(f64::from));
+                bounds.push((head, bbox.transformed(t)));
                 let [x, y, z] = [0, 1, 2].map(|k| Vec3::from(std::array::from_fn(|i| t.matrix[i][k] as f32)));
                 let det = x.cross(y).dot(z);
                 for f in vol.mesh.indices() {

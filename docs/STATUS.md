@@ -473,8 +473,20 @@ the Bambu network plug-in are not available.
 ### IMEX print modes
 
 Printers with several carriages show the table of print modes, a mode for
-each plate, and the warnings before slicing. The zones on the plate, the
-filament picker of each head and the placeholder browser are open.
+each plate, and the warnings before slicing. Prepare draws the zones and copies on the active plate. Hovering over a copy
+shows its head and filament. Click a head with multiple mapped slots to change
+its filament. Selecting its first slot removes the override. The picker uses
+the transformed bounds of each copy in draw order. The plate mode and routing
+survive a 3MF save, including mode names with tabs and line breaks. The
+placeholder browser remains open.
+
+On Linux the Vivedino Xplorer IDEX 0.4 nozzle with Generic PLA and Generic
+PLA Matte matched the original for primary, copy and mirror. Six fixed-clock
+reopens of the original cube project with copy or mirror and a missing,
+1:1 or 1:2 head assignment matched reports, G-code and decompressed payloads.
+A synthetic X1 Carbon with a three-nozzle override used to exercise the GUI
+is not a working printer profile. The original crashed when slicing it and
+Rust returned -100. No physical printer was tested.
 
 ### Speed Dial
 
