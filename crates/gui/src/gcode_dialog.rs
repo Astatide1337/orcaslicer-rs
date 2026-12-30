@@ -294,10 +294,13 @@ impl CodeEditor {
                 ui.set_width(300.);
                 ui.add(TextEdit::singleline(&mut self.query).hint_text(cat.tr("Search G-code placeholders")));
                 let query = self.query.to_lowercase();
-                ScrollArea::both().max_height(260.).auto_shrink([false, false]).show(ui, |ui| {
-                    let view = View { query: &query, cat, icons };
-                    self.tree.show(ui, &view, &mut self.selected, &mut add);
-                });
+                ScrollArea::both().id_salt("placeholder-list").max_height(260.).auto_shrink([false, false]).show(
+                    ui,
+                    |ui| {
+                        let view = View { query: &query, cat, icons };
+                        self.tree.show(ui, &view, &mut self.selected, &mut add);
+                    },
+                );
                 let button = Button::new(cat.tr("Add"));
                 add |= ui
                     .add_enabled(self.selected.is_some(), button)
@@ -305,7 +308,7 @@ impl CodeEditor {
                     .clicked();
             });
             ui.vertical(|ui| {
-                ScrollArea::vertical().max_height(310.).show(ui, |ui| {
+                ScrollArea::vertical().id_salt("template-text").max_height(310.).show(ui, |ui| {
                     let editor = TextEdit::multiline(&mut self.text)
                         .id(editor_id)
                         .code_editor()
