@@ -696,9 +696,9 @@ src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo te
 src/slic3r/GUI/AboutDialog.hpp	90	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/ActionRegistry.cpp	1070	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/ActionRegistry.hpp	261	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
-src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/AmsMappingPopup.hpp	583	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
-src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	todo		
+src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/mapping/rack.rs	ORCA_GUI_RACK=1 and ORCA_GUI_EXTERNAL_ASSIST=1; native popup layout open
 src/slic3r/GUI/AmsWidgets.cpp	204	todo		
 src/slic3r/GUI/AmsWidgets.hpp	105	todo		
 src/slic3r/GUI/AnimatedTexture.cpp	240	todo		
@@ -858,9 +858,9 @@ src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP 
 src/slic3r/GUI/DeviceCore/DevManager.h	186	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	partial	Codex	crates/device; decoded AMS tray mapping replay
-src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397
+src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	partial	orca-device	Rust rack request, reply and position types; remaining methods open
-src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
+src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.

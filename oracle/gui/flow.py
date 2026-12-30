@@ -112,6 +112,8 @@ def drive():
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
+    rack_flow = bool(os.environ.get("ORCA_GUI_RACK"))
+    assist_flow = bool(os.environ.get("ORCA_GUI_EXTERNAL_ASSIST"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -123,7 +125,7 @@ def drive():
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
-        if os.environ.get('ORCA_GUI_TOWER'):
+        if os.environ.get('ORCA_GUI_TOWER') or assist_flow:
             # Two cubes with a filament each make the plate need a prime tower.
             profiles = cube.parents[2] / 'resources/profiles/BBL'
             settings = [profiles / 'machine/Bambu Lab A1 0.4 nozzle.json', profiles / 'process/0.20mm Standard @BBL A1.json']
@@ -147,7 +149,7 @@ def drive():
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         safety = os.environ.get('ORCA_GUI_SAFETY')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS') or safety
-        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs or print_all
+        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs or print_all or rack_flow or assist_flow
         controls = device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS')
         if controls:
             env['ORCA_GUI_FLEET'] = '1'
@@ -191,7 +193,7 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge or reload_flow or print_all:
+        if grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow or assist_flow:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -204,6 +206,14 @@ def drive():
                             'process': '0.20mm Standard @BBL H2D',
                             'filament': 'Bambu PLA Basic @BBL H2D'},
             } if grouping or migrate else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab H2C 0.4 nozzle', 'process': '0.20mm Standard @BBL H2C',
+                            'filament': 'Bambu PLA Basic @BBL H2C'},
+            } if rack_flow else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
+                            'filament': 'Bambu PLA Basic @BBL A1'},
+            } if assist_flow else {
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
@@ -309,7 +319,8 @@ def drive():
                 printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
                                if case.get('discovery', {}).get('connect_type', 'cloud') != 'cloud')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
-                printer.update(dev_id='093-loopback', dev_type='N9' if print_all else 'N6' if safety else 'N2S')
+                model = 'O1C2' if rack_flow else 'N9' if print_all else 'N6' if safety else 'N2S'
+                printer.update(dev_id='093-loopback', dev_type=model)
                 client.sendall((json.dumps(printer) + '\n').encode())
                 def report(state, **overrides):
                     data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
@@ -379,6 +390,75 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if assist_flow:
+                inactive_preview = pixels('6x6+324+31')
+                report('IDLE', home_flag=1 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel',
+                       flag3=1 << 16, ams={'ams_exist_bits': '0', 'tray_exist_bits': '0', 'ams': []})
+                click(1109, 44)
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                until(lambda: pixels('6x6+324+31') != inactive_preview)
+                flush(1)
+                click(415, 45)
+                flush(1)
+                click(34, 428)
+                flush(1)
+                capture('external-assist')
+                click(30, 318)
+                flush(1)
+                capture('external-assist-enabled')
+                click(41, 348)
+                with client.makefile('rb') as stream:
+                    reply = json.loads(stream.readline())
+                assert reply['params']['task_ext_change_assist'], reply
+                assert json.loads(reply['params']['ams_mapping2']) == [{'ams_id': 255, 'slot_id': 0}] * 2, reply
+                print('Two filaments share one external spool and the LAN job requests manual changes')
+                return
+            if rack_flow:
+                inactive_preview = pixels('6x6+324+31')
+                client.settimeout(30)
+                report('IDLE', cfg='0', fun=f'{1 << 60:x}', aux='1000', stat='0',
+                       flag3=1 << 16,
+                       device={'type': 1, 'extruder': {'state': 2, 'info': [
+                           {'id': i, 'hnow': i} for i in range(2)]},
+                           'nozzle': {'state': 0, 'info': [
+                               {'id': i, 'diameter': 0.4, 'type': 'hardened_steel', 'stat': 0}
+                               for i in (0, 1, 16)]}})
+                click(1109, 44)
+                flush(1)
+                click(445, 358)  # Custom grouping
+                drag((436, 436), (700, 436))
+                capture('rack-grouping')
+                click(388, 495)
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                until(lambda: pixels('6x6+324+31') != inactive_preview)
+                flush(1)
+                click(415, 45)  # Device
+                flush(1)
+                click(34, 428)  # Print
+                flush(1)
+                capture('rack-waiting')
+                with client.makefile('rb') as stream:
+                    query = json.loads(stream.readline())['print']
+                    assert query['command'] == 'get_auto_nozzle_mapping', query
+                    assert query['fila_info'][0]['direction'] == 2, query
+                    assert query['ams_mapping'][1] == 1, query
+                    assert {entry['pos'] for entry in query['nozzle_info']} == {0, 1, 16}, query
+                    client.sendall((json.dumps({'print': {
+                        'command': query['command'], 'sequence_id': query['sequence_id'],
+                        'result': 'success', 'mapping': [16]}}) + '\n').encode())
+                    flush(1)
+                    capture('rack-mapped')
+                    click(364, 155)
+                    capture('rack-picker')
+                    click(334, 179)  # Override R1 with the mounted right nozzle.
+                    flush(1)
+                    capture('rack-manual')
+                    click(41, 279)
+                    reply = json.loads(stream.readline())
+                assert reply['params']['nozzle_mapping'] == '[0]', reply
+                assert reply['params']['ams_mapping'] == '[1]', reply
+                print('H2C rack calculated R1, selected the mounted right nozzle, and sent the revised mapping')
+                return
             if print_all:
                 click(65, 79)  # Add plate
                 ctrl('i')

@@ -483,8 +483,8 @@ impl Monitor {
         if let Some(c) = cmd {
             self.send(c)?;
         }
-        if job.is_none() {
-            self.mapping = None;
+        if job.is_none() && self.mapping.take().is_some() {
+            self.device.status.rack_mapping.clear();
         }
         let mut action = None;
         if let Some((out, e)) = job {
@@ -492,16 +492,23 @@ impl Monitor {
             if request {
                 let mut dialog = mapping::Dialog::new(e, bundle, s, out, &self.root, &self.link.printer.dev_type);
                 dialog.load(s, settings);
+                self.device.status.rack_mapping.clear();
                 self.mapping = Some(dialog);
             }
             if let Some(mut dialog) = self.mapping.take() {
+                let s = &self.device.status;
                 if !dialog.current(e, s) {
                     return Err("Plate or AMS changed. Review the mapping again.".into());
                 }
+                dialog.sync_rack(ui.ctx(), &mut self.device, &mut self.link, &mut self.sequence)?;
+                let s = &self.device.status;
                 let open;
                 (open, action) = dialog.show(ui.ctx(), cat, s, &self.blacklist, settings);
+                if let Some(mapping::Action::RackPosition(filament, position)) = action {
+                    dialog.set_rack_position(&mut self.device.status, filament, position);
+                }
                 if matches!(action, Some(mapping::Action::Print)) {
-                    let mut params = dialog.params(&self.link.printer, out, e, s)?;
+                    let mut params = dialog.params(&self.link.printer, out, e, &self.device.status)?;
                     let archive = dialog.all_plates().then(|| out.all_printer_archive(e.scene.current)).transpose()?;
                     if let Some(archive) = &archive {
                         params.filename = archive.path().to_str().ok_or("Invalid filename")?.to_owned();
@@ -509,13 +516,15 @@ impl Monitor {
                     self.start(params)?;
                 } else if open {
                     self.mapping = Some(dialog);
+                } else {
+                    self.device.status.rack_mapping.clear();
                 }
             }
         }
         match action {
             Some(mapping::Action::Command(command)) => self.send(command)?,
             Some(mapping::Action::Files) => self.controls.page = controls::Page::Media,
-            Some(mapping::Action::Print) | None => {}
+            Some(mapping::Action::Print | mapping::Action::RackPosition(..)) | None => {}
         }
         Ok(())
     }
@@ -599,6 +608,7 @@ impl App {
         dialog.select_all(project);
         dialog.load(status, &self.desktop.config.settings);
         monitor.controls.page = controls::Page::Status;
+        monitor.device.status.rack_mapping.clear();
         monitor.mapping = Some(dialog);
         self.device(ctx);
     }

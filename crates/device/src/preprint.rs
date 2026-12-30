@@ -550,7 +550,14 @@ impl PrintCheck<'_> {
         }
         let at = |id: i32| ready.nozzles.iter().find(|n| n.id == id);
         if self.status.supports_nozzle_rack {
-            let positions = self.status.rack_mapping.positions_for(f.id as i32, &f.nozzles, None);
+            let mut logical = f.nozzles.clone();
+            for nozzle in &mut logical {
+                // The rack's fallback uses slicing order. These nozzles use the printer's IDs.
+                if (0..=1).contains(&nozzle.extruder) {
+                    nozzle.extruder = 1 - nozzle.extruder;
+                }
+            }
+            let positions = self.status.rack_mapping.positions_for(f.id as i32, &logical, ready.rack_replacement);
             let find = |&p: &i32| if p < 16 { at(p) } else { ready.rack.iter().find(|n| n.id == p - 16) };
             return positions.iter().filter_map(|p| Some((*p, find(p)?))).collect();
         }
