@@ -228,7 +228,7 @@ The window adds the purge bar (`crates/gui/src/belt_tower.rs`) when a plate uses
 | Stanford Bunny, tree supports | 53.8 / 32.4 s | 48.5 / 38.9 s | 545 / 456 MiB |
 | Printer test plate | 4.22 / 3.34 s | 11.4 / 9.2 s | 459 / 237 MiB |
 
-The G-code was the same in all of them. The wall times say little by themselves because of the other load, but both programs met it. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects and several materials are not measured.
+The G-code was the same in all of them. With slim tree supports (`bunny-slim`) one layer of the bunny differs, which is a known defect. The wall times say little by themselves because of the other load, but both programs met it. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects and several materials are not measured.
 
 ## Command line
 
