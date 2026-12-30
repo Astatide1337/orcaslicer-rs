@@ -480,10 +480,37 @@ fn referenced<'a>(doc: &'a Json, section: &str, id: usize) -> Result<&'a Json> {
     if !obj.is_object() {
         return Err(diagnostic(format!(r#"GLTF: Object at index {id} in array "{section}" is not a JSON object"#)));
     }
-    if obj.get("name").is_some_and(|v| !v.is_string()) {
-        return Err(member_error(section, id, obj, "name", "string"));
-    }
     Ok(obj)
+}
+
+// Assimp reads image descriptors even for geometry-only imports, but does
+// not require external pixels to be available at this point.
+fn validate_image(doc: &Json, id: usize, image: &Json) -> Result<()> {
+    if let Some(uri) = image.get("uri") {
+        return uri.as_str().map(|_| ()).ok_or_else(|| member_error("images", id, image, "uri", "string"));
+    }
+    let context = || {
+        let name = image["name"].as_str().filter(|n| !n.is_empty()).map_or_else(String::new, |n| format!(" ({n})"));
+        format!("images[{id}]{name}")
+    };
+    let view = image.get("bufferView").ok_or_else(|| {
+        diagnostic(format!("GLTF2: {} should have either a URI of a bufferView and mimetype", context()))
+    })?;
+    let view = view
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| member_error("images", id, image, "bufferView", "uint"))?;
+    referenced(doc, "bufferViews", view as usize)?;
+    if image.get("mimeType").is_some_and(|v| !v.is_string()) {
+        return Err(member_error("images", id, image, "mimeType", "string"));
+    }
+    if image["mimeType"].as_str().is_none_or(str::is_empty) {
+        return Err(diagnostic(format!(
+            "GLTF2: {} does not have a URI, so it must have a valid bufferView and mimetype",
+            context()
+        )));
+    }
+    Ok(())
 }
 
 fn image_source(doc: &Json, info: &Json) -> Result<Option<usize>> {
@@ -497,8 +524,9 @@ fn image_source(doc: &Json, info: &Json) -> Result<Option<usize>> {
                 .as_u64()
                 .and_then(|v| u32::try_from(v).ok())
                 .ok_or_else(|| member_error("textures", id, texture, key, "uint"))? as usize;
-            referenced(doc, section, target)?;
+            let obj = referenced(doc, section, target)?;
             if key == "source" {
+                validate_image(doc, target, obj)?;
                 image = Some(target);
             }
         }

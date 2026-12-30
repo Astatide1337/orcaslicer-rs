@@ -8,7 +8,8 @@ from compare import dump, image
 from gltf_modes import write
 
 FALLBACK = ['missing', 'corrupt', 'nested', 'no_source', 'no_index']
-INVALID = ['no_images', 'no_materials', 'material_range', 'image_range', 'texture_range', 'sampler_range']
+INVALID = ['no_images', 'no_materials', 'material_range', 'image_range', 'texture_range', 'sampler_range',
+           'no_uri', 'no_view', 'no_mime', 'bad_view']
 
 
 def scene(path, case):
@@ -41,6 +42,16 @@ def scene(path, case):
     elif case == 'sampler_range':
         doc['samplers'] = [{}]
         doc['textures'][0]['sampler'] = 12
+    elif case == 'no_uri':
+        doc['images'] = [{}]
+    elif case == 'no_view':
+        doc['images'] = [dict(mimeType='image/png')]
+    elif case == 'no_mime':
+        doc['images'] = [dict(bufferView=0)]
+    elif case == 'bad_view':
+        doc['images'] = [dict(bufferView=9, mimeType='image/png')]
+    elif case == 'name':
+        doc['materials'][0]['name'] = 4
     elif case == 'solid':
         del pbr['baseColorTexture']
     path.write_text(json.dumps(doc))
@@ -53,7 +64,7 @@ def compare(cpp, rust):
         scene(path, 'solid')
         modes = ['assimp', 'scene', 'scene-paint']
         solid = {mode: dump(cpp, path, mode) for mode in modes}
-        for case in FALLBACK + INVALID + ['textured']:
+        for case in FALLBACK + INVALID + ['textured', 'name']:
             scene(path, case)
             for mode in modes:
                 a, b = (dump(exe, path, mode) for exe in (cpp, rust))
@@ -68,8 +79,8 @@ def compare(cpp, rust):
                     same += 1
                 else:
                     print(case, mode, a[:24], b[:24], valid)
-    print(f'{same}/36 glTF material dumps matched')
-    return same == 36
+    print(f'{same}/51 glTF material dumps matched')
+    return same == 51
 
 
 if __name__ == '__main__':
