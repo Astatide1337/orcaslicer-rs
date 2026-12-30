@@ -1706,7 +1706,7 @@ tests/libnest2d/test_geometry.cpp	212	todo
 tests/libnest2d/test_nfp.cpp	281	todo		
 tests/libnest2d/test_nfp_placer.cpp	158	todo		
 tests/libslic3r/libslic3r_tests.cpp	49	todo		
-tests/libslic3r/test_3mf.cpp	2780	todo		
+tests/libslic3r/test_3mf.cpp	2780	partial	crates/project	crates/project/src/bbs/dense.rs:malformed_paint_only_drops_the_damaged_facet
 tests/libslic3r/test_aabbindirect.cpp	65	todo		
 tests/libslic3r/test_adaptive_infill_field.cpp	292	todo		
 tests/libslic3r/test_amf.cpp	122	todo		

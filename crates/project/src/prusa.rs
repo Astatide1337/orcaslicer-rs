@@ -176,6 +176,7 @@ fn fill(
     shape: &Shape<'_>,
     parts: &[Part<'_>],
     bake: bool,
+    dropped: &mut Vec<usize>,
     budget: &mut usize,
     ctx: &mut SubstitutionContext,
 ) -> Result<()> {
@@ -205,7 +206,7 @@ fn fill(
         let v = obj.add_volume(its, Kind::ModelPart);
         let painted = &shape.paint[shape.paint.partition_point(|p| p.0 < *first)..];
         for &(face, slot, text) in painted.iter().take_while(|p| p.0 <= *last) {
-            paint(v, face - first, slot, text)?;
+            paint(v, face - first, slot, text, dropped);
         }
         describe(v, known, ctx)?;
         name_volume(v, &name, &mut unnamed);
@@ -262,7 +263,15 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
             let id = reader.objects.iter().find(|o| *o.1 == index).ok_or_else(bad)?.0;
             let shape = &reader.shapes[id];
             while let Some(mut copy) = split_last(&mut model.objects[index]) {
-                fill(&mut copy, shape, &[(0, shape.faces.len() - 1, vec![])], bake, &mut copied, ctx)?;
+                fill(
+                    &mut copy,
+                    shape,
+                    &[(0, shape.faces.len() - 1, vec![])],
+                    bake,
+                    &mut p.dropped_paint,
+                    &mut copied,
+                    ctx,
+                )?;
                 model.objects.push(copy);
             }
         }
@@ -294,7 +303,7 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
         if !object.volumes.is_empty() || parts.iter().any(|p| p.0 > p.1) {
             return Err(bad());
         }
-        fill(object, shape, &parts, bake, &mut copied, ctx)?;
+        fill(object, shape, &parts, bake, &mut p.dropped_paint, &mut copied, ctx)?;
     }
     set_sources(model, path);
     for index in 0..model.objects.len() {

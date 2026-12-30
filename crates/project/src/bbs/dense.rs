@@ -37,6 +37,55 @@ fn written_property(value: &str) -> bool {
         })
 }
 
+// A writer can interleave nonstandard attribute order with ordinary rows.
+// Let XML validate these exceptions. Borrow only literal, unqualified values
+// that require no entity expansion or whitespace normalization.
+fn xml_triangle<'a>(
+    line: &'a str,
+    face: usize,
+    left: &mut usize,
+    paint: &mut Vec<Paint<'a>>,
+    properties: &mut Properties,
+) -> Option<[&'a str; 3]> {
+    if !line.starts_with("<triangle ") || !line.ends_with("/>") || line.contains(['&', '\r', '\t']) {
+        return None;
+    }
+    let doc = super::xml(line.as_bytes()).ok()?;
+    let node = doc.root_element();
+    if node.range() != (0..line.len()) || node.has_children() || node.namespaces().next().is_some() {
+        return None;
+    }
+    let mut indices = [None; 3];
+    let mut channels = [None; PAINT.len()];
+    for attr in node.attributes() {
+        let value = &line[attr.range_value()];
+        match &line[attr.range_qname()] {
+            "v1" => indices[0] = Some(value),
+            "v2" => indices[1] = Some(value),
+            "v3" => indices[2] = Some(value),
+            "face_property" if written_property(value) => properties.push((face, face_property(value))),
+            key => {
+                let slot = PAINT.iter().position(|&k| k == key)?;
+                if !written_paint(value) {
+                    return None;
+                }
+                *left = left.checked_sub(value.len())?;
+                channels[slot] = Some(value);
+            }
+        }
+    }
+    for (channel, code) in channels.into_iter().enumerate() {
+        if let Some(code) = code {
+            paint.push((face, channel, code));
+        }
+    }
+    Some([indices[0]?, indices[1]?, indices[2]?])
+}
+
+fn written_paint(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase())
+}
+
 fn rows<'a, T: std::str::FromStr>(
     s: &'a str,
     fields: [&str; 3],
@@ -44,9 +93,18 @@ fn rows<'a, T: std::str::FromStr>(
     mut extra: Option<(&mut Vec<Paint<'a>>, &mut Properties)>,
 ) -> Option<Vec<[T; 3]>> {
     let mut result = Vec::new();
+    let mut numeric = false;
     for line in trim(s).split('\n') {
         *left = left.checked_sub(1)?;
-        let line = trim(line).strip_prefix(fields[0])?.strip_suffix("\"/>")?;
+        let line = trim(line);
+        if !line.starts_with(fields[0]) {
+            let (paint, properties) = extra.as_mut()?;
+            let [x, y, z] = xml_triangle(line, result.len(), left, paint, properties)?;
+            result.push([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?]);
+            continue;
+        }
+        numeric = true;
+        let line = line.strip_prefix(fields[0])?.strip_suffix("\"/>")?;
         let (x, rest) = line.split_once(fields[1])?;
         let (y, z) = rest.split_once(fields[2])?;
         let mut attrs = z.split("\" ");
@@ -75,7 +133,7 @@ fn rows<'a, T: std::str::FromStr>(
                 return None;
             }
             seen |= 1 << channel;
-            if value.is_empty() || !value.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase()) {
+            if !written_paint(value) {
                 return None;
             }
             *left = left.checked_sub(value.len())?;
@@ -86,7 +144,8 @@ fn rows<'a, T: std::str::FromStr>(
         }
         result.push([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?]);
     }
-    Some(result)
+    // Entirely nonstandard sections stay with the document reader.
+    numeric.then_some(result)
 }
 
 impl<'a> Dense<'a> {
@@ -183,6 +242,49 @@ mod tests {
 </mesh>
 </object></resources></model>"#;
 
+    fn read(xml: String) -> Project {
+        let rel = br#"<Relationships><Relationship Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="model"/></Relationships>"#;
+        let entries = [("_rels/.rels".to_owned(), rel.to_vec()), ("model".to_owned(), xml.into_bytes())].into();
+        load(Path::new("project.3mf"), LoadStrategy::LOAD_MODEL, 0, Package { entries, slice_after_settings: false })
+            .unwrap()
+    }
+    // Upstream test_3mf.cpp: a truncated split tree must not consume
+    // another triangle's valid paint or another channel on the same face.
+    #[test]
+    fn malformed_paint_only_drops_the_damaged_facet() {
+        let model = MODEL
+            .replace(
+                r#"<triangle v1="0" v2="1" v3="2"/>"#,
+                r#"<triangle v1="0" v2="1" v3="2" paint_seam="4" paint_color="FFFFFFFFFFFFFFFF3"/>
+     <triangle v1="2" v2="1" v3="0" paint_color="0C"/>"#,
+            )
+            .replace("</resources>", r#"</resources><build><item objectid="1"/></build>"#);
+        for padding in [0, 1024 * 1024] {
+            let p = read(model.replace("<resources>", &format!("<resources>{}", " ".repeat(padding))));
+            assert_eq!(p.dropped_paint, [0]);
+            let v = &p.model.objects[0].volumes[0];
+            assert_eq!(v.mesh.indices().len(), 2);
+            assert_eq!(v.seam_facets.get_triangle_as_string(0), "4");
+            assert_eq!(v.mmu_segmentation_facets.get_triangle_as_string(0), "");
+            assert_eq!(v.mmu_segmentation_facets.get_triangle_as_string(1), "0C");
+        }
+    }
+
+    #[test]
+    fn mixed_triangle_order_preserves_face_indices_and_checks_xml() {
+        let row = r#"<triangle paint_color="0C" v1="2" v2="1" v3="0"/>"#;
+        let mixed = MODEL.replace("</triangles>", &format!("{row}\n</triangles>"));
+        let dense = Dense::extract(mixed.as_bytes(), 7).unwrap();
+        let mesh = dense.meshes.values().next().unwrap();
+        assert_eq!(mesh.faces, [[0, 1, 2], [2, 1, 0]]);
+        assert_eq!(mesh.paint, [(1, 2, "0C")]);
+        assert!(Dense::extract(mixed.as_bytes(), 6).is_none());
+        for bad in [r#"v1="1" "#, r#"paint_color="4" "#, r#"x="0" "#] {
+            let invalid = mixed.replace(row, &row.replace("v1=", &format!("{bad}v1=")));
+            assert!(Dense::extract(invalid.as_bytes(), 100).is_none());
+        }
+    }
+
     #[test]
     fn dense_paint_preserves_channel_numbers_hex_codes_and_budget() {
         let attrs = PAINT.iter().map(|key| format!(" {key}=\"4\"")).collect::<String>();
@@ -269,17 +371,6 @@ mod tests {
         }
         let hidden = model.replace(&second, &format!("<!--{second}-->"));
         assert!(Dense::extract(hidden.as_bytes(), 8).is_none());
-        let read = |xml: String| {
-            let rel = br#"<Relationships><Relationship Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="model"/></Relationships>"#;
-            let entries = [("_rels/.rels".to_owned(), rel.to_vec()), ("model".to_owned(), xml.into_bytes())].into();
-            load(
-                Path::new("project.3mf"),
-                LoadStrategy::LOAD_MODEL,
-                0,
-                Package { entries, slice_after_settings: false },
-            )
-            .unwrap()
-        };
         let small = read(model.clone());
         let large = read(model.replace("<resources>", &format!("<resources>{}", " ".repeat(1024 * 1024))));
         assert_eq!(large.model.objects.len(), 2);
