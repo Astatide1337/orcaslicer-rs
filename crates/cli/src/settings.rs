@@ -844,7 +844,11 @@ fn flush_volumes(
     }
     let typed = run.extra.has("filament_colour");
     let changed = grown || typed || !config.has("flush_volumes_matrix") || volumes != old_volumes;
-    if !config.has("filament_colour") || !changed {
+    if !config.has("filament_colour") {
+        run.log_warning("no filament colors found in projects");
+        return Ok(false);
+    }
+    if !changed {
         return Ok(false);
     }
     let mut recolored = false;
@@ -859,6 +863,7 @@ fn flush_volumes(
     let colours: Vec<_> = strings(config, "filament_colour").iter().map(|c| parse_color4(c)).collect();
     let count = colours.len();
     if count == 0 {
+        run.log_warning("filament colors count is 0 in projects");
         return Ok(recolored);
     }
     let diameters = option(config, "filament_diameter");
