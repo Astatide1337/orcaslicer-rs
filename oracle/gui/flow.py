@@ -1729,7 +1729,7 @@ def drive():
                 click(249, 75)
                 time.sleep(1)
                 capture('padialog')
-                click(34, 192)
+                click(34, 236)  # OK below the disabled acceleration and speed fields
                 time.sleep(1)
                 capture('calibration_save')
                 crop = subprocess.check_output(['convert', str(output / 'calibration_save.png'), '-crop',

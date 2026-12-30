@@ -721,6 +721,9 @@ mod tests {
             .collect();
         assert!(labels.contains(&"PA Turm"), "{labels:?}");
         assert!(labels.contains(&"PA Line"));
+        for label in ["Accelerations:", "Speeds:"] {
+            assert!(labels.iter().any(|s| s.trim() == label), "{labels:?}");
+        }
     }
 
     #[test]
