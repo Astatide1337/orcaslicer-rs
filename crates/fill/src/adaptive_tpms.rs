@@ -198,3 +198,42 @@ impl Fill {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FieldSlice;
+
+    // tests/libslic3r/test_adaptive_infill_field.cpp: stepped shells.
+    #[test]
+    fn stepped_shells_split_a_layer_by_depth_from_the_surface_inwards() {
+        let s = Scale::Standard;
+        let at = |x, y| Point::new_scale(s, x, y);
+        let outline = Polygon::new(vec![at(0., 0.), at(40., 0.), at(40., 40.), at(0., 40.)]);
+        let square = ExPolygon { contour: outline, holes: vec![] };
+        let regions = [square.clone()];
+        let slices: Vec<_> = (0..200)
+            .map(f64::from)
+            .map(|i| FieldSlice { bottom: 0.2 * i, top: 0.2 * (i + 1.), regions: &regions })
+            .collect();
+        let field = AdaptiveInfillField::new(&slices, square.extents(), Mode::SteppedShells, s);
+        let layer = AdaptiveTpms {
+            field: &field,
+            equation: Equation::Gyroid,
+            origin: Point::new(0, 0),
+            angle: 0.,
+            z: 20.,
+            height: 0.,
+            interior: 0.05,
+            gradient: Gradient::Linear,
+        };
+        let shells = layer.shells(square.clone(), 0.2, s);
+        assert_eq!(shells.len(), 5);
+        assert!((shells[0].0 - 0.2).abs() <= 1e-6);
+        assert!((shells[4].0 - 0.05).abs() <= 1e-6);
+        assert!(shells.windows(2).all(|w| w[1].0 < w[0].0));
+        let area: f64 = shells.iter().flat_map(|(_, parts)| parts).map(ExPolygon::area).sum();
+        assert!((area / square.area() - 1.).abs() <= 0.01);
+        assert!(shells[4].1.iter().any(|e| e.contains(at(20., 20.), true)));
+    }
+}

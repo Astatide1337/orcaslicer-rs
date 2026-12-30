@@ -1708,7 +1708,7 @@ tests/libnest2d/test_nfp_placer.cpp	158	todo
 tests/libslic3r/libslic3r_tests.cpp	49	todo		
 tests/libslic3r/test_3mf.cpp	2780	partial	crates/project	crates/project/src/bbs/dense.rs:malformed_paint_only_drops_the_damaged_facet
 tests/libslic3r/test_aabbindirect.cpp	65	todo		
-tests/libslic3r/test_adaptive_infill_field.cpp	292	todo		
+tests/libslic3r/test_adaptive_infill_field.cpp	292	ported	orca-fill	crates/fill/tests/upstream_adaptive_infill_field.rs (11 scenarios) and stepped shells in crates/fill/src/adaptive_tpms.rs: all 12
 tests/libslic3r/test_amf.cpp	122	todo		
 tests/libslic3r/test_appconfig.cpp	349	todo		
 tests/libslic3r/test_arachne_walls.cpp	536	ported	crates/arachne,crates/perimeters	crates/arachne/tests/upstream_walls.rs, crates/arachne/src/graph/segments.rs:interpolation_tolerates_a_thicker_side_with_fewer_insets, crates/perimeters/tests/upstream_fuzzy_width.rs; all scenarios
