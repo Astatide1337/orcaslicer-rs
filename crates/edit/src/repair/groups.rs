@@ -185,8 +185,13 @@ fn close_parts(
     // Surface_mesh keeps separate vertex handles for such fans.
     let neighbors = soup.face_neighbors();
     let mut parent: Vec<_> = (0..neighbors.len()).collect();
-    for (i, adj) in neighbors.iter().enumerate() {
-        for &j in adj.iter().flatten() {
+    // Winding has not been repaired yet. An edge shared in the same
+    // direction still connects the faces for the orientation vote.
+    let mut incident = std::collections::HashMap::new();
+    for (i, f) in soup.indices().iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (f[k], f[(k + 1) % 3]);
+            let Some(j) = incident.insert((a.min(b), a.max(b)), i) else { continue };
             let x = super::root(&mut parent, i);
             let y = super::root(&mut parent, j);
             parent[x.max(y)] = x.min(y);
