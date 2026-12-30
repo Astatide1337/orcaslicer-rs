@@ -1659,13 +1659,13 @@ tests/fff_print/fff_print_tests.cpp	4	todo
 tests/fff_print/test_adaptive_pressure_advance.cpp	143	todo		
 tests/fff_print/test_bridge.cpp	417	todo		
 tests/fff_print/test_calib.cpp	149	todo		
-tests/fff_print/test_cooling.cpp	160	todo		
+tests/fff_print/test_cooling.cpp	160	ported	orca-export	crates/export/tests/upstream_cooling.rs: all 4 scenarios
 tests/fff_print/test_exclusion_volumes.cpp	885	todo		
 tests/fff_print/test_extrusion_entity.cpp	242	todo		
 tests/fff_print/test_extrusion_processor.cpp	1105	ported	crates/export/src/overhang/upstream.rs,crates/export/tests/upstream_fff/extrusion_processor.rs	20 scenarios; three C++ precompute cases and one Catch2 benchmark (docs/STATUS.md)
 tests/fff_print/test_fan_mover.cpp	48	todo		
 tests/fff_print/test_fill.cpp	2802	verified	crates/export/tests/upstream_fff/fill.rs,crates/fill/src/adaptive/multi.rs	All 61 active cases compared with pinned fff_print_tests [Fill] (41109 assertions); 65 Rust integration tests and 2 adaptive cubic junction tests.
-tests/fff_print/test_flow.cpp	108	todo		
+tests/fff_print/test_flow.cpp	108	ported	orca-toolpath	crates/toolpath/tests/upstream_flow.rs: all scenarios (the #if 0 block left out)
 tests/fff_print/test_gcode.cpp	865	todo		
 tests/fff_print/test_gcode_processor.cpp	168	todo		
 tests/fff_print/test_gcode_statistics.cpp	124	todo		
