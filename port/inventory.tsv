@@ -1720,7 +1720,7 @@ tests/libslic3r/test_buildvolume.cpp	89	todo
 tests/libslic3r/test_caddocument.cpp	9305	partial	crates/cad/tests/document.rs	oracle/cad/cases.py
 tests/libslic3r/test_calib.cpp	115	todo		
 tests/libslic3r/test_clipper_offset.cpp	221	todo		
-tests/libslic3r/test_clipper_utils.cpp	813	todo		
+tests/libslic3r/test_clipper_utils.cpp	813	ported	crates/geometry	crates/geometry/tests/upstream_clipper_utils.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_config.cpp	2041	verified	crates/config/tests/upstream_config.rs; crates/presets/tests/upstream_config.rs	79 active cases ported, including Rust equivalents of C++ application and equality; 1 already covered, 2 C++-specific, 1 disabled.
 tests/libslic3r/test_config_variant_expansion.cpp	962	ported	crates/config,crates/presets	crates/config/tests/upstream_variant_expansion.rs, crates/presets/src/lib.rs:loading_keeps_one_value_per_filament_variant; all scenarios
 tests/libslic3r/test_connected_bodies.cpp	214	todo		
