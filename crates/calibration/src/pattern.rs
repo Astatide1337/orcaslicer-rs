@@ -22,6 +22,7 @@ use std::fmt::Write;
 
 struct Pattern {
     n: usize,
+    walls: i32,
     width: f64,
     first_width: f64,
     first: f64,
@@ -33,17 +34,19 @@ struct Pattern {
     frame: f64,
 }
 impl Pattern {
-    fn new(p: &Params, nozzle: f64, first: f64, layer: f64) -> Self {
+    fn new(p: &Params, width: f64, first_width: f64, first: f64, layer: f64, walls: i32) -> Self {
         let n = ((p.end - p.start) / p.step + 1.).ceil() as usize;
-        let width = nozzle * 112.5 / 100.;
-        let first_width = nozzle * 140. / 100.;
+        let gaps = f64::from(walls) - 1.;
         let diagonal = (width - layer * (1. - FRAC_PI_4)) / FRAC_PI_4.sin();
         let spacing = first_width - first * (1. - FRAC_PI_4);
-        let shift = 2. * spacing + first_width + 1.;
-        let length =
-            n as f64 * (2. * diagonal) + (n - 1) as f64 * (2. + width) + FRAC_PI_4.cos() * 30. + spacing * 3. + shift;
+        let shift = gaps * spacing + first_width + 1.;
+        let length = n as f64 * (gaps * diagonal)
+            + (n - 1) as f64 * (2. + width)
+            + FRAC_PI_4.cos() * 30.
+            + spacing * f64::from(walls)
+            + shift;
         let frame = FRAC_PI_4.sin() * 30. * 2.;
-        Self { n, width, first_width, first, layer, diagonal, spacing, shift, length, frame }
+        Self { n, walls, width, first_width, first, layer, diagonal, spacing, shift, length, frame }
     }
     fn digits(&self, p: &Params, accel: f64) -> usize {
         (0..self.n)
@@ -83,12 +86,13 @@ impl Pattern {
         d.travel([x, y], "Move to start XY position");
         d.text += &d.w.travel_to_z(z, "Move to start Z position", false);
         d.text += &d.w.set_pressure_advance(p.start, -1);
+        let first_speed = first(c, "initial_layer_speed")?;
         let frame = BoxStyle {
             width: self.first_width,
             layer: self.first,
             e: e(self.first_width, self.first)?,
-            v: 1800.,
-            walls: 3,
+            v: first_speed.trunc() * 60.,
+            walls: self.walls,
             filled: false,
         };
         d.text += OUTER;
@@ -119,15 +123,23 @@ impl Pattern {
                     .chain([(self.n + 2, flow), (self.n + 4, accel)]);
                 for (j, value) in labels {
                     let j = j as f64;
-                    let mut gx = x + self.shift + j * 2. * self.diagonal + j * self.width + j * 2.;
-                    gx += 3. * self.diagonal / 2.;
+                    let mut gx =
+                        x + self.shift + j * (f64::from(self.walls) - 1.) * self.diagonal + j * self.width + j * 2.;
+                    gx += f64::from(self.walls) * self.diagonal / 2.;
                     gx -= (self.width + 4.) / 2.;
-                    d.number([gx, y + self.frame + 1. + self.width], value, self.width, normal, Some(digits));
+                    d.number_at_speed(
+                        [gx, y + self.frame + 1. + self.width],
+                        value,
+                        self.width,
+                        normal,
+                        Some(digits),
+                        first_speed,
+                    );
                 }
             }
             let (mut tx, mut ty, mut side) = (x + self.shift, y, 30.);
             if i == 0 {
-                let inset = self.spacing * 2. + self.first_width * (1. - 1. / 3.);
+                let inset = self.spacing * (f64::from(self.walls) - 1.) + self.first_width * (1. - 1. / 3.);
                 let shrink = inset / FRAC_PI_4.sin();
                 side -= shrink;
                 tx += shrink * FRAC_PI_4.sin();
@@ -140,19 +152,19 @@ impl Pattern {
             }
             let (sx, sy) = (tx, ty);
             d.hop([tx, ty], "Move to pattern start", layer + hop, layer);
-            let feed = if i == 0 { 1800. } else { speed.trunc() * 60. };
+            let feed = if i == 0 { frame.v } else { speed.trunc() * 60. };
             let amount = if i == 0 { e(self.width, self.first)? } else { normal };
             for j in 0..self.n {
                 d.text += &d.w.set_pressure_advance(p.start + j as f64 * p.step, -1);
                 d.text += OUTER;
-                for k in 0..3 {
+                for k in 0..self.walls {
                     for sign in [1., -1.] {
                         tx += sign * FRAC_PI_4.cos() * side;
                         ty += FRAC_PI_4.sin() * side;
                         d.line([tx, ty], amount, feed, "Print pattern wall");
                     }
                     ty = sy;
-                    if k < 2 {
+                    if k + 1 < self.walls {
                         tx += self.diagonal;
                         d.hop([tx, ty], "Move to start next pattern wall", layer + hop, layer);
                     } else if j + 1 < self.n {
@@ -195,7 +207,7 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     }
     let first_height = c.float("initial_layer_print_height").ok_or("Missing initial layer height")?;
     let layer = c.float("layer_height").ok_or("Missing layer height")?;
-    let pattern = Pattern::new(&p, nozzle, first_height, layer);
+    let pattern = Pattern::new(&p, nozzle * 112.5 / 100., nozzle * 140. / 100., first_height, layer, 3);
     let fallback = |keys: [&str; 3]| keys.iter().filter_map(|k| first(&c, k).ok()).find(|v| *v != 0.).unwrap_or(0.);
     let accel =
         p.accelerations.iter().copied().reduce(f64::max).unwrap_or_else(|| {
@@ -325,7 +337,17 @@ pub fn refresh_pressure_pattern(model: &mut Model, c: &Config, p: &Params) -> Re
         let nozzle = first(&config, "nozzle_diameter")?;
         let first_height = config.float("initial_layer_print_height").ok_or("Missing initial layer height")?;
         let layer = config.float("layer_height").ok_or("Missing layer height")?;
-        let pattern = Pattern::new(p, nozzle, first_height, layer);
+        let width = |key| match config.get(key).map(|v| &v.value) {
+            Some(Value::FloatOrPercent(v)) if v.abs_value(nozzle) > 0. => v.abs_value(nozzle),
+            _ => f64::from(Flow::auto_extrusion_width(orca_toolpath::FlowRole::ExternalPerimeter, nozzle as f32)),
+        };
+        let walls = config.int("wall_loops").ok_or("Missing wall count")?;
+        // PrintConfig.cpp bounds wall_loops before it drives nested drawing loops.
+        if !(0..=1000).contains(&walls) {
+            return Err("Invalid pressure pattern wall count".into());
+        }
+        let pattern =
+            Pattern::new(p, width("line_width"), width("initial_layer_line_width"), first_height, layer, walls);
         let speed = first(&config, "outer_wall_speed")?;
         let accel = first(&config, "outer_wall_acceleration")?;
         let info = pattern.draw(&config, p, obj, speed, accel)?;

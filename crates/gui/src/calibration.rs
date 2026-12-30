@@ -1098,6 +1098,34 @@ mod tests {
                     "moved pattern differs at byte {:?}",
                     actual.bytes().zip(reference.bytes()).position(|(a, b)| a != b)
                 );
+
+                let mut edited = app.editor.scene.clone();
+                let mut invalid = edited.clone();
+                invalid.config.set("wall_loops", orca_config::Value::Int(i32::MAX)).unwrap();
+                assert!(slice(invalid, |_, _| Ok(())).is_err());
+                let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
+                for (key, v) in [
+                    ("initial_layer_speed", "22"),
+                    ("wall_loops", "2"),
+                    ("initial_layer_line_width", "120%"),
+                    ("line_width", "0.65"),
+                ] {
+                    edited.config.set_deserialize(key, v, &mut context).unwrap();
+                }
+                let obj = &mut edited.model.objects[0];
+                obj.config.set("outer_wall_speed", orca_config::Value::Floats(vec![75.])).unwrap();
+                obj.volumes[0].config.set("outer_wall_speed", orca_config::Value::Floats(vec![65.])).unwrap();
+                let mut reference = String::new();
+                flate2::read::GzDecoder::new(std::fs::File::open(dir.join("edited.gcode.gz")).unwrap())
+                    .read_to_string(&mut reference)
+                    .unwrap();
+                let (actual, _) = slice(edited, |_, _| Ok(())).unwrap();
+                let (actual, reference) = (unstamped(actual), unstamped(reference));
+                assert!(
+                    actual == reference,
+                    "edited pattern differs at byte {:?}",
+                    actual.bytes().zip(reference.bytes()).position(|(a, b)| a != b)
+                );
             }
             app.preview.sliced(&output, &app.editor).unwrap();
             assert!(app.preview.active);
