@@ -7,6 +7,8 @@ pub struct Body {
     pub vertices: Vec<[f64; 3]>,
     pub triangles: Vec<[u32; 3]>,
     pub volume: f64,
+    /// OCCT face integral for reporting. Geometry operations retain the analytic volume.
+    pub integrated_volume: Option<f64>,
 }
 struct Section {
     ring: Vec<V>,
@@ -255,6 +257,9 @@ impl Body {
                         layer(&|q| q.x * u + q.y * v);
                     }
                 }
+                if origin.z == 0. && u == W::X && v == W::Y && w == W::Z && !result.triangles.is_empty() {
+                    result.integrated_volume = mass::pad(&result, &[p.ring.len()], polygon.clockwise, a, b);
+                }
             }
         } else {
             if op.revolve_axis_entity >= 0 || !matches!(op.revolve_axis, 0 | 1) {
@@ -310,6 +315,10 @@ impl Body {
             }
         }
         Ok(result)
+    }
+    /// The reference mass integral when available, otherwise analytic volume.
+    pub fn reported_volume(&self) -> f64 {
+        self.integrated_volume.unwrap_or(self.volume)
     }
     pub fn signed_mesh_volume(&self) -> f64 {
         self.triangles

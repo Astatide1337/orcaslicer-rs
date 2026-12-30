@@ -220,6 +220,7 @@ impl Body {
             return Err("Curve pattern requires a path");
         }
         let mut body = self.clone();
+        body.integrated_volume = None;
         let mut bounds = vec![self.bounds()];
         let divisor =
             if f.pattern_inclusive && (f.pattern_angle.abs() - 360.).abs() >= 1e-9 { count - 1 } else { count };
@@ -248,6 +249,7 @@ impl Body {
     }
     pub(crate) fn moved(&self, f: &Feature) -> Result<Self> {
         let mut result = self.clone();
+        result.integrated_volume = None;
         let mirror = f.kind == CadFeatureType::Mirror;
         let origin = W::from(if mirror { f.plane.origin } else { f.xf_pivot });
         let axis = W::from(if mirror { f.plane.normal } else { f.xf_axis });
@@ -353,6 +355,7 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
         out = prism(holes, lo, hi, section_area * depth.abs())?;
     } else {
         let regions = import::transform(&sk.imported_regions, sk.import_offset, [sk.import_scale_x, sk.import_scale_y]);
+        let single = regions.len() == 1 && sk.plane == SketchPlane::default();
         for region in regions {
             let mut contours = region.into_iter().map(art_contour);
             let Some(Some(outer)) = contours.next() else { continue };
@@ -372,6 +375,9 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
             } else {
                 art_prism(rings, a, depth, f.extrude_end)?
             };
+            if single {
+                out.integrated_volume = part.integrated_volume;
+            }
             let offset = out.vertices.len() as u32;
             out.vertices.extend(part.vertices);
             out.triangles.extend(part.triangles.into_iter().map(|t| t.map(|i| i + offset)));
@@ -427,7 +433,7 @@ fn art_walls(outer: &[V], depth: f64) -> Result<Body> {
             face.map(|i| i as u32)
         })
         .collect();
-    Ok(Body { vertices, triangles, volume: 0. })
+    Ok(Body { vertices, triangles, volume: 0., integrated_volume: None })
 }
 
 // CadDocument uses make_extrude_regions for text and SVG. Two-sided
@@ -482,6 +488,7 @@ fn art_prism(rings: Vec<Vec<V>>, section: f64, depth: f64, end: ExtrudeEnd) -> R
             start += count;
         }
     }
+    let has_faces = faces.is_some();
     if split {
         let faces = faces.ok_or("Cannot triangulate imported region")?;
         body.triangles = super::solid::fused_walls(&lengths, &faces, &faces, half);
@@ -493,6 +500,9 @@ fn art_prism(rings: Vec<Vec<V>>, section: f64, depth: f64, end: ExtrudeEnd) -> R
                 *face = face.map(|i| (i + n as u32) % (2 * n as u32));
             }
         }
+    }
+    if has_faces {
+        body.integrated_volume = mass::pad(&body, &lengths, false, lo, hi);
     }
     if body.signed_mesh_volume() < 0. {
         for face in &mut body.triangles {
