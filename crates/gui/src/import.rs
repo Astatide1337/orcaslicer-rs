@@ -111,6 +111,9 @@ impl Batch {
         Ok(Self { sources, files, folders, multipart, auto, step: StepOptions::default() })
     }
     pub fn decode(self) -> Result<Paint, String> {
+        self.decode_with_budget(128 << 20)
+    }
+    fn decode_with_budget(self, mut remaining: usize) -> Result<Paint, String> {
         let mut model = Model::default();
         let mut sources = vec![];
         for (path, selected) in &self.files {
@@ -120,12 +123,13 @@ impl Batch {
             let archive = self.folders.iter().find(|dir| path.starts_with(dir.path()));
             let i = model.objects.len();
 
-            let (mut part, samples) =
-                read(path, self.step, i, archive.is_some()).map_err(|e| format!("{} — {e}", path.display()))?;
+            let (mut part, samples) = read(path, self.step, i, archive.is_some(), remaining)
+                .map_err(|e| format!("{} — {e}", path.display()))?;
             if part.objects.is_empty() {
                 return Err("This file does not contain any geometry data.".into());
             }
             if let Some(src) = samples {
+                remaining = src.textures.remaining();
                 sources.push(src);
             }
             if let Some(dir) = archive {
@@ -169,10 +173,16 @@ impl Batch {
     }
 }
 
-fn read(path: &Path, step: StepOptions, object: usize, archive: bool) -> io::Result<(Model, Option<Source>)> {
+fn read(
+    path: &Path,
+    step: StepOptions,
+    object: usize,
+    archive: bool,
+    remaining: usize,
+) -> io::Result<(Model, Option<Source>)> {
     let mut model = Model::default();
     let mut painted = None;
-    let mut textures = project::TextureSet::default();
+    let mut textures = project::TextureSet::with_limit(remaining);
     match ext(path).as_str() {
         "stl" => project::load_stl(&mut model, path, None, 80)?,
         "oltp" => project::load_stl(&mut model, path, None, 256)?,
@@ -559,6 +569,20 @@ mod tests {
             .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
             .to_vec();
         let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.draw(ctx, None));
+    }
+    #[test]
+    fn repeated_images_share_one_import_allowance() {
+        let path = fixture("external.gltf");
+        let first = Batch::new(vec![path.clone()], false, false).unwrap().decode_with_budget(4096).unwrap();
+        let used = 4096 - first.sources[0].textures.remaining();
+        assert!(used >= 7 * 5 * 3 + 4 * std::mem::size_of::<(usize, [[f32; 2]; 3])>());
+        let batch = Batch::new(vec![path; 4], false, false).unwrap().decode_with_budget(used).unwrap();
+        assert_eq!(batch.sources.len(), 4);
+        assert_eq!(batch.sources[0].textures.layers()[0].faces.len(), 4);
+        for source in &batch.sources[1..] {
+            assert!(source.textures.layers().is_empty());
+            assert_eq!(source.samples, first.sources[0].samples);
+        }
     }
     #[test]
     fn drop_step_and_cancel_then_accept() {

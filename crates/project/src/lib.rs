@@ -68,7 +68,7 @@ pub fn load_scene_samples(path: &Path) -> Result<(Model, Vec<[u8; 3]>)> {
 /// Optionally retain this scene's decoded images and UVs for the import dialog.
 pub fn load_textured_scene(path: &Path, mut preview: Option<&mut TextureSet>) -> Result<(Model, Vec<[u8; 3]>)> {
     if let Some(set) = preview.as_deref_mut() {
-        *set = TextureSet::default();
+        set.reset();
     }
     if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("fbx")) {
         fbx::read_scene(path, true, preview)

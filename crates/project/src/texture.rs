@@ -140,8 +140,9 @@ impl Texture {
 
 /// Original UVs are only retained for interactive previews. Keep the
 /// decoder's storage shared until the dialog closes.
-#[derive(Default)]
 pub struct TextureSet {
+    limit: usize,
+    remaining: usize,
     layers: Vec<TextureLayer>,
     indices: BTreeMap<usize, usize>,
 }
@@ -149,7 +150,22 @@ pub struct TextureLayer {
     image: Texture,
     pub faces: Vec<(usize, [[f32; 2]; 3])>,
 }
+impl Default for TextureSet {
+    fn default() -> Self {
+        Self::with_limit(128 << 20)
+    }
+}
 impl TextureSet {
+    pub fn with_limit(limit: usize) -> Self {
+        Self { limit, remaining: limit, layers: vec![], indices: BTreeMap::new() }
+    }
+    pub fn remaining(&self) -> usize {
+        self.remaining
+    }
+    pub(super) fn reset(&mut self) {
+        *self = Self::with_limit(self.limit);
+    }
+
     pub fn layers(&self) -> &[TextureLayer] {
         &self.layers
     }
@@ -157,11 +173,32 @@ impl TextureSet {
         // The layer owns a reference to each nonempty allocation, so its
         // address stays unique for the duration of this import.
         let key = image.pixels.as_ptr() as usize;
-        let index = *self.indices.entry(key).or_insert_with(|| {
+        let index = if let Some(&index) = self.indices.get(&key) {
+            index
+        } else {
+            // Charge shared decoded pixels once, including spare capacity left
+            // by in-place CMYK conversion. Bound small layers' overhead too.
+            let charge = image.pixels.capacity() + std::mem::size_of::<TextureLayer>() + 128;
+            if charge > self.remaining {
+                return;
+            }
+            self.remaining -= charge;
             self.layers.push(TextureLayer { image: image.clone(), faces: Vec::new() });
-            self.layers.len() - 1
-        });
-        self.layers[index].faces.push((face, uv));
+            let index = self.layers.len() - 1;
+            self.indices.insert(key, index);
+            index
+        };
+        let faces = &mut self.layers[index].faces;
+        if faces.len() == faces.capacity() {
+            let entry = std::mem::size_of::<(usize, [[f32; 2]; 3])>();
+            let additional = faces.capacity().max(4).min(self.remaining / entry);
+            if additional == 0 {
+                return;
+            }
+            faces.reserve_exact(additional);
+            self.remaining -= additional * entry;
+        }
+        faces.push((face, uv));
     }
 }
 impl TextureLayer {
@@ -192,7 +229,7 @@ pub fn obj_texture_samples(
     mut preview: Option<&mut TextureSet>,
 ) -> Result<Vec<[u8; 3]>> {
     if let Some(set) = preview.as_deref_mut() {
-        *set = TextureSet::default();
+        set.reset();
     }
     if faces == 0 || faces > 8_000_000 || info.pngs.is_empty() {
         return Err(bad());
