@@ -472,10 +472,18 @@ fn slice_plate(
         orca_export::export
     };
     let export = exporter(print, &plate, orca_export::run::template_seed()).map_err(|e| failed(run, e, number))?;
-    for warning in
-        export.notices.iter().chain(export.precise_seam_warning.iter()).chain(&export.result.postprocess_warnings)
-    {
+    for warning in export.notices.iter().chain(export.precise_seam_warning.iter()) {
         run.pipe.warning(warning);
+    }
+    let mut sent = BTreeSet::new();
+    for warning in &export.result.postprocess_warnings {
+        run.log_error(warning);
+        if sent.insert(warning) {
+            run.pipe.warning(warning);
+            if interactive {
+                eprintln!("ORCA_POSTPROCESS {}", json!(warning));
+            }
+        }
     }
     // The original shows these with the next plate.
     warnings.extend(export.precise_seam_warning.iter().map(gentle));

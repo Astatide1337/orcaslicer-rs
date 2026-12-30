@@ -64,6 +64,9 @@ run() (
         merged_clones) extra=(--clone-objects=2,3); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         assemble) extra=(--assemble) ;;
         merged) extra=(--assemble); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
+        tools) extra=(--machine-start-gcode $'T1000\nT1000\nT65535'
+                      --printer-notes 'PRINTER_VENDOR_PRUSA3D PRINTER_MODEL_XL'
+                      --ooze-prevention --preheat-time 30) ;;
         random) extra=(--machine-start-gcode 'G1 X-145 Y{random(-160,-152)} F4800') ;;
         plugin) extra=(--slicing-pipeline-plugin Missing) ;;
         export) mkdir data; extra=(--export-slicedata "$PWD/data") ;;
@@ -118,6 +121,10 @@ compare export 4 198
 compare reload 3 0
 compare missing 3 0
 compare plugin 3 0
+# Each invalid preheat command is logged, even when two commands are identical.
+compare tools 3 0
+cmp "$work/original-tools-3/00000.log" "$work/rust-tools-3/00000.log"
+test "$(grep -Fxc '> T1000' "$work/original-tools-3/00000.log")" = 2
 # The fixed clock also fixes the seed for start-code template expressions.
 compare random 3 0
 grep -Fxq 'G1 X-145 Y-155 F4800' "$work/original-random-3/plate_1.gcode"

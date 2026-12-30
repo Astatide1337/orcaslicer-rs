@@ -353,9 +353,9 @@ impl GCodeProcessor {
                             let text = format!(
                                 "The G-code post-processor encountered an invalid tool change, maybe from custom G-code:\n> {line}Generated M104 lines may be incorrect."
                             );
-                            if !self.result.postprocess_warnings.contains(&text) {
-                                self.result.postprocess_warnings.push(text);
-                            }
+                            // GCodeProcessor logs every occurrence. The print's
+                            // notification callback coalesces identical warnings.
+                            self.result.postprocess_warnings.push(text);
                         }
                         out.preheat(cmd, layer, &self.config, xl, !machines[1].cache.is_empty());
                     }

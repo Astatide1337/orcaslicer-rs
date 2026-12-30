@@ -535,6 +535,7 @@ impl App {
 
 #[derive(Debug)]
 pub struct Slice {
+    pub postprocess: Vec<String>,
     pub gcode: String,
     pub warnings: String,
     pub pattern: Option<orca_model::custom_gcode::Info>,
@@ -589,7 +590,7 @@ pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<
         .collect::<Vec<_>>()
         .join("\n");
     let pattern = matches!(s.calibration, Some((PressurePattern, _))).then_some(print.model.custom_gcode);
-    Ok(Slice { gcode: result.gcode, warnings, pattern })
+    Ok(Slice { gcode: result.gcode, warnings, pattern, postprocess: result.result.postprocess_warnings })
 }
 
 #[cfg(test)]
