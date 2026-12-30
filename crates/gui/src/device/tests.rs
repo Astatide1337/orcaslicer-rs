@@ -150,3 +150,44 @@ fn replay(case: &Value, expected: &Value, recorded: bool) {
     monitor.poll().unwrap();
     assert!(!monitor.live);
 }
+
+#[test]
+fn speed_dial_ams_sync_uses_the_selected_printer_report() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = App::new(root.path());
+    app.settings.bundle = Some(orca_presets::PresetBundle::default());
+    let ctx = Context::default();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let _server = listener.accept().unwrap();
+    let fixtures: Value = serde_json::from_str(include_str!("../../../../oracle/device/fixtures.json")).unwrap();
+    let printer = fixtures
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| &case[0]["discovery"])
+        .find(|d| d["connect_type"].as_str().is_some_and(|s| s != "cloud"))
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let link = LanSession::new(
+        Discovery::parse(&printer.to_string()).unwrap(),
+        rx,
+        Mock(client, printer["dev_id"].as_str().unwrap().into()),
+    )
+    .unwrap();
+    let mut monitor = Monitor::new(link, root.path());
+    tx.send(json!({"print":{"command":"push_status","gcode_state":"IDLE"}}).to_string()).unwrap();
+    monitor.poll().unwrap();
+    app.monitor = Some(monitor);
+    app.command("sync_ams", "", &ctx);
+    let (_, message) = app.settings.profiles.tools.sync_warning.take().unwrap();
+    assert!(message.contains("no filament system"), "{message}");
+    let mut monitor = app.monitor.take().unwrap();
+    tx.send(json!({"print":{"command":"push_status","gcode_state":"IDLE","ams":{"ams_exist_bits":"1","tray_exist_bits":"2","ams":[{"id":"0","tray":[{"id":"0"},{"id":"1","tray_type":"PLA","tray_info_idx":"GFL99","tray_color":"00FF00FF"}]}]}}}).to_string()).unwrap();
+    monitor.poll().unwrap();
+    assert_eq!(monitor.sync_trays().iter().filter(|t| t.ready).count(), 1);
+    app.monitor = Some(monitor);
+    app.command("sync_ams", "", &ctx);
+    assert!(app.settings.profiles.tools.active(), "missing AMS dialog");
+    assert!(app.settings.profiles.tools.sync_warning.is_none());
+}
