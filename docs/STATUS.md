@@ -258,7 +258,7 @@ A project that moves to a printer with other nozzles without a process preset ne
 
 Assembly lists load STL and OBJ copies, merged volumes, plate settings and height ranges. Vertex and MTL colours become painted filaments. As upstream, textured OBJ assemblies keep their assigned filament. The project library samples PNG textures separately. `oracle/formats/compare.py CPP 9101 300` matched 422 model dumps including 37 errors. `oracle/cli/assembly.py 9102 14 2` matched 13 runs through slicing and 3MF export. Case 3 crashes upstream and returns a data error here (DECISIONS §6). JPEG sampling, texture subdivision and exhaustive large palettes remain open.
 
-The CLI loads AMF and float-position Draco meshes. The project library writes model-only Prusa 3MF and Draco, and reads SVG outlines as 10 mm prisms. Compare with `oracle/formats/archives.py CPP 9104 25` and `oracle/cli/formats.py CPP 9105 14`. Binary STL colour fields are ignored upstream and here. Prusa export omits print presets, thumbnails, custom G-code and SLA data. The OCCT 8.0.1 port covers multi-wire triangulation, circular sampling and analytic grid generation. NanoSVG primitives and closed line, quadratic and cubic paths match 700 generated prism dumps including seed 50111 case 105 after closing the projected wire. The CLI uses this native path. After preserving links during gap repair, 8,700 random wires matched including triangle order. The native path also handles holes, group transforms, rounded rectangles, arcs and stroke offsets. At cd40efa4, `oracle/formats/svg_profiles.py CPP 9124 20` matched all 160 generated profiles. The importer shares rounded arc endpoints and counts separate solid contours independently of holes. Library inspection can fall back to usvg. In `oracle/formats/corpus.py CPP svg`, 1,004 of 1,419 shipped SVGs matched at cd40efa4, 412 differed and both readers rejected three. This comparison does not measure strict CLI acceptance. Overlapping stroke joins, self-intersections and nested contours still have unresolved cases. Curved surface refinement, spline splitting and shape healing remain incomplete. See `oracle/occt/{compare,arcs}.py` and `oracle/formats/{svg,corpus,solids}.py`.
+The CLI loads AMF and float-position Draco meshes. The project library writes model-only Prusa 3MF and Draco, and reads SVG outlines as 10 mm prisms. Compare with `oracle/formats/archives.py CPP 9104 25` and `oracle/cli/formats.py CPP 9105 14`. Binary STL colour fields are ignored upstream and here. Prusa export omits print presets, thumbnails, custom G-code and SLA data. The OCCT 8.0.1 port covers multi-wire triangulation, circular sampling and analytic grid generation. NanoSVG primitives and closed line, quadratic and cubic paths match 700 generated prism dumps including seed 50111 case 105 after closing the projected wire. The CLI uses this native path. After preserving links during gap repair, 8,700 random wires matched including triangle order. The native path also handles holes, group transforms, rounded rectangles, arcs and stroke offsets. At cd40efa4, `oracle/formats/svg_profiles.py CPP 9124 20` matched all 160 generated profiles. The importer shares rounded arc endpoints and counts separate solid contours independently of holes. Library inspection can fall back to usvg. In `oracle/formats/corpus.py CPP svg`, 1,036 of 1,419 shipped SVGs matched at 6e4d0519, 380 differed and both readers rejected three. This comparison does not measure strict CLI acceptance. Overlapping stroke joins, self-intersections and nested contours still have unresolved cases. Curved surface refinement, spline splitting and shape healing remain incomplete. See `oracle/occt/{compare,arcs}.py` and `oracle/formats/{svg,corpus,solids}.py`.
 
 The CLI imports triangle geometry from GLB, glTF 2.0 with embedded or relative buffers, and ASCII and binary FBX 7 hierarchies. Scene sampling resolves PNG and JPEG images and diffuse colours. The library can pass those samples to the painted-filament palette. CLI import leaves geometry unpainted as upstream. FBX pivots, non-default rotation orders, deformation, non-triangular polygons, skins and morphs remain open. See `oracle/formats/{scene,scenes,materials}.py`. The CLI refuses STEP and STP with exit 250 like upstream. The STEP library supports named compounds, assemblies, open shells, planar trims, full cylinders, conical bands, spheres, ring tori and single-span biquadratic patches with straight boundaries. Generated solids matched 24/24 and coarse or split imports matched 72/72. General spline trims and healing are incomplete. Three of five reference STEP files match the upstream STEP loader, including the tetrahedron and named boxes. Unsupported surface entities are rejected by name. Library inspection still falls back to stepmesh for unsupported files. The tilted cone gives 760 rather than 6,958 facets and the open shell fails. See `oracle/formats/{scene,planar,tessellation,solids,step_options}.py`.
 
@@ -508,13 +508,13 @@ interactive SolveSpace and automatic endpoint welding remain open. Build
 `cargo build -p orca-cad --example cad_replay`, then run
 `python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128 ~/.local/share/orcaslicer-rs/reference`.
 
-Extrude and Revolve support new bodies from strictly convex polygons and
-circles. Curves use 128 steps per turn for printing. Axis contact, mixed
-wires, holes, fillets, booleans, face selection and taper are unsupported.
-The replay also compares analytic volumes against OCCT.
-
-Extrude handles convex profiles, ordered line/arc loops and imported regions
-with holes. Revolve requires a convex profile clear of its axis. Boxes support
+Extrude handles convex and concave polygons, circles, ordered line/arc loops
+and imported regions with holes. Polygon pads support blind, symmetric and
+two-sided depths. At 96aa999f, 1,120 generated polygon cases matched OCCT
+triangle coordinates and order. In the separate 160-recipe comparison above,
+all recipe bytes matched but 70 analytic volumes differed (largest relative
+difference 3.39e-16). Curves use 128 steps per turn for printing. Face
+selection and taper remain open. Revolve requires a convex profile clear of its axis. Boxes support
 all-edge fillets and four vertical fillets or chamfers. Upright prisms accept a
 single bore, including blind, countersunk and counterbored entries. Disjoint
 patterns, transforms and mirror copies are available. Boolean fusion, shell,
@@ -531,7 +531,10 @@ converts a closed profile into connected edges. Pick a line to add a length
 or axis constraint and a badge to delete it. Text uses the bundled HarmonyOS
 font. SVG uses filled outlines. The fit command frames the selected sketch.
 Drag an axis on the body preview to translate the body.
-Select a sketch, extrude or revolve it and send a selected body to Prepare.
+Select a sketch, extrude or revolve it and choose Commit to Plate. Use the
+dropdown to send visible bodies as one assembly or as separate objects.
+The eye beside each body toggles visibility. A design with just one body
+always sends that body. The 3MF retains the recipe including hidden bodies.
 Prepare receives a mesh copy. Changes to the recipe do not update earlier
 copies. Design's Open and Save As read and write raw recipe files. A 3MF
 project with objects carries the recipe at `Metadata/orca_cad.bin`.
