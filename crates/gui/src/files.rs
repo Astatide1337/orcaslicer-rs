@@ -27,7 +27,7 @@ pub enum Next {
 #[derive(Default)]
 pub struct Files {
     pub project: Option<PathBuf>,
-    saved: u64,
+    saved: (u64, u64),
     pending: Option<Next>,
     pub import: Option<crate::import::Prompt>,
     multi: Option<(Vec<PathBuf>, bool)>,
@@ -56,12 +56,12 @@ fn project_path(path: &Path) -> bool {
 impl App {
     pub fn remember_project(&mut self, path: &Path) {
         self.files.project = Some(path.into());
-        self.files.saved = self.editor.revision;
+        self.files.saved = self.editor.saved_state();
         self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
         self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.into()));
     }
     pub fn dirty(&self) -> bool {
-        self.files.saved != self.editor.revision
+        self.files.saved != self.editor.saved_state()
             && (!self.editor.scene.model.objects.is_empty()
                 || self.files.project.is_some()
                 || self.editor.scene.cad.is_some())
@@ -122,7 +122,7 @@ impl App {
                 self.editor.revision = revision;
                 self.files.project = None;
                 self.publish = Default::default();
-                self.files.saved = self.editor.revision;
+                self.files.saved = self.editor.saved_state();
                 self.output = None;
                 self.preview.leave_file();
                 self.home = false;
@@ -205,7 +205,7 @@ impl App {
         {
             let Some(path) = dialog::save("Design.bin", "bin")? else { return Ok(false) };
             replace(&path, cad)?;
-            self.files.saved = self.editor.revision;
+            self.files.saved = self.editor.saved_state();
             return Ok(true);
         }
         let ext = match id {
@@ -490,6 +490,69 @@ mod tests {
         fresh.load(&b);
         assert_eq!(fresh.editor.scene.model.objects.len(), 1);
         assert!(!fresh.dirty());
+        Ok(())
+    }
+    #[test]
+    fn undo_and_redo_follow_the_saved_state() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.write_file("save_project_as", &temp.path().join("a.3mf"))?;
+        app.editor.command("add_instance")?;
+        app.editor.command("undo")?;
+        assert!(!app.dirty(), "back at the saved state");
+        app.editor.command("redo")?;
+        assert!(app.dirty(), "redo leaves it");
+        // Saved in the middle of the history: both directions ask, the way back does not.
+        app.save_file("save_project")?;
+        app.editor.command("undo")?;
+        assert!(app.dirty());
+        app.editor.command("redo")?;
+        assert!(!app.dirty());
+        // Another branch of the same length is another state.
+        app.editor.command("undo")?;
+        app.editor.command("add_plate")?;
+        assert!(app.dirty());
+        app.editor.command("undo")?;
+        assert!(app.dirty());
+        Ok(())
+    }
+    #[test]
+    fn changes_outside_the_history_stay_unsaved_after_undo() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.write_file("save_project_as", &temp.path().join("a.3mf"))?;
+        // A settings change, then a step taken and undone.
+        app.editor.configure(|_| Ok(()))?;
+        assert!(app.dirty());
+        app.editor.command("add_instance")?;
+        app.editor.command("undo")?;
+        assert!(app.dirty());
+        // A step that changes a setting, which undo keeps.
+        app.save_file("save_project")?;
+        app.editor.edit(|s| {
+            s.config
+                .set_deserialize(
+                    "layer_height",
+                    "0.12",
+                    &mut orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable),
+                )
+                .map_err(|e| e.to_string())
+        })?;
+        app.editor.command("undo")?;
+        assert_eq!(app.editor.scene.config.float("layer_height"), Some(0.12));
+        assert!(app.dirty());
+        // A bare revision change, as when presets are loaded again.
+        app.save_file("save_project")?;
+        app.editor.revision += 1;
+        app.editor.command("add_instance")?;
+        let before = app.editor.revision;
+        app.editor.command("undo")?;
+        assert!(app.editor.revision > before, "caches still see a new revision");
+        assert!(app.dirty());
         Ok(())
     }
     #[test]
