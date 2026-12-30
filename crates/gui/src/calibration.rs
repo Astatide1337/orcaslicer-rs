@@ -43,127 +43,167 @@ impl Dialog {
             None => "Flow Ratio Calibration",
             Some(PressureTower | PressureLine | PressurePattern) => "PA Calibration",
             Some(Temperature) => "Temperature calibration",
+            Some(Damping) => "Input shaping Damp test",
             Some(m) => m.name(),
         }
     }
-    fn flow(&mut self, ui: &mut Ui) {
-        ui.heading("Calibration Test Type");
+    fn flow(&mut self, ui: &mut Ui, cat: &Language) {
+        ui.heading(cat.tr("Calibration Test Type"));
         for (pass, label) in [
             (Pass::Coarse, "Pass 1 (Coarse)"),
             (Pass::Fine, "Pass 2 (Fine)"),
             (Pass::Yolo, "YOLO (Recommended)"),
             (Pass::Perfectionist, "YOLO (Perfectionist)"),
         ] {
-            if ui.radio(std::mem::discriminant(&self.pass) == std::mem::discriminant(&pass), label).clicked() {
+            if ui.radio(std::mem::discriminant(&self.pass) == std::mem::discriminant(&pass), cat.tr(label)).clicked() {
                 self.pass = pass;
             }
         }
         ui.separator();
-        ui.label("Top Surface Pattern");
-        if ui.radio(matches!(self.pattern, Pattern::ArchimedeanChords), "Archimedean Chords").clicked() {
+        ui.label(cat.tr("Top Surface Pattern"));
+        if ui.radio(matches!(self.pattern, Pattern::ArchimedeanChords), cat.tr("Archimedean Chords")).clicked() {
             self.pattern = Pattern::ArchimedeanChords;
         }
-        if ui.radio(matches!(self.pattern, Pattern::Monotonic), "Monotonic").clicked() {
+        if ui.radio(matches!(self.pattern, Pattern::Monotonic), cat.tr("Monotonic")).clicked() {
             self.pattern = Pattern::Monotonic;
         }
     }
-    fn pa(&mut self, ui: &mut Ui, c: &DynamicConfig) {
+    fn pa(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
         let old = (self.mode, self.bowden);
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.bowden, false, "DDE");
-            ui.radio_value(&mut self.bowden, true, "Bowden");
+            ui.radio_value(&mut self.bowden, false, cat.tr("DDE"));
+            ui.radio_value(&mut self.bowden, true, cat.tr("Bowden"));
         });
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.mode, Some(PressureTower), "PA Tower");
+            ui.radio_value(&mut self.mode, Some(PressureTower), cat.tr("PA Tower"));
             ui.add_enabled_ui(c.bool("belt_printer") != Some(true), |ui| {
-                ui.radio_value(&mut self.mode, Some(PressureLine), "PA Line");
-                ui.radio_value(&mut self.mode, Some(PressurePattern), "PA Pattern");
+                ui.radio_value(&mut self.mode, Some(PressureLine), cat.tr("PA Line"));
+                ui.radio_value(&mut self.mode, Some(PressurePattern), cat.tr("PA Pattern"));
             });
         });
         if old != (self.mode, self.bowden) {
             self.p = self.mode.unwrap().defaults(c, self.bowden);
         }
-        range(ui, &mut self.p, ["Start PA: ", "End PA: ", "PA step: "], "");
+        range(ui, cat, &mut self.p, ["Start PA: ", "End PA: ", "PA step: "], "");
         ui.add_enabled_ui(self.mode == Some(PressureLine), |ui| {
-            ui.checkbox(&mut self.p.print_numbers, "Print numbers");
+            ui.checkbox(&mut self.p.print_numbers, cat.tr("Print numbers"));
         });
         if self.mode == Some(PressurePattern) {
-            ui.label("Accelerations: ");
-            ui.text_edit_singleline(&mut self.accelerations);
-            ui.label("Speeds: ");
-            ui.text_edit_singleline(&mut self.speeds);
+            ui.label(cat.tr("Accelerations: "));
+            ui.text_edit_singleline(&mut self.accelerations)
+                .on_hover_text(cat.tr("Comma-separated list of printing accelerations"));
+            ui.label(cat.tr("Speeds: "));
+            ui.text_edit_singleline(&mut self.speeds).on_hover_text(cat.tr("Comma-separated list of printing speeds"));
         }
     }
-    fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig) {
+    fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
         let Some(mode) = self.mode else {
-            return self.flow(ui);
+            return self.flow(ui, cat);
         };
         let p = &mut self.p;
         match mode {
-            PressureTower | PressureLine | PressurePattern => self.pa(ui, c),
+            PressureTower | PressureLine | PressurePattern => self.pa(ui, c, cat),
             Temperature => {
                 ui.horizontal_wrapped(|ui| {
                     for (i, &(name, a, b)) in dialog::TEMPERATURE_RANGES.iter().enumerate() {
-                        if ui.radio_value(&mut self.material, i, name).changed() {
+                        if ui.radio_value(&mut self.material, i, cat.tr(name)).changed() {
                             p.start = a.into();
                             p.end = b.into();
                         }
                     }
                 });
                 for (label, value) in [("Start temp: ", &mut p.start), ("End temp: ", &mut p.end)] {
-                    if field(ui, label, value, " ℃").lost_focus() {
+                    if field(ui, cat.tr(label), value, " ℃").lost_focus() {
                         let (n, msg) = dialog::temperature_field(*value as u32);
                         *value = n.into();
                         self.error = msg.unwrap_or_default().into();
                     }
                 }
-                ui.label("Step: 5 ℃");
+                ui.label(format!("{}5 ℃", cat.tr("Temp step: ")));
+                scale_checkbox(ui, cat, p);
             }
-            Retraction => range(ui, p, ["Start retraction length: ", "End retraction length: ", "Step"], " mm"),
-            VolumetricSpeed => range(ui, p, ["Start volumetric speed: ", "End volumetric speed: ", "Step"], " mm³/s"),
+            Retraction => range(ui, cat, p, ["Start retraction length: ", "End retraction length: ", "Step"], " mm"),
+            VolumetricSpeed => {
+                range(ui, cat, p, ["Start volumetric speed: ", "End volumetric speed: ", "Step"], " mm³/s")
+            }
             Vfa => {
-                range(ui, p, ["Start speed: ", "End speed: ", "Step"], " mm/s");
-                ui.checkbox(&mut self.auto, "Auto-adjust to max volumetric speed");
+                range(ui, cat, p, ["Start speed: ", "End speed: ", "Step"], " mm/s");
+                scale_checkbox(ui, cat, p);
+                ui.checkbox(&mut self.auto, cat.tr("Auto-adjust to max volumetric speed"));
             }
             Cornering | Frequency | Damping => {
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut p.test_model, 0, "Ringing Tower");
-                    ui.radio_value(&mut p.test_model, 1, "Fast Tower");
+                    ui.radio_value(&mut p.test_model, 0, cat.tr("Ringing Tower"));
+                    ui.radio_value(&mut p.test_model, 1, cat.tr("Fast Tower"));
                     if mode == Cornering {
-                        ui.radio_value(&mut p.test_model, 2, "SCV-V2");
+                        ui.radio_value(&mut p.test_model, 2, cat.tr("SCV-V2"));
                     }
                 });
                 if mode == Cornering {
                     let units = if dialog::cornering_limits(c).0 < 1. { " mm" } else { " mm/s" };
-                    field(ui, "Start: ", &mut p.start, units);
-                    field(ui, "End: ", &mut p.end, units);
+                    field(ui, cat.tr("Start: "), &mut p.start, units);
+                    field(ui, cat.tr("End: "), &mut p.end, units);
                     if let Some(w) = dialog::cornering_warning(c, p.end) {
                         ui.colored_label(Color32::ORANGE, w);
                     }
                     return;
                 }
-                ComboBox::from_label("Input Shaper").selected_text(&p.shaper_type).show_ui(ui, |ui| {
-                    for &label in dialog::shapers(c) {
-                        ui.selectable_value(&mut p.shaper_type, label.to_owned(), label);
+                use orca_config::enums::GCodeFlavor;
+                let flavor = c.enumeration::<GCodeFlavor>("gcode_flavor");
+                let shared = flavor == Some(GCodeFlavor::RepRapFirmware);
+                ComboBox::from_label(cat.tr("Input shaper type")).selected_text(cat.tr(&p.shaper_type)).show_ui(
+                    ui,
+                    |ui| {
+                        for &label in dialog::shapers(c) {
+                            ui.selectable_value(&mut p.shaper_type, label.to_owned(), cat.tr(label));
+                        }
+                    },
+                );
+                ui.weak(cat.tr(match flavor {
+                    Some(GCodeFlavor::MarlinFirmware | GCodeFlavor::MarlinLegacy) => {
+                        "Marlin version => 2.1.2\nFixed-Time motion not yet implemented."
                     }
-                });
-                let shared = c.enumeration::<orca_config::enums::GCodeFlavor>("gcode_flavor")
-                    == Some(orca_config::enums::GCodeFlavor::RepRapFirmware);
-                for (axis, values) in [("X", &mut p.frequency_x), ("Y", &mut p.frequency_y)] {
-                    if shared && axis == "Y" {
-                        continue;
+                    Some(GCodeFlavor::Klipper) => "Klipper version => 0.9.0",
+                    Some(GCodeFlavor::RepRapFirmware) => {
+                        "RepRapFirmware version => 3.4.0\nCheck your firmware documentation for supported shaper types."
                     }
+                    _ if mode == Frequency => {
+                        "Please ensure the selected type is compatible with your firmware version."
+                    }
+                    _ => "Check firmware compatibility.",
+                }));
+                ui.label(cat.tr("Frequency settings"));
+                if mode == Frequency {
+                    for (label, values) in
+                        [("X Start / End: ", &mut p.frequency_x), ("Y Start / End: ", &mut p.frequency_y)]
+                    {
+                        ui.horizontal(|ui| {
+                            ui.label(cat.tr(if shared { "Frequency (Start / End): " } else { label }));
+                            for v in values {
+                                ui.add(DragValue::new(v).suffix(" Hz"));
+                            }
+                        });
+                        if shared {
+                            break;
+                        }
+                    }
+                    field(ui, cat.tr("Damp: "), &mut p.start, "");
+                    ui.weak(cat.tr("Recommended: Set Damp to 0.\nThis will use the printer's default or saved value."));
+                } else {
                     ui.horizontal(|ui| {
-                        ui.label(if shared { "Frequency" } else { axis });
-                        ui.add(DragValue::new(&mut values[0]).suffix(" Hz"));
-                        if mode == Frequency {
-                            ui.add(DragValue::new(&mut values[1]).suffix(" Hz"));
+                        ui.label(cat.tr(if shared { "Frequency: " } else { "Frequency X / Y: " }));
+                        ui.add(DragValue::new(&mut p.frequency_x[0]).suffix(" Hz"));
+                        if !shared {
+                            ui.add(DragValue::new(&mut p.frequency_y[0]).suffix(" Hz"));
                         }
                     });
-                }
-                field(ui, "Damping/zeta factor", &mut p.start, "");
-                if mode == Damping {
-                    field(ui, "End: ", &mut p.end, "");
+                    ui.horizontal(|ui| {
+                        ui.label(cat.tr("Damp (Start / End): "));
+                        for v in [&mut p.start, &mut p.end] {
+                            ui.add(DragValue::new(v).speed(0.001).max_decimals(4));
+                        }
+                    });
+                    ui.weak(cat.tr("Note: Use previously calculated frequencies."));
                 }
             }
         }
@@ -230,6 +270,15 @@ impl Dialog {
         orca_calibration::prepare(mode, c, p).map(Some)
     }
 }
+fn scale_checkbox(ui: &mut Ui, cat: &Language, p: &mut Params) {
+    ui.checkbox(&mut p.nozzle_based_resize, cat.tr("Auto-scale for nozzle")).on_hover_text(cat.tr(concat!(
+        "This model is designed around a 0.4 mm nozzle with a 0.2 mm layer height.\n",
+        "When the scaling option is enabled (recommended), it dynamically resizes to match your current nozzle diameter",
+        " and an appropriate layer height, making the test both accurate and easy to read.\n",
+        "Turn scaling off only if you wish to print the reference model exactly as-is."
+    )));
+}
+
 fn field(ui: &mut Ui, label: &str, x: &mut f64, unit: &str) -> Response {
     ui.horizontal(|ui| {
         ui.label(label);
@@ -237,17 +286,22 @@ fn field(ui: &mut Ui, label: &str, x: &mut f64, unit: &str) -> Response {
     })
     .inner
 }
-fn range(ui: &mut Ui, p: &mut Params, labels: [&str; 3], unit: &str) {
+fn range(ui: &mut Ui, cat: &Language, p: &mut Params, labels: [&str; 3], unit: &str) {
     for (label, x) in labels.into_iter().zip([&mut p.start, &mut p.end, &mut p.step]) {
-        field(ui, label, x, unit);
+        if label == "Step" {
+            field(ui, &format!("{}: ", cat.context("Increment", label)), x, unit);
+        } else {
+            field(ui, cat.tr(label), x, unit);
+        }
     }
 }
 impl App {
     pub fn calibration_menu(&mut self, ui: &mut Ui) {
+        let cat = &self.cat;
         ui.add_enabled_ui(!self.home && !self.preview.active && self.job.is_none(), |ui| {
-            ui.menu_button("Calibration", |ui| {
+            ui.menu_button(cat.tr("Calibration"), |ui| {
                 let mut item = |ui: &mut Ui, name: &str, m| {
-                    if ui.button(name).clicked() {
+                    if ui.button(cat.tr(name)).clicked() {
                         self.calibration = Some(Dialog::new(m, &self.editor.scene.config));
                         ui.close();
                     }
@@ -258,12 +312,12 @@ impl App {
                 item(ui, "Flow ratio", None);
                 item(ui, "Retraction", Some(Retraction));
                 item(ui, "Cornering", Some(Cornering));
-                ui.menu_button("Input Shaping", |ui| {
+                ui.menu_button(cat.tr("Input Shaping"), |ui| {
                     item(ui, "Input Shaping Frequency", Some(Frequency));
                     item(ui, "Input Shaping Damping/zeta factor", Some(Damping));
                 });
                 item(ui, "VFA", Some(Vfa));
-                if ui.button("Calibration Guide").clicked() {
+                if ui.button(cat.tr("Calibration Guide")).clicked() {
                     ui.ctx().open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/calibration_guide"));
                     ui.close();
                 }
@@ -297,7 +351,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let accepted = d.confirm.is_some();
-        Window::new(d.title()).open(&mut open).collapsible(false).show(ctx, |ui| {
+        Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
             match d.confirm {
                 Some(Adjustment::ConfirmLowerSpeed { height, end }) => {
                     ui.label(format!("Use {height:.3} mm layers and lower the end speed to {end:.1} mm/s?"));
@@ -305,14 +359,14 @@ impl App {
                 Some(Adjustment::ConfirmClamping { limit }) => {
                     ui.label(format!("Speed will be limited to {limit:.1} mm/s. Continue?"));
                 }
-                _ => d.fields(ui, &self.editor.scene.config),
+                _ => d.fields(ui, &self.editor.scene.config, &self.cat),
             }
             if !d.error.is_empty() {
-                ui.colored_label(ui.visuals().error_fg_color, &d.error);
+                ui.colored_label(ui.visuals().error_fg_color, self.cat.tr(&d.error));
             }
             ui.horizontal(|ui| {
-                submit = ui.add_enabled(self.job.is_none(), Button::new("OK")).clicked();
-                cancel = ui.button("Cancel").clicked();
+                submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
+                cancel = ui.button(self.tr("Cancel")).clicked();
             });
         });
         if submit {
@@ -460,6 +514,76 @@ mod tests {
         assert_eq!(prints.edited.as_ref().unwrap().name, "Standard");
         assert_eq!(app.editor.scene.config.floats("travel_speed").unwrap(), original);
         assert_eq!(app.editor.scene.config.string("print_settings_id"), Some("Standard"));
+    }
+
+    #[test]
+    fn scale_checkbox_controls_temperature_and_vfa_projects() {
+        for mode in [Temperature, Vfa] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = App::new(root.path());
+            app.cat = Language::load(root.path(), "en").unwrap();
+            app.editor.scene.config.insert("nozzle_diameter", orca_config::Value::Floats(vec![0.6]));
+            app.editor.scene.config.insert("initial_layer_print_height", orca_config::Value::Float(0.22));
+            app.editor.scene.config.insert("filament_max_volumetric_speed", orca_config::Value::Floats(vec![100.]));
+            app.calibration = Some(Dialog::new(Some(mode), &app.editor.scene.config));
+            let ctx = Context::default();
+            let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            let output = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            let pos = output
+                .shapes
+                .into_iter()
+                .find_map(|s| match s.shape {
+                    Shape::Text(t) if t.galley.text() == "Auto-scale for nozzle" => Some(t.pos + vec2(5., 5.)),
+                    _ => None,
+                })
+                .expect("missing scale checkbox");
+            assert!(app.calibration.as_ref().unwrap().p.nozzle_based_resize);
+            let mut d = app.calibration.take().unwrap();
+            let scaled = d.project(&app, false).unwrap().unwrap();
+            assert_eq!(scaled.settings.float("initial_layer_print_height"), Some(0.3));
+            app.calibration = Some(d);
+            for pressed in [true, false] {
+                let events = vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+                ];
+                let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+            }
+            assert!(!app.calibration.as_ref().unwrap().p.nozzle_based_resize, "{mode:?}");
+            let unscaled = app.calibration.take().unwrap().project(&app, false).unwrap().unwrap();
+            assert_eq!(unscaled.settings.float("initial_layer_print_height"), Some(0.22));
+        }
+    }
+
+    #[test]
+    fn pressure_dialog_uses_the_selected_catalogue() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("i18n/de");
+        std::fs::create_dir_all(&dir).unwrap();
+        // GNU MO with an empty header and the German PA Tower entry.
+        let mut mo: Vec<_> = [0x950412de_u32, 0, 2, 28, 44, 0, 0, 0, 60, 8, 61, 0, 60, 7, 70]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        mo.extend_from_slice(b"\0PA Tower\0PA Turm\0");
+        std::fs::write(dir.join("OrcaSlicer.mo"), mo).unwrap();
+        let mut app = App::new(root.path());
+        app.cat = Language::load(root.path(), "de").unwrap();
+        assert_eq!(app.cat.tr("PA Tower"), "PA Turm");
+        app.calibration = Some(Dialog::new(Some(PressureTower), &app.editor.scene.config));
+        let ctx = Context::default();
+        let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+        let output = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"PA Turm"), "{labels:?}");
+        assert!(labels.contains(&"PA Line"));
     }
 
     #[test]
