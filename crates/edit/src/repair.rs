@@ -2,6 +2,7 @@
 //! Reject shapes outside this path before replacing the original mesh.
 mod groups;
 mod shell;
+mod weld;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
 use std::collections::HashMap;
 

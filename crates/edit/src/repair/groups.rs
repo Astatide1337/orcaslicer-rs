@@ -8,6 +8,7 @@ struct Shell {
     hi: [f32; 3],
     sign: i32,
     crossing: bool,
+    repaired: bool,
 }
 
 // Odd-even ray along X. A half-open edge rule counts a shared projected
@@ -40,10 +41,23 @@ pub(super) fn closed(
     mesh: &Mesh,
     progress: &mut impl FnMut(usize, usize) -> bool,
 ) -> Result<Option<(Mesh, RepairStats)>, &'static str> {
-    let neighbors = mesh.face_neighbors();
-    if neighbors.iter().flatten().any(Option::is_none) {
-        return Ok(None);
-    }
+    let original = mesh.face_neighbors();
+    let open = original.iter().flatten().any(Option::is_none);
+    let welded;
+    let closed;
+    let (mesh, neighbors) = if open {
+        let Some(candidate) = super::weld::close(mesh, &original) else {
+            return Ok(None);
+        };
+        welded = candidate;
+        closed = welded.face_neighbors();
+        if closed.iter().flatten().any(Option::is_none) {
+            return Ok(None);
+        }
+        (&welded, &closed)
+    } else {
+        (mesh, &original)
+    };
     let points = mesh.vertices();
     let mut seen = vec![false; neighbors.len()];
     let mut shells = vec![];
@@ -61,10 +75,11 @@ pub(super) fn closed(
             group.push(i);
             pending.extend(neighbors[i].iter().flatten().copied());
         }
-        if group.len() == neighbors.len() {
+        if !open && group.len() == neighbors.len() {
             return Ok(None);
         }
         group.sort_unstable();
+        let repaired = open && group.iter().any(|&i| original[i].iter().any(Option::is_none));
         let faces: Vec<_> = group.iter().map(|&i| mesh.indices()[i]).collect();
         let mut lo = [f32::INFINITY; 3];
         let mut hi = [f32::NEG_INFINITY; 3];
@@ -78,7 +93,7 @@ pub(super) fn closed(
             }
         }
         let sign = if shell::inward(&faces, points, &mut *progress)? { -1 } else { 1 };
-        shells.push(Shell { faces, lo, hi, sign, crossing: false });
+        shells.push(Shell { faces, lo, hi, sign, repaired, crossing: false });
     }
     // Query all shells against one tree so overlapping part bounds do
     // not require comparing every pair of triangles.
@@ -101,6 +116,8 @@ pub(super) fn closed(
             }
         }
     }
+    // The reference extracts intact shells before repairing open components.
+    shells.sort_by_key(|s| s.repaired);
     let mut enclosing = vec![vec![]; shells.len()];
     for i in 0..shells.len() {
         if !progress(i, shells.len()) {
@@ -158,7 +175,7 @@ pub(super) fn closed(
             .collect();
         output.merge(&Mesh::new(vertices, faces).map_err(|_| "invalid shell")?);
     }
-    stats.modified = stats.removed_shells + stats.reversed_shells > 0;
+    stats.modified = open || stats.removed_shells + stats.reversed_shells > 0;
     if !progress(shells.len(), shells.len()) {
         return Err("repair cancelled");
     }
