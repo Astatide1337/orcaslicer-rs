@@ -54,20 +54,7 @@ pub(super) fn external(path: &Path, uri: &str, budget: &mut usize) -> Result<Vec
     }
     let root = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize()?;
     let file = root.join(name).canonicalize()?;
-    if !file.starts_with(&root) || !file.is_file() {
-        return Err(bad());
-    }
-    let mut out = vec![];
-    // FBX can continue after an unreadable optional image. Charge partial
-    // reads and exhaust the allowance on overflow before returning the error.
-    let read = std::fs::File::open(file)?.take(*budget as u64 + 1).read_to_end(&mut out);
-    let oversized = out.len() > *budget;
-    *budget = budget.saturating_sub(out.len());
-    read?;
-    if oversized {
-        return Err(bad());
-    }
-    Ok(out)
+    super::resource_path::read_file(&root, &file, budget)
 }
 fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
     let (json, bin) = if data.starts_with(b"glTF") {
@@ -552,7 +539,7 @@ fn scene_texture(
             *budget = budget.checked_sub(bytes.len()).ok_or_else(bad)?;
             bytes
         } else {
-            let Ok(bytes) = external(path, uri, budget) else { return Ok(None) };
+            let Ok(bytes) = super::resource_path::texture(path, uri, budget) else { return Ok(None) };
             bytes
         }
     } else {

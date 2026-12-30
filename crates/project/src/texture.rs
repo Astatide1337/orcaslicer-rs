@@ -95,6 +95,7 @@ pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Ve
     if faces == 0 || faces > 8_000_000 || info.pngs.is_empty() {
         return Err(bad());
     }
+    let root = if dir.as_os_str().is_empty() { Path::new(".") } else { dir }.canonicalize()?;
     let mut textures = BTreeMap::new();
     let mut budget = LIMIT as usize;
     let mut first = None;
@@ -103,22 +104,7 @@ pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Ve
         if m.map_kd.is_empty() || textures.contains_key(&m.map_kd) {
             continue;
         }
-        let path = dir.join(&m.map_kd);
-        let path = if path.exists() {
-            path
-        } else {
-            let Some(parent) = path.parent() else { continue };
-            let Some(name) = path.file_name() else { continue };
-            let Some(found) = std::fs::read_dir(parent)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .find(|e| e.file_name().eq_ignore_ascii_case(name))
-            else {
-                continue;
-            };
-            found.path()
-        };
+        let Some(path) = super::resource_path::obj_texture(&root, &m.map_kd) else { continue };
         let texture = Texture::read(&path, &mut budget)?;
         first.get_or_insert(&m.map_kd);
         textures.insert(&m.map_kd, texture);
