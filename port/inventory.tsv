@@ -1707,9 +1707,9 @@ tests/libnest2d/test_nfp.cpp	281	todo
 tests/libnest2d/test_nfp_placer.cpp	158	todo		
 tests/libslic3r/libslic3r_tests.cpp	49	todo		
 tests/libslic3r/test_3mf.cpp	2780	partial	crates/project	crates/project/src/bbs/dense.rs:malformed_paint_only_drops_the_damaged_facet
-tests/libslic3r/test_aabbindirect.cpp	65	todo		
+tests/libslic3r/test_aabbindirect.cpp	65	ported	orca-mesh	crates/mesh/tests/upstream_aabbindirect.rs: the box scenario
 tests/libslic3r/test_adaptive_infill_field.cpp	292	ported	orca-fill	crates/fill/tests/upstream_adaptive_infill_field.rs (11 scenarios) and stepped shells in crates/fill/src/adaptive_tpms.rs: all 12
-tests/libslic3r/test_amf.cpp	122	todo		
+tests/libslic3r/test_amf.cpp	122	ported	orca-project	crates/project/tests/upstream_amf.rs: all 3 scenarios; fixed untyped metadata and internal entities
 tests/libslic3r/test_appconfig.cpp	349	todo		
 tests/libslic3r/test_arachne_walls.cpp	536	ported	crates/arachne,crates/perimeters	crates/arachne/tests/upstream_walls.rs, crates/arachne/src/graph/segments.rs:interpolation_tolerates_a_thicker_side_with_fewer_insets, crates/perimeters/tests/upstream_fuzzy_width.rs; all scenarios
 tests/libslic3r/test_arrange.cpp	1175	todo		
@@ -1725,7 +1725,7 @@ tests/libslic3r/test_config.cpp	2041	verified	crates/config/tests/upstream_confi
 tests/libslic3r/test_config_variant_expansion.cpp	962	ported	crates/config,crates/presets	crates/config/tests/upstream_variant_expansion.rs, crates/presets/src/lib.rs:loading_keeps_one_value_per_filament_variant; all scenarios
 tests/libslic3r/test_connected_bodies.cpp	214	partial	crates/slicer,crates/export	crates/slicer/tests/upstream_connected_bodies.rs, crates/export/src/masses.rs:tests; 4 of 8 scenarios. solid_bodies (per-body mass properties for the GUI centre-of-mass markers) is not ported
 tests/libslic3r/test_cut_connectors.cpp	168	ported	crates/edit	crates/edit/tests/upstream_cut_connectors.rs; all scenarios
-tests/libslic3r/test_drc.cpp	80	todo		
+tests/libslic3r/test_drc.cpp	80	ported	orca-project	crates/project/tests/upstream_drc.rs: all 3 scenarios
 tests/libslic3r/test_drop_oldest_queue.cpp	97	todo		
 tests/libslic3r/test_edge_grid.cpp	33	ported	orca-geometry	crates/geometry/tests/upstream_edge_grid.rs: the signed distance scenario
 tests/libslic3r/test_elephant_foot_compensation.cpp	614	ported	crates/slices	crates/slices/tests/upstream_elephant.rs; all active scenarios (the upstream #if 0 block is left out)
