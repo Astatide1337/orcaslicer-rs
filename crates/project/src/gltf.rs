@@ -37,8 +37,15 @@ pub(super) fn external(path: &Path, uri: &str, budget: &mut usize) -> Result<Vec
         return Err(bad());
     }
     let mut out = vec![];
-    std::fs::File::open(file)?.take(*budget as u64 + 1).read_to_end(&mut out)?;
-    *budget = budget.checked_sub(out.len()).ok_or_else(bad)?;
+    // FBX can continue after an unreadable optional image. Charge partial
+    // reads and exhaust the allowance on overflow before returning the error.
+    let read = std::fs::File::open(file)?.take(*budget as u64 + 1).read_to_end(&mut out);
+    let oversized = out.len() > *budget;
+    *budget = budget.saturating_sub(out.len());
+    read?;
+    if oversized {
+        return Err(bad());
+    }
     Ok(out)
 }
 fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
@@ -614,6 +621,14 @@ pub(super) fn import(path: &Path, vertices: Vec<[f32; 3]>, faces: Vec<[usize; 3]
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn oversized_image_consumes_remaining_scene_budget() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/external.gltf");
+        let mut budget = 79;
+        assert!(external(&path, "mesh data.bin", &mut budget).is_err());
+        assert_eq!(budget, 0);
+        assert!(external(&path, "indices.bin", &mut budget).is_err());
+    }
     #[test]
     fn external_files_stay_in_scene_directory() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/external.gltf");

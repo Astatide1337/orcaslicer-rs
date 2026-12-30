@@ -7,6 +7,7 @@ enum Field {
     Int(i64),
     Float(f32),
     Text(String),
+    Content(Vec<u8>),
     Positions(Vec<f32>),
     Indices(Vec<i32>),
     None,
@@ -88,7 +89,17 @@ fn ascii(data: &str) -> Result<Vec<Node>> {
             continue;
         }
         let mut fields = Vec::new();
-        if !values.is_empty() && key != "Content" && key != "Shading" {
+        if key == "Content" {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            // Video::Content may be a sequence of quoted base64 fragments.
+            // Each token is padded independently before the next one begins.
+            let mut raw = Vec::new();
+            if values.split(',').all(|v| STANDARD.decode_vec(v.trim().trim_matches('"'), &mut raw).is_ok())
+                && !raw.is_empty()
+            {
+                fields.push(Field::Content(raw));
+            }
+        } else if !values.is_empty() && key != "Shading" {
             for v in values.split(',').map(str::trim) {
                 if fields.len() >= 128 {
                     return Err(bad());
@@ -330,16 +341,71 @@ fn scene_axes(root: &Node) -> Result<Matrix> {
     Ok(m)
 }
 
+#[derive(Clone, Copy, Default)]
+struct Diffuse {
+    color: Option<[f32; 3]>,
+    factor: Option<f32>,
+}
+
+impl Diffuse {
+    fn read(node: &Node) -> Result<Self> {
+        let mut result = Self::default();
+        if let Ok(props) = node.child("Properties70") {
+            for p in props.children.iter().filter(|p| p.name == "P") {
+                match p.field(0)?.text()? {
+                    "DiffuseColor" if result.color.is_none() => {
+                        result.color = Some([p.field(4)?.num()?, p.field(5)?.num()?, p.field(6)?.num()?]);
+                    }
+                    "DiffuseFactor" if result.factor.is_none() => result.factor = Some(p.field(4)?.num()?),
+                    _ => {}
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn templates(root: &Node) -> Result<HashMap<&str, Self>> {
+        let mut templates = HashMap::new();
+        if let Ok(defs) = root.child("Definitions") {
+            for kind in defs.children.iter().filter(|n| n.name == "ObjectType") {
+                if kind.field(0)?.text()? != "Material" {
+                    continue;
+                }
+                for t in kind.children.iter().filter(|n| n.name == "PropertyTemplate") {
+                    let key = match t.field(0)?.text()? {
+                        "FbxSurfacePhong" => "phong",
+                        "FbxSurfaceLambert" => "lambert",
+                        _ => continue,
+                    };
+                    templates.insert(key, Self::read(t)?);
+                }
+            }
+        }
+        Ok(templates)
+    }
+
+    fn resolve(material: &Node, templates: &HashMap<&str, Self>) -> Result<[u8; 3]> {
+        let local = Self::read(material)?;
+        let shading = material.child("ShadingModel").and_then(|s| s.field(0)?.text()).unwrap_or("phong");
+        let base = templates.get(shading.to_ascii_lowercase().as_str()).copied().unwrap_or_default();
+        // The two properties inherit independently. A material without a
+        // color is white, unlike the default gray for unassigned geometry.
+        let factor = local.factor.or(base.factor).unwrap_or(1.);
+        Ok(local.color.or(base.color).map_or([255; 3], |rgb| rgb.map(|v| (v * factor * 255.) as u8)))
+    }
+}
+
 fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut samples = vec![];
     let mut budget = 128usize << 20;
     let mut images = HashMap::new();
     let root = Node { name: String::new(), fields: vec![], children };
+    let templates = Diffuse::templates(&root)?;
     let mut objects = HashMap::new();
     for o in &root.child("Objects")?.children {
         // FBXConverter stores bone weights and shape deltas apart from the
         // base mesh. Static import never poses a skeleton or applies morphs.
-        if matches!(o.name.as_str(), "Geometry" | "Model" | "Material" | "Texture") {
+        if matches!(o.name.as_str(), "Geometry" | "Model" | "Material" | "Texture" | "Video") {
             let id = o.field(0)?.int()?;
             if id == 0 || objects.insert(id, o).is_some() {
                 return Err(bad());
@@ -414,29 +480,33 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                 for (&mat, material) in
                     children.iter().filter_map(|i| objects.get(i).filter(|o| o.name == "Material").map(|o| (i, *o)))
                 {
-                    let mut solid = [204; 3];
-                    if let Ok(props) = material.child("Properties70") {
-                        for p in &props.children {
-                            if p.name == "P" && matches!(p.field(0)?.text()?, "DiffuseColor" | "Diffuse") {
-                                for (k, c) in solid.iter_mut().enumerate() {
-                                    *c = (p.field(4 + k)?.num()? * 255.) as u8;
-                                }
-                            }
-                        }
-                    }
+                    let solid = Diffuse::resolve(material, &templates)?;
                     let texture = diffuse.get(&mat).copied();
                     if colors
+                        && budget > 0
                         && let Some(tex) = texture
                         && let std::collections::hash_map::Entry::Vacant(e) = images.entry(tex)
                     {
-                        let file = objects.get(&tex).ok_or_else(bad)?.child("RelativeFilename")?.field(0)?.text()?;
-                        let raw = super::gltf::external(path, file, &mut budget)?;
-                        e.insert(super::texture::Texture::scene(raw, &mut budget)?);
+                        let content = links
+                            .get(&tex)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|id| objects.get(id))
+                            .find(|v| v.name == "Video")
+                            .and_then(|v| v.child("Content").ok()?.fields.first());
+                        let raw = if let Some(Field::Content(bytes)) = content {
+                            budget = budget.checked_sub(bytes.len()).ok_or_else(bad)?;
+                            Some(bytes.clone())
+                        } else {
+                            objects
+                                .get(&tex)
+                                .and_then(|o| o.child("RelativeFilename").ok()?.field(0).ok()?.text().ok())
+                                .and_then(|file| super::gltf::external(path, file, &mut budget).ok())
+                        };
+                        // AssimpImport::collect_materials leaves unresolved images unbound.
+                        e.insert(raw.and_then(|bytes| super::texture::Texture::scene(bytes, &mut budget).ok()));
                     }
                     materials.push((solid, texture));
-                }
-                if materials.is_empty() {
-                    materials.push(([204; 3], None));
                 }
                 e.insert(materials)
             }
@@ -462,16 +532,13 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
             match geo.child("LayerElementMaterial").and_then(|n| n.child("Materials")).and_then(|m| m.field(0)) {
                 Ok(Field::Indices(ids)) if ids.len() == 1 || ids.len() == polygon_count => ids.as_slice(),
                 Ok(_) => return Err(bad()),
-                Err(_) => &[0][..],
+                Err(_) => &[-1][..],
             };
         let mut group_ids = HashMap::new();
-        let mut groups: Vec<(usize, Vec<std::ops::Range<usize>>)> = vec![];
+        let mut groups: Vec<(i32, Vec<std::ops::Range<usize>>)> = vec![];
         let mut start = 0;
         for (face, end) in indices.iter().enumerate().filter_map(|(i, &v)| (v < 0).then_some(i + 1)).enumerate() {
-            let mat = usize::try_from(assignments[if assignments.len() == 1 { 0 } else { face }]).map_err(|_| bad())?;
-            if mat >= materials.len() {
-                return Err(bad());
-            }
+            let mat = assignments[if assignments.len() == 1 { 0 } else { face }];
             let index = *group_ids.entry(mat).or_insert_with(|| {
                 groups.push((mat, vec![]));
                 groups.len() - 1
@@ -485,8 +552,10 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
             start = end;
         }
         for (mat, polygons) in groups {
-            let (solid, tex) = materials[mat];
-            let texture = tex.and_then(|i| images.get(&i));
+            // ConvertMaterialForMesh uses the default for missing or invalid assignments.
+            let (solid, tex) =
+                usize::try_from(mat).ok().and_then(|i| materials.get(i)).copied().unwrap_or(([204; 3], None));
+            let texture = tex.and_then(|i| images.get(&i)).and_then(Option::as_ref);
             let mut uv = Vec::new();
             for polygon in polygons {
                 let size = polygon.len();
