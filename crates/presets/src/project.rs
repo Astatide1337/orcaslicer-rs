@@ -9,6 +9,25 @@ const KINDS: [(Kind, PresetKind); 3] = [
 ];
 
 impl PresetBundle {
+    /// Preview the selections New Project will use without removing embedded
+    /// presets from the project that may still need to be saved or kept open.
+    pub fn after_project_reset(&self) -> Option<Self> {
+        if Kind::ALL.into_iter().all(|kind| self.collection(kind).embedded.is_empty()) {
+            return None;
+        }
+        let mut preview = Self {
+            printers: self.printers.clone(),
+            prints: self.prints.clone(),
+            filaments: self.filaments.clone(),
+            filament_names: self.filament_names.clone(),
+            extruder_ams_count: self.extruder_ams_count.clone(),
+            project_config: self.project_config.clone(),
+            ..Self::default()
+        };
+        preview.reset_project_embedded_presets();
+        Some(preview)
+    }
+
     /// Resolve each group against installed profiles only. A project cannot replace
     /// a local profile or introduce a parentless machine or process.
     pub fn load_project_embedded_presets(&mut self, items: &[EmbeddedPreset]) -> Result<()> {
