@@ -41,6 +41,28 @@ pub(super) fn closed(
     mesh: &Mesh,
     progress: &mut impl FnMut(usize, usize) -> bool,
 ) -> Result<Option<(Mesh, RepairStats)>, &'static str> {
+    // A four-use edge can pair every halfedge while still being
+    // non-manifold. Cancel duplicate triangles before grouping it.
+    let cleaned;
+    let faces = super::clean(mesh);
+    let removed = mesh.indices().len() - faces.len();
+    let mut touched = vec![false; mesh.vertices().len()];
+    let mesh = if removed != 0 && !faces.is_empty() {
+        let mut retained = faces.iter().peekable();
+        for f in mesh.indices() {
+            if retained.peek() == Some(&f) {
+                retained.next();
+            } else {
+                for &v in f {
+                    touched[v] = true;
+                }
+            }
+        }
+        cleaned = Mesh::new(mesh.vertices().to_vec(), faces).map_err(|_| "invalid cleaned shell")?;
+        &cleaned
+    } else {
+        mesh
+    };
     let original = mesh.face_neighbors();
     let open = original.iter().flatten().any(Option::is_none);
     let welded;
@@ -79,7 +101,9 @@ pub(super) fn closed(
             return Ok(None);
         }
         group.sort_unstable();
-        let repaired = open && group.iter().any(|&i| original[i].iter().any(Option::is_none));
+        let repaired = group.iter().any(|&i| {
+            original[i].iter().any(Option::is_none) || (!open && mesh.indices()[i].iter().any(|&v| touched[v]))
+        });
         let faces: Vec<_> = group.iter().map(|&i| mesh.indices()[i]).collect();
         let mut lo = [f32::INFINITY; 3];
         let mut hi = [f32::NEG_INFINITY; 3];
@@ -137,7 +161,7 @@ pub(super) fn closed(
             }
         }
     }
-    let mut stats = RepairStats::default();
+    let mut stats = RepairStats { removed_triangles: removed, ..Default::default() };
     let mut output = Mesh::default();
     for (i, s) in shells.iter().enumerate() {
         let mut winding = 0;
@@ -175,7 +199,7 @@ pub(super) fn closed(
             .collect();
         output.merge(&Mesh::new(vertices, faces).map_err(|_| "invalid shell")?);
     }
-    stats.modified = open || stats.removed_shells + stats.reversed_shells > 0;
+    stats.modified = removed != 0 || open || stats.removed_shells + stats.reversed_shells > 0;
     if !progress(shells.len(), shells.len()) {
         return Err("repair cancelled");
     }

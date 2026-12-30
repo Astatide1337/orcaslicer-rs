@@ -100,6 +100,7 @@ pub(super) fn inward(
         return Err("The mesh does not enclose any volume.");
     }
     bounds.sort_unstable_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    let mut involved = std::collections::HashSet::new();
     for (i, &(lo, hi, f)) in bounds.iter().enumerate() {
         if i % 64 == 0 && !progress(i, faces.len()) {
             return Err("repair cancelled");
@@ -109,9 +110,17 @@ pub(super) fn inward(
                 break;
             }
             if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(f, g, points) {
-                return Err("self-intersection remeshing unavailable");
+                involved.extend([f, g]);
+                // remove_local_self_intersections only attempts a local
+                // repair when at most five percent of faces participate.
+                if 20 * involved.len() > faces.len() {
+                    return Ok(volume < 0.);
+                }
             }
         }
+    }
+    if !involved.is_empty() {
+        return Err("self-intersection remeshing unavailable");
     }
     Ok(volume < 0.)
 }

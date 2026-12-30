@@ -1,6 +1,7 @@
 //! MeshRepair.cpp. Clean and orient a single shell, then check for intersections.
 //! Reject shapes outside this path before replacing the original mesh.
 mod groups;
+mod hole;
 mod shell;
 mod weld;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
@@ -117,32 +118,6 @@ fn plane(f: Face, verts: &[[f32; 3]]) -> ([f64; 3], [f64; 3]) {
     (n, a)
 }
 
-// CGAL projects onto the plane of the hole, with the first nonzero
-// normal component positive. For cocircular points the Delaunay tie
-// excludes the lexicographically last projected point from the diagonal.
-fn rectangular_patch(ids: [usize; 4], points: &[[f32; 3]]) -> Result<[Face; 2], &'static str> {
-    let [a, b, c, d] = ids;
-    let vertices = ids.map(|i| points[i].map(f64::from));
-    let [p, q, r, s] = vertices;
-    let dot = |u: [f64; 3], v: [f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
-    let edge = |t: [f64; 3]| std::array::from_fn(|i| t[i] - p[i]);
-    if (0..3).any(|i| p[i] + r[i] != q[i] + s[i]) || dot(edge(q), edge(s)) != 0. {
-        return Err("non-rectangular four-sided hole");
-    }
-    let (mut n, _) = plane([a, b, c], points);
-    let first = n.iter().find(|&&x| x != 0.).ok_or("degenerate boundary")?;
-    if *first < 0. {
-        n = n.map(|x| -x);
-    }
-    let [x, y, z] = n;
-    let u = if z.abs() >= y.abs() { [z, 0., -x] } else { [y, -x, 0.] };
-    let [i, j, k] = u;
-    let v = [y * k - z * j, z * i - x * k, x * j - y * i];
-    let projected = vertices.map(|t| [dot(t, u), dot(t, v)]);
-    let last = (0..4).max_by(|&a, &b| projected[a].partial_cmp(&projected[b]).unwrap()).unwrap();
-    Ok(if last % 2 == 1 { [[a, d, c], [b, a, c]] } else { [[d, c, b], [b, a, d]] })
-}
-
 pub fn repair_mesh(
     mesh: &Mesh,
     mut progress: impl FnMut(usize, usize) -> bool,
@@ -172,8 +147,7 @@ pub fn repair_mesh(
         let d = next(c)?;
         match border.len() {
             3 if d == a => faces.push([c, b, a]),
-            4 if next(d)? == a => faces.extend(rectangular_patch([a, b, c, d], &points)?),
-            _ => return Err("unsupported hole boundary"),
+            _ => faces.extend(hole::fill(&border, &faces, &points)?),
         }
         stats.filled_holes = 1;
     }
