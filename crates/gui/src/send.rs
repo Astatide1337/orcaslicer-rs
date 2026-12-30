@@ -604,7 +604,9 @@ impl App {
     }
     pub fn print(&mut self) {
         let plate = self.editor.scene.current;
-        let bundle = self.editor.scene.upload_as_3mf();
+        let bundle = self.editor.scene.config.bool("use_3mf").unwrap_or_default()
+            && (self.editor.scene.calibration.is_none()
+                || self.output.as_ref().is_some_and(|(_, out)| out.contains(plate)));
         let name = self.output.as_ref().and_then(|(_, out)| out.names.get(&(plate + 1)));
         let name = match name {
             Some(Ok(template)) => upload_name(template, bundle),

@@ -535,6 +535,7 @@ impl App {
 
 #[derive(Debug)]
 pub struct Slice {
+    pub archive: Vec<u8>,
     pub filename: Result<String, String>,
     pub postprocess: Vec<String>,
     pub gcode: String,
@@ -579,7 +580,7 @@ pub fn slice(
     )
     .map_err(|e| e.to_string())?;
     progress(80, "Generating G-code")?;
-    let result = orca_export::run::export_calibrated(
+    let mut result = orca_export::run::export_calibrated(
         &print,
         &plate,
         orca_export::run::template_seed(),
@@ -587,16 +588,37 @@ pub fn slice(
     )
     .map_err(|e| e.to_string())?;
     let filename = orca_export::finished_output_filename(&print, &result, filename_base).map_err(|e| e.to_string());
+    let postprocess = std::mem::take(&mut result.result.postprocess_warnings);
     let warnings = validation
         .warnings
         .into_iter()
         .map(|i| i.message)
-        .chain(result.warnings)
-        .chain(result.notices)
+        .chain(std::mem::take(&mut result.warnings))
+        .chain(std::mem::take(&mut result.notices))
         .collect::<Vec<_>>()
         .join("\n");
-    let pattern = matches!(s.calibration, Some((PressurePattern, _))).then_some(print.model.custom_gcode);
-    Ok(Slice { filename, gcode: result.gcode, warnings, pattern, postprocess: result.result.postprocess_warnings })
+    // Keep the calibration-specific paths. Re-slicing the saved project would
+    // lose the transient per-layer instructions.
+    let part = &s.plates.plates[0];
+    let bed = part.get_build_volume(false);
+    let config = &print.settings.full_config;
+    let gcode = result.gcode.clone();
+    let sliced = orca_export::sliced::describe(config, &print, &plate, part, result, Default::default());
+    let pattern = matches!(s.calibration, Some((PressurePattern, _))).then(|| print.model.custom_gcode.clone());
+    let mut project = orca_project::Project {
+        model: print.model,
+        config: config.clone(),
+        plates: s.plates.store_to_3mf_structure()?,
+        export_plate: Some(0),
+        ..Default::default()
+    };
+    project.plates[0].sliced = Some(sliced);
+    project.plates[0].settings.insert("gcode_file".into(), "Metadata/plate_1.gcode".into());
+    project.render_plate(0, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Sliced, false);
+    use orca_project::SaveStrategy as Save;
+    let archive = orca_project::store_bbs_3mf(&project, Save::WITH_GCODE | Save::SKIP_MODEL | Save::SILENCE)
+        .map_err(|e| e.to_string())?;
+    Ok(Slice { archive, filename, gcode, warnings, pattern, postprocess })
 }
 
 #[cfg(test)]
@@ -1191,6 +1213,20 @@ mod tests {
                     actual.bytes().zip(reference.bytes()).position(|(a, b)| a != b)
                 );
             }
+            let upload = output.upload(0, true, None).unwrap();
+            let mut package = zip::ZipArchive::new(upload).unwrap();
+            let mut embedded = Vec::new();
+            package.by_name("Metadata/plate_1.gcode").unwrap().read_to_end(&mut embedded).unwrap();
+            assert_eq!(embedded, std::fs::read(output.path(0)).unwrap());
+            assert!(
+                !package
+                    .file_names()
+                    .map(|n| n.unwrap())
+                    .any(|name| name.starts_with("3D/Objects/") || name.starts_with("Auxiliaries/"))
+            );
+            let mut info = String::new();
+            package.by_name("Metadata/slice_info.config").unwrap().read_to_string(&mut info).unwrap();
+            assert!(info.contains("<filament "), "{info}");
             app.preview.sliced(&output, &app.editor).unwrap();
             assert!(app.preview.active);
             app.editor.command("undo").unwrap();

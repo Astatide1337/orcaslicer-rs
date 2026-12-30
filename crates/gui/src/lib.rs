@@ -368,10 +368,7 @@ impl App {
             return self.design.enabled;
         }
         if self.editor.scene.calibration.is_some()
-            && matches!(
-                id,
-                "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_sliced_file" | "export_all_archive"
-            )
+            && matches!(id, "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_all_archive")
         {
             return false;
         }
@@ -1029,12 +1026,6 @@ impl App {
             && !self.publish.open()
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
-                // The calibration worker currently produces only raw G-code.
-                let id = if id == "export_sliced_file" && self.editor.scene.calibration.is_some() {
-                    "export_gcode"
-                } else {
-                    id
-                };
                 if id == "speed_dial" && !self.desktop.flag("enable_speed_dial") {
                     continue;
                 }

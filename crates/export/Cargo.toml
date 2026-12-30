@@ -17,6 +17,7 @@ orca-config.workspace = true
 orca-gcode = { path = "../gcode" }
 orca-geometry.workspace = true
 orca-model.workspace = true
+orca-plates = { path = "../plates" }
 orca-seams = { path = "../seams" }
 orca-supports = { path = "../supports" }
 orca-slicer.workspace = true

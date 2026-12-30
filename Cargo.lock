@@ -2289,6 +2289,7 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-plates",
  "orca-project",
  "orca-seams",
  "orca-slicer",
