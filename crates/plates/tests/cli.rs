@@ -81,3 +81,25 @@ fn project_plate_data() {
     l.load_from_3mf_structure(&m, &data).unwrap();
     assert_eq!(l.store_to_3mf_structure().unwrap()[0].settings, data[0].settings);
 }
+
+#[test]
+fn imex_plate_modes_and_head_assignments_are_editable_after_load() {
+    let m = model();
+    let mut l = plates();
+    let data = Plate {
+        settings: [("imex_parallel_mode", "Mirror"), ("imex_head_filament_map", "1:2")]
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect(),
+        ..Default::default()
+    };
+    l.load_project_plates(&m, &[data]).unwrap();
+    let p = &mut l.plates[0];
+    assert_eq!(p.imex_mode(&DynamicConfig::default()), "Mirror");
+    assert_eq!(p.config.string("imex_head_filament_map"), Some("1:2"));
+    p.config.insert("imex_parallel_mode", Value::String("Copy".into()));
+    p.config.remove("imex_head_filament_map");
+    let saved = l.store_to_3mf_structure().unwrap();
+    assert_eq!(saved[0].settings["imex_parallel_mode"], "Copy");
+    assert!(!saved[0].settings.contains_key("imex_head_filament_map"));
+}

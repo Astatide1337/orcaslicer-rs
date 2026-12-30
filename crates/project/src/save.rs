@@ -29,6 +29,15 @@ pub(crate) const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
+// xml_escape_double_quotes_attribute_value preserves whitespace through XML normalization.
+fn double_quoted(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
+        .replace('\r', "&#xD;")
+        .replace('\n', "&#xA;")
+        .replace('\t', "&#x9;")
+}
 fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
@@ -362,7 +371,13 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
                 continue;
             }
             if let Some(v) = plate.settings.get(k) {
-                meta(&mut settings, 4, k, v)
+                if matches!(k, "imex_parallel_mode" | "imex_head_filament_map") {
+                    if !(v.is_empty() || k == "imex_parallel_mode" && v == orca_config::imex::PRIMARY) {
+                        settings += &format!("    <metadata key=\"{k}\" value=\"{}\"/>\n", double_quoted(v));
+                    }
+                } else {
+                    meta(&mut settings, 4, k, v)
+                }
             }
         }
         for (k, v) in &plate.settings {
@@ -589,13 +604,7 @@ fn details(s: &mut String, v: &orca_model::ModelVolume, flags: SaveStrategy) {
         write!(
             s,
             "   <slic3rpe:text text=\"{}\" style_name=\"{}\" font_descriptor=\"{}\" font_descriptor_type=\"{ty}\" ",
-            t.text
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('"', "&quot;")
-                .replace('\r', "&#xD;")
-                .replace('\n', "&#xA;")
-                .replace('\t', "&#x9;"),
+            double_quoted(&t.text),
             escape(&t.name),
             escape(&t.path)
         )
