@@ -290,9 +290,8 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
     let root = Node { name: String::new(), fields: vec![], children };
     let mut objects = HashMap::new();
     for o in &root.child("Objects")?.children {
-        if o.name == "Deformer" {
-            return Err(bad());
-        }
+        // FBXConverter stores bone weights and shape deltas apart from the
+        // base mesh. Static import never poses a skeleton or applies morphs.
         if matches!(o.name.as_str(), "Geometry" | "Model" | "Material" | "Texture") {
             let id = o.field(0)?.int()?;
             if id == 0 || objects.insert(id, o).is_some() {
