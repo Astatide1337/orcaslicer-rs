@@ -847,6 +847,9 @@ fn imported_art_uses_symmetric_depth_even_for_two_sided() {
         let b = &d.recompute().unwrap()[0];
         assert_eq!(b.bounds(), [[0., 0., lo], [12., 10., hi]]);
         assert_eq!(b.volume, 112. * (hi - lo));
+        if end == ExtrudeEnd::ThroughAll {
+            assert_eq!(b.reported_volume(), 11199999.999999996);
+        }
         assert_eq!(b.triangles.len(), count);
         assert!(b.signed_mesh_volume() > 0.);
         d.recipe.features.pop();
@@ -904,4 +907,29 @@ fn collapsed_glyph_keeps_blind_walls_but_cannot_fuse() {
     assert_eq!(sheet.volume, 0.);
     assert_eq!(sheet.triangles.len(), 6);
     assert_eq!(sheet.triangles[0].map(|i| sheet.vertices[i as usize]), [[21., 0., 0.], [20., 0., -6.], [20., 0., 0.]]);
+}
+
+#[test]
+fn two_sided_pad_mass_follows_occt_face_accumulation() {
+    let sk = Feature {
+        profile: SketchProfile {
+            points: vec![[0., 0.], [12., 0.], [12., 3.], [4., 3.], [4., 10.], [0., 10.]],
+            closed: true,
+        },
+        ..Default::default()
+    };
+    let d = solid(
+        sk,
+        Feature {
+            kind: CadFeatureType::Extrude,
+            extrude_end: ExtrudeEnd::TwoSided,
+            distance: -7.,
+            distance2: 4.,
+            flip: true,
+            ..Default::default()
+        },
+    );
+    let pad = &d.recompute().unwrap()[0];
+    assert_eq!(pad.volume, 704.);
+    assert_eq!(pad.reported_volume(), 703.9999999999999);
 }

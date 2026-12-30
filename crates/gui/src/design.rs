@@ -534,8 +534,12 @@ impl App {
                                 self.design.selected_body = Some(i);
                                 self.message.clear();
                             }
-                            let label =
-                                RichText::new(format!("{} {} · {:.3} mm³", self.tr("Body"), i + 1, body.volume));
+                            let label = RichText::new(format!(
+                                "{} {} · {:.3} mm³",
+                                self.tr("Body"),
+                                i + 1,
+                                body.reported_volume()
+                            ));
                             if ui
                                 .selectable_label(body_index == Some(i), if visible { label } else { label.weak() })
                                 .clicked()

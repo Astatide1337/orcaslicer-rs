@@ -266,6 +266,7 @@ impl Document {
         Ok(d)
     }
 }
+mod mass;
 mod solid;
 pub use solid::Body;
 pub mod import;
