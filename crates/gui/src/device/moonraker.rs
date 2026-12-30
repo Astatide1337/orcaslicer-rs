@@ -267,7 +267,7 @@ impl App {
                 && let Some((_, job)) = job
             {
                 let config = &self.editor.scene.config;
-                let accepts_3mf = config.bool("use_3mf").unwrap_or_default();
+                let accepts_3mf = self.editor.scene.upload_as_3mf();
                 let pipeline =
                     config.strings("slicing_pipeline_plugin").is_some_and(|names| names.iter().any(|n| !n.is_empty()));
                 let mut process =

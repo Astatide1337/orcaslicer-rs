@@ -21,6 +21,11 @@ pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 impl Scene {
+    /// Calibration currently produces a standalone toolpath without a sliced 3MF.
+    pub fn upload_as_3mf(&self) -> bool {
+        self.calibration.is_none() && self.config.bool("use_3mf").unwrap_or_default()
+    }
+
     pub fn project(&self) -> Result<Vec<u8>, String> {
         self.project_bytes(false)
     }

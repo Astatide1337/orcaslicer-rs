@@ -591,10 +591,7 @@ impl App {
         }
     }
     pub fn print(&mut self) {
-        self.printers.prepare(
-            (self.editor.revision, self.editor.scene.current),
-            self.editor.scene.config.bool("use_3mf").unwrap_or_default(),
-        );
+        self.printers.prepare((self.editor.revision, self.editor.scene.current), self.editor.scene.upload_as_3mf());
     }
     pub fn device(&mut self, ctx: &Context) {
         if self.monitor.is_some()
@@ -649,6 +646,25 @@ mod tests {
         assert_eq!(fresh.selected_full_name(), "Renamed * Machine");
         Ok(())
     }
+    #[test]
+    fn calibration_send_uses_the_available_plain_gcode() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new(dir.path());
+        let c = &mut app.printers.saved.config;
+        c.set("host_type", Value::Enum(2)).unwrap();
+        c.set("print_host", Value::String("http://127.0.0.1:1".into())).unwrap();
+        app.editor.scene.config.set("use_3mf", Value::Bool(true)).unwrap();
+        for calibration in [false, true] {
+            app.editor.scene.calibration =
+                calibration.then(|| (orca_calibration::Mode::PressureTower, Default::default()));
+            app.print();
+            let reply = app.printers.pending.take().unwrap().recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+            let Reply::Send(send) = reply else { panic!("expected Send dialog") };
+            assert_eq!(send.bundle, !calibration);
+            assert_eq!(send.name, if calibration { "plate_1.gcode" } else { "plate_1.gcode.3mf" });
+        }
+    }
+
     #[test]
     fn only_bundled_uploads_name_the_one_based_plate() {
         let mut send = SendFile { revision: (11, 2), ..Default::default() };
