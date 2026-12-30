@@ -229,18 +229,25 @@ fn finished_filename_has_the_statistics_that_the_gcode_has() {
 fn finished_filename_statistics_are_numbers() {
     let format = "{int(total_weight*10) > 0}_{initial_tool}_{initial_extruder}_{initial_no_support_extruder}_\
                   {total_toolchanges}_{total_wipe_tower_filament == 0}_{first_object_name}_{input_filename_base}.gcode";
-    let mut config = settings(&[("filename_format", format)]);
-    config.insert("gcode_comments", Value::Bool(true));
-    let mut print = apply(arranged(cube(), &config), config, false);
-    let export = process_and_export(&mut print);
-    // The original formatter rejects a bare equality in this template.
-    // Check that diagnostic too, then exercise the same predicates as conditions.
-    let err = orca_export::finished_output_filename(&print, &export, "Saved").unwrap_err();
-    assert!(err.to_string().contains("Expecting tag alternative"));
-    print.settings.config.filename_format = "{if int(total_weight*10) > 0}true{else}false{endif}_{initial_tool}_{initial_extruder}_{initial_no_support_extruder}_\
+    // A zero-density filament (the bare config default) has zero mass.
+    for density in ["0", "1.24"] {
+        let mut config = settings(&[("filename_format", format), ("filament_density", density)]);
+        config.insert("gcode_comments", Value::Bool(true));
+        let mut print = apply(arranged(cube(), &config), config, false);
+        let export = process_and_export(&mut print);
+        // The original formatter rejects a bare equality in this template.
+        // Check that diagnostic too, then exercise the same predicates as conditions.
+        let err = orca_export::finished_output_filename(&print, &export, "Saved").unwrap_err();
+        assert!(err.to_string().contains("Expecting tag alternative"));
+        print.settings.config.filename_format = "{if int(total_weight*10) > 0}true{else}false{endif}_{initial_tool}_{initial_extruder}_{initial_no_support_extruder}_\
                   {total_toolchanges}_{if total_wipe_tower_filament == 0}true{else}false{endif}_{first_object_name}_{input_filename_base}.gcode".into();
-    let name = orca_export::finished_output_filename(&print, &export, "Saved").unwrap();
-    assert_eq!(name, "true_0_0_0_0_true_object.stl_Saved.gcode");
+        let name = orca_export::finished_output_filename(&print, &export, "Saved").unwrap();
+        if density == "0" {
+            assert_eq!(name, "false_0_0_0_0_true_object.stl_Saved.gcode");
+        } else {
+            assert_eq!(name, "true_0_0_0_0_true_object.stl_Saved.gcode");
+        }
+    }
 }
 
 #[test]
