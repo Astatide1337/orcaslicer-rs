@@ -12,3 +12,4 @@ workspace = true
 glam = "0.30"
 orca-geometry.workspace = true
 orca-edit = { path = "../edit" }
+orca-occt = { path = "../occt" }
