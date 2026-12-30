@@ -3,8 +3,9 @@
 //! faces reuse that descriptor, including when several seams cross one edge.
 mod cdt;
 use super::{BooleanOp, Mesh};
+use orca_geometry::Aabb;
 use robust::{Coord3D, orient3d};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 type Point = [f64; 3];
 type Face = [usize; 3];
@@ -48,7 +49,13 @@ pub(super) fn dispatch(
         for tool in &tools {
             let mut next = vec![];
             for mut part in parts {
-                let hit = single(&part, tool, op, progress)?;
+                // MeshBoolean.cpp treats a failed dispatch like an empty
+                // fragment list. Cancellation still aborts the entire operation.
+                let hit = match single(&part, tool, op, progress) {
+                    Err("boolean cancelled") => return Err("boolean cancelled"),
+                    Err(_) => None,
+                    Ok(hit) => hit,
+                };
                 match op {
                     BooleanOp::Intersection => {
                         if let Some(m) = hit {
@@ -110,6 +117,8 @@ fn single(a: &Mesh, b: &Mesh, op: BooleanOp, progress: &mut impl FnMut(usize, us
     // libstdc++ engine seeded with 1 supplies 16807 to mt19937.
     let mut rng = orca_config::placeholder::Mt19937::new(16807);
     let mut source_order = SoupEdges::default();
+    let mut source_boxes = vec![];
+    let mut tool_boxes = vec![];
     for attempt in 0..=4 {
         points.truncate(original);
         if attempt > 0 {
@@ -136,55 +145,114 @@ fn single(a: &Mesh, b: &Mesh, op: BooleanOp, progress: &mut impl FnMut(usize, us
                     }
                 }
             }
-            if owners.keys().any(|&(x, y)| !owners.contains_key(&(y, x))) {
-                return Err("open boolean operand");
-            }
+            // A missing triangle away from the seam need not prevent
+            // dispatch. Only original border edges may remain unpaired.
+            let border = owners.keys().filter(|&&(x, y)| !owners.contains_key(&(y, x))).copied().map(key).collect();
+            update_boxes(&mut source_boxes, &faces[..split], &points, 0.);
+            update_boxes(&mut tool_boxes, &faces[split..], &points, scale);
             let mut kernel = Kernel {
                 points: &mut points,
                 faces: &faces,
                 order: &soup.order,
                 paths: vec![vec![]; faces.len()],
+                pierced: vec![],
+                border,
                 hits: HashMap::new(),
                 multi: HashMap::new(),
                 split,
             };
-            match kernel.intersect(progress) {
+            match kernel.intersect(&source_boxes, &tool_boxes, progress) {
                 Err(CONTACT) => break,
                 Err(e) => return Err(e),
                 Ok(()) if kernel.hits.is_empty() => return Ok(None),
                 Ok(()) => {
-                    let floating = kernel.paths.iter().enumerate().position(|(i, path)| {
-                        !path.is_empty() && edges(&faces[i]).all(|e| !kernel.hits.contains_key(&key(e)))
-                    });
-                    let Some(i) = floating else { return kernel.seal(op).map(Some) };
-                    let path = kernel
-                        .cutpaths()?
-                        .into_iter()
-                        .find(|p| kernel.paths[i].contains(&p[0]))
-                        .ok_or("missing floating polygon")?;
-                    let mut adj = HashMap::<usize, Vec<usize>>::new();
-                    for &(x, y) in &path {
-                        adj.entry(x).or_default().push(y);
-                        adj.entry(y).or_default().push(x)
+                    // Each closed path has its own registry entries. Other
+                    // paths can cross the boundary of the same pierced face.
+                    let paths = kernel.cutpaths()?;
+                    let pierced = |v: usize| kernel.pierced[v - original];
+                    let mut floating = std::collections::BTreeMap::<_, Vec<_>>::new();
+                    for path in &paths {
+                        let i = pierced(path[0].0);
+                        if path.iter().all(|&(x, y)| pierced(x) == i && pierced(y) == i) {
+                            floating.entry(i).or_default().push(floating_ring(path, kernel.points));
+                        }
                     }
-                    let mut v = descriptor_order(path.iter().flat_map(|&(x, y)| [y, x]))[0];
-                    let mut ring = vec![];
-                    while let Some(next) = adj.remove(&v) {
-                        let u = if ring.last() == Some(&next[0]) { next[1] } else { next[0] };
-                        ring.push(v);
-                        v = u;
+                    if floating.is_empty() {
+                        return kernel.seal(op, paths).map(Some);
                     }
-                    let path: Vec<_> = edges(&ring).collect();
-                    if faces.len() > a.indices().len() + b.indices().len() + 32 {
-                        return Err("too many floating mcut polygons");
+                    // preproc.cpp processes the whole registry in face order
+                    // before redispatch. Retracing midway changes descriptors
+                    // and can reverse the next chord's endpoints.
+                    points.truncate(original);
+                    let old_split = split;
+                    for (face, rings) in floating {
+                        let i = if face < old_split { face } else { face + (split - old_split) };
+                        let mut plane = faces[i].clone();
+                        plane.rotate_left(1);
+                        let project = cdt::projection(&plane, &points);
+                        let mut children = vec![i];
+                        for ring in rings {
+                            let ring: Vec<_> = ring.into_iter().map(&project).collect();
+                            // A previous chord may already cross this loop.
+                            // Otherwise one convex child still contains it.
+                            let Some(&child) = children
+                                .iter()
+                                .find(|&&j| children.len() == 1 || contains_ring(&faces[j], &points, &project, &ring))
+                            else {
+                                continue;
+                            };
+                            let new = if child < split { split } else { faces.len() };
+                            partition(&mut points, &mut faces, &mut split, child, &ring, &project, &mut source_order)?;
+                            children.push(new);
+                        }
                     }
-                    partition(&mut points, &mut faces, &mut split, i, &path, original, &mut source_order)?;
                     original = points.len();
                 }
             }
         }
     }
     Err(CONTACT)
+}
+
+fn contains_ring(
+    face: &[usize],
+    points: &[Point],
+    project: &impl Fn(Point) -> robust::Coord<f64>,
+    ring: &[robust::Coord<f64>],
+) -> bool {
+    use robust::orient2d;
+    let mut positive = false;
+    let mut negative = false;
+    for (x, y) in edges(face) {
+        let (a, b) = (project(points[x]), project(points[y]));
+        for &p in ring {
+            let side = orient2d(a, b, p);
+            positive |= side > 0.;
+            negative |= side < 0.;
+            if positive && negative {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn floating_ring(path: &[Edge], points: &[Point]) -> Vec<Point> {
+    let mut adj = HashMap::<usize, Vec<usize>>::new();
+    for &(x, y) in path {
+        adj.entry(x).or_default().push(y);
+        adj.entry(y).or_default().push(x)
+    }
+    let mut v = descriptor_order(path.iter().flat_map(|&(x, y)| [y, x]))[0];
+    let mut ring = vec![];
+    let mut prev = None;
+    while let Some(next) = adj.remove(&v) {
+        let u = if prev == Some(next[0]) { next[1] } else { next[0] };
+        ring.push(points[v]);
+        prev = Some(v);
+        v = u;
+    }
+    ring
 }
 
 // preproc.cpp::partition_floating_polygons. A cutpath lying entirely
@@ -194,44 +262,41 @@ fn partition(
     faces: &mut Vec<Vec<usize>>,
     split: &mut usize,
     i: usize,
-    path: &[Edge],
-    original: usize,
+    ring: &[robust::Coord<f64>],
+    project: &impl Fn(Point) -> robust::Coord<f64>,
     source_order: &mut SoupEdges,
 ) -> Result<()> {
     use robust::{Coord, orient2d};
-    let mut plane = faces[i].clone();
-    plane.rotate_left(1);
+    let original = points.len();
     if i >= *split {
         for f in &mut faces[*split..] {
             f.rotate_right(1)
         }
     }
     let f = &faces[i];
-    let project = cdt::projection(&plane, points);
-    let mid: Vec<_> = path
+    let mid: Vec<_> = ring
         .iter()
-        .map(|&(x, y)| {
-            let a = project(points[x]);
-            let b = project(points[y]);
-            Coord { x: (a.x + b.x) / 2., y: (a.y + b.y) / 2. }
-        })
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| Coord { x: (a.x + b.x) / 2., y: (a.y + b.y) / 2. })
         .collect();
-    let mut pairs = vec![];
+    // Keep only the longest usable chord. Visit pairs in preproc.cpp
+    // order and check collinearity only when the candidate improves it.
+    let mut best = None;
     for (k, &a) in mid.iter().enumerate() {
-        for &b in &mid[..k] {
-            pairs.push(((a.x - b.x).powi(2) + (a.y - b.y).powi(2), a, b));
+        for &b in &mid[k + 1..] {
+            let distance = (a.x - b.x).powi(2) + (a.y - b.y).powi(2);
+            if best.is_none_or(|(d, _, _)| distance > d)
+                && f.iter()
+                    .map(|&v| project(points[v]))
+                    .chain(ring.iter().copied())
+                    .all(|p| orient2d(a, b, p).abs() >= 1e-6)
+            {
+                best = Some((distance, b, a));
+            }
         }
     }
-    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let (_, a, b) = pairs
-        .into_iter()
-        .find(|&(_, a, b)| {
-            f.iter()
-                .copied()
-                .chain(path.iter().flat_map(|&(x, y)| [x, y]))
-                .all(|v| orient2d(a, b, project(points[v])) != 0.)
-        })
-        .ok_or("no chord for floating mcut polygon")?;
+    let (_, a, b) = best.ok_or("no chord for floating mcut polygon")?;
+
     let mut intersections = vec![];
     for (x, y) in edges(f) {
         let u = orient2d(a, b, project(points[x]));
@@ -254,7 +319,6 @@ fn partition(
     if intersections.len() != 2 {
         return Err("invalid floating polygon chord");
     }
-    points.truncate(original);
     let mut boundary = vec![];
     for (x, y) in edges(f) {
         boundary.push(x);
@@ -347,43 +411,52 @@ struct Kernel<'a> {
     faces: &'a [Vec<usize>],
     order: &'a HashMap<Edge, (usize, usize)>,
     paths: Vec<Vec<Edge>>,
+    pierced: Vec<usize>,
+    border: HashSet<Edge>,
     hits: HashMap<Edge, Vec<Hit>>,
     multi: HashMap<usize, usize>,
     split: usize,
 }
 
+// bvh.cpp::build_oibvh resizes the existing face boxes on partition.
+// A reused descriptor keeps its previous bounds. Each rebuild enlarges
+// the tool boxes by the perturbation scale, even on the first dispatch.
+// This changes candidate membership and hence edge descriptor order.
+fn update_boxes(boxes: &mut Vec<Aabb<3>>, faces: &[Vec<usize>], points: &[Point], scale: f64) {
+    if boxes.len() == faces.len() {
+        return;
+    }
+    boxes.resize(faces.len(), Aabb { min: [f64::INFINITY; 3], max: [f64::NEG_INFINITY; 3] });
+    for (bounds, face) in boxes.iter_mut().zip(faces) {
+        for &v in face {
+            for (k, x) in points[v].into_iter().enumerate() {
+                bounds.min[k] = bounds.min[k].min(x);
+                bounds.max[k] = bounds.max[k].max(x);
+            }
+        }
+        bounds.min = bounds.min.map(|x| x - scale);
+        bounds.max = bounds.max.map(|x| x + scale);
+    }
+}
+
 impl Kernel<'_> {
-    fn intersect(&mut self, progress: &mut impl FnMut(usize, usize) -> bool) -> Result<()> {
-        let boxes: Vec<_> = self
-            .faces
-            .iter()
-            .map(|f| {
-                let mut lo = self.points[f[0]];
-                let mut hi = lo;
-                for &v in &f[1..] {
-                    for k in 0..3 {
-                        lo[k] = lo[k].min(self.points[v][k]);
-                        hi[k] = hi[k].max(self.points[v][k])
-                    }
-                }
-                (lo, hi)
-            })
-            .collect();
+    fn intersect(
+        &mut self,
+        source: &[Aabb<3>],
+        tool: &[Aabb<3>],
+        progress: &mut impl FnMut(usize, usize) -> bool,
+    ) -> Result<()> {
         // The kernel consumes face pairs in descriptor order, independent
         // of the traversal order of the bounding volume hierarchy.
-        let tools: Vec<_> = boxes[self.split..]
-            .iter()
-            .map(|&(min, max)| (orca_geometry::Aabb { min, max }, std::array::from_fn(|k| (min[k] + max[k]) * 0.5)))
-            .collect();
+        let tools: Vec<_> = tool.iter().map(|&b| (b, std::array::from_fn(|k| (b.min[k] + b.max[k]) * 0.5))).collect();
         let tree = orca_geometry::AabbTreeIndirect::new(&tools);
         let mut candidates = vec![];
         let mut candidate = vec![false; self.faces.len()];
         let mut registry = HashMap::new();
-        for i in 0..self.split {
+        for (i, &Aabb { min: lo, max: hi }) in source.iter().enumerate() {
             if i % 128 == 0 && !progress(i, self.split) {
                 return Err("boolean cancelled");
             }
-            let (lo, hi) = boxes[i];
             candidates.clear();
             tree.visit(|b| (0..3).all(|k| lo[k] <= b.max[k] && b.min[k] <= hi[k]), |j| candidates.push(j + self.split));
             candidates.sort_unstable();
@@ -481,7 +554,8 @@ impl Kernel<'_> {
         for e in descriptors {
             if let Some(list) = by_edge.get_mut(&e) {
                 list.sort_unstable();
-                for &(_, v) in list.iter() {
+                for &(f, v) in list.iter() {
+                    self.pierced.push(f);
                     remap.insert(v, self.points.len());
                     self.points.push(coords[v - base]);
                 }
@@ -626,7 +700,11 @@ impl Kernel<'_> {
         while let Some(i) = queue.pop_front() {
             for k in 0..polys[i].ring.len() {
                 let f = &polys[i].ring;
-                let j = *map.get(&(f[(k + 1) % f.len()], f[k])).ok_or("open mcut fragment")?;
+                let e = (f[(k + 1) % f.len()], f[k]);
+                if self.border.contains(&key(e)) {
+                    continue;
+                }
+                let j = *map.get(&e).ok_or("open mcut fragment")?;
                 if polys[j].inside.is_none() {
                     polys[j].inside = polys[i].inside;
                     queue.push_back(j)
@@ -666,7 +744,7 @@ impl Kernel<'_> {
         }
         Ok(paths)
     }
-    fn seal(&self, op: BooleanOp) -> Result<Mesh> {
+    fn seal(&self, op: BooleanOp, paths: Vec<Vec<Edge>>) -> Result<Mesh> {
         let mut rings = self.patch(0..self.split, matches!(op, BooleanOp::Intersection))?;
         let mut patch = self.patch(self.split..self.faces.len(), !matches!(op, BooleanOp::Union))?;
         if matches!(op, BooleanOp::Difference) {
@@ -681,37 +759,58 @@ impl Kernel<'_> {
                 map.insert(e, i);
             }
         }
-        let mut seen = vec![false; patch.len()];
+        let mut labels = vec![None; patch.len()];
+        let mut groups = vec![];
+        let mut seeds = vec![];
         let mut queue = VecDeque::new();
-        // The first incident edge of the last newly inserted cutpath
-        // vertex seeds discovery on both sides of a closed loop.
-        for path in self.cutpaths()?.into_iter().rev() {
+        // Discover patches from the last cut path first, starting with
+        // halfedge 1. Difference uses the opposite winding when stitching.
+        for path in paths.into_iter().rev() {
             let (x, y) = path[0];
-            let seed = if map.contains_key(&(x, y)) { (x, y) } else { (y, x) };
-            let Some(&i) = map.get(&seed) else { continue };
-            if seen[i] {
+            let first = if matches!(op, BooleanOp::Difference) { (x, y) } else { (y, x) };
+            let seed = if map.contains_key(&first) { first } else { (first.1, first.0) };
+            let &i = map.get(&seed).ok_or("missing patch seed")?;
+            let label = labels[i].unwrap_or(groups.len());
+            seeds.push((label, seed == first));
+            if labels[i].is_some() {
                 continue;
             }
-
+            let mut group = vec![];
             queue.push_back((i, seed));
-            seen[i] = true;
+            labels[i] = Some(label);
             while let Some((j, e)) = queue.pop_front() {
                 let mut p = std::mem::take(&mut patch[j]);
                 let start = edges(&p).position(|v| v == e).ok_or("missing patch seed")?;
 
                 for (x, y) in edges(&p) {
                     if let Some(&k) = map.get(&(y, x))
-                        && !seen[k]
+                        && labels[k].is_none()
                     {
                         queue.push_back((k, (y, x)));
-                        seen[k] = true
+                        labels[k] = Some(label)
                     }
                 }
                 p.rotate_left(start);
-                rings.push(p)
+                group.push(p)
+            }
+            groups.push(group);
+        }
+        // kernel.cpp colors patch zero red. Blue patches are emitted
+        // in adjacency-map order, built in forward cut-path order.
+        if seeds[0].1 {
+            rings.extend(groups.into_iter().flatten());
+        } else {
+            for id in descriptor_order(seeds.into_iter().rev().map(|(id, _)| id)) {
+                rings.append(&mut groups[id]);
             }
         }
-        components(rings, self.points)
+        // The polygon soup copies the partitioned source before the tool.
+        // Our partition vertices are appended after both inputs instead.
+        let mut source = vec![false; self.points.len()];
+        for &v in self.faces[..self.split].iter().flatten() {
+            source[v] = true;
+        }
+        components(rings, self.points, &source, &self.border)
     }
 }
 struct Polygon {
@@ -719,7 +818,7 @@ struct Polygon {
     inside: Option<bool>,
 }
 
-fn components(mut rings: Vec<Vec<usize>>, points: &[Point]) -> Result<Mesh> {
+fn components(mut rings: Vec<Vec<usize>>, points: &[Point], source: &[bool], border: &HashSet<Edge>) -> Result<Mesh> {
     let mut map = HashMap::new();
     for (i, p) in rings.iter().enumerate() {
         for e in edges(p) {
@@ -741,6 +840,9 @@ fn components(mut rings: Vec<Vec<usize>>, points: &[Point]) -> Result<Mesh> {
         while let Some(j) = stack.pop() {
             component.push(j);
             for (x, y) in edges(&rings[j]) {
+                if border.contains(&key((x, y))) {
+                    continue;
+                }
                 let &k = map.get(&(y, x)).ok_or("unsealed mcut result")?;
                 if !seen[k] {
                     seen[k] = true;
@@ -772,7 +874,7 @@ fn components(mut rings: Vec<Vec<usize>>, points: &[Point]) -> Result<Mesh> {
                 }
             }
         }
-        let first = *ids.keys().min().ok_or("empty component")?;
+        let first = ids.keys().map(|&v| (!source[v], v)).min().ok_or("empty component")?;
         pieces.push((first, Mesh::new(vertices, faces).map_err(|_| "invalid mcut component")?));
     }
     // preproc.cpp pushes each component to the front of the context.

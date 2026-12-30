@@ -1,4 +1,9 @@
-"""SEED COUNT [crossing [REFERENCE BOOLEAN_REPLAY]]"""
+"""SEED COUNT [crossing|special [REFERENCE BOOLEAN_REPLAY]]
+
+crossing checks closed meshes and volume bounds. special compares exact
+bytes for the U in both orders, a tube, two open sphere placements and COUNT random
+box/torus pairs. Each pair exercises all three mcut operations.
+"""
 
 import random
 import struct
@@ -61,16 +66,19 @@ def solid(kind):
     return points, faces
 
 
-def operand(kind, offset):
-    points, faces = solid(kind)
-    angles = [rng.uniform(-pi, pi) for _ in range(3)]
+def positioned(mesh, scale, offset=(0, 0, 0), angles=()):
+    points, faces = mesh
     vertices = []
-    for p in points:
-        x, y, z = p
+    for x, y, z in points:
         for t in angles:
             x, y, z = y * cos(t) - z * sin(t), y * sin(t) + z * cos(t), x
-        vertices.extend(10 * v + d for v, d in zip((x, y, z), offset))
+        vertices.extend(s * v + d for s, v, d in zip(scale, (x, y, z), offset))
     return [len(points), len(faces), *vertices, *chain.from_iterable(faces)]
+
+
+def operand(kind, offset):
+    angles = [rng.uniform(-pi, pi) for _ in range(3)]
+    return positioned(solid(kind), [10] * 3, offset, angles)
 
 
 # Each f32 is a multiple of 2**-149. Accumulate six times the volume in
@@ -115,7 +123,7 @@ def volume(fields, decode):
     return total, rounding
 
 
-def check(cases, reference, replay):
+def check_exact(cases, reference, replay):
     data = ("\n".join(cases) + "\n").encode()
     notice = b"NOTE: MCUT is copyrighted and may not be sold or included in commercial products without a license.\n"
     expected = subprocess.check_output([reference], input=data).replace(notice, b"")
@@ -130,6 +138,12 @@ def check(cases, reference, replay):
     print(
         f"seed {sys.argv[1]}: {len(cases) - len(mismatches)}/{len(cases)} exact, differing rows {mismatches}"
     )
+    assert expected == actual
+    return results
+
+
+def check(cases, reference, replay):
+    results = check_exact(cases, reference, replay)
     residuals = []
     for i in range(0, len(cases), 3):
         fields = iter(cases[i].split()[2:])
@@ -156,7 +170,64 @@ def check(cases, reference, replay):
         f"{len(results)} closed manifold outputs, {residuals.count(0)}/{len(residuals)} exact volume identities, "
         f"max absolute residual {max(residuals) / (6 << 447):.12g} mm^3, all within f32 rounding bounds"
     )
-    assert expected == actual
+
+
+def revolved(profile, n):
+    points, faces = [], []
+    m = len(profile)
+    for i in range(n):
+        angle = 2 * pi * i / n
+        for j, (r, z) in enumerate(profile):
+            points.append((r * cos(angle), r * sin(angle), z))
+            a, b = i * m, (i + 1) % n * m
+            k = (j + 1) % m
+            faces.extend([(a + j, b + j, b + k), (a + j, b + k, a + k)])
+    return points, faces
+
+
+def u_shape():
+    # Extruded U with a single connected base below the cube's top.
+    profile = [(-7, 6), (1, 6), (1, 14), (-1, 14), (-1, 8), (-5, 8), (-5, 14), (-7, 14)]
+    points = [(x, y, z) for y in (4, 6) for x, z in profile]
+    cap = [(0, 1, 4), (0, 4, 5), (1, 2, 3), (1, 3, 4), (0, 5, 6), (0, 6, 7)]
+    faces = cap + [(a + 8, c + 8, b + 8) for a, b, c in cap]
+    for i in range(8):
+        j = (i + 1) % 8
+        faces.extend([(i, i + 8, j + 8), (i, j + 8, j)])
+    return points, faces
+
+
+def special_pairs(count):
+    cube = positioned(solid(0), [10] * 3)
+    tool = positioned(u_shape(), [1] * 3)
+    yield cube, tool
+    yield tool, cube
+    tube = revolved([(2, -4), (2, 4), (1, 4), (1, -4)], 8)
+    yield cube, positioned(tube, [1] * 3, (-4, 5, 9))
+    points, faces = solid(2)
+    # At x=12 the missing triangle interrupts the cut (dispatch fallback).
+    # At x=8 the same boundary lies away from the closed seam.
+    for x in (12, 8):
+        yield cube, positioned((points, faces[1:]), [6] * 3, (x, 1, 0), (0.3, 0.7, 0.1))
+    box = positioned(solid(0), (10, 10, 3))
+    torus = revolved([(1 + .35 * cos(i * pi / 4), .35 * sin(i * pi / 4)) for i in range(8)], 16)
+    for _ in range(count):
+        angles = [rng.uniform(-pi, pi) for _ in range(3)]
+        offset = [rng.uniform(-5, 5) for _ in range(3)]
+        yield box, positioned(torus, [rng.uniform(4, 9)] * 3, offset, angles)
+
+
+if sys.argv[3:4] == ["special"]:
+    cases = [
+        " ".join(map(str, (2, op, *left, *right)))
+        for left, right in special_pairs(int(sys.argv[2]))
+        for op in range(3)
+    ]
+    if len(sys.argv) == 4:
+        print(*cases, sep="\n")
+    else:
+        check_exact(cases, *sys.argv[4:])
+    sys.exit()
 
 
 if sys.argv[3:] == ["contact"]:
