@@ -280,7 +280,8 @@ fn load(path: &Path, flags: LoadStrategy, only_plate: usize, package: Package) -
     if flags.contains(LoadStrategy::LOAD_MODEL) {
         read_model(path, flags, only_plate, &parts, &mut p)?;
     }
-    if package.slice_after_settings
+    if flags.contains(LoadStrategy::LOAD_CONFIG)
+        && package.slice_after_settings
         && !p.plates.is_empty()
         && let Some(bytes) = parts.get("Metadata/slice_info.config")
         && let Ok(doc) = xml(bytes)
@@ -504,4 +505,24 @@ fn slice_maps_follow_plate_ids_and_metadata_order() {
     restore_maps(&mut plates, &doc);
     assert_eq!(plates[0].settings["filament_maps"], "4");
     assert_eq!(plates[1].settings["filament_maps"], "2 1 1");
+}
+
+#[test]
+fn model_only_load_keeps_the_original_plate_map() {
+    let package = || {
+        Package {
+        entries: [
+            ("_rels/.rels", r#"<Relationships><Relationship Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="model"/></Relationships>"#),
+            ("model", "<model><resources/><build/></model>"),
+            (SETTINGS, r#"<config><plate><metadata key="plater_id" value="1"/><metadata key="filament_maps" value="2"/></plate></config>"#),
+            ("Metadata/slice_info.config", r#"<config><plate><metadata key="index" value="1"/><metadata key="filament_maps" value="1"/></plate></config>"#),
+        ].into_iter().map(|(name,xml)| (name.to_owned(),xml.as_bytes().to_vec())).collect(),
+        slice_after_settings: true,
+    }
+    };
+    let model = LoadStrategy::LOAD_MODEL;
+    for (flags, expected) in [(model, "2"), (model | LoadStrategy::LOAD_CONFIG, "1")] {
+        let p = load(Path::new("project.3mf"), flags, 0, package()).unwrap();
+        assert_eq!(p.plates[0].settings["filament_maps"], expected);
+    }
 }
