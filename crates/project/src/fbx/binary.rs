@@ -35,7 +35,13 @@ impl<'a> Reader<'a> {
             k @ (b'S' | b'R') => {
                 let n = self.u32()?;
                 let bytes = self.bytes(n)?;
-                if k == b'S' && keep { Field::Text(String::from_utf8_lossy(bytes).into_owned()) } else { Field::None }
+                if k == b'R' && keep && n != 0 {
+                    Field::Content(bytes.to_vec())
+                } else if k == b'S' && keep {
+                    Field::Text(String::from_utf8_lossy(bytes).into_owned())
+                } else {
+                    Field::None
+                }
             }
             t @ (b'i' | b'd' | b'f' | b'l' | b'b' | b'c') => {
                 let n = self.u32()?;
@@ -107,6 +113,8 @@ impl<'a> Reader<'a> {
                     | "P"
                     | "C"
                     | "Material"
+                    | "Video"
+                    | "Content"
                     | "Texture"
                     | "RelativeFilename"
                     | "UV"

@@ -4,12 +4,14 @@ import sys, struct, zlib, random, tempfile, json, base64
 from pathlib import Path
 
 
-def fbx(rng, wide, compress, properties=None):
+def fbx(rng, wide, compress, properties=None, embedded=None, assigned=True):
     version = 7500 if wide else 7400
     prefix = b'Kaydara FBX Binary  \0\x1a\0' + struct.pack('<I',version)
     fmt = '<QQQB' if wide else '<IIIB'
     end = bytes(struct.calcsize(fmt))
     def field(value):
+        if isinstance(value, bytes):
+            return b'R' + struct.pack('<I', len(value)) + value
         if isinstance(value,str):
             b = value.encode()
             return b'S'+struct.pack('<I',len(b))+b
@@ -46,6 +48,24 @@ def fbx(rng, wide, compress, properties=None):
                 ('PolygonVertexIndex',[('i',[0,2,-2,0,1,-4,1,2,-4,2,0,-4])],[])]),
             model(2,'Tetra','Mesh'),model(3,'Parent','Null')]),
         ('Connections',[],[('C',['OO',i,j],[]) for i,j in [(1,2),(2,3),(3,0)]])]
+    if embedded is not None:
+        objects = nodes[1][2]
+        if assigned:
+            objects[0][2].extend([
+                ('LayerElementMaterial', [('enum', 0)], [
+                    ('MappingInformationType', ['AllSame'], []),
+                    ('ReferenceInformationType', ['IndexToDirect'], []),
+                    ('Materials', [('i', [0])], [])]),
+                ('Layer', [('enum', 0)], [('LayerElement', [], [
+                    ('Type', ['LayerElementMaterial'], []), ('TypedIndex', [('enum', 0)], [])])])])
+        objects.extend([
+            ('Material', [4, 'Paper\x00\x01Material', ''], [('Version', [102], [])]),
+            ('Texture', [5, 'Paper\x00\x01Texture', ''], [('FileName', ['paper.png'], []),
+                                                       ('RelativeFilename', ['paper.png'], [])]),
+            ('Video', [6, 'Paper\x00\x01Video', 'Clip'], [('RelativeFilename', ['paper.png'], []),
+                                                      ('Content', [embedded], [])])])
+        nodes[2][2].extend([('C', ['OO', 4, 2], []), ('C', ['OP', 5, 4, 'DiffuseColor'], []),
+                            ('C', ['OO', 6, 5], [])])
     return prefix+encode(len(prefix),nodes)+bytes(160)
 
 
