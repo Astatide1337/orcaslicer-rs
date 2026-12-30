@@ -140,6 +140,7 @@ pub(super) enum Action {
 }
 pub(super) struct Dialog {
     revision: (u64, usize),
+    all_project: Option<String>,
     /// The printer's model and its settings, then those that the plate was sliced for.
     printer: (String, Value),
     sliced_for: (String, Value),
@@ -248,6 +249,7 @@ impl Dialog {
         let sliced_for = sliced_for.unwrap_or_default();
         let mut dialog = Self {
             revision: (e.revision, plate),
+            all_project: None,
             printer: (
                 printer.into(),
                 PrinterConfig::read(root, printer).map_or(Value::Null, |c| {
@@ -453,6 +455,18 @@ impl Dialog {
         self.advice_open = !response.should_close();
     }
 
+    pub(super) fn select_all(&mut self, project: String) {
+        self.all_project = Some(project.replace(['<', '>', '[', ']', ':', '/', '\\', '|', '?', '*', '"'], ""));
+    }
+
+    pub(super) fn all_plates(&self) -> bool {
+        self.all_project.is_some()
+    }
+
+    fn supports_scope(&self) -> bool {
+        !self.all_plates() || self.printer.1["print"]["support_print_all"] == true
+    }
+
     pub(super) fn current(&self, e: &Editor, s: &MachineStatus) -> bool {
         self.revision == (e.revision, e.scene.current)
             && (self.advice_open || self.trays.iter().map(identity).eq(sources(s).iter().map(identity)))
@@ -485,6 +499,13 @@ impl Dialog {
         blacklist: &orca_device::FilamentBlacklist,
         settings: &Value,
     ) -> Vec<Notice> {
+        if !self.supports_scope() {
+            return vec![Notice {
+                status: PrintStatus::NotSupportedPrintAll,
+                sentences: vec![("This printer does not support printing all plates.".into(), vec![])],
+                wiki: String::new(),
+            }];
+        }
         let filaments: Vec<_> = (0..self.filaments.len())
             .map(|i| {
                 let source = self.mapped(i).map(|t| {
@@ -685,6 +706,9 @@ impl Dialog {
         let notices = self.check(s, blacklist, settings);
         Window::new(cat.tr("Send print job")).open(&mut open).collapsible(false).show(ctx, |ui| {
             ui.set_width(460.);
+            if let Some(project) = &self.all_project {
+                ui.strong(project);
+            }
             action = self.notices(ui, cat, &notices, false);
             ui.heading(cat.tr("Filament"));
             for i in 0..self.filaments.len() {
@@ -776,10 +800,18 @@ impl Dialog {
         s: &MachineStatus,
     ) -> Result<PrintParams, String> {
         let path = out.path(e.scene.current).with_file_name("sliced.gcode.3mf");
-        if !path.is_file() || !self.valid() || self.revision != (e.revision, e.scene.current) {
+        if !path.is_file()
+            || !self.valid()
+            || !self.supports_scope()
+            || (self.all_plates() && !out.all)
+            || self.revision != (e.revision, e.scene.current)
+        {
             return Err("Slice again before printing".into());
         }
-        let name = e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default();
+        let name = self
+            .all_project
+            .clone()
+            .unwrap_or_else(|| e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default());
         let step = |step: Step| self.steps[step as usize];
         let external = |t: &Tray| t.station == Station::External;
         let has_ams = !s.ams_inventory.stations.is_empty();

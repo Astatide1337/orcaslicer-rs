@@ -501,7 +501,12 @@ impl Monitor {
                 let open;
                 (open, action) = dialog.show(ui.ctx(), cat, s, &self.blacklist, settings);
                 if matches!(action, Some(mapping::Action::Print)) {
-                    self.start(dialog.params(&self.link.printer, out, e, s)?)?;
+                    let mut params = dialog.params(&self.link.printer, out, e, s)?;
+                    let archive = dialog.all_plates().then(|| out.all_printer_archive(e.scene.current)).transpose()?;
+                    if let Some(archive) = &archive {
+                        params.filename = archive.path().to_str().ok_or("Invalid filename")?.to_owned();
+                    }
+                    self.start(params)?;
                 } else if open {
                     self.mapping = Some(dialog);
                 }
@@ -557,6 +562,45 @@ impl App {
                 })
                 .collect()
         }))
+    }
+
+    pub(super) fn can_print_all(&self) -> bool {
+        !self.preview.external()
+            && self.editor.scene.calibration.is_none()
+            && self.compatible_monitor().is_some_and(|m| m.live && !m.submitted)
+            && self.output.as_ref().is_some_and(|((revision, _), out)| {
+                *revision == self.editor.revision && out.all && out.contains(self.editor.scene.current)
+            })
+    }
+
+    pub(super) fn print_all(&mut self, ctx: &Context) {
+        if !self.can_print_all() {
+            return;
+        }
+        let Some((_, out)) = &self.output else { return };
+        let Some(monitor) = &mut self.monitor else { return };
+        let status = &monitor.device.status;
+        let mut dialog = mapping::Dialog::new(
+            &self.editor,
+            self.settings.bundle.as_ref(),
+            status,
+            out,
+            &monitor.root,
+            &monitor.link.printer.dev_type,
+        );
+        let project = self
+            .files
+            .project
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|name| name.to_string_lossy().into_owned())
+            .or_else(|| self.editor.scene.model.objects.first().map(|o| o.name.clone()))
+            .unwrap_or_else(|| self.cat.tr("Untitled").to_owned());
+        dialog.select_all(project);
+        dialog.load(status, &self.desktop.config.settings);
+        monitor.controls.page = controls::Page::Status;
+        monitor.mapping = Some(dialog);
+        self.device(ctx);
     }
 
     pub(super) fn device_page(&mut self, ui: &mut Ui) {

@@ -30,12 +30,22 @@ impl Transport for Local {
     fn start_print(&mut self, mode: ConnectionMode, p: &PrintParams) -> Result<(), String> {
         assert_eq!(mode, ConnectionMode::Lan);
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&p.filename).unwrap()).unwrap();
-        let mut file = zip.by_name("Metadata/plate_1.gcode").unwrap();
-        let mut actual = Vec::new();
-        std::io::Read::read_to_end(&mut file, &mut actual).unwrap();
-        assert_eq!(actual, std::fs::read(PathBuf::from(&p.filename).with_file_name("plate_1.gcode")).unwrap());
-        let size = actual.len();
-        writeln!(self.0, "{}", serde_json::json!({"params":p,"bytes":size})).map_err(|e| e.to_string())
+        let plates: Vec<_> = zip
+            .file_names()
+            .map(|n| n.unwrap().into_owned())
+            .filter(|name| name.starts_with("Metadata/plate_") && name.ends_with(".gcode"))
+            .collect();
+        let mut sizes = std::collections::BTreeMap::new();
+        for path in plates {
+            let mut file = zip.by_name(&path).unwrap();
+            let mut actual = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut actual).unwrap();
+            let name = path.trim_start_matches("Metadata/");
+            assert_eq!(actual, std::fs::read(PathBuf::from(&p.filename).with_file_name(name)).unwrap());
+            sizes.insert(name.trim_start_matches("plate_").trim_end_matches(".gcode").to_owned(), actual.len());
+        }
+        writeln!(self.0, "{}", serde_json::json!({"params":p,"bytes":sizes.get("1"),"plates":sizes}))
+            .map_err(|e| e.to_string())
     }
 }
 fn main() {

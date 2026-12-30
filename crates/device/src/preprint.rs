@@ -29,6 +29,7 @@ pub enum PrintStatus {
     CardNotAvailable,
     NeedUpgrade,
     UnsupportedPrinter,
+    NotSupportedPrintAll,
     NozzleMappingWaiting,
     NozzleMappingError,
     RackReading,

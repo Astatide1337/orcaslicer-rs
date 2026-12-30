@@ -20,6 +20,7 @@ pub(super) enum Scope {
     Plate,
     All,
     Printer,
+    PrinterAll,
 }
 
 /// Writes `input`, an archive that our CLI sliced, into `file` with the G-code of `plate`
@@ -31,7 +32,8 @@ pub(super) fn selected(
     scope: Scope,
     mut process: Option<&mut super::Processor<'_>>,
 ) -> Result<(), String> {
-    let all = scope == Scope::All;
+    let all = matches!(scope, Scope::All | Scope::PrinterAll);
+    let printer = matches!(scope, Scope::Printer | Scope::PrinterAll);
     let mut source = ZipArchive::new(File::open(input).map_err(text)?).map_err(text)?;
     let gcode = format!("Metadata/plate_{plate}.gcode");
     if source.index_for_name(&gcode).is_none() {
@@ -47,7 +49,7 @@ pub(super) fn selected(
     for i in 0..source.len() {
         let entry = source.by_index_raw(i).map_err(text)?;
         let name = entry.name().map_err(text)?.into_owned();
-        if !wanted(&name, plate, all) || (scope == Scope::Printer && name.starts_with("Auxiliaries/")) {
+        if !wanted(&name, plate, all) || (printer && name.starts_with("Auxiliaries/")) {
             continue;
         }
         if let Some(process) = process.as_deref_mut()
@@ -311,6 +313,12 @@ mod tests {
         }
         assert!(!read(&result, super::SETTINGS).contains("<model_instance>"));
         assert!(!read(&result, super::MODEL).contains("<object "));
+        selected(&source, &mut fs::File::create(&result).unwrap(), 2, Scope::PrinterAll, None).unwrap();
+        let mut printer = zip::ZipArchive::new(fs::File::open(&result).unwrap()).unwrap();
+        for entry in [super::INFO, super::LINKS, super::SEQUENCE, "Metadata/plate_1.gcode", "Metadata/plate_2.gcode"] {
+            assert_eq!(read(&result, entry), read(&source, entry));
+        }
+        assert!(printer.by_name("Auxiliaries/private.txt").is_err());
     }
 
     #[test]

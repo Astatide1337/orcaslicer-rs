@@ -1092,7 +1092,7 @@ src/slic3r/GUI/Jobs/OAuthJob.hpp	72	partial	Codex	crates/hosts; loopback OAuth c
 src/slic3r/GUI/Jobs/OrientJob.cpp	332	todo		
 src/slic3r/GUI/Jobs/OrientJob.hpp	68	todo		
 src/slic3r/GUI/Jobs/PlaterWorker.hpp	171	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/PrintJob.cpp	796	todo		
+src/slic3r/GUI/Jobs/PrintJob.cpp	796	todo		; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
 src/slic3r/GUI/Jobs/PrintJob.hpp	151	todo		
 src/slic3r/GUI/Jobs/ProgressIndicator.hpp	32	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/RotoptimizeJob.cpp	130	todo		
@@ -1128,7 +1128,7 @@ src/slic3r/GUI/LinuxDisplayBackend.cpp	53	na		Toolkit code with no behaviour of 
 src/slic3r/GUI/LinuxDisplayBackend.hpp	19	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MacIME.hpp	26	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MacIME.mm	194	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui; ORCA_GUI_RELOAD_GCODE=1 exercises F5 and Reload from disk
+src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui; ORCA_GUI_RELOAD_GCODE=1 exercises F5 and Reload from disk; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
 src/slic3r/GUI/MainFrame.hpp	604	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/MarkdownTip.cpp	360	todo		
 src/slic3r/GUI/MarkdownTip.hpp	77	todo		
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.

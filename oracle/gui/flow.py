@@ -90,9 +90,28 @@ def drive():
     def capture(name):
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
+    def click_label(name, label, crop):
+        capture(name)
+        picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
+                                           crop, '-resize', '200%', 'png:-'])
+        words = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
+                                        input=picture).decode().splitlines()[1:]
+        lines = {}
+        for word in (w.split('\t') for w in words):
+            if len(word) == 12 and word[0] == '5':
+                lines.setdefault(tuple(word[1:5]), []).append(word)
+        for line in lines.values():
+            if ' '.join(w[11] for w in line).lower() == label.lower():
+                _, left, top = crop.split('+')
+                x, y, width, height = map(int, line[0][6:10])
+                click(int(left) + x // 2 + width // 4, int(top) + y // 2 + height // 4)
+                return
+        raise RuntimeError(f'{name} is missing the control {label!r}')
+
     output = Path(sys.argv[1]).resolve()
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
+    print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -128,7 +147,7 @@ def drive():
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         safety = os.environ.get('ORCA_GUI_SAFETY')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS') or safety
-        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs
+        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs or print_all
         controls = device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS')
         if controls:
             env['ORCA_GUI_FLEET'] = '1'
@@ -172,7 +191,7 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge or reload_flow:
+        if grouping or migrate or bundles or purge or reload_flow or print_all:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -191,8 +210,15 @@ def drive():
             } if bundles else {
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
-                            'filament': 'Bambu PLA Basic @BBL A2L'},
+                            'filament': 'Bambu PLA Basic @BBL A2L 0.4 nozzle'},
             }))
+        if print_all:
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$ORCA_TEST_MODEL"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+            env['ORCA_TEST_MODEL'] = str(cube)
         if migrate:
             # The parent listed the P1P with a 0.6 mm nozzle in an older release.
             old = data / 'user/default/filament/Old ABS.json'
@@ -283,7 +309,7 @@ def drive():
                 printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
                                if case.get('discovery', {}).get('connect_type', 'cloud') != 'cloud')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
-                printer.update(dev_id='093-loopback', dev_type='N6' if safety else 'N2S')
+                printer.update(dev_id='093-loopback', dev_type='N9' if print_all else 'N6' if safety else 'N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
                 def report(state, **overrides):
                     data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
@@ -353,6 +379,39 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if print_all:
+                click(65, 79)  # Add plate
+                ctrl('i')
+                flush(1)
+                click(1000, 45)  # Slice all
+                until(lambda: len(list(root.glob('orca-gui-*/plate_*.gcode'))) == 2)
+                flush(3)
+                expected = {p.stem.removeprefix('plate_'): p.stat().st_size
+                            for p in root.glob('orca-gui-*/plate_*.gcode')}
+                report('IDLE', home_flag=3 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel')
+                click(800, 336)  # Close Statistics of All Plates
+                flush(1)
+                click(16, 11)
+                flush(1)
+                click_label('print-all-menu', 'Print all', '215x570+0+19')
+                flush(1)
+                capture('print-all-read-only')
+                click(41, 293)  # Print is disabled for read-only storage.
+                assert not select.select([client], [], [], 1)[0]
+                report('IDLE', home_flag=1 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel')
+                flush(1)
+                click(227, 224)  # Auto Bed Leveling → Off
+                capture('print-all-dialog')
+                click(41, 276)
+                with client.makefile('rb') as stream:
+                    reply = json.loads(stream.readline())
+                assert reply['plates'] == expected, reply
+                assert reply['params']['plate_index'] == 2, reply
+                assert reply['params']['dev_id'] == '093-loopback', reply
+                assert reply['params']['auto_bed_leveling'] == 0, reply
+                assert reply['params']['ams_mapping'] == '[1]', reply
+                print('Two sliced plates sent in one LAN job starting on plate 2')
+                return
             if reload_flow:
                 click(922, 333)  # Tool position
                 click(600, 791)  # Scrub the move slider
