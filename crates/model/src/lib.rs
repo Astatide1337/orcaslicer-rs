@@ -119,7 +119,7 @@ pub struct CutInfo {
     pub height_tolerance: f32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CutId {
     pub id: usize,
     pub check_sum: usize,

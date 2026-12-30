@@ -259,13 +259,12 @@ pub fn transform(
                 return Err(Stop::Quiet(INVALID_PARAMS));
             }
             "ground_largest_face" | "repair" if !run.flag(key) => {}
-            "convert_unit"
-            | "copy"
-            | "split"
-            | "repair"
-            | "ground_largest_face"
-            | "ground_face_normal"
-            | "ground_face_point" => {
+            "convert_unit" => {
+                if let Some(model) = models {
+                    model.convert_small_units();
+                }
+            }
+            "copy" | "split" | "repair" | "ground_largest_face" | "ground_face_normal" | "ground_face_point" => {
                 return Err(unported(&format!("--{}", key.replace('_', "-"))).into());
             }
             _ => {

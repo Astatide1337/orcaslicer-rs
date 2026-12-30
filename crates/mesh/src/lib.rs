@@ -268,6 +268,9 @@ impl TriangleMesh {
     pub fn stats(&self) -> &TriangleMeshStats {
         &self.stats
     }
+    pub fn into_its(self) -> IndexedTriangleSet {
+        self.its
+    }
     pub fn its(&self) -> &IndexedTriangleSet {
         &self.its
     }

@@ -1,5 +1,5 @@
 //! ModelObject::split and ModelObject::convert_units.
-use crate::{ModelObject, ModelVolume, ObjectId, Source};
+use crate::{Model, ModelObject, ModelVolume, ObjectId, Source};
 use orca_config::ConfigError;
 use orca_mesh::TriangleMesh;
 use std::sync::Arc;
@@ -200,4 +200,89 @@ impl ModelObject {
         self.volumes.splice(index..=index, parts);
         Ok(count)
     }
+}
+
+impl Model {
+    /// CLI convert_unit chooses metres before inches for the entire model,
+    /// then scales only volumes belonging to objects below that threshold.
+    pub fn convert_small_units(&mut self) {
+        const METRES: f64 = 0.008;
+        const INCHES: f64 = 8.;
+        let sizes: Vec<_> = self.objects.iter().map(ModelObject::stl_volume).collect();
+        let (threshold, conversion) = if sizes.iter().any(|&v| v < METRES) {
+            (METRES, ConversionType::FromMeter)
+        } else if self.objects.iter().zip(&sizes).any(|(o, &v)| {
+            v < INCHES
+                && o.cut_id.as_ref().is_none_or(|cut| {
+                    cut.id == 0
+                        || !self
+                            .objects
+                            .iter()
+                            .zip(&sizes)
+                            .any(|(other, &size)| other.cut_id.as_ref() == Some(cut) && size >= INCHES)
+                })
+        }) {
+            (INCHES, ConversionType::FromInch)
+        } else {
+            return;
+        };
+        let factor = conversion.factor();
+        for (object, _) in self.objects.iter_mut().zip(sizes).filter(|(_, v)| *v < threshold) {
+            for part in &mut object.volumes {
+                let its = Arc::unwrap_or_clone(std::mem::take(&mut part.mesh));
+                let mut mesh = match part.loaded_stats {
+                    Some(stats) => TriangleMesh::with_stats(its, stats),
+                    None => TriangleMesh::new(its),
+                };
+                mesh.scale([factor; 3]);
+                part.loaded_stats = Some(*mesh.stats());
+                part.mesh = Arc::new(mesh.into_its());
+                part.transform.set_offset(part.transform.offset().map(|v| v * f64::from(factor)));
+                match conversion {
+                    ConversionType::FromMeter => part.source.from_meters = true,
+                    _ => part.source.from_inches = true,
+                }
+            }
+        }
+    }
+}
+
+impl ModelObject {
+    /// ModelObject::get_object_stl_stats accumulates in float and uses
+    /// only the first instance, with the volume transform on the left.
+    fn stl_volume(&self) -> f64 {
+        let mut sum = 0_f32;
+        for part in self.volumes.iter().filter(|v| v.is_model_part()) {
+            let transform = self.instances.first().map_or(part.transform, |i| part.transform.compose(i.matrix(false)));
+            let volume = part.loaded_stats.map_or_else(|| part.mesh.volume(), |s| s.volume);
+            sum = (f64::from(sum) + f64::from(volume) * orca_mesh::determinant(transform).abs()) as f32;
+        }
+        f64::from(sum)
+    }
+}
+
+#[test]
+fn small_unit_conversion_uses_one_threshold_per_model() {
+    let mut model = Model::default();
+    for side in [0.02, 1., 2.] {
+        model.add_object().add_volume(orca_mesh::its_make_cube(side, side, side), crate::ModelVolumeType::ModelPart);
+    }
+    let original = model.clone();
+    model.convert_small_units();
+    assert!(model.objects[0].volumes[0].source.from_meters);
+    assert_eq!(model.objects[0].volumes[0].mesh.bounds().1[0], 10.);
+    assert!(!model.objects[1].volumes[0].source.from_inches);
+    assert_eq!(original.objects[0].volumes[0].mesh.bounds().1[0], 0.01);
+    model.objects.remove(0);
+    let cut = crate::CutId { id: 1, check_sum: 2, connectors_cnt: 3 };
+    for object in &mut model.objects {
+        object.cut_id = Some(cut.clone());
+    }
+    model.convert_small_units();
+    assert!(!model.objects[0].volumes[0].source.from_inches);
+    model.objects[0].cut_id = None;
+    model.convert_small_units();
+    assert!(model.objects[0].volumes[0].source.from_inches);
+    assert_eq!(model.objects[0].volumes[0].mesh.bounds().1[0], 12.7);
+    assert!(!model.objects[1].volumes[0].source.from_inches);
 }

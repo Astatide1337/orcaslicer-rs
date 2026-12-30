@@ -190,7 +190,17 @@ fn planes(o: &ModelObject, instance: Transformation, hulls: &Hulls) -> Result<Ve
     let mut parts = IndexedTriangleSet::default();
     for v in o.volumes.iter().filter(|v| v.is_model_part()) {
         let mut part = match hulls.get(&v.source.input_file) {
-            Some(h) => h.clone().map_err(|_| unported("Merging complex convex hull facets"))?,
+            Some(h) => {
+                let mut part = h.clone().map_err(|_| unported("Merging complex convex hull facets"))?;
+                // Loose-file hulls are cached before CLI unit conversion.
+                if v.source.from_meters || v.source.from_inches {
+                    let scale = if v.source.from_meters { 1000. } else { 25.4_f32 };
+                    let mut mesh = orca_mesh::TriangleMesh::new(part);
+                    mesh.scale([scale; 3]);
+                    part = mesh.into_its();
+                }
+                part
+            }
             None => hull(&v.mesh)?,
         };
         part.transform(v.transform, false);
