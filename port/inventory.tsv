@@ -912,8 +912,8 @@ src/slic3r/GUI/DragCanvas.cpp	265	todo
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/DragDropPanel.hpp	124	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
-src/slic3r/GUI/EditGCodeDialog.cpp	929	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
-src/slic3r/GUI/EditGCodeDialog.hpp	273	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
+src/slic3r/GUI/EditGCodeDialog.cpp	929	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
+src/slic3r/GUI/EditGCodeDialog.hpp	273	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EncodedFilament.cpp	247	todo		
 src/slic3r/GUI/EncodedFilament.hpp	243	todo		
 src/slic3r/GUI/Event.hpp	116	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -1219,13 +1219,13 @@ src/slic3r/GUI/PluginsDialog.cpp	1739	partial	crates/gui/src/plugins.rs,crates/g
 src/slic3r/GUI/PluginsDialog.hpp	332	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/GUI/PostProcessor.cpp	538	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PostProcessor.hpp	42	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
-src/slic3r/GUI/PrePrintChecker.cpp	397	todo		
-src/slic3r/GUI/PrePrintChecker.hpp	233	todo		
+src/slic3r/GUI/PrePrintChecker.cpp	397	ported	crates/device/src/preprint.rs	oracle/device/preprint.py; device and dialog flows
+src/slic3r/GUI/PrePrintChecker.hpp	233	ported	crates/device/src/preprint.rs	oracle/device/preprint.py; device and dialog flows
 src/slic3r/GUI/PrebuildQueue.hpp	89	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Preferences.cpp	2589	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/Preferences.hpp	142	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/PresetBundleDialog.cpp	441	todo		
-src/slic3r/GUI/PresetBundleDialog.hpp	102	todo		
+src/slic3r/GUI/PresetBundleDialog.cpp	441	ported	crates/gui/src/preset_dialogs/share.rs, crates/presets/src/bundles.rs	ORCA_GUI_BUNDLES flow; cloud updates and unsubscribing open
+src/slic3r/GUI/PresetBundleDialog.hpp	102	ported	crates/gui/src/preset_dialogs/share.rs, crates/presets/src/bundles.rs	ORCA_GUI_BUNDLES flow; cloud updates and unsubscribing open
 src/slic3r/GUI/PresetComboBoxes.cpp	2187	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
 src/slic3r/GUI/PresetComboBoxes.hpp	295	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
 src/slic3r/GUI/PresetHints.cpp	318	na		the original returns empty texts
@@ -1257,10 +1257,10 @@ src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	todo
 src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	todo		
 src/slic3r/GUI/PublishSettingsDialog.cpp	2488	partial	crates/gui/src/publish.rs,crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
 src/slic3r/GUI/PublishSettingsDialog.hpp	326	partial	crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
-src/slic3r/GUI/PurgeModeDialog.cpp	272	todo		
-src/slic3r/GUI/PurgeModeDialog.hpp	72	todo		
-src/slic3r/GUI/RammingChart.cpp	346	todo		
-src/slic3r/GUI/RammingChart.hpp	127	todo		
+src/slic3r/GUI/PurgeModeDialog.cpp	272	ported	crates/gui/src/purge_mode.rs	a_mode_needs_its_printer; ORCA_GUI_PURGE flow
+src/slic3r/GUI/PurgeModeDialog.hpp	72	ported	crates/gui/src/purge_mode.rs	a_mode_needs_its_printer; ORCA_GUI_PURGE flow
+src/slic3r/GUI/RammingChart.cpp	346	verified	crates/gui/src/ramming/chart.rs	oracle/gui/ramming.py; ORCA_GUI_PURGE flow
+src/slic3r/GUI/RammingChart.hpp	127	verified	crates/gui/src/ramming/chart.rs	oracle/gui/ramming.py; ORCA_GUI_PURGE flow
 src/slic3r/GUI/RecenterDialog.cpp	178	todo		
 src/slic3r/GUI/RecenterDialog.hpp	46	todo		
 src/slic3r/GUI/ReleaseNote.cpp	2313	partial	crates/gui/src/release_dialogs.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; application update notes, external Preview and print-stop confirmations. Firmware notes and networking plug-in OTA require vendor backends. PrintErrorDialog na: no constructor call outside its definition.
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; oracle/gui/tables.py; remaining guards open
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
@@ -1662,7 +1662,7 @@ tests/fff_print/test_calib.cpp	149	todo
 tests/fff_print/test_cooling.cpp	160	todo		
 tests/fff_print/test_exclusion_volumes.cpp	885	todo		
 tests/fff_print/test_extrusion_entity.cpp	242	todo		
-tests/fff_print/test_extrusion_processor.cpp	1105	todo		
+tests/fff_print/test_extrusion_processor.cpp	1105	ported	crates/export/src/overhang/upstream.rs,crates/export/tests/upstream_fff/extrusion_processor.rs	20 scenarios; three C++ precompute cases and one Catch2 benchmark (docs/STATUS.md)
 tests/fff_print/test_fan_mover.cpp	48	todo		
 tests/fff_print/test_fill.cpp	2802	verified	crates/export/tests/upstream_fff/fill.rs,crates/fill/src/adaptive/multi.rs	All 61 active cases compared with pinned fff_print_tests [Fill] (41109 assertions); 65 Rust integration tests and 2 adaptive cubic junction tests.
 tests/fff_print/test_flow.cpp	108	todo		
@@ -1671,7 +1671,7 @@ tests/fff_print/test_gcode_processor.cpp	168	todo
 tests/fff_print/test_gcode_statistics.cpp	124	todo		
 tests/fff_print/test_gcode_timing.cpp	940	todo		
 tests/fff_print/test_gcodeprocessor.cpp	1311	todo		
-tests/fff_print/test_gcodewriter.cpp	2253	todo		
+tests/fff_print/test_gcodewriter.cpp	2253	ported	crates/gcode/tests/upstream_writer.rs,crates/export/tests/upstream_fff/gcodewriter.rs,crates/export/src/exporter.rs	43 scenarios; config generation cache is C++-specific (docs/STATUS.md)
 tests/fff_print/test_helpers.cpp	528	todo		
 tests/fff_print/test_helpers.hpp	141	todo		
 tests/fff_print/test_imex_mode_gcode.cpp	390	todo		
@@ -1721,7 +1721,7 @@ tests/libslic3r/test_caddocument.cpp	9305	partial	crates/cad/tests/document.rs	o
 tests/libslic3r/test_calib.cpp	115	todo		
 tests/libslic3r/test_clipper_offset.cpp	221	todo		
 tests/libslic3r/test_clipper_utils.cpp	813	todo		
-tests/libslic3r/test_config.cpp	2041	todo		
+tests/libslic3r/test_config.cpp	2041	verified	crates/config/tests/upstream_config.rs; crates/presets/tests/upstream_config.rs	79 active cases ported, including Rust equivalents of C++ application and equality; 1 already covered, 2 C++-specific, 1 disabled.
 tests/libslic3r/test_config_variant_expansion.cpp	962	todo		
 tests/libslic3r/test_connected_bodies.cpp	214	todo		
 tests/libslic3r/test_cut_connectors.cpp	168	todo		

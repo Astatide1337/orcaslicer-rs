@@ -80,8 +80,14 @@ impl Controls {
                 }
                 ui.separator();
                 ui.heading(cat.tr("Hotends Info"));
-                for n in &s.nozzles {
-                    ui.label(format!("{}   {} mm   {}", n.id, n.diameter, n.nozzle_type));
+                let row = |name: String, n: &orca_device::Nozzle| {
+                    format!("{name}   {} mm   {}", n.diameter, cat.tr(n.steel()))
+                };
+                for n in &s.readiness.nozzles {
+                    ui.label(row(n.id.to_string(), n));
+                }
+                for n in &s.readiness.rack {
+                    ui.label(row(format!("R{}", n.id + 1), n));
                 }
                 if s.supports_nozzle_rack {
                     ui.heading(cat.tr("Induction Hotend Rack"));

@@ -54,33 +54,33 @@ fn create_and_reload() -> Result<()> {
     m.save(&mut app)?;
     let b = app.settings.bundle.as_ref().unwrap();
     assert_eq!(b.printers.selected()?.name, printer);
+    let exports = orca_presets::Exports::new(b, |_| true);
+    let user = app.settings.profiles.user.clone();
+    let filament = exports.filaments.iter().find(|(_, presets)| presets.iter().any(|(_, p)| *p == name));
+    let filament = filament.ok_or("missing filament")?.0.clone();
     if let Some(exe) = std::env::var_os("ORCA_PRESETS_ORACLE") {
-        let folder = temp.path().join("cpp");
-        std::fs::create_dir(&folder)?;
-        let file = folder.join("dialogs.zip");
-        let out = folder.join("results");
-        b.export_presets(
-            &file,
-            &[(Kind::Machine, &printer), (Kind::Filament, &name), (Kind::Process, "High strength")],
-            "2.5.5",
-        )?;
-        let status = std::process::Command::new(exe)
-            .arg(&folder)
-            .arg(&out)
-            .arg(&file)
-            .env("HOME", &folder)
-            .env("XDG_CONFIG_HOME", &folder)
-            .env_remove("DISPLAY")
-            .env_remove("WAYLAND_DISPLAY")
-            .status()?;
-        assert!(status.success());
-        let values: serde_json::Value = serde_json::from_slice(&std::fs::read(out)?)?;
-        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-        for (k, n, key) in [
-            (Kind::Machine, &*printer, "nozzle_diameter"),
-            (Kind::Filament, &*name, "filament_vendor"),
-            (Kind::Process, "High strength", "wall_loops"),
+        for (k, n, chosen, key) in [
+            (Kind::Machine, &printer, &printer, "nozzle_diameter"),
+            // The new printer brought its own variant of the filament, which the original reads last.
+            (Kind::Filament, &exports.filaments[&filament].last().unwrap().1, &filament, "filament_vendor"),
         ] {
+            let folder = temp.path().join("cpp").join(k.name());
+            std::fs::create_dir_all(&folder)?;
+            let file = folder.join("dialogs.zip");
+            let out = folder.join("results");
+            exports.zip(b, &user, k, &[chosen.clone()].into(), &file).map_err(|e| e.text())?;
+            let status = std::process::Command::new(&exe)
+                .arg(&folder)
+                .arg(&out)
+                .arg(&file)
+                .env("HOME", &folder)
+                .env("XDG_CONFIG_HOME", &folder)
+                .env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .status()?;
+            assert!(status.success());
+            let values: serde_json::Value = serde_json::from_slice(&std::fs::read(out)?)?;
+            let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
             let expected = option_text(&b.collection(k).find(n).unwrap().config, key);
             assert_eq!(values[k.name()], serde_json::json!([n, expected]));
             let data = std::fs::read(folder.join(format!("{}.json", k.name())))?;
@@ -88,10 +88,29 @@ fn create_and_reload() -> Result<()> {
             assert_eq!(option_text(&imported.config, key), expected);
         }
     }
-    let path = temp.path().join("filament.orca_filament");
-    b.export_presets(&path, &[(Kind::Filament, &name)], "2.5.5")?;
-    Page::Import(path).apply(&mut app)?;
-    assert!(app.settings.bundle.as_ref().unwrap().filaments.ordered().any(|p| p.name.ends_with(&format!("/{name}"))));
+    // A bundle does not touch the presets of the user; a plain archive asks before it replaces one.
+    let out = temp.path().join("out");
+    exports.printer_bundles(b, &user, &[printer.clone()].into(), &out, true, "1").map_err(|e| e.text())?;
+    app.import_presets(vec![out.join(format!("{printer}.orca_printer"))], vec![]);
+    assert!(matches!(app.settings.profiles.tools.share, Some(share::Share::Notice(..))));
+    let b = app.settings.bundle.as_ref().unwrap();
+    let variant = &exports.printers[&printer].filaments[0];
+    assert!(b.filaments.ordered().any(|p| p.name.ends_with(&format!("/{variant}"))));
+    assert_eq!(b.bundles(&user).len(), 1);
+    let zip = out.join("Filament presets.zip");
+    exports.zip(b, &user, Kind::Filament, &[filament].into(), &zip).map_err(|e| e.text())?;
+    app.import_presets(vec![zip.clone()], vec![]);
+    assert!(matches!(&app.settings.profiles.tools.share, Some(share::Share::Import(_, _, asked)) if *asked == name));
+    let filaments = &mut app.settings.bundle.as_mut().unwrap().filaments;
+    filaments.select(&name, true)?;
+    filaments.edited.as_mut().unwrap().config.set("filament_vendor", Value::Strings(vec!["Unsaved".into()]))?;
+    app.import_presets(vec![zip], vec![orca_presets::Overwrite::YesToAll]);
+    assert!(matches!(app.settings.profiles.tools.share, Some(share::Share::Notice(..))));
+    let filaments = &app.settings.bundle.as_ref().unwrap().filaments;
+    assert_eq!(filaments.selected()?.config.strings("filament_vendor").unwrap(), ["Unsaved"]);
+    assert_eq!(filaments.find(&name).unwrap().config.strings("filament_vendor").unwrap(), ["Acme"]);
+    app.open_bundles();
+    assert!(matches!(app.settings.profiles.tools.share, Some(share::Share::Bundles(_))));
     drop(app);
     let mut other = App::new(temp.path());
     assert!(other.desktop.start(temp.path(), &[])?);
@@ -145,30 +164,6 @@ fn selected_changes_only_are_saved() -> Result<()> {
     let saved = &collection.find("Standard").unwrap().config;
     assert_eq!(saved.int("wall_loops"), Some(7));
     assert_eq!(saved.int("top_shell_layers"), Some(old));
-    Ok(())
-}
-#[test]
-fn printer_exports_exclude_host_settings() -> Result<()> {
-    let temp = tempfile::tempdir()?;
-    let mut app = test_app(temp.path())?;
-    let b = app.settings.bundle.as_mut().unwrap();
-    let c = &mut b.printers.presets.get_mut("Printer").unwrap().config;
-    for key in [
-        "print_host",
-        "print_host_webui",
-        "printhost_apikey",
-        "printhost_cafile",
-        "printhost_user",
-        "printhost_password",
-        "printhost_port",
-    ] {
-        c.insert(key, Value::String("private-marker".into()));
-    }
-    let path = temp.path().join("printer.json");
-    b.export_presets(&path, &[(Kind::Machine, "Printer")], "2.5.5")?;
-    let contents = std::fs::read_to_string(&path)?;
-    assert!(!contents.contains("private-marker"));
-    assert_eq!(b.printers.find("Printer").unwrap().config.string("printhost_password"), Some("private-marker"));
     Ok(())
 }
 #[test]

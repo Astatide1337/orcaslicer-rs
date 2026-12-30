@@ -118,6 +118,19 @@ for ext in ("json","zip","orca_printer","orca_filament"):
         subprocess.run(["cmp",home/"cpp",home/"rust"],check=True)
     if trees[0] != trees[1]:
         raise ValueError(("installed files differ",ext,trees[0].keys(),trees[1].keys()))
+    # A preset without a parent gets its printer from the name, and the window writes it back.
+    lists=[]
+    for exe, label in [(cpp,"cpp"),(rust,"rust")]:
+        home=folder/("complete-"+label)
+        for name, extra in (("Mine @Acme",{}),("_x@Y 0.4@z",{}),("None@",{}),("Set @Acme",{"compatible_printers":["Other"]})):
+            file=home/"user/default/filament"/(name+".json")
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_text(json.dumps({"name":name,"version":"2.4.1","from":"User","filament_settings_id":[name],"filament_cost":["3"],**extra}))
+        subprocess.run([exe,home,home/"list","installed"],env=dict(os.environ,COMPLETE_FILES="1"),check=True)
+        lists.append({p.relative_to(home):p.read_bytes() for p in home.rglob("*") if p.suffix in ("",".json",".info") and p.is_file()})
+    if lists[0]!=lists[1]:
+        raise ValueError(("completed files differ",[k for k in lists[0] if lists[0].get(k)!=lists[1].get(k)]))
+print("completed files identical")
 print("4 Rust exports imported by C++ and reloaded from C++ JSON")
 print("4 installation trees and 8 installed preset cross-reads identical")
 

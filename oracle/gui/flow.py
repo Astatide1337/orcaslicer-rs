@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import select
 import socket
 import zipfile
 from pathlib import Path
@@ -167,7 +168,9 @@ def drive():
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
-        if grouping or migrate:
+        bundles = os.environ.get('ORCA_GUI_BUNDLES')
+        purge = os.environ.get('ORCA_GUI_PURGE')
+        if grouping or migrate or bundles or purge:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -179,6 +182,14 @@ def drive():
                 'presets': {'machine': 'Bambu Lab H2D 0.4 nozzle',
                             'process': '0.20mm Standard @BBL H2D',
                             'filament': 'Bambu PLA Basic @BBL H2D'},
+            } if grouping or migrate else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
+                'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
+            } if bundles else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
+                            'filament': 'Bambu PLA Basic @BBL A2L'},
             }))
         if migrate:
             # The parent listed the P1P with a 0.6 mm nozzle in an older release.
@@ -192,6 +203,26 @@ def drive():
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        if bundles:
+            user = root / 'OrcaSlicer/user/default'
+            for kind, name, parent in (('machine', 'My A1', 'Bambu Lab A1 0.4 nozzle'),
+                                       ('filament', 'My PLA @My A1', 'Bambu PLA Basic @BBL A1'),
+                                       ('process', 'My draft', '0.20mm Standard @BBL A1')):
+                (user / kind).mkdir(parents=True)
+                extra = {'machine': {'printer_settings_id': name},
+                         'filament': {'filament_settings_id': [name], 'nozzle_temperature': ['211', '211']},
+                         'process': {'print_settings_id': name, 'wall_loops': '4'}}[kind]
+                if kind != 'machine':
+                    extra['compatible_printers'] = ['My A1', 'Bambu Lab A1 0.4 nozzle']
+                (user / kind / f'{name}.json').write_text(json.dumps(
+                    {'name': name, 'from': 'User', 'version': '2.5.5.0', 'inherits': parent, **extra}))
+            # Folders are answered with ./shared and files with the lines of ./chosen.
+            (root / 'shared').mkdir()
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nif [ "$1" = --getexistingdirectory ]; then echo "$PWD/shared"; else cat chosen; fi\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
         help_server = None
@@ -243,7 +274,7 @@ def drive():
                             'bed_temper': 54.5, 'bed_target_temper': 55, 'nozzle_temper': 218,
                             'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
                             'layer_num': 9, 'total_layer_num': 20, 'mc_remaining_time': 11,
-                            'subtask_name': cube.name, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
+                            'subtask_name': cube.name, 'sdcard': True, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
                             'ams': {'ams_exist_bits': '1', 'tray_exist_bits': '2', 'tray_now': '1',
                                     'ams': [{'id': '0', 'humidity_raw': '29', 'temp': '25.5',
                                              'tray': [{'id': '0'}, {'id': '1', 'tray_type': 'PLA',
@@ -406,6 +437,102 @@ def drive():
                 assert not moonraker.errors, moonraker.errors
                 capture('moonraker-disconnected')
                 print('Moonraker Device: live status and PLA slot, G-code upload, start, pause, resume, stop, close frame')
+                return
+            if bundles:
+                def menu(y):
+                    click(20, 12)
+                    click(70, y)
+                    flush(.7)
+
+                time.sleep(3)
+                menu(456)
+                capture('export')
+                click(445, 302)  # Printer config bundle
+                click(347, 521)  # My A1
+                click(352, 551)
+                shared = root / 'shared/My A1.orca_printer'
+                until(shared.is_file)
+                flush(.5)
+                capture('exported')
+                with zipfile.ZipFile(shared) as archive:
+                    names = sorted(archive.namelist())
+                assert names == ['bundle_structure.json', 'filament/My PLA @My A1.json', 'printer/My A1.json',
+                                 'process/My draft.json'], names
+                key('Escape')
+                flush(.5)
+                # Only the answer Yes replaces a preset that exists.
+                pla = user / 'filament/My PLA @My A1.json'
+                changed = json.loads(pla.read_text())
+                changed['nozzle_temperature'] = ['222']
+                (root / 'shared' / pla.name).write_text(json.dumps(changed))
+                (root / 'chosen').write_text(f'{root}/shared/{pla.name}\n')
+                for answer, button, wanted in (('no', 448, '211'), ('yes', 414, '222')):
+                    menu(435)
+                    capture('ask')
+                    click(button, 436)
+                    flush(.7)
+                    capture(answer)
+                    assert json.loads(pla.read_text())['nozzle_temperature'][0] == wanted, answer
+                    key('Escape')
+                    flush(.5)
+                (root / 'chosen').write_text(f'{shared}\n')
+                menu(435)
+                capture('imported')
+                key('Escape')
+                flush(.5)
+                folder, = (user / '_local').iterdir()
+                files = sorted(str(f.relative_to(folder)) for f in folder.rglob('*.json'))
+                assert files == ['bundle_metadata.json', 'filament/My PLA @My A1.json', 'machine/My A1.json',
+                                 'process/My draft.json'], files
+                menu(477)
+                capture('bundles')
+                click(420, 387, 3)
+                click(470, 425)
+                flush(.5)
+                capture('delete')
+                assert folder.is_dir()
+                click(334, 436)
+                until(lambda: not folder.exists())
+                flush(.5)
+                capture('deleted')
+                assert pla.is_file()
+                print('Exported a printer bundle, answered the overwrite question, imported and deleted the bundle')
+                return
+            if purge:
+                time.sleep(3)
+                click(140, 263)
+                capture('purge')
+                click(770, 420)  # Fast
+                click(406, 510)
+                flush(.6)
+                click(140, 263)
+                capture('fast')
+                # The selected card has a tinted background.
+                assert max(pixels('4x4+850+470')) < 240 < min(pixels('4x4+600+470'))
+                key('Escape')
+                flush(.4)
+                click(36, 221)  # Filament
+                click(159, 314)  # Expert
+                click(50, 379)  # Multimaterial
+                click(150, 700, 5, 15)
+                click(198, 707)
+                flush(.5)
+                capture('warning')
+                key('Escape')
+                flush(.6)
+                drag((595, 485), (595, 300))
+                flush(.5)
+                capture('ramming')
+                curve = '430x300+348+222'
+                shown = subprocess.check_output(['import', '-window', 'root', '-crop', curve, 'rgb:-'])
+                click(308, 617)
+                flush(.6)
+                click(198, 707)
+                key('Escape')
+                flush(.6)
+                capture('reopened')
+                assert subprocess.check_output(['import', '-window', 'root', '-crop', curve, 'rgb:-']) == shown
+                print('Fast purging is kept, and the ramming editor shows the dragged curve again')
                 return
             until(wizard_visible)
             capture('setup')
@@ -670,14 +797,14 @@ def drive():
                 side(176, 447)  # Machine G-code
                 side(193, 577)  # Start G-code
                 capture('gcode_editor')
-                click(600, 266)  # Cursor before the first character
-                click(431, 266)  # Placeholder search
+                click(658, 218)  # Cursor before the first character
+                click(431, 218)  # Placeholder search
                 for char in 'current':
                     key(char)
                 capture('gcode_placeholders')
-                click(419, 309, count=2)  # Insert current_extruder
+                click(450, 261, count=2)  # Insert current_extruder
                 capture('gcode_inserted')
-                click(358, 579)
+                click(359, 644)
                 saved = save_settings()
                 if not saved['machine_start_gcode'].startswith('current_extruder;===== machine: A1'):
                     raise RuntimeError(('Placeholder missing at the cursor', saved['machine_start_gcode'][:90]))
@@ -751,28 +878,32 @@ def drive():
                                 'startup_read_option': True, 'tray_read_option': False,
                                 'calibrate_remain_flag': False}:
                     raise RuntimeError('AMS startup setting differs')
-                click(30, 173)
-                if json.loads(stream.readline())['print'] != {
-                        'command': 'print_option', 'sequence_id': '20002', 'auto_switch_filament': True}:
-                    raise RuntimeError('AMS backup setting differs')
+                # N2S overrides support_update_remain on full reports. Backup is
+                # immediately below startup, followed by Air Printing Detection.
+                capture('controls_before_backup')
+                click(30, 153)
+                backup = json.loads(stream.readline())['print']
+                if backup != {'command': 'print_option', 'sequence_id': '20002', 'auto_switch_filament': True}:
+                    raise RuntimeError(('AMS backup setting differs', backup))
                 capture('controls_ams')
                 click(73, 629)
-                click(176, 277)
-                click(98, 319)
-                click(133, 344)
+                # Calibration and the printer picker stack below the shorter AMS dialog.
+                click(176, 256)
+                click(98, 298)
+                click(133, 323)
                 capture('controls_calibration')
-                click(52, 381)
+                click(52, 360)
                 start = json.loads(stream.readline())['print']
                 if start != {'command': 'extrusion_cali', 'sequence_id': '20003', 'tray_id': 1,
                              'nozzle_temp': 270, 'bed_temp': 100, 'max_volumetric_speed': 15.0}:
                     raise RuntimeError('Legacy extrusion calibration did not start for the selected tray')
                 capture('controls_calibrating')
-                click(46, 299)
+                click(46, 278)
                 if json.loads(stream.readline())['print'] != {'command': 'stop', 'sequence_id': '20004', 'param': ''}:
                     raise RuntimeError('Legacy extrusion calibration did not stop')
                 click(661, 85)
                 capture('controls_picker')
-                click(60, 418)
+                click(60, 397)
                 click(211, 526)
                 with second.makefile('rb') as second_stream:
                     if json.loads(second_stream.readline())['print'] != {
@@ -1537,7 +1668,7 @@ def drive():
                         ams = {'id': '0', 'info': '3', 'display_name': 'Loopback AMS',
                                'humidity_raw': '29', 'temp': '25.5', 'dry_time': 47, 'dry_sf_reason': []}
                         ams.update(overrides.pop('unit', {}))
-                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='0', stat='0',
+                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='1000', stat='0',
                                xcam={'cfg': 1 << 20}, plate_idx=1, subtask_id='4242',
                                ams={'ams_exist_bits': '1', 'tray_exist_bits': '0', 'ams': [ams]}, **overrides)
 
@@ -1557,13 +1688,14 @@ def drive():
                     stream = client.makefile('rb')
                     click(49, 587)
                     capture('print_options')
-                    click(36, 133)
+                    click(36, 153)
                     expect('xcam', command='xcam_control_set', sequence_id='20000', module_name='plate_offset_switch',
                            control=False, enable=False, print_halt=True)
                     key('Escape')
 
                     click(33, 427)
-                    click(39, 198)
+                    capture('send_dialog')
+                    click(41, 233)
                     sent = json.loads(stream.readline())
                     dialog_report('RUNNING', subtask_name=sent['params']['task_name'])
                     flush(.6)
@@ -1695,7 +1827,25 @@ def drive():
                 print('AMS material, load and unload verified')
                 click(36, 420)
                 capture('mapping')
-                click(40, 197)
+                # PrePrintChecker: these reports must keep the job from leaving the window.
+                def refused(name, x_pos, y_pos):
+                    time.sleep(1)
+                    capture(name)
+                    click(x_pos, y_pos)
+                    if select.select([client], [], [], 1)[0]:
+                        raise RuntimeError(f'The job was sent although the check {name} blocks it')
+                report('IDLE', nozzle_diameter='0.6', nozzle_type='hardened_steel')
+                refused('nozzle', 44, 325)
+                report('IDLE', home_flag=3 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel')
+                refused('storage', 44, 280)
+                report('RUNNING')
+                refused('busy', 44, 280)
+                # A different nozzle may still be used once the user confirms it.
+                report('IDLE', home_flag=1 << 8, nozzle_diameter='0.6', nozzle_type='hardened_steel')
+                time.sleep(1)
+                click(34, 178)
+                capture('confirmed')
+                click(44, 325)
                 reply = json.loads(stream.readline())
                 if reply['params']['ams_mapping'] != '[1]' or reply['bytes'] != job.stat().st_size:
                     raise RuntimeError('Print job or AMS tray differs')

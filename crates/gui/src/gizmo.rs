@@ -636,7 +636,10 @@ impl App {
                     | "gizmo_brim_ears"
             )
         }) {
-            let image = if self.dark {
+            let active = self.prepare.window().is_some_and(|g| g.id == id) || self.tool.is_some_and(|t| t.id() == id);
+            let image = if active {
+                self.icon(&format!("{icon}:white"))
+            } else if self.dark {
                 self.icon(&format!("{icon}_dark")).or_else(|| self.icon(icon))
             } else {
                 self.icon(icon)
@@ -644,7 +647,6 @@ impl App {
             let text = self.tr(name);
             let label = (image.is_none() || matches!(id, "gizmo_move" | "gizmo_rotate" | "gizmo_scale"))
                 .then(|| text.clone().into());
-            let active = self.prepare.window().is_some_and(|g| g.id == id) || self.tool.is_some_and(|t| t.id() == id);
             let b = Button::opt_image_and_text(image, label).min_size(vec2(0., 32.)).selected(active);
             if ui
                 .add_enabled(self.enabled(id), b)

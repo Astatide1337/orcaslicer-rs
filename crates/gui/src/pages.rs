@@ -49,7 +49,7 @@ fn cover(ctx: &Context, path: &Path) -> Option<TextureHandle> {
     }
     None
 }
-pub(super) fn open_path(path: &Path) -> Result<(), String> {
+pub(crate) fn open_path(path: &Path) -> Result<(), String> {
     let absolute = path.canonicalize().map_err(|e| e.to_string())?;
     let mut child = std::process::Command::new("xdg-open").arg(absolute).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || {

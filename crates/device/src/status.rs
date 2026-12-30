@@ -89,6 +89,8 @@ pub struct MachineStatus {
     pub nozzle_rack: NozzleRackState,
     pub rack_mapping: crate::RackMapping,
     pub storage: Storage,
+    #[serde(skip)]
+    pub readiness: crate::Readiness,
     pub extruders: Value,
     pub filament_backup: Vec<(i32, Vec<u32>)>,
     pub calibration: Calibration,
@@ -123,6 +125,23 @@ impl MachineStatus {
             .filter_map(|tray| slots.get(&tray).copied())
             .filter(|slot| *slot != current)
             .collect()
+    }
+
+    /// The spool holder beside the printer: 255 for the right or only extruder, 254 for the left one.
+    pub fn external_tray(&self, ams: i32) -> Option<&Value> {
+        match self.external_trays.as_array() {
+            Some(list) => list.iter().find(|tray| tray["id"].as_str().and_then(decimal_prefix) == Some(ams)),
+            None => Some(&self.external_trays).filter(|tray| tray.is_object() && ams == 255),
+        }
+    }
+
+    /// `get_filament_id`: what is in a slot, or nothing when the printer does not know.
+    pub fn filament_at(&self, ams: i32, slot: i32) -> String {
+        if matches!(ams, 254 | 255) {
+            return self.external_tray(ams).map_or(String::new(), |tray| string(tray, "tray_info_idx"));
+        }
+        let station = self.ams_inventory.stations.get(&ams.to_string());
+        station.and_then(|s| s.trays.get(&slot.to_string())).map_or(String::new(), |tray| tray.filament_id.clone())
     }
 
     pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
@@ -228,6 +247,7 @@ impl MachineStatus {
         self.track_switch.apply(print);
         self.has_filament_track_switch = self.track_switch.installed;
         self.storage.apply(print);
+        self.readiness.apply(print);
         self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
         self.nozzle_rack.apply(print);
         if let Some(value) = int(&print["mc_percent"]).or_else(|| print["mc_percent"].as_str().and_then(progress)) {

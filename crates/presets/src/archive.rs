@@ -1,93 +1,20 @@
-//! Local preset interchange (PresetBundle::import_json_presets and ExportPresetBundleDialog.cpp).
+//! Local preset interchange (PresetBundle::import_presets).
 use super::*;
 use serde_json::json;
-use std::io::{Cursor, Read, Write};
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use std::{io::Read as _, path::PathBuf};
+use zip::ZipArchive;
 
 fn extension(path: &Path) -> Result<String> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
     match ext.as_str() {
-        "orca_printer" | "orca_filament" | "json" | "zip" => Ok(ext),
+        "orca_printer" | "orca_bundle" | "orca_filament" | "json" | "zip" => Ok(ext),
         _ => Err("unsupported preset format".into()),
     }
 }
 impl PresetBundle {
-    pub fn export_presets(&self, path: &Path, presets: &[(Kind, &str)], version: &str) -> Result<()> {
-        let ext = extension(path)?;
-        if presets.is_empty() || ext == "json" && presets.len() != 1 {
-            return Err("invalid preset count".into());
-        }
-        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let mut manifest = json!({"version":"","bundle_id":format!("offline_{}",Uuid::new_v4()),"bundle_type":"printer config bundle","printer_preset_name":"export","printer_config":[],"filament_config":[],"process_config":[]});
-        let mut vendors = BTreeMap::<String, Vec<String>>::new();
-        for &(kind, name) in presets {
-            let collection = self.collection(kind);
-            let p = collection
-                .presets
-                .get(name)
-                .filter(|p| p.vendor.is_none() && valid_name(name))
-                .ok_or("unknown user preset")?;
-            // Local bundles load before ordinary user profiles. They cannot rely
-            // on a user parent being installed on the receiving computer.
-            let mut portable = p.clone();
-            if collection.find(p.inherits()).is_some_and(|base| base.vendor.is_none()) {
-                portable.config.insert("inherits", Value::String(String::new()));
-            }
-            if kind == Kind::Machine {
-                Self::remove_host_settings(&mut portable.config);
-            }
-            let mut data: Json = serde_json::from_str(&collection.user_json(&portable, version)?)?;
-            match kind {
-                Kind::Machine => data["printer_settings_id"] = json!(name),
-                Kind::Process => data["print_settings_id"] = json!(name),
-                Kind::Filament => data["filament_settings_id"] = json!([name]),
-            }
-            let bytes = serde_json::to_vec_pretty(&data)?;
-            if ext == "json" {
-                return collection::write_atomic(path, &bytes);
-            }
-            let directory = if ext == "orca_filament" {
-                if kind != Kind::Filament {
-                    return Err("expected filament preset".into());
-                }
-                let vendor = p
-                    .config
-                    .strings("compatible_printers")
-                    .and_then(|v| v.first())
-                    .and_then(|n| self.printers.find(n))
-                    .and_then(|p| p.vendor.as_deref())
-                    .unwrap_or("Generic");
-                if !valid_name(vendor) {
-                    return Err("invalid vendor".into());
-                }
-                vendor
-            } else if kind == Kind::Machine {
-                "printer"
-            } else {
-                kind.name()
-            };
-            let file = format!("{directory}/{name}.json");
-            if ext == "orca_filament" {
-                vendors.entry(directory.into()).or_default().push(file.clone());
-            } else {
-                manifest[format!("{directory}_config")].as_array_mut().unwrap().push(json!(file));
-            }
-            writer.start_file(file, SimpleFileOptions::default())?;
-            writer.write_all(&bytes)?;
-        }
-        if ext == "orca_filament" {
-            manifest = json!({"version":"","bundle_id":manifest["bundle_id"],"bundle_type":"filament config bundle","filament_name":presets[0].1,"printer_vendor":vendors.into_iter().map(|(vendor,paths)|json!({"vendor":vendor,"filament_path":paths})).collect::<Vec<_>>()});
-        }
-        if ext != "zip" {
-            writer.start_file("bundle_structure.json", SimpleFileOptions::default())?;
-            serde_json::to_writer(&mut writer, &manifest)?;
-        }
-        collection::write_atomic(path, &writer.finish()?.into_inner())
-    }
-
     /// Read entries in memory. Archive paths are never extracted to disk.
     pub fn import_presets(&mut self, path: &Path, ctx: &mut SubstitutionContext) -> Result<Vec<(Kind, String)>> {
-        self.import_to(path, None, ctx)
+        self.import_all(path, None, ctx)
     }
 
     /// Install into user/<account>, including the metadata used by load_user_presets.
@@ -97,144 +24,289 @@ impl PresetBundle {
         user: &Path,
         ctx: &mut SubstitutionContext,
     ) -> Result<Vec<(Kind, String)>> {
-        self.import_to(path, Some(user), ctx)
+        self.import_all(path, Some(user), ctx)
     }
 
-    fn import_to(
+    /// Import a file that has to hold presets, over those that exist.
+    fn import_all(
         &mut self,
         path: &Path,
         user: Option<&Path>,
         ctx: &mut SubstitutionContext,
     ) -> Result<Vec<(Kind, String)>> {
-        let mut entries = vec![];
-        let mut manifest = None;
-        if extension(path)? == "json" {
-            entries.push(fs::read(path)?)
-        } else {
-            let mut archive = ZipArchive::new(fs::File::open(path)?)?;
-            let mut remaining = 64 * 1024 * 1024;
-            for i in 0..archive.len() {
-                let entry = archive.by_index(i)?;
-                let file = entry.enclosed_name().ok_or("unsafe archive entry")?;
-                if file.extension().is_none_or(|s| !s.eq_ignore_ascii_case("json")) {
+        extension(path)?;
+        let files = [path.to_owned()];
+        match self.import_files(&files, user, &mut |_| Some(Overwrite::YesToAll), ctx)? {
+            Imported::Done { presets, mut skipped } if presets.is_empty() && !skipped.is_empty() => {
+                Err(skipped.swap_remove(0).into())
+            }
+            Imported::Done { presets, .. } => Ok(presets),
+            Imported::Exists(_) => unreachable!("every question has an answer"),
+        }
+    }
+
+    /// `PresetBundle::import_presets`. Leaves out what cannot be loaded. Without `user` nothing is written, so that
+    /// a copy can find out which questions there are.
+    pub fn import_files(
+        &mut self,
+        files: &[PathBuf],
+        user: Option<&Path>,
+        answer: &mut dyn FnMut(&str) -> Option<Overwrite>,
+        ctx: &mut SubstitutionContext,
+    ) -> Result<Imported> {
+        let mut presets = vec![];
+        let mut skipped = vec![];
+        let mut last = Overwrite::No;
+        for path in files {
+            let archive = match extension(path) {
+                Ok(ext) if ext == "json" => fs::read(path)
+                    .map(|bytes| Archive { entries: vec![(String::new(), bytes)], ..Default::default() })
+                    .map_err(Into::into),
+                Ok(_) => Archive::open(path),
+                Err(_) => continue,
+            };
+            let archive = match archive {
+                Ok(archive) => archive,
+                Err(e) => {
+                    skipped.push(format!("{}: {e}", path.display()));
                     continue;
                 }
-                let mut bytes = Vec::new();
-                entry.take(remaining + 1).read_to_end(&mut bytes)?;
-                remaining = remaining.checked_sub(bytes.len() as u64).ok_or("preset archive exceeds 64 MiB")?;
-                if file == Path::new("bundle_structure.json") {
-                    let m: Json = serde_json::from_slice(&bytes)?;
-                    manifest = Some(bundle_metadata(&m)?);
-                } else {
-                    entries.push(bytes)
+            };
+            let id = archive.metadata.as_ref().map(|m| field(m, "id"));
+            let root = id.map(|id| Path::new("_local").join(id));
+            let folder = user.unwrap_or(Path::new("")).join(root.as_deref().unwrap_or(Path::new("")));
+            let mut beds_loaded = false;
+            for (entry, bytes) in &archive.entries {
+                let mut beds = vec![];
+                for bed in archive.beds.iter().filter(|bed| bed.printer == *entry) {
+                    let file = std::path::absolute(folder.join(&bed.file))?;
+                    beds.push((bed.option, file.to_str().ok_or("invalid data directory")?.to_owned()));
+                }
+                let (p, version) = match self.read_import(bytes, id, &beds, &mut last, answer, ctx) {
+                    Ok(Read::Preset(p, version)) => (*p, version),
+                    Ok(Read::Kept) => continue,
+                    Ok(Read::Exists(name)) => return Ok(Imported::Exists(name)),
+                    Err(e) => {
+                        skipped.push(format!(
+                            "{}: {e}",
+                            if entry.is_empty() { path.to_string_lossy() } else { entry.into() }
+                        ));
+                        continue;
+                    }
+                };
+                beds_loaded |= p.kind == Kind::Machine && !beds.is_empty();
+                if let Some(user) = user {
+                    self.write_import(user, &folder, &p, id.is_some(), &version)?;
+                }
+                presets.push((p.kind, p.name.clone()));
+                self.collection_mut(p.kind).presets.insert(p.name.clone(), p);
+            }
+            let Some(user) = user else { continue };
+            // An import that the user declined leaves the files of the earlier one alone.
+            for bed in archive.beds.iter().filter(|_| beds_loaded) {
+                let path = folder.join(&bed.file);
+                let file = std::path::absolute(&path)?;
+                if self.printers.presets.values().any(|p| p.config.string(bed.option) == file.to_str()) {
+                    checked_write(user, &path, &bed.bytes)?;
                 }
             }
-        }
-        let bundle_id = manifest.as_ref().map(|m| field(m, "id"));
-        let mut imported = vec![];
-        for bytes in entries {
-            let j: Json = serde_json::from_slice(&bytes)?;
-            let kind = if j.get("printer_settings_id").is_some() {
-                Kind::Machine
-            } else if j.get("print_settings_id").is_some() {
-                Kind::Process
-            } else if j.get("filament_settings_id").is_some() {
-                Kind::Filament
-            } else {
-                return Err("unknown preset type".into());
-            };
-            let coll = self.collection(kind);
-            let mut p = coll.parse_user(kind, &bytes, ctx)?;
-            let version = profile_version(field(&j, "version")).ok_or("invalid version")?;
-            if let Some(id) = bundle_id {
-                p.name = format!("_local/{id}/{}", p.name);
+            if let Some(metadata) = &archive.metadata {
+                checked_write(user, &folder.join("bundle_metadata.json"), &pretty(metadata)?)?;
             }
-            if coll.embedded.contains_key(&p.name) || coll.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
+        }
+        Ok(Imported::Done { presets, skipped })
+    }
+
+    /// The preset of one file. `last` is what the user said to the file before it.
+    fn read_import(
+        &self,
+        bytes: &[u8],
+        bundle: Option<&str>,
+        beds: &[(&str, String)],
+        last: &mut Overwrite,
+        answer: &mut dyn FnMut(&str) -> Option<Overwrite>,
+        ctx: &mut SubstitutionContext,
+    ) -> Result<Read> {
+        let mut j: Json = serde_json::from_slice(bytes)?;
+        let kind = [
+            ("printer_settings_id", Kind::Machine),
+            ("print_settings_id", Kind::Process),
+            ("filament_settings_id", Kind::Filament),
+        ];
+        let kind = kind.into_iter().find(|(key, _)| j.get(key).is_some()).ok_or("unknown preset type")?.1;
+        let version = profile_version(field(&j, "version")).ok_or("invalid version")?;
+        let name = field(&j, "name");
+        if !valid_name(name) {
+            return Err("invalid preset name".into());
+        }
+        let name = bundle.map_or(name.to_owned(), |id| format!("_local/{id}/{name}"));
+        let coll = self.collection(kind);
+        if *last == Overwrite::No {
+            *last = Overwrite::Yes;
+        }
+        if let Some(p) = coll.find(&name) {
+            if coll.embedded.contains_key(&name) || p.vendor.is_some() {
                 return Err("protected system preset".into());
             }
-            imported.push((p, version));
-        }
-        if let Some(user) = user {
-            let mut root = user.to_path_buf();
-            if let Some(id) = bundle_id {
-                root = root.join("_local").join(id);
-            }
-            for (p, version) in &imported {
-                let name = p.name.rsplit('/').next().unwrap();
-                let mut dir = root.join(p.kind.name());
-                if bundle_id.is_none() && p.inherits().is_empty() {
-                    dir.push("base");
-                }
-                let path = dir.join(format!("{name}.json"));
-                let coll = self.collection(p.kind);
-                let from = if bundle_id.is_some() { "Bundle" } else { "User" };
-                let bytes = coll.delta(p)?.to_json(name, from, version)?;
-                checked_write(user, &path, bytes.as_bytes())?;
-                if bundle_id.is_none() && !path.with_extension("info").try_exists()? {
-                    let base = coll.find(p.inherits()).map_or("", |v| v.setting_id.as_str());
-                    checked_write(user, &path.with_extension("info"), collection::local_info("", base).as_bytes())?;
+            if *last == Overwrite::Yes {
+                match answer(&name) {
+                    Some(given) => *last = given,
+                    None => return Ok(Read::Exists(name)),
                 }
             }
-            if let Some(metadata) = manifest {
-                use serde::Serialize;
-                let mut bytes = vec![];
-                let format = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-                metadata.serialize(&mut serde_json::Serializer::with_formatter(&mut bytes, format))?;
-                checked_write(user, &root.join("bundle_metadata.json"), &bytes)?;
+        }
+        // "No to All" also leaves out presets that do not exist yet.
+        if matches!(last, Overwrite::No | Overwrite::NoToAll) {
+            return Ok(Read::Kept);
+        }
+        if kind == Kind::Machine {
+            for (option, file) in beds {
+                j[option] = json!(file);
             }
         }
-        let mut names = vec![];
-        for (p, _) in imported {
-            names.push((p.kind, p.name.clone()));
-            self.collection_mut(p.kind).presets.insert(p.name.clone(), p);
+        let mut p = coll.parse_user(kind, &serde_json::to_vec(&j)?, ctx)?;
+        p.name = name;
+        Ok(Read::Preset(Box::new(p), version))
+    }
+
+    fn write_import(&self, user: &Path, folder: &Path, p: &Preset, bundle: bool, version: &str) -> Result<()> {
+        let name = p.name.rsplit('/').next().unwrap();
+        let mut dir = folder.join(p.kind.name());
+        if !bundle && p.inherits().is_empty() {
+            dir.push("base");
         }
-        Ok(names)
+        let path = dir.join(format!("{name}.json"));
+        let coll = self.collection(p.kind);
+        let bytes = coll.delta(p)?.to_json(name, if bundle { "Bundle" } else { "User" }, version)?;
+        checked_write(user, &path, bytes.as_bytes())?;
+        if !bundle && !path.with_extension("info").try_exists()? {
+            let base = coll.find(p.inherits()).map_or("", |v| v.setting_id.as_str());
+            checked_write(user, &path.with_extension("info"), collection::local_info("", base).as_bytes())?;
+        }
+        Ok(())
     }
 }
 
-#[test]
-fn export_includes_local_parent_values() -> Result<()> {
-    let mut b = PresetBundle::default();
-    let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
-    for json in [
-        r#"{"name":"Source","version":"2.5.5","filament_cost":["17.25"]}"#,
-        r#"{"name":"Copy","version":"2.5.5","inherits":"Source","filament_type":["PETG"]}"#,
-    ] {
-        let p = b.filaments.parse_user(Kind::Filament, json.as_bytes(), &mut ctx)?;
-        b.filaments.presets.insert(p.name.clone(), p);
-    }
-    let path = std::env::temp_dir().join(format!("parent-{}.orca_filament", std::process::id()));
-    b.export_presets(&path, &[(Kind::Filament, "Copy")], "2.5.5")?;
-    let mut loaded = PresetBundle::default();
-    let names = loaded.import_presets(&path, &mut ctx)?;
-    fs::remove_file(path)?;
-    let p = &loaded.filaments.presets[&names[0].1];
-    assert_eq!(p.config.floats("filament_cost").unwrap(), [17.25]);
-    assert_eq!(p.config.strings("filament_type").unwrap(), ["PETG"]);
-    assert_eq!(b.filaments.presets["Copy"].inherits(), "Source");
-    Ok(())
+/// What the user says when a preset of an import exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overwrite {
+    No,
+    Yes,
+    NoToAll,
+    YesToAll,
 }
-#[test]
-fn local_bundle_formats() -> Result<()> {
-    let mut b = PresetBundle::default();
-    let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
-    let p = b.filaments.parse_user(
-        Kind::Filament,
-        br#"{"name":"Blue","version":"2.5.5","filament_cost":["17.25"]}"#,
-        &mut ctx,
-    )?;
-    b.filaments.presets.insert(p.name.clone(), p);
-    for ext in ["json", "zip", "orca_printer", "orca_filament"] {
-        let path = std::env::temp_dir().join(format!("blue-{}.{ext}", std::process::id()));
-        b.export_presets(&path, &[(Kind::Filament, "Blue")], "2.5.5")?;
-        let mut loaded = PresetBundle::default();
-        let names = loaded.import_presets(&path, &mut ctx)?;
-        let name = &names[0].1;
-        assert_eq!(name.starts_with("_local/"), ext.starts_with("orca_"));
-        fs::remove_file(path)?;
-        assert_eq!(loaded.filaments.presets[name].config.floats("filament_cost").unwrap(), [17.25]);
+
+#[derive(Debug)]
+pub enum Imported {
+    /// The presets that were loaded, and why others were left out.
+    Done { presets: Vec<(Kind, String)>, skipped: Vec<String> },
+    /// The user has to say whether to replace this preset.
+    Exists(String),
+}
+
+enum Read {
+    Preset(Box<Preset>, String),
+    Kept,
+    Exists(String),
+}
+
+/// A custom bed file that belongs to one printer of a bundle.
+struct Bed {
+    printer: String,
+    option: &'static str,
+    /// `bed/<number>/texture.png` in the archive and in the folder of the bundle.
+    file: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+struct Archive {
+    metadata: Option<Json>,
+    beds: Vec<Bed>,
+    entries: Vec<(String, Vec<u8>)>,
+}
+
+impl Archive {
+    fn open(path: &Path) -> Result<Self> {
+        let mut zip = ZipArchive::new(fs::File::open(path)?)?;
+        let mut remaining = 64 * 1024 * 1024;
+        let mut files = vec![];
+        for i in 0..zip.len() {
+            let entry = zip.by_index(i)?;
+            let name = String::from_utf8_lossy(entry.name_raw()).replace('\\', "/");
+            let mut bytes = Vec::new();
+            entry.take(remaining + 1).read_to_end(&mut bytes)?;
+            remaining = remaining.checked_sub(bytes.len() as u64).ok_or("preset archive exceeds 64 MiB")?;
+            files.push((name, bytes));
+        }
+        const MANIFEST: &str = "bundle_structure.json";
+        let manifest = files.iter().find(|(name, _)| name == MANIFEST);
+        let manifest: Option<Json> = manifest.and_then(|(_, bytes)| serde_json::from_slice(bytes).ok());
+        let metadata = manifest.as_ref().filter(|m| is_metadata(m)).map(bundle_metadata).transpose()?;
+        let mut beds = vec![];
+        for (printer, assets) in manifest.iter().filter_map(|m| m["printer_asset"].as_object()).flatten() {
+            if metadata.is_none() || !files.iter().any(|(name, _)| name == printer) {
+                continue;
+            }
+            for (option, stem) in BED_FILES {
+                let Some(file) = assets[option].as_str().map(|f| f.replace('\\', "/")) else { continue };
+                if !is_bed_file(&file, option, stem) {
+                    continue;
+                }
+                // Several printers can share a file.
+                if let Some((_, bytes)) = files.iter().find(|(name, _)| *name == file) {
+                    let bytes = bytes.clone();
+                    beds.push(Bed { printer: printer.clone(), option, file, bytes });
+                }
+            }
+        }
+        let is_preset = |name: &str| {
+            let last = name.rsplit('/').next().unwrap_or_default();
+            !matches!(last, "" | "." | ".." | MANIFEST) && !beds.iter().any(|bed| bed.file == name)
+        };
+        files.retain(|(name, _)| is_preset(name));
+        Ok(Self { metadata, beds, entries: files })
     }
-    Ok(())
+}
+
+/// The options of a printer that name a file of the bed, and what the file is called in a bundle.
+pub(super) const BED_FILES: [(&str, &str); 2] = [("bed_custom_texture", "texture"), ("bed_custom_model", "model")];
+
+/// The extension with its dot, when the bed can use such a file for the option.
+pub(super) fn bed_extension<'a>(path: &'a str, option: &str) -> Option<&'a str> {
+    let name = path.rsplit(['/', '\\']).next()?;
+    let ext = &name[name.rfind('.')?..];
+    let known: &[&str] = if option == "bed_custom_texture" { &[".png", ".svg"] } else { &[".stl"] };
+    known.iter().any(|k| ext.eq_ignore_ascii_case(k)).then_some(ext)
+}
+
+fn is_bed_file(file: &str, option: &str, stem: &str) -> bool {
+    let Some((number, name)) = file.strip_prefix("bed/").and_then(|rest| rest.split_once('/')) else { return false };
+    !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && !name.contains(['/'])
+        && !name.contains("..")
+        && bed_extension(name, option).is_some_and(|ext| name.strip_suffix(ext) == Some(stem))
+}
+
+/// Whether `BundleMetadata::load_from_json` reads it: a value of another type makes the archive a plain one.
+fn is_metadata(m: &Json) -> bool {
+    let all = |keys: &[&str], fits: fn(&Json) -> bool| keys.iter().all(|k| m.get(k).is_none_or(fits));
+    let texts = |v: &Json| v.as_array().is_some_and(|v| v.iter().all(Json::is_string));
+    let name = if m.get("name").is_some() { "name" } else { "bundle_id" };
+    let description = if m.get("description").is_some() { "description" } else { "bundle_type" };
+    m.is_object()
+        && all(&["id", name, "version", description, "author"], Json::is_string)
+        && all(&["imported_time", "updated_time"], |v| v.is_number() || v.is_boolean())
+        && all(&["print_presets", "filament_presets", "printer_presets"], texts)
+}
+
+fn pretty(value: &Json) -> Result<Vec<u8>> {
+    use serde::Serialize;
+    let mut bytes = vec![];
+    let format = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    value.serialize(&mut serde_json::Serializer::with_formatter(&mut bytes, format))?;
+    Ok(bytes)
 }
 
 fn checked_write(root: &Path, path: &Path, data: &[u8]) -> Result<()> {

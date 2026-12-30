@@ -22,6 +22,9 @@ pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
 pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
     Ok(choose(None, filter, false)?.pop())
 }
+pub fn pick_many(filter: &str) -> Result<Vec<PathBuf>, String> {
+    choose(None, filter, true)
+}
 pub fn folder() -> Result<Option<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers: [(&str, &[&str]); 2] =

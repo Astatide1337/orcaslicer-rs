@@ -1,7 +1,15 @@
 //! SelectMachineDialog::get_ams_mapping_result using the reconciled station inventory.
 use super::*;
-use orca_device::{Filament, MachineStatus, MappingOptions, Station, Tray, ams_filament_mapping};
-use serde_json::json;
+use orca_config::{
+    enums::{ConfigEnum, NozzleVolumeType as Volume},
+    variants::effective_physical_extruder_map,
+};
+use orca_device::{
+    Choice, Filament, LogicalNozzle, MachineStatus, MappingOptions, Notice, NozzleFlow, PlateFilament, PrintCheck,
+    PrintOption, PrintStatus, PrinterConfig, Source, Station, Tray, ams_filament_mapping,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 fn rgba(color: &str) -> [u8; 4] {
     let hex = color.trim_start_matches('#');
@@ -60,6 +68,33 @@ pub(super) fn trays(s: &MachineStatus) -> Vec<Tray> {
     }
     result
 }
+/// The slots of the stations and the spools beside the printer.
+fn sources(s: &MachineStatus) -> Vec<Tray> {
+    let mut list = trays(s);
+    let sides = if s.readiness.extruder_count == 2 { &[255, 254][..] } else { &[255] };
+    for &ams in sides {
+        let text = |key: &str| s.external_tray(ams).and_then(|t| t[key].as_str()).unwrap_or_default().to_string();
+        let color = text("tray_color");
+        list.push(Tray {
+            station: Station::External,
+            ams,
+            slot: 0,
+            extruders: [ams == 255, ams == 254],
+            ready: true,
+            loaded: true,
+            filament: Filament {
+                id: ams,
+                material: text("tray_type"),
+                filament_id: text("tray_info_idx"),
+                rgba: rgba(&color),
+            },
+            color,
+            ctype: 0,
+            colors: vec![],
+        });
+    }
+    list
+}
 pub(crate) fn slot_name(ams: i32, slot: i32) -> String {
     match ams {
         0..=25 => format!("{}{}", (b'A' + ams as u8) as char, slot + 1),
@@ -76,75 +111,283 @@ fn inlet(s: &MachineStatus, ams: i32) -> Option<u8> {
 fn identity(t: &Tray) -> (&Filament, bool, [bool; 2], i32, i32, &[String]) {
     (&t.filament, t.ready, t.extruders, t.ams, t.slot, &t.colors)
 }
+/// The steps before a print, with their names in the settings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Timelapse,
+    Leveling,
+    Flow,
+    Offset,
+    SharedValue,
+}
+const STEPS: [(Step, &str, &str); 5] = [
+    (Step::Timelapse, "timelapse", "Timelapse"),
+    (Step::Leveling, "bed_leveling", "Auto Bed Leveling"),
+    (Step::Flow, "flow_cali", "Flow Dynamics Calibration"),
+    (Step::Offset, "nozzle_offset_cali", "Nozzle Offset Calibration"),
+    (Step::SharedValue, "pa_value", "Shared PA Profile"),
+];
+const SWITCH: &[Choice] = &[Choice::On, Choice::Off];
+const AUTOMATIC: &[Choice] = &[Choice::Auto, Choice::On, Choice::Off];
+
+pub(super) enum Action {
+    Print,
+    Command(Command),
+    /// Shows the files on the printer.
+    Files,
+}
 pub(super) struct Dialog {
     revision: (u64, usize),
-    filaments: Vec<Filament>,
+    /// The printer's model and its settings, then those that the plate was sliced for.
+    printer: (String, Value),
+    sliced_for: (String, Value),
+    filaments: Vec<PlateFilament>,
+    colors: Vec<[u8; 4]>,
+    /// The IDs of all filaments of the project, without the mixed ones in the second number.
+    project: (usize, usize),
+    filament_maps: Vec<i32>,
+    diameters: Vec<f64>,
+    volumes: Vec<Volume>,
     trays: Vec<Tray>,
     selected: Vec<i32>,
-    use_ams: bool,
+    /// Filaments move between nozzles, and the project counts on a track switch.
     switch: (bool, bool),
-    timelapse: bool,
-    leveling: bool,
+    no_timelapse: Option<String>,
+    slice_warnings: Vec<String>,
+    steps: [Choice; 5],
+    internal: bool,
+    /// The message about the nozzle's diameter that the user accepted.
+    accepted: Option<Notice>,
+    softens_at: BTreeMap<String, i32>,
     sequence: Option<ams_position::Sequence>,
     times: [f64; 2],
     advice_open: bool,
+    confirming: bool,
 }
+
+/// The first value of a filament setting.
+fn first(config: &orca_config::DynamicConfig, key: &str) -> Option<i32> {
+    config.ints(key).and_then(|v| v.first().copied())
+}
+
 impl Dialog {
-    pub(super) fn new(e: &Editor, bundle: Option<&orca_presets::PresetBundle>, s: &MachineStatus) -> Self {
+    pub(super) fn new(
+        e: &Editor,
+        bundle: Option<&orca_presets::PresetBundle>,
+        s: &MachineStatus,
+        out: &job::Output,
+        root: &Path,
+        printer: &str,
+    ) -> Self {
         let c = &e.scene.config;
-        let colors = c.strings("filament_colour").unwrap_or_default();
-        let filaments: Vec<_> = c
-            .strings("filament_type")
-            .unwrap_or_default()
+        let plate = e.scene.current;
+        let file = out.path(plate).with_file_name("sliced.gcode.3mf");
+        let needs = orca_project::read_plate_needs(&file, plate + 1).unwrap_or_default();
+        let diameters = c.floats("nozzle_diameter").unwrap_or_default().to_vec();
+        let physical = effective_physical_extruder_map(c.ints("physical_extruder_map"), diameters.len() as i32);
+        let nozzle = |id: &usize| {
+            let nozzle = needs.nozzles.iter().find(|n| n.id == *id)?;
+            Some(LogicalNozzle {
+                group: *id as i32,
+                extruder: *physical.get(nozzle.extruder)?,
+                diameter: nozzle.diameter.to_string(),
+                flow: match nozzle.volume {
+                    Volume::HighFlow => NozzleFlow::HighFlow,
+                    Volume::TPUHighFlow => NozzleFlow::TpuHighFlow,
+                    Volume::E3DHighFlow => NozzleFlow::E3dHighFlow,
+                    _ => NozzleFlow::Standard,
+                },
+            })
+        };
+        let presets = || bundle.into_iter().flat_map(|b| b.filaments.presets.values());
+        let (mut hardness, mut softens_at) = (BTreeMap::new(), BTreeMap::new());
+        for preset in presets() {
+            if preset.vendor.as_deref() == Some("BBL")
+                && let Some(kind) = preset.config.strings("filament_type").and_then(|v| v.first())
+                && let Some(value) = first(&preset.config, "required_nozzle_HRC")
+            {
+                hardness.insert(kind.clone(), value);
+            }
+            if !preset.filament_id.is_empty()
+                && let Some(value) = first(&preset.config, "temperature_vitrification")
+            {
+                softens_at.entry(preset.filament_id.clone()).or_insert(value);
+            }
+        }
+        let texts = |key: &str, i: usize| c.strings(key).and_then(|v| v.get(i)).cloned().unwrap_or_default();
+        let filaments: Vec<_> = needs
+            .filaments
             .iter()
-            .enumerate()
-            .map(|(i, material)| {
-                let id = bundle
-                    .and_then(|b| b.filaments.find(b.filament_names.get(i)?))
-                    .map(|p| p.filament_id.clone())
-                    .unwrap_or_default();
-                Filament {
-                    id: i as i32,
-                    material: material.clone(),
-                    filament_id: id,
-                    rgba: colors.get(i).map_or([255; 4], |s| rgba(s)),
+            .map(|(id, nozzles)| {
+                let (material, shown) = c.get_filament_type(*id);
+                let preset = bundle.and_then(|b| b.filaments.find(b.filament_names.get(*id)?));
+                let filament_id = preset.map(|p| p.filament_id.clone()).unwrap_or_default();
+                PlateFilament {
+                    id: *id,
+                    material: material.into(),
+                    shown: shown.into(),
+                    name: presets().find(|p| p.filament_id == filament_id).map(|p| p.alias.clone()).unwrap_or_default(),
+                    vendor: texts("filament_vendor", *id),
+                    chamber: c.ints("chamber_temperature").and_then(|v| v.get(*id)).copied().unwrap_or(0),
+                    hardness: hardness.get(shown).copied().unwrap_or(0),
+                    nozzles: nozzles.iter().filter_map(nozzle).collect(),
+                    filament_id,
+                    source: None,
                 }
             })
             .collect();
-        let trays = trays(s);
-        let (_, matches) = ams_filament_mapping(
-            &filaments,
-            &trays,
-            MappingOptions { ams: [true, false], external: [false; 2], prefer_ams: true },
-        );
-        let selected = matches.into_iter().map(|m| m.tray_id).collect();
-        Self {
-            revision: (e.revision, e.scene.current),
-            filaments,
-            switch: (
-                c.bool("enable_filament_dynamic_map").unwrap_or(false),
-                c.bool("has_filament_switcher").unwrap_or(false),
+        let count = c.strings("filament_type").map_or(0, <[_]>::len);
+        let mixed = c.bools("filament_is_mixed").unwrap_or_default().iter().filter(|m| **m != 0).count();
+        let sliced_for = bundle.and_then(|b| {
+            let name = c.string("printer_model")?;
+            b.vendors.values().flat_map(|v| v.models.values()).find(|m| m.name == name).map(|m| m.model_id.clone())
+        });
+        let settings = |model: &str| PrinterConfig::read(root, model).map(|c| c.base().clone()).unwrap_or(Value::Null);
+        let sliced_for = sliced_for.unwrap_or_default();
+        let mut dialog = Self {
+            revision: (e.revision, plate),
+            printer: (
+                printer.into(),
+                PrinterConfig::read(root, printer).map_or(Value::Null, |c| {
+                    c.settings_for_firmware(s.firmware.get("ota").map_or("", |m| &m.software_version))
+                }),
             ),
-            timelapse: false,
-            leveling: false,
-            sequence: None,
+            sliced_for: (sliced_for.clone(), settings(&sliced_for)),
+            colors: filaments.iter().map(|f| rgba(&texts("filament_colour", f.id))).collect(),
+            selected: vec![-1; filaments.len()],
+            filaments,
+            project: (count, count - mixed.min(count)),
+            filament_maps: needs.filament_maps,
+            volumes: c
+                .enums("nozzle_volume_type")
+                .unwrap_or_default()
+                .iter()
+                .map(|v| Volume::from_i32(*v).unwrap_or(Volume::Standard))
+                .collect(),
+            diameters,
+            trays: sources(s),
+            switch: (needs.moves, c.bool("has_filament_switcher").unwrap_or(false)),
+            no_timelapse: needs.no_timelapse,
+            slice_warnings: needs.warning_messages,
+            steps: [Choice::Off; 5],
+            internal: s.readiness.internal_timelapse,
+            accepted: None,
+            softens_at,
+            sequence: ams_position::Sequence::read(&file, plate + 1),
             times: ["machine_load_filament_time", "machine_unload_filament_time"].map(|key| c.float(key).unwrap_or(0.)),
             advice_open: false,
-            use_ams: trays.iter().any(|t| t.ready),
-            trays,
-            selected,
+            confirming: false,
+        };
+        dialog.assign(s);
+        dialog
+    }
+
+    /// `do_ams_mapping`: each side has its own stations, and its own spool when it has none.
+    fn assign(&mut self, s: &MachineStatus) {
+        let sides = if self.two_sided(s) { &[0, 1][..] } else { &[0] };
+        for &side in sides {
+            let own: Vec<_> = (0..self.filaments.len()).filter(|i| sides.len() == 1 || self.side(*i) == side).collect();
+            let wanted: Vec<_> = own
+                .iter()
+                .map(|i| Filament {
+                    id: *i as i32,
+                    material: self.filaments[*i].material.clone(),
+                    filament_id: self.filaments[*i].filament_id.clone(),
+                    rgba: self.colors[*i],
+                })
+                .collect();
+            let stations = self.trays.iter().any(|t| t.station != Station::External && t.extruders[side]);
+            let any = !s.ams_inventory.stations.is_empty();
+            let at = |on: bool| std::array::from_fn(|i| on && i == side);
+            // A single extruder takes its own spool only on a printer without any station.
+            let external = !any || sides.len() == 2 && !stations;
+            let options = MappingOptions { ams: at(any), external: at(external), prefer_ams: true };
+            for (i, found) in own.iter().zip(ams_filament_mapping(&wanted, &self.trays, options).1) {
+                self.selected[*i] = found.tray_id;
+            }
         }
     }
-    pub(super) fn load_advice(&mut self, out: &job::Output, e: &Editor) {
-        let plate = e.scene.current;
-        let file = out.path(plate).with_file_name("sliced.gcode.3mf");
-        self.sequence = ams_position::Sequence::read(&file, plate + 1);
+
+    fn two_sided(&self, s: &MachineStatus) -> bool {
+        self.diameters.len() > 1 && s.readiness.extruder_count > 1
+    }
+    fn side(&self, i: usize) -> usize {
+        self.filaments[i].nozzles.first().map_or(0, |n| usize::from(n.extruder == 1))
+    }
+
+    /// `update_option_opts`: what the printer can do before the print.
+    fn choices(&self, step: Step, s: &MachineStatus) -> &'static [Choice] {
+        let model = &self.printer.1;
+        let on = |key: &str| model["print"][key].as_bool().unwrap_or(false);
+        let series = model["printer_series"].as_str().unwrap_or_default();
+        match step {
+            Step::Timelapse => SWITCH,
+            Step::Leveling => match model["print"]["support_bed_leveling"].as_i64() {
+                Some(2) => AUTOMATIC,
+                Some(1) => SWITCH,
+                _ => &[],
+            },
+            Step::Flow if !s.readiness.calibrates_flow(series) => &[],
+            Step::Flow => {
+                let soft = model["auto_cali_not_support_filaments"].as_array();
+                let soft = soft.is_some_and(|l| self.filaments.iter().any(|f| l.contains(&json!(f.filament_id))));
+                if on("support_auto_flow_calibration") && !soft { AUTOMATIC } else { SWITCH }
+            }
+            Step::Offset => {
+                if on("support_nozzle_offset_calibration") {
+                    AUTOMATIC
+                } else {
+                    &[]
+                }
+            }
+            Step::SharedValue if s.readiness.shares_pressure_advance => {
+                if self.shown(Step::Flow, s) == Some(Choice::Off) { SWITCH } else { &[] }
+            }
+            Step::SharedValue => &[],
+        }
+    }
+    fn shown(&self, step: Step, s: &MachineStatus) -> Option<Choice> {
+        (!self.choices(step, s).is_empty()).then_some(self.steps[step as usize])
+    }
+
+    /// `canEnableTimelapse`
+    fn timelapse_block(&self, s: &MachineStatus) -> Option<&'static str> {
+        use orca_device::SdCard;
+        let ready = &s.readiness;
+        if self.printer.1["print"]["support_timelapse"] != true {
+            return Some("Timelapse is not supported on this printer.");
+        }
+        if !ready.internal_timelapse && !ready.timelapse_kit {
+            match ready.card {
+                SdCard::Normal => {}
+                SdCard::Missing => return Some("Timelapse is not supported while the storage does not exist."),
+                SdCard::Abnormal => return Some("Timelapse is not supported while the storage is unavailable."),
+                SdCard::ReadOnly => return Some("Timelapse is not supported while the storage is readonly."),
+            }
+        }
+        self.no_timelapse.as_deref().map(|code| match code {
+            "10014001" => {
+                "When spiral vase mode is enabled, machines with I3 structure will not generate timelapse videos."
+            }
+            _ => "The current printer does not support timelapse in Traditional Mode when printing By-Object.",
+        })
+    }
+
+    /// `load_option_vals`: the choices of the last print on this model.
+    pub(super) fn load(&mut self, s: &MachineStatus, settings: &Value) {
+        for (step, key, _) in STEPS {
+            let saved = &settings[&self.printer.0][key];
+            let allowed = self.choices(step, s);
+            let saved = allowed.iter().find(|c| *saved == c.name());
+            let usual = if allowed.contains(&Choice::Auto) { Choice::Auto } else { Choice::On };
+            self.steps[step as usize] = saved.copied().unwrap_or(usual);
+        }
+        if self.printer.1["printer_arch"] == "i3" || self.timelapse_block(s).is_some() {
+            self.steps[0] = Choice::Off;
+        }
     }
 
     fn advice(&self, s: &MachineStatus) -> Option<ams_position::Advice> {
-        if !self.use_ams {
-            return None;
-        }
         let current = self
             .filaments
             .iter()
@@ -200,7 +443,7 @@ impl Dialog {
             }
             ui.horizontal(|ui| {
                 if ui.button(cat.tr("Refresh")).clicked() {
-                    self.trays = trays(s);
+                    self.trays = sources(s);
                 }
                 if ui.button(cat.tr("Close")).clicked() { ui.close(); }
             });
@@ -210,107 +453,250 @@ impl Dialog {
 
     pub(super) fn current(&self, e: &Editor, s: &MachineStatus) -> bool {
         self.revision == (e.revision, e.scene.current)
-            && (self.advice_open || self.trays.iter().map(identity).eq(trays(s).iter().map(identity)))
+            && (self.advice_open || self.trays.iter().map(identity).eq(sources(s).iter().map(identity)))
+    }
+    /// The trays that may feed a filament.
+    fn fits(&self, i: usize, s: &MachineStatus, t: &Tray) -> bool {
+        t.ready
+            && (!self.two_sided(s) || t.extruders[self.side(i)])
+            && (t.station == Station::External || t.filament.material == self.filaments[i].material)
     }
     fn mapped(&self, i: usize) -> Option<&Tray> {
         self.trays.iter().find(|t| {
             t.ready
                 && t.filament.id == *self.selected.get(i).unwrap_or(&-1)
-                && t.filament.material == self.filaments[i].material
+                && (t.station == Station::External || t.filament.material == self.filaments[i].material)
         })
     }
     fn valid(&self) -> bool {
-        !self.filaments.is_empty()
-            && if self.use_ams {
-                (0..self.filaments.len()).all(|i| self.mapped(i).is_some())
-            } else {
-                self.filaments.len() == 1
-            }
+        !self.filaments.is_empty() && (0..self.filaments.len()).all(|i| self.mapped(i).is_some())
     }
-    pub(super) fn allowed(
+
+    pub(super) fn check(
         &self,
         s: &MachineStatus,
         blacklist: &orca_device::FilamentBlacklist,
-        model: &str,
-        mut note: impl FnMut(&str),
-    ) -> bool {
-        let mut allowed = controls::can_send(s);
-        let ready = s.ams_inventory.stations.values().all(|u| u.switch_input.is_some() && u.extruders.contains(&true));
-        let (warning, blocker) = orca_device::track_switch_issues(
-            s.checks_track_switch,
-            self.switch.0 || self.switch.1,
-            s.has_filament_track_switch,
-            ready,
-            self.switch.0,
-        );
-        if let Some(w) = warning {
-            note(w.message());
+        settings: &Value,
+    ) -> Vec<Notice> {
+        let filaments: Vec<_> = (0..self.filaments.len())
+            .map(|i| {
+                let source = self.mapped(i).map(|t| {
+                    let tray = s.ams_inventory.stations.get(&t.ams.to_string());
+                    let tray = tray.and_then(|a| a.trays.get(&t.slot.to_string()));
+                    let value = match s.external_tray(t.ams).filter(|_| t.station == Station::External) {
+                        Some(tray) => tray["cali_idx"].as_i64().map(|n| n as i32),
+                        // The original looks the slot up by its number among all stations.
+                        None => tray.filter(|_| t.filament.id == t.slot).and_then(|t| t.calibration_index),
+                    };
+                    Source {
+                        ams: t.ams,
+                        slot: t.slot,
+                        extruder: if s.readiness.extruder_count > 1 { self.side(i) as i32 } else { 0 },
+                        material: t.filament.material.clone(),
+                        calibrated: value.is_some_and(|n| n != -1),
+                    }
+                });
+                PlateFilament { source, ..self.filaments[i].clone() }
+            })
+            .collect();
+        let app = |key: &str| &settings["app"][key];
+        PrintCheck {
+            status: s,
+            model: &self.printer.1,
+            printer: &self.printer.0,
+            sliced_for: &self.sliced_for.0,
+            sliced_model: &self.sliced_for.1,
+            project_filaments: self.project.1,
+            filaments: &filaments,
+            diameters: &self.diameters,
+            dynamic: self.switch.0,
+            with_track_switch: self.switch.1,
+            flow_calibration: self.shown(Step::Flow, s),
+            timelapse: self.steps[0] == Choice::On,
+            timelapse_internal: self.internal,
+            timelapse_warning: self.no_timelapse.as_deref(),
+            allow_abnormal_storage: *app("allow_abnormal_storage") == true || *app("allow_abnormal_storage") == "true",
+            allow_memory_print: ["0", "false"].iter().any(|v| app("disable_emmc_print") == v)
+                || *app("disable_emmc_print") == false,
+            blacklist,
+            softens_at: &|id| self.softens_at.get(id).copied(),
         }
-        if let Some(b) = blocker {
-            note(b.message());
-            allowed = false;
+        .run()
+    }
+    /// SelectMachineDialog::on_ok_btn checks the IDs of the sliced filaments,
+    /// independently for the two virtual AMS slots, before comparing materials.
+    fn confirmations(&self, cat: &Language, s: &MachineStatus, notices: &[Notice]) -> Vec<String> {
+        let external = self.filaments.iter().enumerate().filter_map(|(i, f)| {
+            let t = self.mapped(i)?;
+            (t.station == Station::External).then_some((
+                t.ams,
+                f.filament_id.as_str(),
+                !t.filament.material.is_empty() && t.filament.material != f.material,
+            ))
+        });
+        let mut messages = vec![];
+        if let Some(text) = spool_warning(external) {
+            messages.push(cat.tr(text).to_owned());
         }
-        if s.rack_mapping.pending.is_some() {
-            note("The printer is calculating nozzle mapping.");
+        let (source, target) = (self.sliced_for.0.as_str(), self.printer.0.as_str());
+        if model_warning(source, target, s.readiness.upgraded) {
+            messages.push(cat.tr("The printer type selected when generating G-code is not consistent with the currently selected printer. It is recommended that you use the same printer type for slicing.").to_owned());
         }
-        if self.use_ams {
-            for (i, f) in self.filaments.iter().enumerate() {
-                let Some(t) = self.mapped(i) else { continue };
-                let check = orca_device::FilamentCheck {
-                    model_id: model.into(),
-                    fila_id: f.filament_id.clone(),
-                    fila_type: f.material.clone(),
-                    ams_id: t.ams,
-                    slot_id: t.slot,
-                    has_filament_switch: s.has_filament_track_switch,
-                    ..Default::default()
-                };
-                for (kind, notices) in blacklist.check(&check, false) {
-                    allowed &= kind != "prohibition";
-                    for notice in notices {
-                        note(&notice.message);
+        for n in notices.iter().filter(|n| n.status == PrintStatus::FilamentCaution) {
+            messages.push(n.text(|t| cat.tr(t).into()));
+        }
+        for text in slice_confirmations(&self.slice_warnings, self.steps[0] == Choice::On) {
+            messages.push(cat.tr(text).to_owned());
+        }
+        messages
+    }
+
+    /// Whether nothing stops the print and the user accepted a different nozzle.
+    pub(super) fn allowed(&self, notices: &[Notice]) -> bool {
+        self.valid()
+            && notices.iter().all(|n| {
+                !n.status.blocks()
+                    && (n.status != PrintStatus::NozzleDiameterMismatch || self.accepted.as_ref() == Some(n))
+            })
+    }
+
+    fn notices(&mut self, ui: &mut Ui, cat: &Language, notices: &[Notice], filament: bool) -> Option<Action> {
+        let mut action = None;
+        for notice in notices.iter().filter(|n| n.status.about_filament() == filament) {
+            let color = if notice.status.blocks() { [0xD0, 0x1B, 0x1B] } else { [0xFF, 0x6F, 0] };
+            let color = Color32::from_rgb(color[0], color[1], color[2]);
+            let text = notice.text(|t| cat.tr(t).into());
+            let link = match notice.status {
+                PrintStatus::BlobDetection => "Switch",
+                PrintStatus::TimelapseStorageLow => "Clean up files",
+                _ if !notice.wiki.is_empty() => "Please refer to Wiki before use->",
+                _ => "",
+            };
+            if link.is_empty() {
+                ui.add(Label::new(RichText::new(text).color(color)).wrap());
+            } else {
+                let text = RichText::new(format!("{text} {}", cat.tr(link))).color(color);
+                let label = ui.add(Label::new(text).wrap().sense(Sense::click()));
+                if label.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    match notice.status {
+                        PrintStatus::BlobDetection => {
+                            action = Some(Action::Command(Command::SetPrintOption(PrintOption::SmartBlob, 2, None)));
+                        }
+                        PrintStatus::TimelapseStorageLow => action = Some(Action::Files),
+                        _ => ui.ctx().open_url(OpenUrl::new_tab(&notice.wiki)),
                     }
                 }
             }
+            if notice.status == PrintStatus::NozzleDiameterMismatch {
+                let mut accepted = self.accepted.as_ref() == Some(notice);
+                let text = cat.tr("I have checked the installed nozzle and want to print anyway.");
+                if ui.checkbox(&mut accepted, RichText::new(text).color(color)).changed() {
+                    self.accepted = accepted.then(|| notice.clone());
+                }
+            }
         }
-        allowed && self.valid()
+        action
     }
+
+    fn steps(&mut self, ui: &mut Ui, cat: &Language, s: &MachineStatus, settings: &mut Value) {
+        for (step, key, label) in STEPS {
+            let choices = self.choices(step, s);
+            if choices.is_empty() {
+                continue;
+            }
+            let block = (step == Step::Timelapse).then(|| self.timelapse_block(s)).flatten();
+            let choice = &mut self.steps[step as usize];
+            if block.is_some() {
+                *choice = Choice::Off;
+            }
+            let before = *choice;
+            ui.horizontal(|ui| {
+                let label = ui.label(cat.tr(label));
+                match (step, choices.len()) {
+                    (Step::SharedValue, _) => {
+                        label.on_hover_text(cat.tr("Nozzles and filaments of the same type share the same PA profile."));
+                    }
+                    (Step::Leveling, 3) => {
+                        label.on_hover_text(cat.tr("This checks the flatness of heatbed. Leveling makes extruded height uniform.\n*Automatic mode: Run a leveling check(about 10 seconds). Skip if surface is fine."));
+                    }
+                    (Step::Leveling, _) => {
+                        label.on_hover_text(cat.tr("This checks the flatness of heatbed. Leveling makes extruded height uniform."));
+                    }
+                    (Step::Flow, 3) => {
+                        label.on_hover_text(cat.tr("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."));
+                    }
+                    (Step::Flow, _) => {
+                        label.on_hover_text(cat.tr("This process determines the dynamic flow values to improve overall print quality."));
+                    }
+                    (Step::Offset, _) => {
+                        label.on_hover_text(cat.tr("Calibrate nozzle offsets to enhance print quality.\n*Automatic mode: Check for calibration before printing. Skip if unnecessary."));
+                    }
+                    (Step::Timelapse, _) => {}
+                }
+                let row = ui.add_enabled_ui(block.is_none(), |ui| {
+                    for value in choices {
+                        let name = cat.tr(["Off", "On", "Auto"][*value as usize]);
+                        ui.selectable_value(choice, *value, name);
+                    }
+                });
+                if let Some(text) = block {
+                    row.response.on_disabled_hover_text(cat.tr(text));
+                }
+                if step == Step::Timelapse && s.readiness.internal_timelapse {
+                    for (value, name) in [(true, "Internal"), (false, "External")] {
+                        ui.radio_value(&mut self.internal, value, cat.tr(name));
+                    }
+                }
+            });
+            if self.steps[step as usize] != before {
+                if !settings[&self.printer.0].is_object() {
+                    settings[&self.printer.0] = json!({});
+                }
+                settings[&self.printer.0][key] = self.steps[step as usize].name().into();
+            }
+        }
+    }
+
     pub(super) fn show(
         &mut self,
         ctx: &Context,
         cat: &Language,
         s: &MachineStatus,
         blacklist: &orca_device::FilamentBlacklist,
-        model: &str,
-    ) -> (bool, bool) {
+        settings: &mut Value,
+    ) -> (bool, Option<Action>) {
         if self.advice_open {
             if let Some(advice) = self.advice(s) {
                 self.advice_panel(ctx, cat, s, advice);
-                return (true, false);
+                return (true, None);
             }
             self.advice_open = false;
         }
         let mut open = true;
-        let mut print = false;
+        let mut action = None;
         let mut cancel = false;
-        Window::new(cat.tr("Print plate")).open(&mut open).collapsible(false).show(ctx, |ui| {
-            ui.heading(cat.tr("AMS mapping"));
-            ui.add_enabled(!self.trays.is_empty(), Checkbox::new(&mut self.use_ams, cat.tr("Use AMS")));
-            for (i, f) in self.filaments.iter().enumerate() {
-                let selected_label = self.mapped(i).map(label).unwrap_or_else(|| cat.tr("Select").to_owned());
+        let notices = self.check(s, blacklist, settings);
+        Window::new(cat.tr("Send print job")).open(&mut open).collapsible(false).show(ctx, |ui| {
+            ui.set_width(460.);
+            action = self.notices(ui, cat, &notices, false);
+            ui.heading(cat.tr("Filament"));
+            for i in 0..self.filaments.len() {
+                let selected = self.mapped(i).map(label).unwrap_or_else(|| cat.tr("Select").to_owned());
                 ui.horizontal(|ui| {
-                    ui.label(format!("{} · {}  {:08X}", i + 1, f.material, u32::from_be_bytes(f.rgba)));
-                    if self.use_ams {
-                        ComboBox::from_id_salt(i).selected_text(selected_label).show_ui(ui, |ui| {
-                            for tray in self.trays.iter().filter(|t| t.ready && t.filament.material == f.material) {
-                                ui.selectable_value(&mut self.selected[i], tray.filament.id, label(tray));
-                            }
-                        });
-                    } else {
-                        ui.label(cat.tr("External spool"));
-                    }
+                    let [r, g, b, a] = self.colors[i];
+                    ui.label(RichText::new("■").color(Color32::from_rgba_unmultiplied(r, g, b, a)));
+                    ui.label(format!("{} · {}", self.filaments[i].id + 1, self.filaments[i].shown));
+                    ComboBox::from_id_salt(i).width(220.).selected_text(selected).show_ui(ui, |ui| {
+                        let list = self.trays.iter().filter(|t| self.fits(i, s, t));
+                        let list: Vec<_> = list.map(|t| (t.filament.id, label(t))).collect();
+                        for (id, text) in list {
+                            ui.selectable_value(&mut self.selected[i], id, text);
+                        }
+                    });
                 });
             }
+            let from_filaments = self.notices(ui, cat, &notices, true);
+            action = action.take().or(from_filaments);
             if let Some(advice) = self.advice(s)
                 && advice.seconds >= 1.
                 && !advice.moves.is_empty()
@@ -323,30 +709,112 @@ impl Dialog {
             {
                 self.advice_open = true;
             }
-            let allowed = self.allowed(s, blacklist, model, |msg| {
-                ui.label(cat.tr(msg));
-            });
+            let dries = |i| {
+                let tray = self.mapped(i)?;
+                Some(s.ams_inventory.stations.get(&tray.ams.to_string())?.drying.is_drying())
+            };
+            if (0..self.filaments.len()).any(|i| dries(i) == Some(true)) {
+                let text = cat.tr("To ensure print quality, the drying temperature will be lowered during printing.");
+                ui.add(Label::new(RichText::new(text).color(Color32::from_rgb(0xF0, 0x9A, 0x17))).wrap());
+            }
+            ui.separator();
+            self.steps(ui, cat, s, settings);
+            ui.separator();
+            let allowed = self.allowed(&notices);
             ui.horizontal(|ui| {
-                print = ui.add_enabled(allowed, Button::new(cat.tr("Print"))).clicked();
+                if ui.add_enabled(allowed, Button::new(cat.tr("Print"))).clicked() {
+                    if self.confirmations(cat, s, &notices).is_empty() {
+                        action = Some(Action::Print);
+                    } else {
+                        self.confirming = true;
+                    }
+                }
                 cancel = ui.button(cat.tr("Cancel")).clicked();
             });
-            ui.checkbox(&mut self.leveling, cat.tr("Auto Bed Leveling"));
-            ui.checkbox(&mut self.timelapse, cat.tr("Timelapse"));
-            if s.storage.timelapse_requires_sdcard(true, self.timelapse, false, false) {
-                ui.label("Timelapse requires an SD card.");
-            } else if self.timelapse && s.storage.timelapse_storage_low("external") {
-                ui.label(cat.tr("Low external storage. This timelapse will overwrite the oldest video files."));
-            }
         });
-        (open && !cancel, print)
+        if self.confirming {
+            let messages = self.confirmations(cat, s, &notices);
+            if messages.is_empty() || !self.allowed(&notices) {
+                self.confirming = false;
+            } else {
+                let response = Modal::new(Id::new("confirm before send")).show(ctx, |ui| {
+                    ui.set_width(420.);
+                    ui.heading(cat.tr("Warning"));
+                    for message in messages {
+                        ui.label(message);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(cat.tr("Confirm")).clicked() {
+                            action = Some(Action::Print);
+                            self.confirming = false;
+                        }
+                        if ui.button(cat.tr("Cancel")).clicked() {
+                            self.confirming = false;
+                        }
+                    });
+                });
+                if response.should_close() {
+                    self.confirming = false;
+                }
+            }
+        }
+        (open && !cancel, action)
     }
-    pub(super) fn params(&self, printer: &Discovery, out: &job::Output, e: &Editor) -> Result<PrintParams, String> {
+
+    pub(super) fn params(
+        &self,
+        printer: &Discovery,
+        out: &job::Output,
+        e: &Editor,
+        s: &MachineStatus,
+    ) -> Result<PrintParams, String> {
         let path = out.path(e.scene.current).with_file_name("sliced.gcode.3mf");
         if !path.is_file() || !self.valid() || self.revision != (e.revision, e.scene.current) {
             return Err("Slice again before printing".into());
         }
         let name = e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default();
-        let mut p = PrintParams {
+        let step = |step: Step| self.steps[step as usize];
+        let external = |t: &Tray| t.station == Station::External;
+        let has_ams = !s.ams_inventory.stations.is_empty();
+        let from_ams = (0..self.filaments.len()).filter_map(|i| self.mapped(i)).any(|t| !external(t));
+        // `get_ams_mapping_result`: one entry for each filament of the project, also for those without use.
+        let mut old = vec![-1; self.project.0];
+        let mut new = vec![json!({"ams_id":255,"slot_id":255}); self.project.0];
+        let mut info = vec![json!({"ams":-1,"targetColor":"","filamentId":"","filamentType":""}); self.project.0];
+        for (i, f) in self.filaments.iter().enumerate() {
+            let t = self.mapped(i).ok_or("Incomplete AMS mapping")?;
+            let (Some(old), Some(new), Some(info)) = (old.get_mut(f.id), new.get_mut(f.id), info.get_mut(f.id)) else {
+                return Err("Incomplete AMS mapping".into());
+            };
+            *old = if external(t) { -1 } else { t.filament.id };
+            *new = json!({"ams_id":t.ams,"slot_id":t.slot});
+            *info = json!({"ams":t.filament.id,"filamentType":f.material,"filamentId":f.filament_id,
+                "sourceColor":format!("#{:08X}", u32::from_be_bytes(self.colors[i])),"targetColor":t.color});
+            if let Some(side) = self.filament_maps.get(f.id) {
+                info["nozzleId"] = json!(match side {
+                    1 => 1,
+                    2 => 0,
+                    _ => -1,
+                });
+            }
+        }
+        // Only printers with two nozzles want to know them.
+        let nozzles = self.diameters.iter().zip(&self.volumes).filter(|_| self.diameters.len() == 2);
+        let nozzles: Vec<_> = nozzles
+            .enumerate()
+            .map(|(i, (diameter, volume))| {
+                let flow = match volume {
+                    Volume::HighFlow => "high_flow",
+                    Volume::TPUHighFlow => "tpu_high_flow",
+                    Volume::E3DHighFlow => "e3d_high_flow",
+                    Volume::Hybrid => "hybrid_flow",
+                    Volume::Standard => "standard_flow",
+                    Volume::ExtraHighFlow => "",
+                };
+                json!({"id":1 - i,"type":null,"flowSize":flow,"diameter":diameter})
+            })
+            .collect();
+        Ok(PrintParams {
             config_filename: path.with_file_name("project.3mf").to_str().ok_or("Invalid filename")?.into(),
             filename: path.to_str().ok_or("Invalid filename")?.into(),
             print_type: "from_normal".into(),
@@ -357,23 +825,108 @@ impl Dialog {
             dev_name: printer.dev_name.clone(),
             dev_ip: printer.dev_ip.clone(),
             connection_type: "lan".into(),
-            task_use_ams: self.use_ams,
-            task_record_timelapse: self.timelapse,
-            task_bed_leveling: self.leveling,
+            ams_mapping: json!(old).to_string(),
+            ams_mapping2: json!(new).to_string(),
+            ams_mapping_info: json!(info).to_string(),
+            nozzles_info: json!(nozzles).to_string(),
+            task_use_ams: has_ams && from_ams,
+            task_bed_type: "auto".into(),
+            task_layer_inspect: true,
+            task_record_timelapse: step(Step::Timelapse) == Choice::On,
+            task_timelapse_use_internal: step(Step::Timelapse) == Choice::On
+                && s.readiness.internal_timelapse
+                && self.internal,
+            task_bed_leveling: step(Step::Leveling) == Choice::On,
+            task_flow_cali: step(Step::Flow) == Choice::On,
+            auto_bed_leveling: step(Step::Leveling) as i32,
+            auto_flow_cali: step(Step::Flow) as i32,
+            auto_offset_cali: step(Step::Offset) as i32,
+            extruder_cali_manual_mode: if s.readiness.shares_pressure_advance {
+                i32::from(step(Step::SharedValue) != Choice::On)
+            } else {
+                -1
+            },
             ..Default::default()
-        };
-        if self.use_ams {
-            let mut v1 = vec![];
-            let mut info = vec![];
-            for (i, f) in self.filaments.iter().enumerate() {
-                let t = self.mapped(i).ok_or("Incomplete AMS mapping")?;
-                v1.push(json!({"ams_id":t.ams,"slot_id":t.slot}));
-                info.push(json!({"ams":t.filament.id,"filamentType":f.material,"filamentId":f.filament_id,"sourceColor":format!("{:08X}",u32::from_be_bytes(f.rgba)),"targetColor":t.color}));
-            }
-            p.ams_mapping = json!(self.selected).to_string();
-            p.ams_mapping2 = json!(v1).to_string();
-            p.ams_mapping_info = json!(info).to_string();
-        }
-        Ok(p)
+        })
     }
+}
+
+fn spool_warning<'a>(external: impl Iterator<Item = (i32, &'a str, bool)>) -> Option<&'static str> {
+    let mut ids = BTreeMap::new();
+    let mut mismatch = false;
+    for (slot, id, different) in external {
+        if ids.insert(slot, id).is_some_and(|previous| previous != id) {
+            return Some(
+                "More than one filament types have been mapped to the same external spool, which may cause printing issues. The printer won't pause during printing.",
+            );
+        }
+        mismatch |= different;
+    }
+    mismatch
+        .then_some("The filament type setting of external spool is different from the filament in the slicing file.")
+}
+
+#[test]
+fn spool_confirmation_uses_distinct_ids_per_external_slot() {
+    let warning = |rows: &[(i32, &str, bool)]| spool_warning(rows.iter().copied());
+    let pla = (255, "GFA00", false);
+    let petg = (254, "GFG00", false);
+    assert_eq!(warning(&[pla, pla, petg]), None);
+    let mismatch = (255, "GFG00", true);
+    assert!(warning(&[mismatch]).unwrap().starts_with("The filament type"));
+    assert!(warning(&[mismatch, petg, pla]).unwrap().starts_with("More than one"));
+    assert!(warning(&[petg, (254, "GFA00", false)]).unwrap().starts_with("More than one"));
+}
+
+/// Plater::get_slice_warning_string, filtered as in SelectMachineDialog::on_ok_btn.
+fn slice_confirmations(warnings: &[String], timelapse: bool) -> impl Iterator<Item = &'static str> {
+    let mut traditional = false;
+    warnings.iter().filter_map(move |warning| match warning.as_str() {
+        "not_support_traditional_timelapse" if timelapse && !traditional => {
+            traditional = true;
+            Some("Enabling traditional timelapse photography may cause surface imperfections. It is recommended to change to smooth mode.")
+        }
+        "smooth_timelapse_without_prime_tower" if timelapse => Some("Smooth mode for timelapse is enabled, but the prime tower is off, which may cause print defects. Please enable the prime tower, re-slice and print again."),
+        "the_actual_nozzle_hrc_smaller_than_the_required_nozzle_hrc" => Some("The nozzle hardness required by the filament is higher than the default nozzle hardness of the printer. Please replace the hardened nozzle or filament, otherwise, the nozzle will be worn down or damaged."),
+        _ => None,
+    })
+}
+
+#[test]
+fn traditional_compatibility_warning_only_appears_once() {
+    let warnings = [
+        "not_generate_timelapse",
+        "not_support_traditional_timelapse",
+        "not_support_traditional_timelapse",
+        "the_actual_nozzle_hrc_smaller_than_the_required_nozzle_hrc",
+        "smooth_timelapse_without_prime_tower",
+    ]
+    .map(String::from);
+    let first_words =
+        |on| slice_confirmations(&warnings, on).map(|s| s.split_whitespace().next().unwrap()).collect::<Vec<_>>();
+    assert_eq!(first_words(true), ["Enabling", "The", "Smooth"]);
+    assert_eq!(first_words(false), ["The"]);
+}
+
+/// SelectMachineDialog::is_same_printer_model treats matching model IDs with
+/// an installed upgrade differently from the C11/C12 interchange case.
+fn model_warning(source: &str, target: &str, upgraded: bool) -> bool {
+    match (source, target) {
+        ("", _) | (_, "") | ("C11", "C12") | ("C12", "C11") => false,
+        (a, b) if a == b => upgraded,
+        ("C12", _) if upgraded => false,
+        _ => true,
+    }
+}
+
+#[test]
+fn upgraded_printer_can_require_confirmation_even_for_the_same_model() {
+    assert!(model_warning("C11", "C11", true));
+    assert!(!model_warning("C11", "C11", false));
+    assert!(!model_warning("C12", "C11", true));
+    assert!(!model_warning("C11", "C12", false));
+    assert!(!model_warning("C12", "other", true));
+    assert!(model_warning("C12", "other", false));
+    assert!(!model_warning("", "C11", true));
+    assert!(!model_warning("C11", "", false));
 }

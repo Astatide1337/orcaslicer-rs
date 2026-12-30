@@ -25,10 +25,26 @@ fn main() -> Result<()> {
             if !errors.is_empty() {
                 return Err(errors.join("\n").into());
             }
+            if std::env::var_os("COMPLETE_FILES").is_some() {
+                bundle.save_completed()?;
+            }
             for p in bundle.filaments.ordered() {
                 let values: BTreeMap<_, _> = p.config.iter().map(|(k, v)| (k, exact(v))).collect();
                 writeln!(out, "{}", serde_json::json!([p.name, values]))?;
             }
+            return Ok(());
+        }
+        if let Ok(answers) = std::env::var("IMPORT_ANSWERS") {
+            use orca_presets::{Imported, Overwrite::*};
+            bundle.load_user_folder(&user, &mut ctx)?;
+            let mut answers = answers.bytes().cycle();
+            let mut answer = |name: &str| {
+                writeln!(out, "{name}").ok()?;
+                Some([No, Yes, NoToAll, YesToAll][usize::from(answers.next()? - b'0')])
+            };
+            let done = bundle.import_files(&[path.to_owned()], Some(&user), &mut answer, &mut ctx)?;
+            let Imported::Done { presets, .. } = done else { unreachable!() };
+            writeln!(out, "{}", presets.len())?;
             return Ok(());
         }
         if std::env::var_os("INSTALL_PRESETS").is_some() {
@@ -42,13 +58,39 @@ fn main() -> Result<()> {
             return Ok(());
         }
         if a[3].contains("interchange.") {
-            let p = bundle.filaments.parse_user(
-                Kind::Filament,
-                br#"{"name":"Sample","version":"2.5.5","filament_cost":["17.25"],"filament_type":["PETG"]}"#,
-                &mut ctx,
-            )?;
-            bundle.filaments.presets.insert(p.name.clone(), p);
-            return bundle.export_presets(path, &[(Kind::Filament, "Sample")], "2.5.5");
+            let dir = path.parent().ok_or("missing folder")?;
+            let presets = [
+                (Kind::Machine, "Mine", r#"{"name":"Mine","version":"2.5.5"}"#),
+                (
+                    Kind::Filament,
+                    "Sample @Acme",
+                    r#"{"name":"Sample","version":"2.5.5","filament_cost":["17.25"],"filament_type":["PETG"]}"#,
+                ),
+            ];
+            for (kind, name, data) in presets {
+                let coll = bundle.collection_mut(kind);
+                coll.edited = Some(coll.parse_user(kind, data.as_bytes(), &mut ctx)?);
+                coll.save_as(&dir.join(kind.name()), name, "2.5.5", true)?;
+            }
+            let exports = orca_presets::Exports::new(&bundle, |_| true);
+            let names = |name: &str| [name.to_owned()].into();
+            let written = match path.extension().and_then(|e| e.to_str()).unwrap_or_default() {
+                "json" => {
+                    // What the archives hold, on its own.
+                    std::fs::copy(dir.join("filament/Sample @Acme.json"), path)?;
+                    return Ok(());
+                }
+                "zip" => exports.zip(&bundle, dir, Kind::Filament, &names("Sample"), path),
+                "orca_printer" => exports.printer_bundles(&bundle, dir, &names("Mine"), dir, true, "1"),
+                _ => exports.filament_bundles(&bundle, dir, &names("Sample"), dir, "1"),
+            };
+            written.map_err(orca_presets::Failure::text)?;
+            for name in ["Mine.orca_printer", "Sample.orca_filament"] {
+                if dir.join(name).exists() {
+                    std::fs::rename(dir.join(name), path)?;
+                }
+            }
+            return Ok(());
         }
         if a[3].ends_with("returned.json") {
             let p = bundle.filaments.parse_user(Kind::Filament, &std::fs::read(path)?, &mut ctx)?;

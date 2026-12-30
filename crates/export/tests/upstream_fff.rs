@@ -2187,3 +2187,8 @@ mod skirt_brim;
 mod tool_ordering;
 #[path = "upstream_fff/wipe.rs"]
 mod wipe;
+
+#[path = "upstream_fff/extrusion_processor.rs"]
+mod extrusion_processor;
+#[path = "upstream_fff/gcodewriter.rs"]
+mod gcodewriter;

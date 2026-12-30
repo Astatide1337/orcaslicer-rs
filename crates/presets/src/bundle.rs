@@ -344,6 +344,27 @@ impl PresetBundle {
         out.insert("extruder_ams_count", Value::Strings(self.extruder_ams_count.clone()));
         Ok(out)
     }
+    /// Whether the printer offers short purging because it has several nozzles for one head, and fast purging.
+    pub fn purge_modes(&self) -> [bool; 2] {
+        let Some(printer) = &self.printers.edited else { return [false; 2] };
+        let nozzles = printer.config.ints("extruder_max_nozzle_count").unwrap_or_default();
+        let fast = printer.config.bool("support_fast_purge_mode").unwrap_or_default();
+        [nozzles.iter().any(|n| *n > 1 && *n != orca_config::option::NIL_INT), fast]
+    }
+    /// Resets a mode of a project that this printer does not have (`TabPrinter::on_preset_loaded`).
+    pub fn limit_purge_mode(&mut self) -> bool {
+        use orca_config::enums::PrimeVolumeMode as Mode;
+        let [saving, fast] = self.purge_modes();
+        let known = match self.project_config.enumeration::<Mode>("prime_volume_mode") {
+            Some(Mode::Saving) => saving,
+            Some(Mode::Fast) => fast,
+            _ => true,
+        };
+        if !known {
+            self.project_config.insert("prime_volume_mode", Value::Enum(Mode::Default as i32));
+        }
+        !known
+    }
     pub fn config_from_gcode(&self, bytes: &[u8], ctx: &mut SubstitutionContext) -> Result<DynamicConfig> {
         let mut base = DynamicConfig::full_print_config();
         base.merge(&self.project_config);

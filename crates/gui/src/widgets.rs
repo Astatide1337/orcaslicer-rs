@@ -15,6 +15,7 @@ pub enum Edit {
     Code(String),
     Reset(ConfigOption),
     Bed,
+    Ramming(String),
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -137,6 +138,10 @@ impl Field<'_> {
                     if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Bed);
                     }
+                } else if def.key == "filament_ramming_parameters" {
+                    if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                        commit = Some(Edit::Ramming(original));
+                    }
                 } else if def.is_code || def.multiline {
                     if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Code(original));
@@ -198,6 +203,10 @@ impl App {
                 self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
                 return;
             }
+            Edit::Ramming(text) => {
+                self.settings.ramming = Some(crate::ramming::Editor::new(change, &text));
+                return;
+            }
             Edit::Reset(opt) => change.value = opt,
             Edit::Text(text) => match fields::parse(&change.value, change.index, &text) {
                 Ok(v) => change.value = v,
@@ -227,10 +236,13 @@ impl App {
     pub fn settings_dialogs(&mut self, ctx: &Context) {
         if let Some((change, mut editor)) = self.settings.code.take() {
             let mut result = None;
+            for name in crate::gcode_dialog::icon_names() {
+                self.icon(name);
+            }
             Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
                 if change.key.ends_with("_gcode") {
-                    ui.heading(format!("Edit Custom G-code ({})", change.key));
-                    editor.show(ui);
+                    ui.heading(self.tr("Edit Custom G-code (%1%)").replace("%1%", change.key));
+                    editor.show(ui, &self.cat, &self.icons);
                 } else {
                     ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
                     ScrollArea::vertical().max_height(400.).show(ui, |ui| {

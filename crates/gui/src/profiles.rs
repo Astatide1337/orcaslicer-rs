@@ -24,6 +24,8 @@ pub struct Profiles {
     pub filament: usize,
     pub wizard: Option<crate::guide::Guide>,
     pub flush: bool,
+    /// The mode that is selected in its open dialog
+    pub purge_mode: Option<orca_config::enums::PrimeVolumeMode>,
     pub picker: Option<crate::colour::Picker>,
     pub mix: Option<crate::mixed_dialog::Mixed>,
     pub decompose: Option<crate::colour::decompose_dialog::Decompose>,
@@ -122,7 +124,8 @@ impl App {
         Ok(())
     }
     pub fn refresh_profiles(&mut self) -> Result<()> {
-        let b = self.settings.bundle.as_ref().ok_or("No preset selected")?;
+        let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
+        b.limit_purge_mode();
         let next = b.full_config_secure()?;
         let artwork = settings::artwork(&self.root, b, &next);
         self.editor.configure(|s| {

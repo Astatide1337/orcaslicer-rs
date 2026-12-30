@@ -2,23 +2,27 @@
 use crate::{
     App, dialog,
     profiles::{Switch, kind_name},
+    release_dialogs::confirmation_buttons,
 };
 use eframe::egui::*;
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
 use orca_presets::{Kind, PresetBundle, Result};
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
+mod share;
 
 #[derive(Default)]
 pub struct Tools {
     page: Option<Page>,
+    share: Option<share::Share>,
     error: String,
 }
 enum Page {
     Create(Create),
     Compare { kind: Kind, left: String, right: String, keys: BTreeSet<String> },
     Pick { slot: usize, query: String, selected: String, color: [u8; 3] },
-    Import(PathBuf),
-    Export { ext: &'static str, selected: BTreeSet<(Kind, String)> },
     Sync { slots: Vec<Slot>, mapping: bool },
 }
 struct Slot {
@@ -298,16 +302,10 @@ impl App {
             ui.close();
             self.export_bundle();
         }
-    }
-    pub fn import_configs(&mut self) {
-        match dialog::pick("*.json *.zip *.orca_printer *.orca_filament") {
-            Ok(Some(path)) => self.settings.profiles.tools.open(Page::Import(path)),
-            Ok(None) => {}
-            Err(e) => self.message = e,
+        if ui.button(self.tr("Preset Bundle")).clicked() {
+            ui.close();
+            self.open_bundles();
         }
-    }
-    pub fn export_bundle(&mut self) {
-        self.settings.profiles.tools.open(Page::Export { ext: "orca_printer", selected: BTreeSet::new() });
     }
     pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
@@ -365,7 +363,7 @@ impl Tools {
         self.error.clear();
     }
     pub fn active(&self) -> bool {
-        self.page.is_some()
+        self.page.is_some() || self.share.is_some()
     }
 }
 impl Page {
@@ -375,8 +373,6 @@ impl Page {
             Self::Create(_) => "Create Filament",
             Self::Compare { .. } => "Compare presets",
             Self::Pick { .. } => "Select Filament",
-            Self::Import(_) => "Import Configs",
-            Self::Export { .. } => "Export Preset Bundle",
             Self::Sync { .. } => "Synchronize AMS Filament Information",
         }
     }
@@ -578,47 +574,6 @@ impl Page {
                 });
                 Ok(("OK", !selected.is_empty() && *slot < b.filament_names.len()))
             }
-            Self::Export { ext, selected } => {
-                ui.horizontal(|ui| {
-                    for e in ["orca_printer", "orca_filament", "zip", "json"] {
-                        if ui.selectable_value(ext, e, e).changed() {
-                            selected.clear();
-                        }
-                    }
-                });
-                ScrollArea::vertical().max_height(340.).show(ui, |ui| {
-                    for k in Kind::ALL {
-                        if *ext == "orca_filament" && k != Kind::Filament {
-                            continue;
-                        }
-                        ui.strong(tr(kind_name(k)));
-                        for p in b.collection(k).ordered().filter(|p| p.vendor.is_none() && !p.name.contains('/')) {
-                            let id = (k, p.name.clone());
-                            let mut active = selected.contains(&id);
-                            if ui.push_id(k.name(), |ui| ui.checkbox(&mut active, &p.name)).inner.changed() {
-                                if active {
-                                    if *ext == "json" {
-                                        selected.clear();
-                                    }
-                                    selected.insert(id);
-                                } else {
-                                    selected.remove(&id);
-                                }
-                            }
-                        }
-                    }
-                });
-                Ok((
-                    "Export",
-                    !selected.is_empty()
-                        && (*ext != "orca_printer" || selected.iter().any(|(k, _)| *k == Kind::Machine)),
-                ))
-            }
-            Self::Import(path) => {
-                ui.label(path.display().to_string());
-                ui.label(tr("Existing user presets with the same name will be overwritten."));
-                Ok(("Import", true))
-            }
             Self::Sync { slots, mapping } => {
                 ui.horizontal(|ui| {
                     ui.selectable_value(mapping, true, tr("Mapping"));
@@ -715,34 +670,6 @@ impl Page {
                 dest.config.apply_only(&c, keys.iter().map(String::as_str), true)?;
                 app.refresh_profiles()?;
             }
-            Self::Export { ext, selected } => {
-                let Some(path) = dialog::save(&format!("presets.{ext}"), ext)? else { return Ok(false) };
-                if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
-                    return Err(format!("Expected .{ext}").into());
-                }
-                let entries: Vec<_> = selected.iter().map(|(k, n)| (*k, n.as_str())).collect();
-                app.settings.bundle.as_ref().unwrap().export_presets(&path, &entries, env!("CARGO_PKG_VERSION"))?;
-                app.message = path.display().to_string();
-            }
-            Self::Import(path) => {
-                let b = app.settings.bundle.as_mut().ok_or("No preset selected")?;
-                if Kind::ALL.into_iter().any(|k| !b.collection(k).dirty_options().is_empty()) {
-                    return Err("Unsaved Changes".into());
-                }
-                let imported = b.install_presets(
-                    path,
-                    &app.settings.profiles.user,
-                    &mut SubstitutionContext::new(SubstitutionRule::Enable),
-                )?;
-                for (k, n) in &imported {
-                    let coll = b.collection_mut(*k);
-                    if coll.edited.as_ref().is_some_and(|p| p.name == *n) {
-                        coll.select(n, true)?;
-                    }
-                }
-                app.refresh_profiles()?;
-                app.message = format!("{}: {}", app.tr("Import Configs"), imported.len());
-            }
             Self::Sync { slots, mapping } => {
                 apply_slots(app.settings.bundle.as_mut().ok_or("No preset selected")?, slots, *mapping)?;
                 app.settings.profiles.filament = 0;
@@ -754,6 +681,7 @@ impl Page {
 }
 impl App {
     pub fn preset_tools(&mut self, ctx: &Context) {
+        self.share_dialogs(ctx);
         let Some(mut page) = self.settings.profiles.tools.page.take() else { return };
         let mut close = false;
         let mut apply = false;
