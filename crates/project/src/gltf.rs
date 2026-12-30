@@ -165,6 +165,8 @@ impl<'a> Accessor<'a> {
         let id = index(id)?;
         let a = &doc["accessors"][id];
         let width = match (kind, a["type"].as_str(), index(&a["componentType"])?) {
+            ("VEC2", Some("VEC2"), 5121) => 2,
+            ("VEC2", Some("VEC2"), 5123) => 4,
             ("VEC2", Some("VEC2"), 5126) => 8,
             ("VEC3", Some("VEC3"), 5126) => 12,
             ("SCALAR", Some("SCALAR"), 5121) => 1,
@@ -371,7 +373,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     coords = p["attributes"]
                         .get("TEXCOORD_0")
                         .map(|id| Accessor::new(&doc, &bin, id, "VEC2", &mut sparse))
-                        .transpose()?;
+                        .transpose()?
+                        .filter(|a| a.count == pos.count);
                 }
             }
             let before = faces.len();
@@ -392,9 +395,12 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 }
                 for (corner, j) in tri.into_iter().enumerate() {
                     if let Some(attr) = &coords {
-                        let b = attr.at(j)?;
-                        let u = f32::from_le_bytes(read(b)?);
-                        let v = 1. - f32::from_le_bytes(read(&b[4..])?);
+                        // Pinned Assimp copies raw UV bytes into a zeroed aiVector3D,
+                        // even for normalized integer streams.
+                        let mut pair = [0; 8];
+                        pair[..attr.width].copy_from_slice(attr.at(j)?);
+                        let u = f32::from_le_bytes(read(&pair)?);
+                        let v = 1. - f32::from_le_bytes(read(&pair[4..])?);
                         uv[corner] = [u, if data.starts_with(b"glTF") { 1. - v } else { v }];
                     }
                     if colors && corner == 2 {
