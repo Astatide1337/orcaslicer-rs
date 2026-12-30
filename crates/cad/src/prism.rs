@@ -1,6 +1,7 @@
 //! Planar caps and constant-section solids. The original BRepMesh linear
 //! deflection is .003 mm, with half that budget on a circular boundary.
 use super::*;
+mod row;
 use glam::{DVec2 as V, DVec3 as W};
 use orca_geometry::{Point, Polygon, triangulation};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -274,6 +275,11 @@ impl Body {
         let divisor =
             if f.pattern_inclusive && (f.pattern_angle.abs() - 360.).abs() >= 1e-9 { count - 1 } else { count };
         let axis = if f.pattern_dir == 1 { f.plane.y_axis } else { f.plane.x_axis };
+        if !f.pattern_circular
+            && let Some(row) = row::fuse(self, axis.map(|a| a * f.pattern_spacing), count)
+        {
+            return Ok(row);
+        }
         for i in 1..count {
             let mut op = Feature { kind: CadFeatureType::Transform, ..Default::default() };
             if f.pattern_circular {
@@ -686,4 +692,29 @@ fn narrow_pattern_gap_along_a_face_normal() {
         .unwrap();
     assert_eq!(result.volume, 40.);
     assert_eq!(result.triangles.len(), 24);
+}
+
+#[test]
+fn linear_box_pattern_retains_fuse_seams() {
+    let mut doc = Document::default();
+    doc.recipe.features = vec![
+        Feature { width: 20., height: 10., ..Default::default() },
+        Feature { kind: CadFeatureType::Extrude, distance: 5., sketch_ref: 0, ..Default::default() },
+        Feature { kind: CadFeatureType::Pattern, pattern_spacing: 10., pattern_count: 3, ..Default::default() },
+    ];
+    let out = doc.recompute().unwrap().remove(0);
+    assert_eq!(out.bounds(), [[-10., -5., 0.], [30., 5., 5.]]);
+    assert_eq!(out.volume, 2000.);
+    assert_eq!(out.triangles.len(), 36);
+    assert_eq!(out.triangles[0].map(|i| out.vertices[i as usize]), [[20., -5., 0.], [10., -5., 5.], [10., -5., 0.]]);
+    let mut edges = std::collections::BTreeMap::new();
+    for &[a, b, c] in &out.triangles {
+        for edge in [(a, b), (b, c), (c, a)] {
+            *edges.entry(edge).or_insert(0) += 1;
+        }
+    }
+    for (&(a, b), &count) in &edges {
+        assert_eq!(count, 1);
+        assert_eq!(edges.get(&(b, a)), Some(&1));
+    }
 }

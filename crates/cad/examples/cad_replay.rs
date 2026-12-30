@@ -1,6 +1,53 @@
 use orca_cad::*;
 use std::io::BufRead;
+fn pattern() {
+    use std::io::Write;
+    let args = std::env::args().skip(2).collect::<Vec<_>>();
+    let mut d = Document::default();
+    d.recipe.features = vec![
+        Feature {
+            name: "Sketch".into(),
+            width: args[0].parse().unwrap(),
+            height: args[1].parse().unwrap(),
+            radius: 0.,
+            ..Default::default()
+        },
+        Feature {
+            name: "Extrude".into(),
+            kind: CadFeatureType::Extrude,
+            sketch_ref: 0,
+            distance: args[2].parse().unwrap(),
+            ..Default::default()
+        },
+        Feature {
+            name: "Pattern".into(),
+            kind: CadFeatureType::Pattern,
+            pattern_count: args[3].parse().unwrap(),
+            pattern_dir: args[4].parse().unwrap(),
+            pattern_spacing: args[5].parse().unwrap(),
+            pattern_inclusive: true,
+            ..Default::default()
+        },
+    ];
+    std::fs::write(&args[6], d.encode()).unwrap();
+    let mut out = std::io::stdout().lock();
+    let bodies = d.recompute().unwrap();
+    assert_eq!(bodies.len(), 1);
+    let body = &bodies[0];
+    out.write_all(&body.reported_volume().to_le_bytes()).unwrap();
+    for &t in &body.triangles {
+        for i in t {
+            for x in body.vertices[i as usize] {
+                out.write_all(&(x as f32).to_le_bytes()).unwrap();
+            }
+        }
+    }
+}
+
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--pattern")) {
+        return pattern();
+    }
     if let Some(path) = std::env::args_os().nth(1) {
         use std::io::Write;
         let bytes = std::fs::read(path).unwrap();

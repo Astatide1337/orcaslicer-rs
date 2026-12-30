@@ -4,7 +4,7 @@
 use super::Body;
 use glam::DVec2;
 
-fn contribution(distance: f64, u: f64, v: f64) -> f64 {
+pub(super) fn contribution(distance: f64, u: f64, v: f64) -> f64 {
     const W: [f64; 4] = [0.10122853629037626, 0.22238103445337448, 0.31370664587788727, 0.362683783378362];
     let mut edge = 0.;
     for i in 0..8 {
