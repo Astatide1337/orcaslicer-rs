@@ -271,8 +271,25 @@ pub fn transform(
             "repair" => {
                 for object in objects {
                     for volume in &mut object.volumes {
-                        if let Err(error) = orca_edit::repair_volume(volume, true, |_, _| true) {
-                            eprintln!("repair of {} / {} failed: {error}", object.name, volume.name);
+                        match orca_edit::repair_volume(volume, true, |_, _| true) {
+                            Err(error) => {
+                                let message = format!("repair of {} / {} failed: {error}", object.name, volume.name);
+                                // Do not hide unsupported Rust paths behind the default warning filter.
+                                if error == "The mesh does not enclose any volume." {
+                                    run.log_warning(&message);
+                                } else {
+                                    run.log_error(&message);
+                                }
+                            }
+                            Ok(stats) => {
+                                run.log_info(&format!(
+                                    "repair_mesh: welded {} vertices, removed {} triangles, filled {} holes, reversed {} and removed {} shells, fixed 0 self-intersections",
+                                    stats.welded_vertices, stats.removed_triangles, stats.filled_holes, stats.reversed_shells, stats.removed_shells
+                                ));
+                                if stats.modified {
+                                    run.log_info(&format!("repaired {} / {}", object.name, volume.name));
+                                }
+                            }
                         }
                     }
                 }

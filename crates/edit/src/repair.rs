@@ -1,14 +1,19 @@
 //! MeshRepair.cpp. Clean and orient a single shell, then check for intersections.
 //! Reject shapes outside this path before replacing the original mesh.
+mod groups;
+mod hole;
 mod shell;
+mod weld;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
 use std::collections::HashMap;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RepairStats {
     pub modified: bool,
+    pub welded_vertices: usize,
     pub removed_triangles: usize,
     pub reversed_shells: usize,
+    pub removed_shells: usize,
     pub filled_holes: usize,
 }
 
@@ -24,6 +29,14 @@ fn compact(mesh: &Mesh, faces: &mut [Face]) -> Vec<[f32; 3]> {
     points
 }
 
+fn root(ids: &mut [usize], mut i: usize) -> usize {
+    while i != ids[i] {
+        ids[i] = ids[ids[i]];
+        i = ids[i];
+    }
+    i
+}
+
 fn clean(mesh: &Mesh) -> Vec<Face> {
     let mut groups = HashMap::<Face, [Vec<usize>; 2]>::new();
     for (i, &f) in mesh.indices().iter().enumerate() {
@@ -37,9 +50,36 @@ fn clean(mesh: &Mesh) -> Vec<Face> {
         groups.entry(key).or_default()[odd as usize].push(i);
     }
     let mut keep = vec![false; mesh.indices().len()];
+    let mut cancelled = vec![];
     for pair in groups.values() {
         if pair[0].len() != pair[1].len() {
             keep[pair[usize::from(pair[1].len() > pair[0].len())][0]] = true;
+        } else {
+            cancelled.push(pair[0][0].min(pair[1][0]));
+        }
+    }
+    // Opposite windings cancel, except when that erases an entire
+    // vertex-connected region. Keep its first occurrence of each face.
+    if !cancelled.is_empty() {
+        let mut parent: Vec<_> = (0..mesh.vertices().len()).collect();
+        for &[a, b, c] in mesh.indices() {
+            if a == b || a == c || b == c {
+                continue;
+            }
+            for i in [b, c] {
+                let x = root(&mut parent, a);
+                let y = root(&mut parent, i);
+                parent[x.max(y)] = x.min(y);
+            }
+        }
+        let mut survives = vec![false; parent.len()];
+        for (face, &kept) in mesh.indices().iter().zip(&keep) {
+            if kept {
+                survives[root(&mut parent, face[0])] = true;
+            }
+        }
+        for i in cancelled {
+            keep[i] = !survives[root(&mut parent, mesh.indices()[i][0])];
         }
     }
     mesh.indices().iter().enumerate().filter_map(|(i, &f)| keep[i].then_some(f)).collect()
@@ -114,32 +154,6 @@ fn plane(f: Face, verts: &[[f32; 3]]) -> ([f64; 3], [f64; 3]) {
     (n, a)
 }
 
-// CGAL projects onto the plane of the hole, with the first nonzero
-// normal component positive. For cocircular points the Delaunay tie
-// excludes the lexicographically last projected point from the diagonal.
-fn rectangular_patch(ids: [usize; 4], points: &[[f32; 3]]) -> Result<[Face; 2], &'static str> {
-    let [a, b, c, d] = ids;
-    let vertices = ids.map(|i| points[i].map(f64::from));
-    let [p, q, r, s] = vertices;
-    let dot = |u: [f64; 3], v: [f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
-    let edge = |t: [f64; 3]| std::array::from_fn(|i| t[i] - p[i]);
-    if (0..3).any(|i| p[i] + r[i] != q[i] + s[i]) || dot(edge(q), edge(s)) != 0. {
-        return Err("non-rectangular four-sided hole");
-    }
-    let (mut n, _) = plane([a, b, c], points);
-    let first = n.iter().find(|&&x| x != 0.).ok_or("degenerate boundary")?;
-    if *first < 0. {
-        n = n.map(|x| -x);
-    }
-    let [x, y, z] = n;
-    let u = if z.abs() >= y.abs() { [z, 0., -x] } else { [y, -x, 0.] };
-    let [i, j, k] = u;
-    let v = [y * k - z * j, z * i - x * k, x * j - y * i];
-    let projected = vertices.map(|t| [dot(t, u), dot(t, v)]);
-    let last = (0..4).max_by(|&a, &b| projected[a].partial_cmp(&projected[b]).unwrap()).unwrap();
-    Ok(if last % 2 == 1 { [[a, d, c], [b, a, c]] } else { [[d, c, b], [b, a, d]] })
-}
-
 pub fn repair_mesh(
     mesh: &Mesh,
     mut progress: impl FnMut(usize, usize) -> bool,
@@ -147,6 +161,9 @@ pub fn repair_mesh(
     let mut stats = RepairStats::default();
     if mesh.indices().is_empty() {
         return Ok((mesh.clone(), stats));
+    }
+    if let Some(result) = groups::closed(mesh, &mut progress)? {
+        return Ok(result);
     }
     let mut soup = mesh.clone();
     let merged = soup.merge_vertices();
@@ -159,23 +176,21 @@ pub fn repair_mesh(
     let mut points = compact(&soup, &mut faces);
     let border = orient(&mut faces, &points, &mut stats)?;
     let dirty = merged != 0 || stats.removed_triangles > 0 || stats.reversed_shells > 0 || !border.is_empty();
-    if !border.is_empty() {
-        let (a, b) = border[0];
-        let next = |i| border.iter().find(|e| e.0 == i).map(|e| e.1).ok_or("broken boundary");
-        let c = next(b)?;
-        let d = next(c)?;
-        match border.len() {
-            3 if d == a => faces.push([c, b, a]),
-            4 if next(d)? == a => faces.extend(rectangular_patch([a, b, c, d], &points)?),
-            _ => return Err("unsupported hole boundary"),
+    for boundary in hole::cycles(&border)? {
+        if boundary.len() == 3 {
+            let (a, b) = boundary[0];
+            faces.push([boundary[1].1, b, a]);
+        } else {
+            faces.extend(hole::fill(&boundary, &faces, &points)?);
         }
-        stats.filled_holes = 1;
+        stats.filled_holes += 1;
     }
     if !dirty {
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
     }
-    let reverse = shell::inward(&faces, &points, &mut progress)?;
+    let reverse = shell::inward(&faces, &points, shell::tolerance(mesh), &mut progress)?
+        .ok_or("The mesh does not enclose any volume.")?;
     if !progress(faces.len(), faces.len()) {
         return Err("repair cancelled");
     }
@@ -257,4 +272,51 @@ fn missing_side_uses_reference_diagonal_and_face_order() {
     assert_eq!(fixed.indices().len(), 12);
     assert_eq!(fixed.triangle(10), [[20., 20., 20.], [0., 20., 0.], [0., 20., 20.]]);
     assert_eq!(fixed.triangle(11), [[20., 20., 20.], [20., 20., 0.], [0., 20., 0.]]);
+}
+
+#[test]
+fn two_holes_touching_at_one_vertex_use_separate_patches() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut faces = cube.indices().to_vec();
+    faces.remove(8);
+    faces.remove(1);
+    let mesh = Mesh::new(cube.vertices().to_vec(), faces).unwrap();
+    let (fixed, stats) = repair_mesh(&mesh, |_, _| true).unwrap();
+    assert_eq!(stats.filled_holes, 2);
+    assert_eq!(fixed.triangle(10), [[0., 0., 0.], [0., 20., 0.], [20., 20., 0.]]);
+    assert_eq!(fixed.triangle(11), [[0., 20., 20.], [0., 0., 0.], [0., 0., 20.]]);
+}
+
+#[test]
+fn flat_shell_threshold_uses_the_whole_model_diagonal() {
+    let mut cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let thin = Mesh::new(
+        vec![[30., 0., 0.], [30., 1., 0.], [31., 0., 0.], [30., 0., 0.0005]],
+        vec![[0, 1, 2], [0, 2, 3], [1, 3, 2], [3, 1, 0]],
+    )
+    .unwrap();
+    cube.merge(&thin);
+    let (fixed, stats) = repair_mesh(&cube, |_, _| true).unwrap();
+    assert_eq!(stats.removed_shells, 1);
+    assert_eq!(fixed.indices().len(), 12);
+}
+
+#[test]
+fn two_sided_regions_keep_the_first_copy_unless_a_face_survives() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut faces = cube.indices().to_vec();
+    faces.extend(cube.indices().iter().map(|&[a, b, c]| [a, c, b]));
+    let mut mesh = Mesh::new(cube.vertices().to_vec(), faces).unwrap();
+    assert_eq!(clean(&mesh), cube.indices());
+    let other =
+        Mesh::new(cube.vertices().iter().map(|&[x, y, z]| [x + 40., y, z]).collect(), cube.indices().to_vec()).unwrap();
+    mesh.merge(&other);
+    let (fixed, stats) = repair_mesh(&mesh, |_, _| true).unwrap();
+    assert_eq!(fixed.indices().len(), 24);
+    assert_eq!(stats.removed_triangles, 12);
+
+    // Adjacent cancelled groups all belong to the surviving triangle's region.
+    let patch =
+        Mesh::new(cube.vertices().to_vec(), vec![[0, 1, 2], [2, 1, 0], [2, 3, 4], [4, 3, 2], [4, 5, 6]]).unwrap();
+    assert_eq!(clean(&patch), [[4, 5, 6]]);
 }
