@@ -170,6 +170,10 @@ impl<'a> Reader<'a, '_> {
             }
             if let Some(s) = part {
                 self.text_left = self.text_left.checked_sub(s.range().len()).ok_or_else(bad)?;
+                if let Some(item) = children(s, "metadata").find(|n| attr(*n, "key") == "texture_displacement") {
+                    v.displacement =
+                        displacement::read(attr(item, "value"), self.parts, &mut self.text_left)?.map(Into::into);
+                }
                 extras::details(s, v, self.parts, &mut self.budget)?;
                 volume_metadata(s, v, ctx)?;
             }
