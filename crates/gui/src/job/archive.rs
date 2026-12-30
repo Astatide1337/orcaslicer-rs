@@ -16,8 +16,14 @@ const SEQUENCE: &str = "Metadata/filament_sequence.json";
 const COVERS: &str = "_rels/.rels";
 
 /// Writes `input`, an archive that our CLI sliced, into `file` with the G-code of `plate`
-/// (counted from 1) alone.
-pub(super) fn selected(input: &Path, file: &mut File, plate: usize) -> Result<(), String> {
+/// (counted from 1) alone, or all sliced plates. Both omit the source meshes.
+pub(super) fn selected(
+    input: &Path,
+    file: &mut File,
+    plate: usize,
+    all: bool,
+    mut process: Option<&mut super::Processor<'_>>,
+) -> Result<(), String> {
     let mut source = ZipArchive::new(File::open(input).map_err(text)?).map_err(text)?;
     let gcode = format!("Metadata/plate_{plate}.gcode");
     if source.index_for_name(&gcode).is_none() {
@@ -33,10 +39,42 @@ pub(super) fn selected(input: &Path, file: &mut File, plate: usize) -> Result<()
     for i in 0..source.len() {
         let entry = source.by_index_raw(i).map_err(text)?;
         let name = entry.name().map_err(text)?.into_owned();
-        if !wanted(&name, plate) {
+        if !wanted(&name, plate, all) {
             continue;
         }
-        if ![MODEL, SETTINGS, LINKS, INFO, SEQUENCE, COVERS].contains(&name.as_str()) {
+        if let Some(process) = process.as_deref_mut()
+            && name.starts_with("Metadata/plate_")
+        {
+            if name.ends_with(".gcode.md5") {
+                continue;
+            }
+            if name.ends_with(".gcode") {
+                // A plugin can replace the file. Reopen its path to read the final bytes.
+                drop(entry);
+                let mut tmp = tempfile::Builder::new().suffix(".gcode").tempfile().map_err(text)?;
+                std::io::copy(&mut source.by_index(i).map_err(text)?, &mut tmp).map_err(text)?;
+                let path = tmp.into_temp_path();
+                process(&path)?;
+                let mut processed = File::open(&path).map_err(text)?;
+                target.start_file(&name, SimpleFileOptions::default()).map_err(text)?;
+                let mut hash = md5::Context::new();
+                let mut buffer = [0; 32768];
+                loop {
+                    let size = processed.read(&mut buffer).map_err(text)?;
+                    if size == 0 {
+                        break;
+                    }
+                    hash.consume(&buffer[..size]);
+                    target.write_all(&buffer[..size]).map_err(text)?;
+                }
+                target.start_file(format!("{name}.md5"), SimpleFileOptions::default()).map_err(text)?;
+                write!(target, "{:X}", hash.finalize()).map_err(text)?;
+                continue;
+            }
+        }
+        if ![MODEL, SETTINGS].contains(&name.as_str())
+            && (all || ![LINKS, INFO, SEQUENCE, COVERS].contains(&name.as_str()))
+        {
             target.raw_copy_file(entry).map_err(text)?;
             continue;
         }
@@ -46,7 +84,7 @@ pub(super) fn selected(input: &Path, file: &mut File, plate: usize) -> Result<()
         let new = match name.as_str() {
             MODEL => without_model(&old)?,
             SETTINGS => {
-                let (new, found) = settings(&old, plate)?;
+                let (new, found) = settings(&old, plate, all)?;
                 listed = found;
                 new
             }
@@ -62,7 +100,7 @@ pub(super) fn selected(input: &Path, file: &mut File, plate: usize) -> Result<()
         target.start_file(name, SimpleFileOptions::default()).map_err(text)?;
         target.write_all(new.as_bytes()).map_err(text)?;
     }
-    if !listed || !described {
+    if !listed || (!all && !described) {
         return Err(format!("Plate {plate} has no slice data"));
     }
     target.finish().map_err(text)?;
@@ -74,10 +112,13 @@ fn text(error: impl std::fmt::Display) -> String {
 }
 
 /// Whether the archive of one plate has this part.
-fn wanted(name: &str, plate: usize) -> bool {
+fn wanted(name: &str, plate: usize, all: bool) -> bool {
     if name.starts_with("3D/") {
         // Meshes and what belongs to them.
         return name == MODEL;
+    }
+    if all {
+        return true;
     }
     let Some(own) = name.strip_prefix("Metadata/") else { return true };
     if let Some((number, kind)) = own.strip_prefix("plate_").and_then(|rest| rest.split_once('.'))
@@ -111,14 +152,14 @@ fn without_model(old: &str) -> Result<String, String> {
 }
 
 /// The plates alone: no objects, their places on the plates or their assembly.
-fn settings(old: &str, plate: usize) -> Result<(String, bool), String> {
+fn settings(old: &str, plate: usize, all: bool) -> Result<(String, bool), String> {
     let (head, _) = old.split_once("<config").ok_or("Broken sliced archive")?;
     let mut new = format!("{head}<config>\n");
     let own = format!("<metadata key=\"plater_id\" value=\"{plate}\"/>");
     let mut found = false;
     for block in split(old, "plate")?.0 {
-        let chosen = block.contains(&own);
-        found |= chosen;
+        found |= block.contains(&own);
+        let chosen = all || block.contains(&own);
         new += "  ";
         for line in split(block, "model_instance")?.1.split_inclusive('\n') {
             if !chosen && line.contains("key=\"pattern_bbox_file\"") {
@@ -225,7 +266,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (all, one) = (dir.path().join("all.gcode.3mf"), dir.path().join("one.gcode.3mf"));
         sliced_project(&all);
-        selected(&all, &mut fs::File::create(&one).unwrap(), 2).unwrap();
+        selected(&all, &mut fs::File::create(&one).unwrap(), 2, false, None).unwrap();
 
         let archive = zip::ZipArchive::new(fs::File::open(&one).unwrap()).unwrap();
         let names: Vec<_> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
@@ -251,13 +292,77 @@ mod tests {
     }
 
     #[test]
+    fn all_plates_export_keeps_both_paths_but_not_the_source_meshes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, result) = (dir.path().join("source.3mf"), dir.path().join("result.gcode.3mf"));
+        sliced_project(&source);
+        selected(&source, &mut fs::File::create(&result).unwrap(), 2, true, None).unwrap();
+        for entry in [super::INFO, super::LINKS, super::SEQUENCE, "Metadata/plate_1.gcode", "Metadata/plate_2.gcode"] {
+            assert_eq!(read(&result, entry), read(&source, entry));
+        }
+        assert!(!read(&result, super::SETTINGS).contains("<model_instance>"));
+        assert!(!read(&result, super::MODEL).contains("<object "));
+    }
+
+    #[test]
+    fn plugins_process_only_exported_paths_and_update_checksums() {
+        use super::super::{Export, Output};
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("sliced.gcode.3mf");
+        sliced_project(&source);
+        let output = Output {
+            dir,
+            plates: vec![1, 2],
+            all: true,
+            pattern: None,
+            warnings: String::new(),
+            conflicts: vec![],
+            towers: vec![],
+            retained: Default::default(),
+        };
+        let path = output.dir.path().join("result.gcode.3mf");
+        for all in [false, true] {
+            let mut count = 0;
+            let kind = if all { Export::All } else { Export::Plate };
+            output
+                .export(
+                    &path,
+                    kind,
+                    1,
+                    Some(&mut |tmp| {
+                        count += 1;
+                        let mut data = fs::read_to_string(tmp).unwrap();
+                        data.push_str("; processed");
+                        fs::write(tmp, data).unwrap();
+                        Ok(())
+                    }),
+                )
+                .unwrap();
+            assert_eq!(count, if all { 2 } else { 1 });
+            for plate in (if all { 1 } else { 2 })..=2 {
+                let name = format!("Metadata/plate_{plate}.gcode");
+                let data = format!("; plate {plate}\n; processed");
+                assert_eq!(read(&path, &name), data);
+                assert_eq!(read(&path, &format!("{name}.md5")), format!("{:X}", md5::compute(data)));
+                assert_eq!(read(&source, &name), format!("; plate {plate}\n"));
+            }
+        }
+        let before = fs::read(&path).unwrap();
+        assert_eq!(
+            output.export(&path, Export::Plate, 1, Some(&mut |_| Err("plugin failure".into()))).unwrap_err(),
+            "plugin failure"
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
     fn refuses_a_plate_without_gcode() {
         let dir = tempfile::tempdir().unwrap();
         let all = dir.path().join("all.gcode.3mf");
         sliced_project(&all);
         for plate in [0, 3, 4] {
             let mut file = tempfile::tempfile().unwrap();
-            assert!(selected(&all, &mut file, plate).is_err(), "plate {plate}");
+            assert!(selected(&all, &mut file, plate, false, None).is_err(), "plate {plate}");
         }
     }
 }

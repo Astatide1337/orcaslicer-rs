@@ -1006,6 +1006,12 @@ impl App {
             && !self.publish.open()
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+                // The calibration worker currently produces only raw G-code.
+                let id = if id == "export_sliced_file" && self.editor.scene.calibration.is_some() {
+                    "export_gcode"
+                } else {
+                    id
+                };
                 if id == "speed_dial" && !self.desktop.flag("enable_speed_dial") {
                     continue;
                 }

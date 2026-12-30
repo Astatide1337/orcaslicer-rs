@@ -74,6 +74,8 @@ pub struct Conflict {
     pub layer: usize,
 }
 
+pub type Processor<'a> = dyn FnMut(&Path) -> Result<(), String> + 'a;
+
 pub enum Export {
     Gcode,
     Plate,
@@ -124,7 +126,7 @@ impl Output {
         path: &Path,
         kind: Export,
         current: usize,
-        process: impl FnOnce(&Path) -> Result<(), String>,
+        process: Option<&mut Processor<'_>>,
     ) -> Result<(), String> {
         if !self.contains(current) || matches!(kind, Export::All) && !self.all {
             return Err("Slice again before export".into());
@@ -135,12 +137,13 @@ impl Output {
         let path_for_plate = self.path(current);
         let package = path_for_plate.with_file_name("sliced.gcode.3mf");
         match kind {
-            Export::Plate => archive::selected(&package, file.as_file_mut(), current + 1)?,
-            Export::Gcode | Export::All => {
-                let input = if matches!(kind, Export::Gcode) { path_for_plate } else { package };
-                std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file)
+            Export::Plate | Export::All => {
+                archive::selected(&package, file.as_file_mut(), current + 1, matches!(kind, Export::All), process)?
+            }
+            Export::Gcode => {
+                std::io::copy(&mut fs::File::open(path_for_plate).map_err(|e| e.to_string())?, &mut file)
                     .map_err(|e| e.to_string())?;
-                if matches!(kind, Export::Gcode) {
+                if let Some(process) = process {
                     process(file.path())?;
                 }
             }
@@ -502,7 +505,7 @@ mod tests {
         three.keep_other_plates(two);
         for (plate, expected) in ["old 0", "new 1", "new 2"].into_iter().enumerate() {
             let path = three.dir.path().join("output.gcode");
-            three.export(&path, Export::Gcode, plate, |_| Ok(())).unwrap();
+            three.export(&path, Export::Gcode, plate, None).unwrap();
             assert_eq!(fs::read_to_string(path).unwrap(), expected);
         }
         assert!(!three.all);
@@ -618,10 +621,15 @@ fn export_failure_keeps_previous_file_and_preview() {
     let path = output.dir.path().join("export.gcode");
     fs::write(&path, "previous").unwrap();
     fs::write(output.path(0), "preview").unwrap();
-    let result = output.export(&path, Export::Gcode, 0, |tmp| {
-        fs::write(tmp, "partial").unwrap();
-        Err("failed".into())
-    });
+    let result = output.export(
+        &path,
+        Export::Gcode,
+        0,
+        Some(&mut |tmp| {
+            fs::write(tmp, "partial").unwrap();
+            Err("failed".into())
+        }),
+    );
     assert!(result.is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
     assert_eq!(fs::read_to_string(output.path(0)).unwrap(), "preview");

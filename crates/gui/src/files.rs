@@ -326,6 +326,11 @@ impl App {
                 if !self.enabled(id) {
                     return Err("Slice again before export".into());
                 }
+                let config = &self.editor.scene.config;
+                let mut process = |tmp: &Path| self.plugins.process(tmp, path, config);
+                let pipeline = config
+                    .strings("slicing_pipeline_plugin")
+                    .is_some_and(|names| names.iter().any(|name| !name.is_empty()));
                 self.output.as_ref().unwrap().1.export(
                     path,
                     match id {
@@ -334,7 +339,7 @@ impl App {
                         _ => job::Export::Gcode,
                     },
                     self.editor.scene.current,
-                    |tmp| self.plugins.process(tmp, path, &self.editor.scene.config),
+                    if pipeline { Some(&mut process) } else { None },
                 )?;
             }
             "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
