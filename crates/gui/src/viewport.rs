@@ -114,7 +114,6 @@ impl App {
                 self.drag_parts(ui, &r, m)
             };
         let cam = &mut self.camera;
-        let scene = &mut self.editor.scene;
         if !plane
             && !held
             && self.prepare.start.is_none()
@@ -124,6 +123,9 @@ impl App {
         }
         cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
+        let ghost =
+            !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, &r, m);
+        let scene = &mut self.editor.scene;
         if let Some(brush) = &mut self.prepare.brush {
             if !r.dragged() || r.drag_started() {
                 brush.previous = None;
@@ -150,7 +152,8 @@ impl App {
                     brush.previous = None;
                 }
             }
-        } else if !ears
+        } else if !ghost
+            && !ears
             && self.prepare.window().is_none()
             && r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
@@ -194,7 +197,7 @@ impl App {
         if let Some(rs) = rs {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
-            if self.view.as_ref().is_none_or(|v| v.revision != revision) {
+            if self.view.as_ref().is_none_or(|v| v.revision != revision || v.plate != scene.current) {
                 self.view = Some(Arc::new(render::View::build(
                     rs,
                     preview.unwrap_or(scene),
