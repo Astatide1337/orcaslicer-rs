@@ -51,7 +51,7 @@ pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub(super) fn is_gcode(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g"))
 }
-fn accepted_path(path: &Path) -> bool {
+pub(super) fn accepted_path(path: &Path) -> bool {
     is_gcode(path)
         || path.extension().is_some_and(|ext| {
             ext.eq_ignore_ascii_case("zip") || (!ext.eq_ignore_ascii_case("xml") && crate::import::model_file(path))

@@ -216,13 +216,13 @@ impl Desktop {
                 .collect(),
         );
     }
-    fn messages(&mut self) -> io::Result<Vec<String>> {
+    fn next_launch(&mut self) -> io::Result<Option<Vec<String>>> {
         if self.owner.is_none() || self.last_poll.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
-            return Ok(vec![]);
+            return Ok(None);
         }
         self.last_poll = Some(Instant::now());
-        let mut paths = vec![];
-        let Some(dir) = self.path.as_deref().and_then(Path::parent) else { return Ok(paths) };
+        let mut messages = vec![];
+        let Some(dir) = self.path.as_deref().and_then(Path::parent) else { return Ok(None) };
         for entry in fs::read_dir(dir.join("cache"))? {
             let entry = entry?;
             let path = entry.path();
@@ -233,13 +233,19 @@ impl Desktop {
             {
                 continue;
             }
+            messages.push((entry.metadata()?.modified()?, path));
+        }
+        // One invocation is one selection. Leave later launches on disk until
+        // any save or multi-file dialog from this one has been answered.
+        messages.sort_unstable();
+        for (_, path) in messages {
             let mut args = vec![];
             if unescape_strings(&fs::read_to_string(&path)?, &mut args) {
-                paths.extend(args.into_iter().skip(1));
                 fs::remove_file(path)?;
+                return Ok(Some(args.into_iter().skip(1).collect()));
             }
         }
-        Ok(paths)
+        Ok(None)
     }
     pub fn save(&mut self) -> orca_presets::Result<()> {
         if self.dirty {
@@ -295,14 +301,24 @@ impl App {
         if self.desktop.owner.is_some() {
             ctx.request_repaint_after(Duration::from_millis(500))
         }
-        match self.desktop.messages() {
-            Ok(paths) => {
-                for path in paths {
-                    self.load(Path::new(&path));
+        if !self.files.modal() && self.desktop.recovery.is_none() {
+            match self.desktop.next_launch() {
+                Ok(Some(args)) => {
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
+                    let mut files = vec![];
+                    for arg in args {
+                        let path = Path::new(&arg);
+                        if is_link(&arg) {
+                            self.load(path);
+                        } else if files::accepted_path(path) && path.is_file() {
+                            files.push(PathBuf::from(arg));
+                        }
+                    }
+                    self.import_paths(files, ctx);
                 }
+                Ok(None) => (),
+                Err(e) => self.message = e.to_string(),
             }
-            Err(e) => self.message = e.to_string(),
         }
         if let Some(path) = self.desktop.recovery.clone() {
             Window::new(self.tr("Unsaved projects")).collapsible(false).show(ctx, |ui| {
@@ -452,5 +468,34 @@ fn home_forgets_recent_paths_after_pending_additions() -> orca_presets::Result<(
     reopened.remember(Path::new("c.3mf"));
     reopened.forget(None)?;
     assert!(Desktop::recent_files(&AppConfig::load(&dir.path().join("OrcaSlicer.conf"))?).is_empty());
+    Ok(())
+}
+
+#[test]
+fn forwarded_project_waits_for_the_unsaved_work_decision() -> orca_presets::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut app = App::new(dir.path());
+    assert!(app.desktop.start(dir.path(), &[])?);
+    app.desktop.config.settings["app"]["single_instance"] = json!("1");
+    app.desktop.dirty = true;
+    app.desktop.save()?;
+    let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj").canonicalize()?;
+    app.load(&cube);
+    let project = dir.path().join("incoming.3mf");
+    app.write_file("save_project_as", &project)?;
+    app.editor.command("add_instance")?;
+    let send = |args: &[String]| Desktop::default().start(dir.path(), args);
+    assert!(!send(&[project.display().to_string()])?);
+    let ctx = Context::default();
+    let _ = ctx.run(Default::default(), |ctx| app.desktop_frame(ctx));
+    assert!(app.files.modal(), "the incoming project must not replace unsaved work");
+    assert_eq!(app.editor.scene.model.objects[0].instances.len(), 2);
+    assert!(!send(&[cube.display().to_string()])?);
+    app.desktop.last_poll = None;
+    let _ = ctx.run(Default::default(), |ctx| app.desktop_frame(ctx));
+    assert_eq!(app.editor.scene.model.objects.len(), 1);
+    assert!(
+        fs::read_dir(dir.path().join("cache"))?.flatten().any(|e| e.path().extension().is_some_and(|s| s == "message"))
+    );
     Ok(())
 }
