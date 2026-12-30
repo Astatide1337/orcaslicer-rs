@@ -498,13 +498,16 @@ the three tabs, plates, recent projects and the commands of
 section. The replay in `crates/gui/src/dial/tests.rs` holds 40 cases that
 `oracle/gui/dial.mjs` recorded from the original page; `ORCA_DIAL_CASES` names
 a larger set (4,500 cases agree). `ORCA_GUI_DIAL=1` runs it in the window.
-Plug-in actions are not listed yet. Text and SVG need a selected object, while
-the original also makes new objects. Adding Orca String Hell offers the
-original threshold suggestion when one top wall is enabled and the threshold
-is positive. Yes sets the process threshold to absolute zero. No keeps it. These commands are left out because the
-program cannot do them yet: AMS and preset synchronization, migrating filament
-presets, the network test, the 3D benchmark, plug-in refresh and installation,
-and resetting the window layout. Exporting objects into separate files replaces
+Text and SVG can create an editable object without a selection. The editor
+uses the viewport center projected onto the bed, falling back to the bed
+centroid. Creation still uses the Rust Apply dialog. The original starts the
+creation job before opening its editor. Font defaults, transforms on rotated
+objects and exact geometry remain unverified.
+Adding Orca String Hell offers the original threshold suggestion when one
+top wall is enabled and the threshold is positive. Yes sets the process
+threshold to absolute zero. No keeps it. Plug-in actions are not listed yet.
+The missing native commands are AMS sync, preset sync and online plug-in
+installation. Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen
 folder as it could in the original.
 

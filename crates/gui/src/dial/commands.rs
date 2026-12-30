@@ -200,6 +200,10 @@ impl App {
                     Ok(())
                 });
             }
+            "add_primitive_text" | "add_primitive_svg" if self.editor.scene.selected.len() != 1 => {
+                self.show_prepare();
+                self.begin_standalone_emboss(key == "add_primitive_text");
+            }
             "add_primitive_text" => return self.object_command("gizmo_emboss", ctx),
             "add_primitive_svg" => return self.object_command("svg", ctx),
             key if key.starts_with("add_primitive_") => {

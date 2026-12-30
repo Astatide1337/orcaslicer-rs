@@ -75,22 +75,33 @@ impl Svg {
         self.angle = rot[1][0].atan2(rot[0][0]).to_degrees();
         self.mirror[1] = rot[0][0] * rot[1][1] - rot[0][1] * rot[1][0] < 0.;
     }
-    pub(super) fn controls(&mut self, ui: &mut Ui, o: &ModelObject, message: &mut String, cat: &Language) -> bool {
+    pub(super) fn controls(
+        &mut self,
+        ui: &mut Ui,
+        object: Option<&ModelObject>,
+        message: &mut String,
+        cat: &Language,
+    ) -> bool {
         ui.heading(cat.tr("SVG"));
-        let mut target = self.target;
-        ComboBox::from_id_salt("svg target")
-            .selected_text(target.map_or(cat.tr("New SVG"), |i| o.volumes[i].name.as_str()))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut target, None, cat.tr("New SVG"));
-                for (i, v) in o.volumes.iter().enumerate() {
-                    if v.emboss_shape.as_ref().and_then(|e| e.svg_file.as_ref()).is_some_and(|f| f.file_data.is_some())
-                    {
-                        ui.selectable_value(&mut target, Some(i), &v.name);
+        if let Some(o) = object {
+            let mut target = self.target;
+            ComboBox::from_id_salt("svg target")
+                .selected_text(target.map_or(cat.tr("New SVG"), |i| o.volumes[i].name.as_str()))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut target, None, cat.tr("New SVG"));
+                    for (i, v) in o.volumes.iter().enumerate() {
+                        if v.emboss_shape
+                            .as_ref()
+                            .and_then(|e| e.svg_file.as_ref())
+                            .is_some_and(|f| f.file_data.is_some())
+                        {
+                            ui.selectable_value(&mut target, Some(i), &v.name);
+                        }
                     }
-                }
-            });
-        if target != self.target {
-            self.select(o, target)
+                });
+            if target != self.target {
+                self.select(o, target)
+            }
         }
         if ui.button(self.file.file_name().and_then(|p| p.to_str()).unwrap_or(cat.tr("Load SVG"))).clicked() {
             match dialog::pick("*.svg *.SVG") {
@@ -110,13 +121,15 @@ impl Svg {
                 .prefix(format!("{} ", cat.tr("Depth")))
                 .suffix(" mm"),
         );
-        let has_base = o.volumes.iter().enumerate().any(|(j, v)| Some(j) != self.target && v.is_model_part());
+        let has_base = object.is_some_and(|o| has_emboss_base(o, self.target));
         ui.add_enabled(has_base || self.surface, Checkbox::new(&mut self.surface, cat.tr("Use surface")));
-        ComboBox::from_id_salt("svg side").selected_text(self.side.label()).show_ui(ui, |ui| {
-            for side in Side::ALL {
-                ui.selectable_value(&mut self.side, side, side.label());
-            }
-        });
+        if object.is_some() {
+            ComboBox::from_id_salt("svg side").selected_text(self.side.label()).show_ui(ui, |ui| {
+                for side in Side::ALL {
+                    ui.selectable_value(&mut self.side, side, side.label());
+                }
+            });
+        }
         ui.add_enabled(
             has_base && !self.surface,
             DragValue::new(&mut self.distance).speed(0.1).prefix(format!("{} ", cat.tr("From surface"))).suffix(" mm"),
@@ -147,16 +160,20 @@ impl Svg {
                 hi[i] = hi[i].max(v as f64);
             }
         }
+        let standalone = !has_emboss_base(o, self.target);
+        if standalone && (self.surface || self.negative) {
+            return Err("No base mesh".into());
+        }
+        let original = (standalone && self.target.is_some()).then(|| o.instance_bounding_box(&o.instances[0], false));
         let old = self.target.map(|i| o.volumes.remove(i));
         let local = self.frame().inverse().compose(o.instances[0].transform);
         let mut base = o.raw_mesh();
         base.transform(local, true);
-        let anchor = if base.indices().is_empty() {
-            let previous = old.as_ref().ok_or("No base mesh")?;
-            if self.surface || self.negative {
-                return Err("No base mesh".into());
-            }
-            local.compose(previous.transform).offset().map(|v| v as f32)
+        let anchor = if standalone {
+            original.map_or([0.; 3], |bounds| {
+                let [x, y, _] = bounds.center();
+                [x as f32, y as f32, bounds.min[2] as f32]
+            })
         } else {
             let (min, max) = base.bounds();
             let mut anchor = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, max[2]];
@@ -173,13 +190,14 @@ impl Svg {
             emboss::surface::cut_surface(&paths, scale, center, &base, crate::edit_worker::progress)?
                 .model(self.depth as f32, self.negative)?
         } else {
+            let overlap = if standalone { 0. } else { 0.01 };
             let mut tr = Transformation::from_linear([[scale, 0., 0.], [0., scale, 0.], [0., 0., 1.]]);
             tr.set_offset([
                 center[0],
                 center[1],
-                f64::from(anchor[2]) + self.distance - if self.negative { self.depth } else { 0.01 },
+                f64::from(anchor[2]) + self.distance - if self.negative { self.depth } else { overlap },
             ]);
-            emboss::polygons_to_model(&paths, tr, [0., 0., self.depth + 0.01], crate::edit_worker::progress)?
+            emboss::polygons_to_model(&paths, tr, [0., 0., self.depth + overlap], crate::edit_worker::progress)?
         };
         mesh.translate(anchor.map(|x| -x));
         let kind = if self.negative { ModelVolumeType::NegativeVolume } else { ModelVolumeType::ModelPart };
