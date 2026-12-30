@@ -121,8 +121,7 @@ impl Svg {
                 .prefix(format!("{} ", cat.tr("Depth")))
                 .suffix(" mm"),
         );
-        let has_base = object
-            .is_some_and(|o| o.volumes.iter().enumerate().any(|(j, v)| Some(j) != self.target && v.is_model_part()));
+        let has_base = object.is_some_and(|o| has_emboss_base(o, self.target));
         ui.add_enabled(has_base || self.surface, Checkbox::new(&mut self.surface, cat.tr("Use surface")));
         if object.is_some() {
             ComboBox::from_id_salt("svg side").selected_text(self.side.label()).show_ui(ui, |ui| {
@@ -161,19 +160,20 @@ impl Svg {
                 hi[i] = hi[i].max(v as f64);
             }
         }
+        let standalone = !has_emboss_base(o, self.target);
+        if standalone && (self.surface || self.negative) {
+            return Err("No base mesh".into());
+        }
+        let original = (standalone && self.target.is_some()).then(|| o.instance_bounding_box(&o.instances[0], false));
         let old = self.target.map(|i| o.volumes.remove(i));
         let local = self.frame().inverse().compose(o.instances[0].transform);
         let mut base = o.raw_mesh();
         base.transform(local, true);
-        let standalone = o.volumes.is_empty() && old.is_none();
         let anchor = if standalone {
-            [0.; 3]
-        } else if base.indices().is_empty() {
-            let previous = old.as_ref().ok_or("No base mesh")?;
-            if self.surface || self.negative {
-                return Err("No base mesh".into());
-            }
-            local.compose(previous.transform).offset().map(|v| v as f32)
+            original.map_or([0.; 3], |bounds| {
+                let [x, y, _] = bounds.center();
+                [x as f32, y as f32, bounds.min[2] as f32]
+            })
         } else {
             let (min, max) = base.bounds();
             let mut anchor = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, max[2]];

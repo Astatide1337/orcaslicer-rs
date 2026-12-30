@@ -116,6 +116,10 @@ pub(super) enum Operation {
     Svg(Box<Svg>),
 }
 
+fn has_emboss_base(o: &orca_model::ModelObject, target: Option<usize>) -> bool {
+    o.volumes.iter().enumerate().any(|(j, v)| Some(j) != target && v.is_model_part())
+}
+
 // EmbossJob.cpp CreateObjectJob projects the viewport center onto the bed.
 fn emboss_position(s: &Scene, camera: &camera::Camera) -> [f64; 3] {
     use orca_geometry::{Point, Polygon};
@@ -264,6 +268,12 @@ impl Operation {
                     return Err("No printable characters".into());
                 }
                 let scale = orca_edit::emboss::text_scale(&bytes, *size)?;
+                let has_base = has_emboss_base(obj, *target);
+                if !has_base && (*negative || *surface) {
+                    return Err("No base mesh".into());
+                }
+                let original =
+                    (!has_base && target.is_some()).then(|| obj.instance_bounding_box(&obj.instances[0], false));
                 let previous = target.map(|index| obj.volumes.remove(index));
                 let instance = obj.instances[0].transform;
                 let frame = if *surface { side.frame() } else { Side::Top.frame() };
@@ -280,13 +290,14 @@ impl Operation {
                         |t| t.offset(),
                     );
                 let [x, y, _] = center;
+                let z = original.as_ref().map_or(f64::from(hi[2]), |b| b.min[2]);
                 let mut mesh = if *surface {
                     orca_edit::emboss::surface::cut_surface(&paths, scale, [x, y], &base, crate::edit_worker::progress)?
                         .model(*depth as f32, *negative)?
                 } else {
                     let mut t = orca_geometry::Transformation::default();
                     t.set_scaling_factor([scale, scale, 1.]);
-                    t.set_offset([x, y, f64::from(hi[2]) - if *negative { *depth } else { 0. }]);
+                    t.set_offset([x, y, z - if *negative { *depth } else { 0. }]);
                     orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], crate::edit_worker::progress)?
                 };
                 let kind = if *negative {
@@ -295,7 +306,16 @@ impl Operation {
                     orca_model::ModelVolumeType::ModelPart
                 };
                 // Keep the alignment origin stable when the text width changes.
-                let anchor = [x, y, f64::from(hi[2])];
+                let anchor = [x, y, z];
+                if let Some(bounds) = original {
+                    let center = bounds.center();
+                    let (lo, hi) = mesh.bounds();
+                    mesh.translate([
+                        (center[0] as f32) - (lo[0] + hi[0]) * 0.5,
+                        (center[1] as f32) - (lo[1] + hi[1]) * 0.5,
+                        0.,
+                    ]);
+                }
                 mesh.translate(anchor.map(|v| -(v as f32)));
                 let v = obj.add_shared_volume(Arc::new(mesh), kind);
                 v.transform.set_offset(anchor);
@@ -481,8 +501,9 @@ impl App {
                             *negative = !v.is_model_part();
                         }
                     }
+                    let has_base = self.editor.scene.model.objects.get(i).is_some_and(|o| has_emboss_base(o, *target));
                     ui.text_edit_multiline(value);
-                    ui.add_enabled(!standalone, Checkbox::new(surface, tr("Use surface")));
+                    ui.add_enabled(has_base, Checkbox::new(surface, tr("Use surface")));
                     if *surface {
                         ComboBox::from_id_salt("text surface").selected_text(tr(side.label())).show_ui(ui, |ui| {
                             for s in Side::ALL {
@@ -504,8 +525,14 @@ impl App {
                     layout.controls(ui, font, value.contains('\n'));
                     ui.add(Slider::new(size, 1.0..=100.).text(tr("Height")).suffix(" mm"));
                     ui.add(Slider::new(depth, 0.1..=20.).text(tr("Depth")).suffix(" mm"));
-                    ui.add_enabled(!standalone, Checkbox::new(negative, tr("Engrave")));
-                    if ui.add_enabled(!value.trim().is_empty() && font.is_file(), Button::new(tr("Apply"))).clicked() {
+                    ui.add_enabled(has_base, Checkbox::new(negative, tr("Engrave")));
+                    if ui
+                        .add_enabled(
+                            !value.trim().is_empty() && font.is_file() && (has_base || !*negative && !*surface),
+                            Button::new(tr("Apply")),
+                        )
+                        .clicked()
+                    {
                         selected = Some(0);
                     }
                 }
@@ -809,6 +836,20 @@ mod tests {
     }
 
     #[test]
+    fn standalone_emboss_uses_view_center_or_bed_centroid() {
+        let mut s = Scene::default();
+        s.plates.shapes.bed = vec![[0., 0.], [150., 0.], [0., 150.]];
+        let mut camera = camera::Camera::default();
+        camera.view("view_top");
+        camera.target = glam::Vec3::new(34.5, 63., 5.);
+        assert_eq!(emboss_position(&s, &camera), [34.5, 63., 0.]);
+        camera.target = glam::Vec3::new(125., 120., 5.);
+        assert_eq!(emboss_position(&s, &camera), [50., 50., 0.]);
+        camera.view("view_front");
+        assert_eq!(emboss_position(&s, &camera), [50., 50., 0.]);
+    }
+
+    #[test]
     fn standalone_emboss_creates_one_editable_part_on_the_bed() -> Result<(), String> {
         let mut e = Editor::default();
         let file = tempfile::NamedTempFile::new().unwrap();
@@ -846,8 +887,38 @@ mod tests {
             let v = &reopened.scene.model.objects[0].volumes[0];
             let shape = v.emboss_shape.as_ref().unwrap();
             match op {
-                Operation::Text { .. } => assert_eq!(v.text_configuration.as_ref().unwrap().text, "AB"),
-                _ => assert!(shape.svg_file.as_ref().unwrap().file_data.is_some()),
+                Operation::Text { font, .. } => {
+                    assert_eq!(v.text_configuration.as_ref().unwrap().text, "AB");
+                    let edit = |surface, negative| Operation::Text {
+                        layout: Default::default(),
+                        font: font.clone(),
+                        value: "A".into(),
+                        size: 5.,
+                        depth: 2.,
+                        target: Some(0),
+                        side: Side::Top,
+                        surface,
+                        negative,
+                    };
+                    for invalid in [edit(false, true), edit(true, false)] {
+                        assert_eq!(reopened.edit(|s| invalid.apply(s, 0, 0)).unwrap_err(), "No base mesh");
+                    }
+                    reopened.edit(|s| edit(false, false).apply(s, 0, 0))?;
+                    let bounds = reopened.scene.model.objects[0].bounding_box_exact();
+                    assert_eq!(bounds.min[2], 0.);
+                    assert_eq!(bounds.max[2], 2.);
+                }
+                Operation::Svg(mut svg) => {
+                    assert!(shape.svg_file.as_ref().unwrap().file_data.is_some());
+                    svg.target = Some(0);
+                    svg.depth = 2.;
+                    let edit = Operation::Svg(svg);
+                    reopened.edit(|s| edit.apply(s, 0, 0))?;
+                    let bounds = reopened.scene.model.objects[0].bounding_box_exact();
+                    assert_eq!(bounds.min[2], 0.);
+                    assert_eq!(bounds.max[2], 2.);
+                }
+                _ => unreachable!(),
             }
             e.command("undo")?;
             assert!(e.scene.model.objects.is_empty());
