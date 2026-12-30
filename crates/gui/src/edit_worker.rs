@@ -2,6 +2,7 @@
 //! commits a completed scene, and only to the revision that created it.
 use super::*;
 use crate::scene::{Editor, Scene};
+use crate::tree::repair::Report;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,7 +29,9 @@ pub(super) fn progress(done: usize, total: usize) -> bool {
 }
 pub(super) struct Pending {
     revision: u64,
-    receiver: Receiver<Result<Scene, String>>,
+    receiver: Receiver<Result<(Scene, Option<Report>), String>>,
+    repairing: bool,
+    report: Option<Report>,
     progress: Arc<Progress>,
 }
 impl Drop for Pending {
@@ -42,6 +45,17 @@ impl Pending {
         ctx: &Context,
         edit: impl FnOnce(&mut Scene) -> Result<(), String> + Send + 'static,
     ) -> Result<Self, String> {
+        Self::spawn(editor, ctx, false, move |s| edit(s).map(|()| None))
+    }
+    pub(super) fn repair(editor: &Editor, ctx: &Context, keep_paint: bool) -> Result<Self, String> {
+        Self::spawn(editor, ctx, true, move |s| Ok(Some(crate::tree::repair::run(s, keep_paint))))
+    }
+    fn spawn(
+        editor: &Editor,
+        ctx: &Context,
+        repairing: bool,
+        edit: impl FnOnce(&mut Scene) -> Result<Option<Report>, String> + Send + 'static,
+    ) -> Result<Self, String> {
         let (tx, receiver) = mpsc::channel();
         let mut scene = editor.scene.clone();
         let ctx = ctx.clone();
@@ -51,12 +65,12 @@ impl Pending {
             .name("prepare-edit".into())
             .spawn(move || {
                 CURRENT.with(|cell| assert!(cell.set(handle).is_ok()));
-                let result = edit(&mut scene).map(|()| scene);
+                let result = edit(&mut scene).map(|report| (scene, report));
                 let _ = tx.send(result);
                 ctx.request_repaint();
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { receiver, revision: editor.revision, progress })
+        Ok(Self { receiver, repairing, report: None, revision: editor.revision, progress })
     }
     pub(super) fn poll(&mut self, editor: &mut Editor) -> Option<Result<(), String>> {
         let result = match self.receiver.try_recv() {
@@ -64,12 +78,16 @@ impl Pending {
             Err(TryRecvError::Disconnected) => Err("Edit worker stopped".into()),
             Err(TryRecvError::Empty) => return None,
         };
-        Some(if self.progress.cancelled.load(Ordering::Relaxed) {
+        Some(if !self.repairing && self.progress.cancelled.load(Ordering::Relaxed) {
             Ok(())
         } else if self.revision != editor.revision {
             Err("The project changed during the edit".into())
         } else {
-            result.and_then(|next| {
+            result.and_then(|(next, report)| {
+                self.report = report;
+                if self.report.as_ref().is_some_and(|r| !r.modified) {
+                    return Ok(());
+                }
                 editor.edit(|s| {
                     *s = next;
                     Ok(())
@@ -96,17 +114,24 @@ impl App {
     pub(super) fn poll_edit(&mut self, ctx: &Context) {
         let Some(task) = &mut self.prepare.pending else { return };
         if let Some(result) = task.poll(&mut self.editor) {
-            self.prepare.pending = None;
-            if let Err(e) = result {
-                self.message = e;
+            match (result, task.report.take()) {
+                (Err(e), _) => self.message = e,
+                (Ok(()), Some(report)) => {
+                    self.notices.short_info(report.message(&self.cat));
+                    if report.modified {
+                        self.view = None;
+                    }
+                }
+                _ => {}
             }
+            self.prepare.pending = None;
             ctx.request_repaint();
         } else if !task.progress.cancelled.load(Ordering::Relaxed) {
             Modal::new(Id::new("pending edit")).show(ctx, |ui| {
                 ui.spinner();
                 ui.add(ProgressBar::new(task.progress.percent.load(Ordering::Relaxed).min(100) as f32 * 0.01));
-                ui.label("Applying edit…");
-                if ui.button("Cancel").clicked() {
+                ui.label(if task.repairing { self.cat.tr("Repairing model object") } else { "Applying edit…" });
+                if ui.button(self.cat.tr("Cancel")).clicked() {
                     task.progress.cancelled.store(true, Ordering::Relaxed);
                 }
             });

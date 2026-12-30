@@ -5,6 +5,7 @@ use orca_config::{DynamicConfig, Value};
 use orca_edit::ObjectEdit;
 use orca_model::{ModelObject, ModelVolumeType as Kind, ObjectId};
 use scene::Scene;
+pub(super) mod repair;
 pub(super) mod rows;
 use rows::Row;
 fn shape_size(name: &str, side: f64) -> [f64; 3] {
@@ -127,7 +128,7 @@ impl Scene {
         self.focus = None;
         Ok(())
     }
-    fn tree_action(&mut self, a: Action, path: Option<&Path>) -> Result<(), String> {
+    fn tree_action(&mut self, a: Action, path: Option<&Path>, keep_paint: bool) -> Result<(), String> {
         if let Action::Printable(i, instance, value) = a {
             let o = &mut self.model.objects[i];
             if let Some(k) = instance {
@@ -202,11 +203,12 @@ impl Scene {
                     }
                 }
             }
-            Action::Split(_) | Action::Repair => {
-                let op = match a {
-                    Action::Split(true) => ObjectEdit::SplitObjects { keep_paint: true },
-                    Action::Split(false) => ObjectEdit::SplitParts { volume: j, keep_paint: true },
-                    _ => ObjectEdit::Repair { volume: j },
+            Action::Repair => return Err("Repair must run on the edit worker".into()),
+            Action::Split(objects) => {
+                let op = if objects {
+                    ObjectEdit::SplitObjects { keep_paint }
+                } else {
+                    ObjectEdit::SplitParts { volume: j, keep_paint }
                 };
                 let result = orca_edit::edit_object(&self.model, i, op, |_, _| true)?;
                 if result.is_empty() {
@@ -397,6 +399,9 @@ impl Choices {
             Action::Assemble(false),
         );
         self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
+        if count > 1 {
+            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
+        }
         if one {
             self.item(ui, cat.tr("Rename").into(), true, Action::Rename(None));
             self.part(ui, cat, scene, o, 0, false);
@@ -417,6 +422,7 @@ impl Choices {
             self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
         }
         if several {
+            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
             return;
         }
         ui.menu_button(cat.tr("Split"), |ui| {
@@ -436,7 +442,7 @@ impl Choices {
         });
         let single = part || o.volumes.len() == 1;
         self.item(ui, cat.tr("Replace 3D file").into(), single, Action::Replace);
-        self.item(ui, cat.tr("Fix Model").into(), single, Action::Repair);
+        self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
         let len = v.mesh.indices().len();
         let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
         self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
@@ -537,6 +543,15 @@ impl App {
     pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
         if let Some(Action::Command(id)) = choice.0 {
             self.action(id, ctx);
+            return;
+        }
+        if let Some(Action::Repair) = choice.0 {
+            if self.prepare.pending.is_none() {
+                match crate::edit_worker::Pending::repair(&self.editor, ctx, self.desktop.flag("keep_painting")) {
+                    Ok(task) => self.prepare.pending = Some(task),
+                    Err(e) => self.message = e,
+                }
+            }
             return;
         }
         if let Some(action) = choice.0 {
@@ -679,7 +694,8 @@ impl App {
         } else {
             None
         };
-        if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref())) {
+        let keep_paint = self.desktop.flag("keep_painting");
+        if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref(), keep_paint)) {
             self.message = e;
         } else {
             self.view = None;
@@ -710,7 +726,7 @@ mod tests {
         e.command("undo")?;
         assert_eq!(Row::Object(e.scene.model.objects[0].id), ids[0]);
         e.command("redo")?;
-        e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ModelPart), "Cube", [5.; 3]), None))?;
+        e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ModelPart), "Cube", [5.; 3]), None, false))?;
         let o = &e.scene.model.objects[0];
         let id = o.volumes[1].id;
         let from = Row::Part(o.id, id);
@@ -750,6 +766,49 @@ mod tests {
         editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
         Ok(editor)
     }
+    #[test]
+    fn repair_object_changes_all_parts_in_one_undo_step() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        app.editor = cube()?;
+        let o = &mut app.editor.scene.model.objects[0];
+        let mesh = orca_mesh::its_make_cube(20., 20., 20.);
+        let open = orca_mesh::IndexedTriangleSet::new(mesh.vertices().to_vec(), mesh.indices()[..10].to_vec()).unwrap();
+        o.volumes.clear();
+        let v = o.add_volume(open.clone(), Kind::ModelPart);
+        assert!(v.supported_facets.set_triangle_from_string(0, "4"));
+        o.add_volume(open, Kind::NegativeVolume);
+        let ctx = Context::default();
+        let counts = |app: &App| {
+            app.editor.scene.model.objects[0].volumes.iter().map(|v| v.mesh.indices().len()).collect::<Vec<_>>()
+        };
+        let apply = |app: &mut App| {
+            let _ = ctx.run(Default::default(), |ctx| app.tree_dialog(ctx, Choices(Some(Action::Repair), None)));
+            let start = std::time::Instant::now();
+            while app.prepare.pending.is_some() {
+                let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));
+                assert!(start.elapsed().as_secs() < 10);
+            }
+        };
+        apply(&mut app);
+        assert_eq!(counts(&app), [12, 12]);
+        assert!(app.message.is_empty(), "{}", app.message);
+        let notice = app.notices.last_short_info();
+        assert!(notice.contains("Custom supports and color painting were removed"), "{notice}");
+        let revision = app.editor.revision;
+        apply(&mut app);
+        assert_eq!(app.editor.revision, revision);
+        assert!(app.message.is_empty(), "{}", app.message);
+        let notice = app.notices.last_short_info();
+        assert!(notice.contains("needed no repair"), "{notice}");
+        app.editor.command("undo")?;
+        assert_eq!(counts(&app), [10, 10]);
+        let id = app.editor.scene.model.objects[0].volumes[1].id;
+        app.editor.scene.choose(0, id, false);
+        apply(&mut app);
+        assert_eq!(counts(&app), [10, 12]);
+        Ok(())
+    }
     fn reopen(e: &Editor) -> Result<Editor, String> {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("object-list.3mf");
@@ -767,7 +826,7 @@ mod tests {
             assert_eq!(obj.name, "part210");
             let original = obj.instances[0].transform.offset();
             e.command("select_all_plates")?;
-            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None))?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None, false))?;
             let r = reopen(&e)?;
             let obj = &r.scene.model.objects[0];
             assert_eq!(obj.volumes.len(), 2);
@@ -794,7 +853,7 @@ mod tests {
         assert!(e.scene.model.objects[0].instances[0].printable);
         assert!(!e.scene.model.objects[0].instances[1].printable);
         e.command("undo")?;
-        e.edit(|s| s.tree_action(Action::Separate, None))?;
+        e.edit(|s| s.tree_action(Action::Separate, None, false))?;
         assert_eq!(e.scene.model.objects.len(), 2);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].instances.len(), 2);
@@ -808,13 +867,13 @@ mod tests {
     fn parts_and_height_ranges_round_trip() -> Result<(), String> {
         let mut e = cube()?;
         let rev = e.revision;
-        assert!(e.edit(|s| s.tree_action(Action::DeletePart, None)).is_err());
+        assert!(e.edit(|s| s.tree_action(Action::DeletePart, None, false)).is_err());
         assert_eq!(e.revision, rev);
         for (_, kind) in KINDS {
-            e.edit(|s| s.tree_action(Action::Shape(Some(kind), "Cube", [5.; 3]), None))?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(kind), "Cube", [5.; 3]), None, false))?;
         }
-        e.edit(|s| s.tree_action(Action::Range([1., 3.]), None))?;
-        assert!(e.edit(|s| s.tree_action(Action::Range([2., 4.]), None)).is_err());
+        e.edit(|s| s.tree_action(Action::Range([1., 3.]), None, false))?;
+        assert!(e.edit(|s| s.tree_action(Action::Range([2., 4.]), None, false)).is_err());
         let saved = reopen(&e)?;
         let obj = &saved.scene.model.objects[0];
         for (_, kind) in KINDS {
@@ -831,7 +890,7 @@ mod tests {
     fn part_clipboard_and_range_resize_are_atomic() -> Result<(), String> {
         let mut e = cube()?;
         let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
-        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path)))?;
+        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path), false))?;
         let first = e.scene.focus().unwrap();
         e.command("copy")?;
         e.command("paste")?;
@@ -839,12 +898,12 @@ mod tests {
         assert_eq!(e.scene.model.objects[0].volumes.len(), 3);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
-        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None))?;
+        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None, false))?;
         assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::NegativeVolume);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
-        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None))?;
-        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None))?;
+        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None, false))?;
+        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None, false))?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);
@@ -863,7 +922,7 @@ mod tests {
             .map(|o| o.instances[0].transform.compose(o.volumes[0].transform).transform_point([1., 2., 3.]))
             .collect();
         e.command("select_all_plates")?;
-        e.edit(|s| s.tree_action(Action::Assemble(false), None))?;
+        e.edit(|s| s.tree_action(Action::Assemble(false), None, false))?;
         let out = &e.scene.model.objects[0];
         assert_eq!(out.volumes.len(), before.len());
         for (v, p) in out.volumes.iter().zip(before) {

@@ -2267,6 +2267,7 @@ dependencies = [
  "orca-model",
  "orca-project",
  "png 0.18.1",
+ "robust",
  "ttf-parser",
  "usvg",
 ]

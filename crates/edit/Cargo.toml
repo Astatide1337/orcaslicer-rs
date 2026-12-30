@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+robust = "1.2"
 png = "0.18"
 orca-project = { path = "../project" }
 usvg = { version = "0.45.1", default-features = false }
