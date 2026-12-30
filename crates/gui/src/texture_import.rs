@@ -26,7 +26,7 @@ impl Assignment {
         color::assign(obj, &ids)
     }
 }
-pub fn convert(sources: &[Source], model: &Model, count: usize) -> Option<(Vec<Rgb>, Vec<Assignment>)> {
+pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Option<(Vec<Rgb>, Vec<Assignment>)> {
     let mut palette = vec![];
     let mut result = vec![];
     for src in sources {
@@ -56,14 +56,15 @@ pub fn convert(sources: &[Source], model: &Model, count: usize) -> Option<(Vec<R
             if samples.len() != v.mesh.indices().len() {
                 return None;
             }
-            if src.textures.layers().is_empty() {
-                let (p, ids) = color::face_clusters(samples, count)?;
-                (None, p, ids)
+            let refined;
+            let (mesh, samples) = if src.textures.layers().is_empty() {
+                (&*v.mesh, samples.as_slice())
             } else {
-                let (mesh, colors) = src.textures.oversample(&v.mesh, samples)?;
-                let (p, ids) = color::face_clusters(&colors, count)?;
-                (Some(mesh), p, ids)
-            }
+                refined = src.textures.oversample(&v.mesh, samples)?;
+                (&refined.0, refined.1.as_slice())
+            };
+            let (m, p, ids) = color::smooth_clusters(mesh, samples, count, level)?;
+            (Some(m), p, ids)
         };
         let mut slots = Vec::new();
         for c in centers {

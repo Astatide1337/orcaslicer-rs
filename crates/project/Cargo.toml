@@ -16,6 +16,7 @@ orca-occt = { path = "../occt" }
 draco-core = "2.8.0"
 usvg = { version = "0.45.1", default-features = false }
 orca-config.workspace = true
+orca-clipper2.workspace = true
 orca-geometry.workspace = true
 orca-mesh.workspace = true
 orca-model.workspace = true

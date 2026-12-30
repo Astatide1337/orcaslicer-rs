@@ -44,6 +44,8 @@ pub struct Paint {
     assignments: Vec<Assignment>,
     count: usize,
     applied_count: usize,
+    smooth: u8,
+    applied_smooth: u8,
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
     auto_merge: bool,
@@ -153,7 +155,7 @@ impl Batch {
             return Err("No model selected".into());
         }
         let (colors, assignments) =
-            texture_import::convert(&sources, &model, 0).ok_or("Failed to convert model colors")?;
+            texture_import::convert(&sources, &model, 0, 5).ok_or("Failed to convert model colors")?;
         let count = if colors.len() >= 2 { colors.len() } else { 4 };
         Ok(Paint {
             model,
@@ -162,6 +164,8 @@ impl Batch {
             assignments,
             count,
             applied_count: count,
+            smooth: 5,
+            applied_smooth: 5,
             slots: vec![0; colors.len()],
             auto_merge: true,
             rows: Vec::new(),
@@ -434,6 +438,8 @@ impl App {
                                 }
                             });
                             ui.add(Slider::new(&mut paint.count, 1..=32));
+                            ui.label(self.tr("Smooth Level"));
+                            ui.add(Slider::new(&mut paint.smooth, 0..=10));
                             ui.horizontal(|ui| {
                                 let auto = ui.button(self.tr("Auto")).clicked();
                                 if auto || ui.button(self.tr("Apply")).clicked() {
@@ -441,11 +447,13 @@ impl App {
                                         &paint.sources,
                                         &paint.model,
                                         if auto { 0 } else { paint.count },
+                                        paint.smooth,
                                     ) {
                                         if colors.len() >= 2 {
                                             paint.count = colors.len();
                                         }
                                         paint.applied_count = paint.count;
+                                        paint.applied_smooth = paint.smooth;
                                         paint.colors = colors;
                                         paint.assignments = assignments;
                                         paint.preview.invalidate();
@@ -455,7 +463,7 @@ impl App {
                                     }
                                 }
                             });
-                            pending = paint.count != paint.applied_count;
+                            pending = paint.count != paint.applied_count || paint.smooth != paint.applied_smooth;
                             if pending {
                                 ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
                             }
@@ -783,6 +791,12 @@ mod tests {
         assert!(app.editor.scene.model.objects.is_empty(), "confirmed the old palette");
         let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
         paint.count = original;
+        assert_eq!(paint.smooth, 5);
+        paint.smooth = 0;
+        key(&mut app, &ctx, Key::Enter);
+        assert!(app.editor.scene.model.objects.is_empty(), "confirmed stale smoothing");
+        let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
+        paint.smooth = 5;
         key(&mut app, &ctx, Key::Enter);
         assert_eq!(app.editor.scene.model.objects.len(), 1);
     }
