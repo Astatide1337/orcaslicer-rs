@@ -334,7 +334,7 @@ impl App {
             && t.elapsed().as_secs() >= d.number("backup_interval", 10).max(1)
             && !self.editor.scene.model.objects.is_empty()
         {
-            let result = self.editor.scene.project().and_then(|bytes| {
+            let result = self.editor.scene.project_snapshot(false, self.settings.bundle.as_ref()).and_then(|bytes| {
                 let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
                 tmp.write_all(&bytes).map_err(|e| e.to_string())?;
                 tmp.persist(path).map_err(|e| e.to_string())?;

@@ -240,6 +240,10 @@ impl App {
             self.settings.bundle.as_mut().unwrap().collection_mut(form.kind).edited = Some(original);
             return Err(e);
         }
+        // The preset may be overwritten without changing the active options.
+        if form.project {
+            self.editor.revision += 1;
+        }
         self.settings.persist(&mut self.desktop)?;
         if let Some((s, _)) = form.next { self.choose(s, true) } else { self.refresh_profiles() }
     }
