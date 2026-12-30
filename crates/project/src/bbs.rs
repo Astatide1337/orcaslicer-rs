@@ -90,7 +90,7 @@ struct Reader<'a, 'i> {
 impl<'a> Reader<'a, '_> {
     fn shape(&mut self, key: Key<'a>, channels: &[&str]) -> Result<Shape<'a>> {
         let object = self.objects[&key];
-        if let Some(rows) = self.dense.get(key.0).filter(|d| d.matches(object)) {
+        if let Some(rows) = self.dense.get(key.0).and_then(|d| d.get(object)) {
             return rows.shape(&mut self.budget);
         }
         Shape::read(object, channels, &mut self.budget)
@@ -490,10 +490,10 @@ fn read_model(
     // A point that is no number makes the original refuse the file wherever it is.
     for (key, n) in &reader.objects {
         if !reader.seen.contains(key) {
-            if !reader.dense.get(key.0).is_some_and(|d| d.matches(*n)) {
-                Shape::read(*n, &[], &mut reader.budget)?;
+            if let Some(mesh) = reader.dense.get(key.0).and_then(|d| d.get(*n)) {
+                reader.budget = reader.budget.checked_sub(mesh.geometry_cost()).ok_or_else(bad)?;
             } else {
-                reader.budget = reader.budget.checked_sub(reader.dense[key.0].geometry_cost()).ok_or_else(bad)?;
+                Shape::read(*n, &[], &mut reader.budget)?;
             }
         }
     }
