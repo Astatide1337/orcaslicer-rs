@@ -340,7 +340,13 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
         let bits = m.map(|row| row.map(|v| if v == 0. { 0 } else { v.to_bits() }));
         for child in children {
             let Some(&geo) = objects.get(child) else { continue };
-            if geo.name != "Geometry" || !placements.insert((*child, bits)) {
+            if geo.name != "Geometry" {
+                continue;
+            }
+            // Charge every input link, even for discarded lines or repeated placements.
+            let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
+            corners_left = corners_left.checked_sub(indices.len()).ok_or_else(bad)?;
+            if !placements.insert((*child, bits)) {
                 continue;
             }
             if let Some(&owner) = owners.get(child) {
@@ -393,8 +399,6 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
         }
         let Field::Positions(pts) = geo.child("Vertices")?.field(0)? else { return Err(bad()) };
         let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
-        // Count input corners per instance, including discarded points and lines.
-        corners_left = corners_left.checked_sub(indices.len()).ok_or_else(bad)?;
         if !pts.len().is_multiple_of(3) || indices.last().is_some_and(|&v| v >= 0) {
             return Err(bad());
         }
