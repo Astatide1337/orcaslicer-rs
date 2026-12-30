@@ -486,7 +486,7 @@ impl App {
 mod tests {
     use super::*;
     fn cube() -> PathBuf {
-        PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
+        ["..", "..", "oracle", "export", "cases", "s3913_29", "20mm_cube.obj"].iter().collect()
     }
     #[test]
     fn startup_keeps_the_first_project_and_appends_the_other_files() -> Result<(), String> {

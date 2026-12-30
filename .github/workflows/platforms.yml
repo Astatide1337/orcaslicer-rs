@@ -120,7 +120,7 @@ jobs:
         with:
           name: orca-slicer-${{ matrix.os }}
           path: ours/bin
-      - run: pip install --break-system-packages psutil
+      - run: python3 -m pip install --break-system-packages psutil
       - if: matrix.from == ''
         run: bash oracle/platforms/official.sh official
         env:
@@ -170,7 +170,7 @@ jobs:
         with:
           name: orca-slicer-${{ matrix.os }}
           path: ours
-      - run: pip install --break-system-packages pyautogui pillow
+      - run: python3 -m pip install --break-system-packages pyautogui pillow
       - run: |
           python3 scripts/package.py ours/orca-slicer* reference/resources package
           if [ "$RUNNER_OS" = macOS ]; then program=package/OrcaSlicer.app/Contents/MacOS/OrcaSlicer
