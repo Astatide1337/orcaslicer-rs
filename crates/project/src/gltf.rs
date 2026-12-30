@@ -169,6 +169,10 @@ impl<'a> Accessor<'a> {
             ("VEC2", Some("VEC2"), 5123) => 4,
             ("VEC2", Some("VEC2"), 5126) => 8,
             ("VEC3", Some("VEC3"), 5126) => 12,
+            ("JOINTS" | "WEIGHTS", Some("VEC4"), 5121) => 4,
+            ("JOINTS" | "WEIGHTS", Some("VEC4"), 5123) => 8,
+            ("WEIGHTS", Some("VEC4"), 5126) => 16,
+            ("MAT4", Some("MAT4"), 5126) => 64,
             ("SCALAR", Some("SCALAR"), 5121) => 1,
             ("SCALAR", Some("SCALAR"), 5123) => 2,
             ("SCALAR", Some("SCALAR"), 5125) => 4,
@@ -217,6 +221,27 @@ impl<'a> Accessor<'a> {
         unsigned(self.at(i)?)
     }
 }
+// PreTransformVertices imports static vertices. The joint transforms and
+// weights populate aiBone, which AssimpImport.cpp never applies to the mesh.
+fn validate_skin(doc: &Json, bin: &[u8], id: usize, cache: &mut SparseCache) -> Result<()> {
+    let skin = &doc["skins"][id];
+    let joints = skin["joints"].as_array().ok_or_else(bad)?;
+    if joints.is_empty() {
+        return Err(bad());
+    }
+    for node in joints {
+        if !doc["nodes"][index(node)?].is_object() {
+            return Err(bad());
+        }
+    }
+    if let Some(id) = skin.get("inverseBindMatrices")
+        && Accessor::new(doc, bin, id, "MAT4", cache)?.count < joints.len()
+    {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 fn array<const N: usize>(v: &Json, mut default: [f32; N]) -> Result<[f32; N]> {
     if !v.is_null() {
         let values = v.as_array().filter(|a| a.len() == N).ok_or_else(bad)?;
@@ -290,10 +315,17 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     }
     let mut stack: Vec<_> = roots.iter().rev().map(|n| (n, ID)).collect();
     let mut seen = std::collections::HashSet::new();
+    let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
+    // Asset::Load retrieves all skins. A node's out-of-range lazy reference
+    // evaluates false, while an invalid joint or accessor fails retrieval.
+    let skins = doc["skins"].as_array().map_or(0, Vec::len);
+    for id in 0..skins {
+        validate_skin(&doc, &bin, id, &mut sparse)?;
+    }
+    let mut checked_bindings = std::collections::HashSet::new();
     let mut checked_targets = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
-    let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
     let mut corners_left = 6_000_000usize;
     while let Some((id, parent)) = stack.pop() {
         let i = index(id)?;
@@ -315,10 +347,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         let Some(mesh) = node.get("mesh") else {
             continue;
         };
-        if node.get("skin").is_some() {
-            return Err(bad());
-        }
         let mesh = index(mesh)?;
+        let check_bindings = node["skin"].as_u64().is_some_and(|id| id < skins as u64) && checked_bindings.insert(mesh);
         let first_instance = checked_targets.insert(mesh);
         for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
@@ -326,6 +356,13 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 return Err(bad());
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
+            if check_bindings {
+                for (name, id) in p["attributes"].as_object().ok_or_else(bad)? {
+                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), _)) = name.split_once('_') {
+                        Accessor::new(&doc, &bin, id, kind, &mut sparse)?;
+                    }
+                }
+            }
             // Assimp stores the deltas in aiAnimMesh. Orca imports the base
             // aiMesh even if a mesh or node supplies nonzero default weights.
             if first_instance && let Some(targets) = p.get("targets") {
@@ -489,4 +526,17 @@ fn shared_sparse_accessors_are_charged_once_and_keep_unset_positions_zero() {
     }
     let mut empty = SparseCache { remaining: 23, entries: HashMap::new() };
     assert!(Accessor::new(&doc, &data, &Json::from(0), "VEC3", &mut empty).is_err());
+}
+
+#[test]
+fn absent_bind_matrices_need_no_data_but_short_matrices_are_rejected() {
+    let mut doc = serde_json::json!({
+        "nodes":[{},{}], "skins":[{"joints":[0,1]}],
+        "bufferViews":[{"buffer":0,"byteLength":64}],
+        "accessors":[{"bufferView":0,"type":"MAT4","count":1,"componentType":5126}]
+    });
+    let mut cache = SparseCache { remaining: 128, entries: HashMap::new() };
+    assert!(validate_skin(&doc, &[], 0, &mut cache).is_ok());
+    doc["skins"][0]["inverseBindMatrices"] = Json::from(0);
+    assert!(validate_skin(&doc, &[0; 64], 0, &mut cache).is_err());
 }
