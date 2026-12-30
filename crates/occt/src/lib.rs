@@ -284,6 +284,50 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
     with_interior(points, wire, &[], &[], None, &[points.len()])
 }
+// OCCT keeps triangles to the left of a frontier. A bounded region
+// therefore needs a positive outer wire and only negative direct children.
+// Each component contributes v-2 triangles and each hole contributes v+2.
+fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths: &[usize]) -> Option<usize> {
+    let mut offset = 0;
+    let mut loops = Vec::with_capacity(lengths.len());
+    for &len in lengths {
+        let part = &wire[offset..offset + len];
+        let origin = points[part[0]];
+        let area = part.windows(2).map(|w| cross(sub(points[w[0]], origin), sub(points[w[1]], origin))).sum::<f64>();
+        loops.push((part, area));
+        offset += len;
+    }
+    let mut counts: Vec<_> = loops.iter().map(|(part, _)| part.len() - 2).collect();
+    for &(part, area) in &loops {
+        let [x, y] = points[part[0]];
+        let parent = loops
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(ring, size))| {
+                size.abs() > area.abs()
+                    && ring
+                        .iter()
+                        .filter(|&&i| {
+                            let ([a, b], [c, d]) = (points[i], points[next[i]]);
+                            (b > y) != (d > y) && x < a + (y - b) * (c - a) / (d - b)
+                        })
+                        .count()
+                        % 2
+                        == 1
+            })
+            .min_by(|(_, a), (_, b)| a.1.abs().total_cmp(&b.1.abs()));
+        if let Some((i, _)) = parent {
+            if area > 0. {
+                counts[i] = 0;
+            } else if counts[i] != 0 {
+                counts[i] += part.len() + 2;
+            }
+        }
+    }
+    let count = loops.iter().zip(counts).filter(|((_, area), _)| *area > 0.).map(|(_, n)| n).sum::<usize>();
+    (count > 0).then_some(count)
+}
+
 fn with_interior(
     points: &[Point],
     wire: &[usize],
@@ -301,6 +345,7 @@ fn with_interior(
     }
     let mut next = vec![usize::MAX; n];
     let mut offset = 0usize;
+
     for &len in lengths {
         let end = offset.checked_add(len)?;
         let part = wire.get(offset..end)?;
@@ -318,7 +363,8 @@ fn with_interior(
     if offset != n {
         return None;
     }
-    let expected = n - 2 + 2 * (lengths.len() - 1);
+
+    let expected = if lengths.len() == 1 { n - 2 } else { cap_triangle_count(points, wire, &next, lengths)? };
     let mut m = Mesh {
         domain: Domain::default(),
         grid: None,

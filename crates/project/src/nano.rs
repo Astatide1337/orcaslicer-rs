@@ -543,3 +543,16 @@ fn adjacent_arcs_share_the_emitted_endpoint() {
     assert_eq!(curves[0][3], [27.722998, 56.144]);
     assert_eq!(curves[1][0], curves[0][3]);
 }
+
+#[test]
+fn separate_strokes_are_not_holes() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="0.85"><path d="M5 9h14M5 15h14"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("equal.svg")).unwrap();
+    let parts = &model.objects[0].volumes;
+    assert_eq!(parts.len(), 1);
+    let stats = parts[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 48);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(stats.open_edges, 0);
+}
