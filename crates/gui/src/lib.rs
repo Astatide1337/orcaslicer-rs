@@ -491,6 +491,7 @@ impl App {
                     exe,
                     id == "slice_all",
                     self.grouping_inventory(),
+                    self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
                 ));
                 self.message.clear();
             }

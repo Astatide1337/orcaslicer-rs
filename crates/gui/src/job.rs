@@ -104,6 +104,7 @@ pub struct Output {
     plates: Vec<usize>,
     // A later single-plate job may share an earlier batch directory with several plates.
     retained: std::collections::BTreeMap<usize, Arc<TempDir>>,
+    pub names: std::collections::BTreeMap<usize, Result<String, String>>,
     /// The finished prime towers by plate number, as triangles.
     pub towers: Vec<(usize, Vec<[[f32; 3]; 3]>)>,
     /// The whole project was sliced, not one plate.
@@ -122,6 +123,7 @@ impl Output {
         self.all = false;
         self.plates.retain(|&p| p != plate);
         self.retained.remove(&plate);
+        self.names.remove(&plate);
         self.conflicts.retain(|c| c.plate != plate);
         self.towers.retain(|(p, _)| *p != plate);
     }
@@ -132,6 +134,7 @@ impl Output {
             self.retained.insert(plate, dir.clone());
         }
         self.retained.retain(|p, _| !self.plates.contains(p));
+        self.names.extend(old.names.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
     }
@@ -229,6 +232,7 @@ fn slice(
     tx: &mpsc::Sender<Event>,
     all: bool,
     inventory: Option<orca_slicer::print::grouping::AmsSlots>,
+    filename_base: &str,
     control: &Mutex<Control>,
 ) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
@@ -252,6 +256,7 @@ fn slice(
             conflicts: vec![],
             pattern,
             dir,
+            names: Default::default(),
             retained: Default::default(),
             plates: vec![1],
             warnings,
@@ -276,6 +281,7 @@ fn slice(
             return Err("Slicing cancelled".into());
         }
         let mut child = command
+            .env("ORCA_GUI_FILENAME_BASE", filename_base)
             .env("ORCA_GUI_PROGRESS", "1")
             .env("ORCA_GUI_CONFLICTS", "1")
             .env("ORCA_GUI_THUMBNAILS", "1")
@@ -294,6 +300,7 @@ fn slice(
         state.child = Some(child);
         stderr
     };
+    let mut names = std::collections::BTreeMap::new();
     let mut warnings = String::new();
     let mut towers = vec![];
     let mut conflicts = vec![];
@@ -307,6 +314,10 @@ fn slice(
         } else if let Some(warning) = line.strip_prefix("ORCA_POSTPROCESS ").and_then(|s| serde_json::from_str(s).ok())
         {
             let _ = tx.send(Event::Issue(warning, Default::default(), true));
+        } else if let Some(details) = line.strip_prefix("ORCA_FILENAME ")
+            && let Ok((plate, name)) = serde_json::from_str::<(usize, Result<String, String>)>(details)
+        {
+            names.insert(plate, name);
         } else if let Some(details) = line.strip_prefix("ORCA_CONFLICT ") {
             conflicts.push(serde_json::from_str::<(usize, f32, [String; 2])>(details));
         } else if let Some(event) = progress(&line) {
@@ -351,8 +362,17 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    let mut output =
-        Output { conflicts: vec![], pattern: None, dir, retained: Default::default(), plates, warnings, towers, all };
+    let mut output = Output {
+        conflicts: vec![],
+        pattern: None,
+        dir,
+        names,
+        retained: Default::default(),
+        plates,
+        warnings,
+        towers,
+        all,
+    };
     for details in conflicts {
         let (plate, height, names) = details.map_err(|e| e.to_string())?;
         if !output.plates.contains(&plate) {
@@ -379,7 +399,7 @@ impl Job {
     }
     #[cfg(test)]
     pub fn start(scene: Scene, revision: u64, exe: PathBuf, all: bool) -> Self {
-        Self::with_inventory(scene, revision, exe, all, None)
+        Self::with_inventory(scene, revision, exe, all, None, String::new())
     }
 
     pub fn with_inventory(
@@ -388,6 +408,7 @@ impl Job {
         exe: PathBuf,
         all: bool,
         inventory: Option<orca_slicer::print::grouping::AmsSlots>,
+        filename_base: String,
     ) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
@@ -407,7 +428,7 @@ impl Job {
                     }
                 }
             }
-            let result = slice(scene, &exe, &tx, all, inventory, &handle);
+            let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
             let _ = tx.send(Event::Done(result));
         });
         Self { revision, events, progress: None, control, worker: Some(worker) }
@@ -441,6 +462,7 @@ mod tests {
             pattern: None,
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
+            names: Default::default(),
             retained: Default::default(),
             plates: vec![1, 2],
             towers: vec![],
@@ -497,6 +519,7 @@ mod tests {
             pattern: None,
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
+            names: Default::default(),
             retained: Default::default(),
             plates: vec![1, 2],
             towers: vec![],
@@ -529,6 +552,7 @@ mod tests {
             pattern: None,
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
+            names: Default::default(),
             retained: Default::default(),
             plates: numbers,
             towers: vec![],
@@ -536,6 +560,8 @@ mod tests {
         };
         let mut all = batch(vec![1, 2, 3]);
         all.all = true;
+        all.names.insert(1, Ok("first.gcode".into()));
+        all.names.insert(2, Ok("obsolete.gcode".into()));
         let original = all.dir.path().to_owned();
         for plate in 0..3 {
             fs::write(all.path(plate), format!("old {plate}")).unwrap();
@@ -543,11 +569,14 @@ mod tests {
         all.invalidate_plate(1);
         let mut two = batch(vec![2]);
         fs::write(two.path(1), "new 1").unwrap();
+        two.names.insert(2, Ok("new.gcode".into()));
         two.keep_other_plates(all);
         let mut three = batch(vec![3]);
         two.invalidate_plate(2);
         fs::write(three.path(2), "new 2").unwrap();
         three.keep_other_plates(two);
+        assert_eq!(three.names[&1].as_deref(), Ok("first.gcode"));
+        assert_eq!(three.names[&2].as_deref(), Ok("new.gcode"));
         for (plate, expected) in ["old 0", "new 1", "new 2"].into_iter().enumerate() {
             let path = three.dir.path().join("output.gcode");
             three.export(&path, Export::Gcode, plate, None).unwrap();
@@ -602,6 +631,7 @@ mod tests {
             conflicts: vec![],
             pattern: None,
             dir: tempfile::tempdir().unwrap(),
+            names: Default::default(),
             retained: Default::default(),
             plates: vec![1],
             warnings: String::new(),
@@ -635,7 +665,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            slice(scene, Path::new("unused"), &tx, false, None, &control).err().as_deref(),
+            slice(scene, Path::new("unused"), &tx, false, None, "", &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }
@@ -645,7 +675,7 @@ mod tests {
         let (tx, _) = mpsc::channel();
         let control = Mutex::new(Control { cancelled: true, child: None });
         assert_eq!(
-            slice(Scene::default(), Path::new("unused"), &tx, false, None, &control).err().as_deref(),
+            slice(Scene::default(), Path::new("unused"), &tx, false, None, "", &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }
@@ -658,6 +688,7 @@ fn export_failure_keeps_previous_file_and_preview() {
         pattern: None,
         warnings: String::new(),
         dir: tempfile::tempdir().unwrap(),
+        names: Default::default(),
         retained: Default::default(),
         plates: vec![1],
         towers: vec![],

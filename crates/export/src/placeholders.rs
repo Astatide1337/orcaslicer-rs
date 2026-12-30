@@ -1,10 +1,12 @@
 //! `GCode::_do_export`: what templates know about the print before it starts.
 use crate::exporter::{Exporter, fail, on};
 use crate::layer::{bed_keys, bed_temperature};
+use crate::run::Export;
 use orca_config::DynamicConfig;
 use orca_config::enums::{BedTempFormula, GCodeFlavor};
 use orca_config::option::{Value, get_at};
 use orca_config::placeholder::PlaceholderParser;
+use orca_gcode::processor::short_time;
 use orca_geometry::{EPSILON, Point, Polygon, Polyline, intersection_pl, union};
 use orca_slicer::print::grouping::Nozzle;
 use orca_slicer::print::{Print, Result};
@@ -90,11 +92,6 @@ pub fn output_filename(print: &Print) -> Result<String> {
 
 /// Resolves the filename with a saved project's basename, when available.
 pub fn output_filename_with_base(print: &Print, filename_base: &str) -> Result<String> {
-    let mut parser = parser_of(print);
-    if !filename_base.is_empty() {
-        parser.config.insert("input_filename", Value::String(format!("{filename_base}.gcode")));
-        parser.config.insert("input_filename_base", Value::String(filename_base.into()));
-    }
     let mut known = DynamicConfig::default();
     for key in [
         "print_time",
@@ -114,6 +111,62 @@ pub fn output_filename_with_base(print: &Print, filename_base: &str) -> Result<S
         "total_wipe_tower_filament",
     ] {
         known.insert(key, Value::String(format!("{{{key}}}")));
+    }
+    filename(print, filename_base, known)
+}
+
+/// `Print::output_filename` of an exported print: templates get the numbers of `PrintStatistics::config`.
+pub fn finished_output_filename(print: &Print, export: &Export, filename_base: &str) -> Result<String> {
+    filename(print, filename_base, statistics(print, export))
+}
+
+/// `PrintStatistics::config`, with the sums of `DoExport::update_print_estimated_stats`.
+fn statistics(print: &Print, export: &Export) -> DynamicConfig {
+    let s = &export.result.filament.usage;
+    let (mut volume, mut length, mut weight, mut cost) = (0., 0., 0., 0.);
+    for (&i, &v) in &s.total {
+        let radius = 0.5 * f64::from(s.diameters[i]);
+        let grams = v * f64::from(s.densities[i]) * 0.001;
+        volume += v;
+        length += v / (std::f64::consts::PI * (radius * radius));
+        weight += grams;
+        cost += grams * f64::from(s.costs[i]) * 0.001;
+    }
+    let [normal, silent] = export.result.times;
+    cost += print.settings.config.time_cost * (normal / 3600.);
+
+    let mut known = DynamicConfig::default();
+    for (key, time) in [("print_time", normal), ("normal_print_time", normal), ("silent_print_time", silent)] {
+        known.insert(key, Value::String(short_time(time as f32)));
+    }
+    for (key, value) in [
+        ("used_filament", length / 1000.),
+        ("extruded_volume", volume),
+        ("extruded_volume_total", volume),
+        ("total_cost", cost),
+        ("total_weight", weight),
+        ("extruded_weight_total", weight),
+        ("total_wipe_tower_cost", export.usage.tower_cost),
+        ("total_wipe_tower_filament", export.usage.tower),
+    ] {
+        known.insert(key, Value::Float(value));
+    }
+    for (key, value) in [
+        ("total_toolchanges", export.total_toolchanges),
+        ("initial_tool", export.initial_tool as i32),
+        ("initial_extruder", export.initial_tool as i32),
+        ("initial_no_support_extruder", export.initial_no_support_tool as i32),
+    ] {
+        known.insert(key, Value::Int(value));
+    }
+    known
+}
+
+fn filename(print: &Print, filename_base: &str, mut known: DynamicConfig) -> Result<String> {
+    let mut parser = parser_of(print);
+    if !filename_base.is_empty() {
+        parser.config.insert("input_filename", Value::String(format!("{filename_base}.gcode")));
+        parser.config.insert("input_filename_base", Value::String(filename_base.into()));
     }
     let nozzles = print.settings.config.nozzle_diameter.len() as i32;
     known.insert("num_filaments", Value::Int(nozzles));
