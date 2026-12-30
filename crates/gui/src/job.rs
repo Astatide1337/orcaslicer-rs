@@ -332,6 +332,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sidebar_switch_uses_finished_toolpaths() {
+        use eframe::egui;
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        app.editor.command("add_plate").unwrap();
+        app.editor.command("add_plate").unwrap();
+        let out = Output {
+            conflicts: vec![],
+            pattern: None,
+            warnings: String::new(),
+            dir: tempfile::tempdir().unwrap(),
+            plates: vec![1, 2],
+            towers: vec![],
+            all: true,
+        };
+        for (i, name) in ["small", "offset"].iter().enumerate() {
+            std::fs::copy(format!("../gcode-viewer/tests/{name}.gcode"), out.path(i)).unwrap();
+        }
+        app.home = false;
+        app.editor.scene.current = 0;
+        app.preview.sliced(&out, &app.editor).unwrap();
+        app.output = Some(((app.editor.revision, 0), out));
+        let path = root.path().join("toolpaths.obj");
+        app.write_file("export_toolpaths", &path).unwrap();
+        let first = std::fs::read(&path).unwrap();
+        let ctx = egui::Context::default();
+        let draw = |app: &mut crate::App| {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.show_preview(ui, None));
+            });
+        };
+        app.editor.scene.current = 1;
+        draw(&mut app);
+        assert!(app.enabled("export_toolpaths"));
+        app.write_file("export_toolpaths", &path).unwrap();
+        let second = std::fs::read(&path).unwrap();
+        assert!(first != second, "export still shows plate one");
+        app.preview.sliced(&app.output.as_ref().unwrap().1, &app.editor).unwrap();
+        app.write_file("export_toolpaths", &path).unwrap();
+        assert!(second == std::fs::read(&path).unwrap());
+        app.editor.scene.current = 2;
+        draw(&mut app);
+        assert!(!app.enabled("export_toolpaths"));
+        assert!(app.write_file("export_toolpaths", &path).is_err());
+        app.editor.scene.current = 0;
+        draw(&mut app);
+        app.write_file("export_toolpaths", &path).unwrap();
+        assert!(first == std::fs::read(&path).unwrap());
+        assert!(app.job.is_none());
+        app.editor.revision += 1;
+        draw(&mut app);
+        assert!(!app.enabled("export_toolpaths"));
+        assert!(app.write_file("export_toolpaths", &path).is_err());
+    }
+
+    #[test]
     fn milestones_and_non_progress_diagnostics() {
         assert!(matches!(progress("ORCA_PROGRESS 2 70 Generating skirt & brim"),
           Some(Event::Progress(2,70,text)) if text=="Generating skirt & brim"));

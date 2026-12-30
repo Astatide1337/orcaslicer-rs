@@ -20,6 +20,7 @@ pub(super) struct Tab {
     all: bool,
     plate: usize,
     revision: Option<u64>,
+    failed_plate: Option<(u64, usize)>,
     shells: Vec<[[f32; 3]; 3]>,
     target: Option<Target>,
     bed: Option<Arc<render::View>>,
@@ -139,6 +140,9 @@ impl Tab {
         self.controls.settings.layers = layers;
         self.controls.settings.moves = [0, usize::MAX];
     }
+    pub fn current_for(&self, editor: &Editor) -> bool {
+        self.source.is_some() || (self.revision == Some(editor.revision) && self.plate == editor.scene.current + 1)
+    }
     pub fn has_toolpaths(&self) -> bool {
         self.data.vertices.iter().any(|v| v.kind == Kind::Extrude)
     }
@@ -246,7 +250,6 @@ impl Tab {
         self.bed = None;
         self.shells.clear();
         self.controls.read_only = editor.is_none();
-        self.revision = editor.map(|e| e.revision);
         if let Some(e) = editor {
             let scene = &e.scene;
             self.controls.has_template = scene.config.string("template_custom_gcode").is_some_and(|s| !s.is_empty());
@@ -290,6 +293,8 @@ impl Tab {
         }
         self.controls.settings.moves = [0, usize::MAX];
         self.controls.settings.top_layer_only = true;
+        self.revision = editor.map(|e| e.revision);
+        self.failed_plate = None;
         self.data = data;
         self.plate = plate;
         self.active = true;
@@ -311,6 +316,7 @@ impl Tab {
         Ok(())
     }
     pub fn sliced(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
+        self.failed_plate = Some((editor.revision, editor.scene.current));
         self.load(&out.path(editor.scene.current), editor.scene.current + 1, Some(editor))?;
         self.source = None;
         self.plates = editor
@@ -434,9 +440,19 @@ impl App {
         self.preview.controls.lock_icon =
             self.icon(&format!("one_layer_{state}{mode}")).map(|icon| icon.fit_to_exact_size(Vec2::splat(33.6)));
         let tab = &mut self.preview;
-        if tab.source.is_none()
-            && (tab.revision != Some(self.editor.revision) || tab.plate != self.editor.scene.current + 1)
-        {
+        // The sidebar and object tree can select a plate without using the preview cards.
+        // Don't reopen a failed file on every repaint.
+        let key = (self.editor.revision, self.editor.scene.current);
+        if tab.failed_plate != Some(key) {
+            tab.failed_plate = None;
+            if !tab.current_for(&self.editor)
+                && let Some((_, out)) = self.output.as_ref().filter(|(rev, out)| rev.0 == key.0 && out.contains(key.1))
+                && let Err(e) = tab.sliced(out, &self.editor)
+            {
+                self.message = e;
+            }
+        }
+        if !tab.current_for(&self.editor) {
             if self.job.is_none()
                 && ui
                     .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(self.cat.tr("Slice plate")))

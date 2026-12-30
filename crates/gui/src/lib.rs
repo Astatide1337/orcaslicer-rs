@@ -422,7 +422,10 @@ impl App {
             return !self.preview.active && !self.home && self.editor.scene.can_fit();
         }
         if id == "export_toolpaths" {
-            return self.preview.active && !self.home && self.preview.has_toolpaths();
+            return self.preview.active
+                && !self.home
+                && self.preview.current_for(&self.editor)
+                && self.preview.has_toolpaths();
         }
         if matches!(id, "export_sliced_file" | "export_archive") {
             return self
