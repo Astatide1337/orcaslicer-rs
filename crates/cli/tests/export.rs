@@ -49,16 +49,7 @@ fn svg_info_keeps_volume_before_centering() {
 fn slicing_a_project_skips_objects_beside_the_bed() {
     let dir = tempfile::tempdir().unwrap();
     for (name, left) in [("on.obj", 50), ("off.obj", 300)] {
-        let mut mesh = String::new();
-        for (x, y, z) in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)] {
-            mesh += &format!("v {} {} {}\n", left + x * 10, 50 + y * 10, z * 2);
-        }
-        for face in
-            ["1 3 4", "1 4 2", "5 6 8", "5 8 7", "1 2 6", "1 6 5", "2 4 8", "2 8 6", "4 3 7", "4 7 8", "3 1 5", "3 5 7"]
-        {
-            mesh += &format!("f {face}\n");
-        }
-        std::fs::write(dir.path().join(name), mesh).unwrap();
+        write_box(dir.path(), name, left);
     }
     let run = |args: &[&str]| {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
@@ -74,4 +65,62 @@ fn slicing_a_project_skips_objects_beside_the_bed() {
     let gcode = std::fs::read_to_string(dir.path().join("plate_1.gcode")).unwrap();
     assert!(gcode.contains("; printing object on.obj"));
     assert!(!gcode.contains("; printing object off.obj"));
+}
+
+fn write_box(dir: &std::path::Path, name: &str, left: i32) {
+    let mut mesh = String::new();
+    for (x, y, z) in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)] {
+        mesh += &format!("v {} {} {}\n", left + x * 10, 50 + y * 10, z * 2);
+    }
+    for face in
+        ["1 3 4", "1 4 2", "5 6 8", "5 8 7", "1 2 6", "1 6 5", "2 4 8", "2 8 6", "4 3 7", "4 7 8", "3 1 5", "3 5 7"]
+    {
+        mesh += &format!("f {face}\n");
+    }
+    std::fs::write(dir.join(name), mesh).unwrap();
+}
+
+#[test]
+fn conflict_log_names_both_objects_and_respects_debug_level() {
+    for level in ["1", "0"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        write_box(path, "a.obj", 50);
+        write_box(path, "b.obj", 55);
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
+            .current_dir(path)
+            .args([
+                "--arrange",
+                "0",
+                "--layer-change-gcode",
+                "G92 E0",
+                "--slice",
+                "0",
+                "--outputdir",
+                ".",
+                "--logfile",
+                "reason.log",
+                "--debug",
+                level,
+                "a.obj",
+                "b.obj",
+            ])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let report: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path.join("result.json")).unwrap()).unwrap();
+        assert_eq!(report["return_code"], -101);
+        assert!(!path.join("plate_1.gcode").exists());
+        assert!(!path.join("00000.log").exists());
+        let log = path.join("reason.log");
+        if level == "1" {
+            assert_eq!(
+                std::fs::read_to_string(log).unwrap(),
+                "gcode path conflicts found between b.obj and a.obj\nplate 1: found slicing result conflict!\n"
+            );
+        } else {
+            assert!(!log.exists());
+        }
+    }
 }
