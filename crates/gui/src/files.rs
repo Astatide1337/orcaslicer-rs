@@ -92,14 +92,27 @@ impl App {
             Next::OpenBatch { first, projects, models } => {
                 self.load(&first);
                 // Keep a failed open visible and never append to the previous project.
-                if !self.message.is_empty() || self.preview.external() {
+                if !self.message.is_empty() {
+                    return;
+                }
+                if self.preview.external() {
+                    self.message = self.tr("Unable to add models in preview mode");
                     return;
                 }
                 if !projects.is_empty() {
                     self.begin_import(projects, false, true);
                 }
-                if !models.is_empty() && self.message.is_empty() && self.files.import.is_none() {
+                // Plater still attempts the meshes if loading the extra projects failed.
+                if !models.is_empty() {
+                    let project_error = std::mem::take(&mut self.message);
                     self.begin_import(models, false, true);
+                    if !project_error.is_empty() {
+                        if self.message.is_empty() {
+                            self.message = project_error;
+                        } else {
+                            self.message = format!("{project_error}\n{}", self.message);
+                        }
+                    }
                 }
             }
             Next::New | Next::Benchmark => {
@@ -162,7 +175,10 @@ impl App {
         }
     }
     pub fn import_paths(&mut self, mut paths: Vec<PathBuf>, ctx: &Context) {
-        if self.preview.external() && !paths.is_empty() && paths.iter().all(|p| !project_path(p) && !is_gcode(p)) {
+        if self.preview.external_name().is_some()
+            && !paths.is_empty()
+            && paths.iter().all(|p| !project_path(p) && !is_gcode(p))
+        {
             self.message = self.tr("Unable to add models in preview mode");
             return;
         }
@@ -452,6 +468,35 @@ mod tests {
     }
 
     #[test]
+    fn broken_additional_project_does_not_suppress_the_mesh() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        let first = temp.path().join("a.3mf");
+        app.load(&cube());
+        app.write_file("save_project_as", &first)?;
+        app.import_paths(vec![first, temp.path().join("z.3mf"), cube()], &Context::default());
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        assert!(app.message.contains("z.3mf"), "{}", app.message);
+        assert!(app.dirty());
+        Ok(())
+    }
+
+    #[test]
+    fn sliced_archive_first_reports_why_mesh_was_not_added() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let file = temp.path().join("a.gcode.3mf");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        archive.start_file("Metadata/plate_1.gcode", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(include_bytes!("../../gcode-viewer/tests/small.gcode")).unwrap();
+        archive.finish().unwrap();
+        app.import_paths(vec![cube(), file], &Context::default());
+        assert!(app.preview.external(), "{}", app.message);
+        assert_eq!(app.message, "Unable to add models in preview mode");
+    }
+
+    #[test]
     fn dropped_g_opens_preview_and_blocks_mesh_import() {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
@@ -464,8 +509,12 @@ mod tests {
         let ctx = Context::default();
         let _ = ctx.run(input, |ctx| app.file_input(ctx));
         assert!(app.preview.external(), "{}", app.message);
-        app.import_paths(vec![cube()], &ctx);
-        assert_eq!(app.message, "Unable to add models in preview mode");
+        for active in [true, false] {
+            app.preview.active = active;
+            app.message.clear();
+            app.import_paths(vec![cube()], &ctx);
+            assert_eq!(app.message, "Unable to add models in preview mode");
+        }
         assert!(app.editor.scene.model.objects.is_empty());
     }
 
