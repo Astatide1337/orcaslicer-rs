@@ -592,3 +592,24 @@ fn a_crossing_within_one_wire_skips_its_caps() {
     assert_eq!(stats.number_of_parts, 1);
     assert_eq!(format!("{:.6}", stats.volume), "99.999992");
 }
+
+#[test]
+fn nested_wire_preserves_bound_corner_triangles() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h5v6h-5ZM1 1h3v4h-3Z"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("corners.svg")).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 220);
+    assert_eq!(stats.open_edges, 64);
+    assert_eq!(model.objects[0].volumes[0].mesh.indices()[144], [35, 36, 39]);
+}
+
+#[test]
+fn off_center_wire_keeps_surrounded_faces() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h20v11h-20ZM1 1h1v3h-1Z"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("offset.svg")).unwrap();
+    let mesh = &model.objects[0].volumes[0].mesh;
+    assert_eq!(mesh.indices().len(), 266);
+    assert_eq!(&mesh.indices()[168..171], &[[144, 50, 60], [144, 48, 50], [144, 6, 48]]);
+}

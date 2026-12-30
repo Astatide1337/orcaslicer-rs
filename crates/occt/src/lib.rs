@@ -342,6 +342,45 @@ fn cap_regions(points: &[Point], wire: &[usize], next: &[usize], lengths: &[usiz
     (count > 0).then_some((count, active))
 }
 
+// BRepMesh_Delaun::cleanupMesh deletes exposed triangles in rounds.
+// A free edge with two neighbouring triangles is protected. Otherwise
+// both endpoints must be linked to the frontier through their own fan.
+fn cleanup_nested(faces: &mut Vec<(usize, Face)>, next: &[usize]) {
+    let mut attached = HashMap::new();
+    loop {
+        attached.clear();
+        for &(_, f) in faces.iter() {
+            for i in 0..3 {
+                attached.insert((f[i], f[(i + 1) % 3]), f[(i + 2) % 3]);
+            }
+        }
+        let bound = |a, mut b, reverse| {
+            for _ in 0..next.len() {
+                let edge = if reverse { (b, a) } else { (a, b) };
+                let Some(&c) = attached.get(&edge) else { return false };
+                if next[a] == c || next[c] == a {
+                    return true;
+                }
+                b = c;
+            }
+            false
+        };
+        let old = faces.len();
+        faces.retain(|&(_, f)| {
+            (0..3).all(|i| {
+                let (a, b, c) = (f[i], f[(i + 1) % 3], f[(i + 2) % 3]);
+                next[a] == b
+                    || attached.contains_key(&(b, a))
+                    || (attached.contains_key(&(c, b)) && attached.contains_key(&(a, c)))
+                    || (bound(a, b, false) && bound(b, a, true))
+            })
+        });
+        if faces.len() == old {
+            break;
+        }
+    }
+}
+
 fn with_interior(
     points: &[Point],
     wire: &[usize],
@@ -378,7 +417,7 @@ fn with_interior(
         return None;
     }
 
-    let (expected, active) =
+    let (mut expected, active) =
         if lengths.len() == 1 { (n - 2, Vec::new()) } else { cap_regions(points, wire, &next, lengths)? };
     let mut m = Mesh {
         domain: Domain::default(),
@@ -467,7 +506,17 @@ fn with_interior(
         });
         m.links.retain(|&[a, b], _| a >= n || b >= n || !crosses(a, b));
     }
-    if !outside.is_empty() {
+    // A second positive wire inside the first one exposes free edges
+    // between the two loops. Unlike an exterior flood, cleanupMesh can
+    // leave entire chains of triangles connected to the outer boundary.
+    let nested = lengths.len() == 2 && !active[wire[0]] && active[wire[lengths[0]]];
+    if nested {
+        result.retain(|(_, f)| !(0..3).any(|i| next[f[(i + 1) % 3]] == f[i]));
+        cleanup_nested(&mut result, &next);
+        // The inner cap still requires its full Euler count. Surviving
+        // faces incident to the outer wire are additional to that cap.
+        expected += result.iter().filter(|(_, f)| f.iter().any(|&i| !active[i])).count();
+    } else if !outside.is_empty() {
         let mut domain: BTreeMap<_, _> = result.into_iter().collect();
         while let Some(id) = outside.pop() {
             if let Some(f) = domain.remove(&id) {
