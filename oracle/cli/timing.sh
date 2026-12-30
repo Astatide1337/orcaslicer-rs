@@ -17,6 +17,8 @@ cc -shared -fPIC -x c -o "$work/clock.so" - <<'C'
 
 time_t time(time_t *out) {
     time_t now = 1798603200 + (access("plate_1.gcode", F_OK) == 0 ? 3 : 0);
+    // Cache files are written after G-code export but before the plate timer stops.
+    if (access("data/1", F_OK) == 0) now += 2;
     if (out) *out = now;
     return now;
 }
@@ -34,7 +36,13 @@ run() (
     unset DISPLAY WAYLAND_DISPLAY
     export HOME=$PWD XDG_CONFIG_HOME=$PWD/.config TMPDIR=$PWD
     status=0
-    LD_PRELOAD="$work/clock.so" "$2" --mstpp "$limit" --slice 0 --outputdir "$PWD" \
+    local extra=()
+    case "$mode" in
+        export) mkdir data; extra=(--export-slicedata "$PWD/data") ;;
+        reload) extra=(--load-slicedata "$work/$3-export-5/data") ;;
+        missing) mkdir empty; extra=(--load-slicedata "$PWD/empty") ;;
+    esac
+    LD_PRELOAD="$work/clock.so" "$2" "${extra[@]}" --mstpp "$limit" --slice 0 --outputdir "$PWD" \
         --load-settings "$profiles/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;$profiles/process/0.20mm Standard @BBL X1C.json" \
         --load-filaments "$profiles/filament/Bambu PLA Basic @BBL X1C.json" \
         "$ORCA_ROOT/reference/tests/data/20mm_cube.obj" >run.log 2>&1 || status=$?
@@ -45,13 +53,26 @@ run() (
     fi
 )
 
-for limit in 2 3 0 -1; do
-    expected=0
-    if (( limit != 0 && limit < 3 )); then expected=198; fi # CLI -58
-    run "original-$limit" "$repo/scripts/reference_slice.sh"
-    run "rust-$limit" "$rust"
+compare() {
+    local mode=$1 limit=$2 expected=$3
+    run "original-$mode-$limit" "$repo/scripts/reference_slice.sh" original
+    run "rust-$mode-$limit" "$rust" rust
     for file in result.json plate_1.gcode; do
-        cmp "$work/original-$limit/$file" "$work/rust-$limit/$file"
+        cmp "$work/original-$mode-$limit/$file" "$work/rust-$mode-$limit/$file"
     done
-    echo "Three-second slice with --mstpp $limit matched exit $expected, report and G-code"
-done
+    if [[ $mode == export ]]; then
+        grep -q '"sliced_time": 5,' "$work/original-$mode-$limit/result.json"
+        grep -q '"sliced_time_with_cache": 3,' "$work/original-$mode-$limit/result.json"
+    fi
+    echo "$mode --mstpp $limit matched exit $expected, report and G-code"
+}
+
+# The CLI returns -58 (198 on Linux) only when a nonzero limit is exceeded.
+compare plain 2 198
+compare plain 3 0
+compare plain 0 0
+compare plain -1 198
+compare export 5 0
+compare export 4 198
+compare reload 3 0
+compare missing 3 0

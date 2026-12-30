@@ -38,6 +38,21 @@ pub struct Limits {
     pub arranged_upright: bool,
 }
 
+impl Limits {
+    fn cached_seconds(self, skirt_brim: u64, export: u64) -> u64 {
+        // Both load_cached_data branches call process without a timing
+        // accumulator, including a failed cache read followed by fresh slicing.
+        if self.load_cache { export } else { skirt_brim.wrapping_add(export) }
+    }
+}
+
+#[test]
+fn cache_request_excludes_skirt_time_even_on_fallback() {
+    let reload = Limits { load_cache: true, ..Limits::default() };
+    assert_eq!(Limits::default().cached_seconds(2, 3), 5);
+    assert_eq!(reload.cached_seconds(2, 3), 3);
+}
+
 /// Only critical warnings about missing layers stop the CLI without --no-check.
 enum Level {
     NonCritical,
@@ -417,7 +432,7 @@ fn slice_plate(
         warnings.push(Warning { level: Level::Collision, text });
     }
     let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
-    sliced.time_with_cache = plate.skirt_brim_seconds.wrapping_add(exporting.elapsed());
+    sliced.time_with_cache = limits.cached_seconds(plate.skirt_brim_seconds, exporting.elapsed());
     if interactive {
         eprintln!("ORCA_LIFECYCLE GCodeExportFinished");
     }
