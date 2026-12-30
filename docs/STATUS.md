@@ -508,7 +508,9 @@ top wall is enabled and the threshold is positive. Yes sets the process
 threshold to absolute zero. No keeps it. Plug-in actions are not listed yet.
 Install Plugin opens the default OrcaCloud Plugin Hub. A custom cloud-agent
 URL is still unsupported. Speed Dial opens the existing AMS mapping dialog
-from the selected LAN report. External spool handling, incomplete slot reports,
+from the selected LAN report. When the filament preset has unsaved changes,
+Save or Discard continues to the mapping dialog. Cancel keeps the edits.
+External spool handling, incomplete slot reports,
 the full printer initialization checks and cloud preset sync remain open.
 Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen
