@@ -233,6 +233,7 @@ impl Paint {
             }
         };
         if self.preview.scene.as_ref().is_none_or(|s| s.mode != mode || s.palette != palette) {
+            self.preview.invalidate();
             self.preview.scene = Some(Arc::new(Scene::build(rs, self, mode, palette)));
         }
         let scene = self.preview.scene.as_ref().unwrap();
