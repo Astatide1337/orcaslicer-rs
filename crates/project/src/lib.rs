@@ -327,16 +327,7 @@ impl<'a> Shape<'a> {
                 }
             }
             if let Some(text) = f.attribute("face_property") {
-                use orca_mesh::{FaceProperty, FaceType};
-                let mut words = text.split_ascii_whitespace();
-                let kind = match words.next() {
-                    Some("1") => FaceType::SmallOverhang,
-                    Some("2") => FaceType::SmallHole,
-                    Some("3") => FaceType::ExteriorAppearance,
-                    _ => FaceType::Normal,
-                };
-                let area = words.next().and_then(|s| s.parse().ok()).unwrap_or_default();
-                shape.properties.push((number, FaceProperty { kind, area }));
+                shape.properties.push((number, face_property(text)));
             }
             shape.faces.push(["v1", "v2", "v3"].map(|k| integer(f, k)));
         }
@@ -345,6 +336,18 @@ impl<'a> Shape<'a> {
     fn is_empty(&self) -> bool {
         self.vertices.is_empty() || self.faces.is_empty()
     }
+}
+fn face_property(text: &str) -> orca_mesh::FaceProperty {
+    use orca_mesh::{FaceProperty, FaceType};
+    let mut words = text.split_ascii_whitespace();
+    let kind = match words.next() {
+        Some("1") => FaceType::SmallOverhang,
+        Some("2") => FaceType::SmallHole,
+        Some("3") => FaceType::ExteriorAppearance,
+        _ => FaceType::Normal,
+    };
+    let area = words.next().and_then(|s| s.parse().ok()).unwrap_or_default();
+    FaceProperty { kind, area }
 }
 fn mesh_of(vertices: Vec<[f32; 3]>, faces: impl Iterator<Item = [i32; 3]>) -> Result<IndexedTriangleSet> {
     let faces = faces.map(|f| f.map(|i| usize::try_from(i).unwrap_or(usize::MAX))).collect();
