@@ -164,8 +164,12 @@ pub struct Retained {
 impl Retained {
     pub fn update(&mut self, colors: &[Rgb], requests: &[usize], existing: &[String]) {
         let (resolved, added, _) = resolve(colors, requests, existing, self);
+        self.remember(&resolved, added, existing.len());
+    }
+
+    pub fn remember(&mut self, resolved: &[usize], added: Vec<String>, original: usize) {
         self.added = added;
-        self.by_cluster = resolved.iter().map(|i| i.checked_sub(existing.len() + 1)).collect();
+        self.by_cluster = resolved.iter().map(|i| i.checked_sub(original + 1)).collect();
     }
 }
 

@@ -371,11 +371,12 @@ impl Paint {
             Mode::Original => vec![],
             Mode::Converted => self.colors.clone(),
             Mode::Filaments => {
-                let (indices, added, _) =
-                    crate::texture_import::resolve(&self.colors, &self.slots, existing, &self.retained);
-                let all = existing.iter().chain(&added).collect::<Vec<_>>();
-                indices
-                    .into_iter()
+                let mapping = self.mapping(existing);
+                let all = existing.iter().chain(mapping.colors()).collect::<Vec<_>>();
+                mapping
+                    .slots
+                    .iter()
+                    .copied()
                     .zip(&self.colors)
                     .map(|(slot, &fallback)| {
                         let Some(hex) = slot.checked_sub(1).and_then(|i| all.get(i)) else { return fallback };
