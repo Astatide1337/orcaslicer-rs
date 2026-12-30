@@ -253,7 +253,11 @@ pub fn scripted(
             let b = &entities[c.eb as usize];
             (aligned(a) && aligned(b)) || (a.p0 == b.p0 && a.p1 == b.p1) || (a.p0 == b.p1 && a.p1 == b.p0)
         });
-        if !redundant {
+        if !redundant
+            && (entities.len() <= 170
+                || super::solver::endpoint_counts(entities, existing.iter().chain(&out).chain(&candidates))
+                    .is_none_or(|(_, largest)| largest <= 1024))
+        {
             out.extend(candidates);
         }
     }
@@ -307,6 +311,10 @@ mod scripted_tests {
         f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
         assert_eq!(f.entity_constraints.len(), 510);
         assert_eq!(f.endpoint_dof(), Some(1024));
+        f.entities.push(SketchEntity { p0: point(511), p1: point(512), ..Default::default() });
+        let last = scripted(&f.entities, 511, &f.entity_constraints).unwrap();
+        assert!(last.is_empty(), "{last:?}");
+        assert_eq!(f.endpoint_dof(), Some(1028));
     }
 
     #[test]
