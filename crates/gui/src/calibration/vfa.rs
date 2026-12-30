@@ -1,10 +1,5 @@
 //! VFA_Test_Dlg::on_start. Show the proposed values before replacing the project.
-use super::{Adjustment, DynamicConfig, Language, Params};
-
-pub(super) struct Notice {
-    pub text: String,
-    pub question: bool,
-}
+use super::{Adjustment, DynamicConfig, Language, Notice, Params};
 
 pub(super) fn notice(
     cat: &Language,

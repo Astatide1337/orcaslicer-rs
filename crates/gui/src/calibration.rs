@@ -10,6 +10,11 @@ use orca_calibration::{
 use orca_config::DynamicConfig;
 use orca_slicer::print::Print;
 
+struct Notice {
+    text: String,
+    question: bool,
+}
+
 pub(super) struct Dialog {
     mode: Option<Mode>,
     p: Params,
@@ -21,7 +26,7 @@ pub(super) struct Dialog {
     pass: Pass,
     pattern: Pattern,
     error: String,
-    confirm: Option<vfa::Notice>,
+    confirm: Option<Notice>,
 }
 impl Dialog {
     pub(super) fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
@@ -150,9 +155,22 @@ impl Dialog {
                     let units = if dialog::cornering_limits(c).0 < 1. { " mm" } else { " mm/s" };
                     field(ui, cat.tr("Start: "), &mut p.start, units);
                     field(ui, cat.tr("End: "), &mut p.end, units);
-                    if let Some(w) = dialog::cornering_warning(c, p.end) {
-                        ui.colored_label(Color32::ORANGE, w);
-                    }
+                    use orca_config::enums::GCodeFlavor;
+                    ui.set_max_width(300.);
+                    ui.weak(cat.tr("Note: Lower values = sharper corners but slower speeds."));
+                    let note = match c.enumeration::<GCodeFlavor>("gcode_flavor") {
+                        Some(GCodeFlavor::MarlinFirmware) if dialog::cornering_limits(c).0 < 1. => {
+                            "Marlin 2 Junction Deviation detected:\nTo test Classic Jerk, set 'Maximum Junction Deviation' in Motion ability to 0."
+                        }
+                        Some(GCodeFlavor::MarlinFirmware) => {
+                            "Marlin 2 Classic Jerk detected:\nTo test Junction Deviation, set 'Maximum Junction Deviation' in Motion ability to a value > 0."
+                        }
+                        Some(GCodeFlavor::RepRapFirmware) => {
+                            "RepRap detected: Jerk in mm/s.\nOrcaSlicer will convert the values to mm/min when necessary."
+                        }
+                        _ => return,
+                    };
+                    ui.weak(cat.tr(note));
                     return;
                 }
                 use orca_config::enums::GCodeFlavor;
@@ -236,6 +254,21 @@ impl Dialog {
                 && min <= max
             {
                 return Err("Acceleration values must be greater than speed values.\nPlease verify the inputs.".into());
+            }
+        }
+        if mode == Cornering {
+            let (max, threshold) = dialog::cornering_limits(c);
+            let message =
+                |key: &str, value: f64| app.cat.tr(key).replace("%s", &app.cat.number(&format!("{value:.3}")));
+            if mode.validate(c, &p).is_err() {
+                return Err(message("Please input valid values:\n(0 <= Cornering <= %s)", max));
+            }
+            if !accepted && p.end > threshold {
+                self.confirm = Some(Notice {
+                    text: message("NOTE: High values may cause Layer shift (>%s)", threshold),
+                    question: false,
+                });
+                return Ok(None);
             }
         }
         if mode == Vfa {
@@ -364,7 +397,7 @@ impl App {
         let mut cancel = false;
         let accepted = d.confirm.is_some();
         if let Some(notice) = &d.confirm {
-            let modal = Modal::new(Id::new("VFA adjustment")).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("Calibration notice")).show(ctx, |ui| {
                 ui.set_width(430.);
                 ui.heading(self.tr(d.title()));
                 ui.label(&notice.text);
@@ -672,6 +705,28 @@ mod tests {
                 assert_eq!(app.editor.scene.calibration.unwrap().1.vfa_layer_height, 0.1);
             }
         }
+    }
+
+    #[test]
+    fn cornering_warns_once_and_only_for_valid_high_values() {
+        let root = tempfile::tempdir().unwrap();
+        let app = App::new(root.path());
+        let mut d = Dialog::new(Some(Cornering), &app.editor.scene.config);
+        d.p.end = 101.;
+        assert_eq!(
+            d.project(&app, false).err().as_deref(),
+            Some("Please input valid values:\n(0 <= Cornering <= 100.000)")
+        );
+        assert!(d.confirm.is_none());
+        d.p.end = 20.;
+        assert!(d.project(&app, false).unwrap().is_some());
+        d.p.end = 21.;
+        assert!(d.project(&app, false).unwrap().is_none());
+        let notice = d.confirm.take().unwrap();
+        assert!(!notice.question);
+        assert_eq!(notice.text, "NOTE: High values may cause Layer shift (>20.000)");
+        let result = d.project(&app, true).unwrap().unwrap();
+        assert_eq!(result.params.end, 21.);
     }
 
     #[test]
