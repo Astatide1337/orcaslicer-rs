@@ -215,6 +215,7 @@ struct App {
     fleet: device::Fleet,
     pages: pages::Pages,
     keys: bool,
+    v_pressed: bool,
     files: files::Files,
     prepare: prepare::Prepare,
     grouping: Option<filament_grouping::Grouping>,
@@ -260,6 +261,7 @@ impl App {
             fleet: Default::default(),
             pages: Default::default(),
             keys: false,
+            v_pressed: false,
             files: Default::default(),
             prepare: Default::default(),
             grouping: None,
@@ -958,6 +960,26 @@ impl App {
         }
     }
     fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
+        // egui-winit consumes Ctrl+V and only emits Paste for nonempty text.
+        // Geometry is in the editor clipboard. Recover the missing shortcut from
+        // the unmatched release, without synthesizing a paste into a text field.
+        let paste_release = ctx.input(|i| {
+            let mut missing = false;
+            for event in &i.events {
+                match event {
+                    Event::Paste(_) => self.v_pressed = true,
+                    Event::Key { key: Key::V, pressed, modifiers, .. } => {
+                        if !pressed && !self.v_pressed && modifiers.command && !modifiers.shift && !modifiers.alt {
+                            missing = true;
+                        }
+                        self.v_pressed = *pressed;
+                    }
+                    Event::WindowFocused(_) => self.v_pressed = false,
+                    _ => {}
+                }
+            }
+            missing
+        });
         if ctx.input(|i| i.pointer.any_pressed() || !i.pointer.any_down()) {
             self.editor.end_drag();
         }
@@ -1025,7 +1047,7 @@ impl App {
                     continue;
                 }
                 let Some(key) = prepare::shortcut(chord) else { continue };
-                if ctx.input(|i| {
+                if (id == "paste" && paste_release) || ctx.input(|i| {
                     i.events.iter().any(|event| {
                         matches!((id,event),("copy",Event::Copy)|("cut",Event::Cut)|("paste",Event::Paste(_))) ||
                         matches!(event,Event::Key{key:pressed,pressed:true,modifiers,..}
@@ -1130,6 +1152,30 @@ mod tests {
             cam.wheel(numbers.next().unwrap(), 0.5);
             assert_eq!(cam.zoom, numbers.next().unwrap(), "{line}");
         }
+    }
+    #[test]
+    fn model_paste_does_not_require_system_clipboard_text() {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        let v = |pressed| Event::Key {
+            key: Key::V,
+            physical_key: Some(Key::V),
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        let frame = |app: &mut App, events| {
+            let input = RawInput { events, modifiers: Modifiers::COMMAND, ..Default::default() };
+            let _ = ctx.run(input, |ctx| app.draw(ctx, None));
+            app.editor.scene.model.objects.len()
+        };
+        assert_eq!(frame(&mut app, vec![Event::Copy]), 1);
+        // egui-winit consumes Ctrl+V even when there is no text to paste.
+        assert_eq!(frame(&mut app, vec![v(false)]), 2);
+        assert_eq!(frame(&mut app, vec![Event::Paste("text".into())]), 3);
+        assert_eq!(frame(&mut app, vec![v(false)]), 3);
+        assert_eq!(frame(&mut app, vec![v(true), v(false)]), 4);
     }
     #[test]
     fn dropped_mesh_and_shortcuts() {
