@@ -388,7 +388,7 @@ impl App {
         }
         self.bundle_menu(ui);
     }
-    pub fn file_dialogs(&mut self, ctx: &Context) {
+    pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Some(next) = self.files.pending.take() {
             let mut choice = None;
             Modal::new(Id::new("save changes")).show(ctx, |ui| {
@@ -440,7 +440,7 @@ impl App {
                 None => self.files.multi = Some((paths, auto)),
             }
         } else {
-            self.import_dialog(ctx);
+            self.import_dialog(ctx, rs);
         }
     }
 }

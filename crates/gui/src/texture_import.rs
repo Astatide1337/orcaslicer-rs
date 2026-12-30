@@ -11,8 +11,8 @@ pub struct Source {
 }
 pub struct Assignment {
     object: usize,
-    mesh: Option<IndexedTriangleSet>,
-    labels: Vec<usize>,
+    pub(crate) mesh: Option<IndexedTriangleSet>,
+    pub(crate) labels: Vec<usize>,
 }
 impl Assignment {
     pub fn apply(self, model: &mut Model, map: &[u8; 33]) -> io::Result<()> {
