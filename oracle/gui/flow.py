@@ -1731,6 +1731,14 @@ def drive():
                 capture('padialog')
                 click(34, 192)
                 time.sleep(1)
+                capture('calibration_save')
+                crop = subprocess.check_output(['convert', str(output / 'calibration_save.png'), '-crop',
+                                                '530x120+375+344', '-resize', '200%', 'png:-'])
+                prompt = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=crop)
+                if b'unsaved changes' not in prompt:
+                    raise RuntimeError(('Missing save prompt before calibration', prompt))
+                click(480, 430)  # Don't save the input cube
+                time.sleep(1)
                 capture('tower')
                 click(1100, 44)
                 time.sleep(3)

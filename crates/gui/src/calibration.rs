@@ -169,7 +169,15 @@ impl Dialog {
         }
     }
     fn project(&mut self, app: &App, accepted: bool) -> Result<Option<Project>, String> {
-        let c = &app.editor.scene.config;
+        let bundle = app.settings.bundle.as_ref();
+        let reset = bundle.and_then(orca_presets::PresetBundle::after_project_reset);
+        let fresh;
+        let c = if let Some(b) = &reset {
+            fresh = b.full_config_secure().map_err(|e| e.to_string())?;
+            &fresh
+        } else {
+            &app.editor.scene.config
+        };
         let Some(mode) = self.mode else {
             return flow::flowrate(&app.root, c, self.pass, self.pattern).map(Some);
         };
@@ -195,7 +203,7 @@ impl Dialog {
         }
         if mode == Vfa {
             let mut heights = vec![];
-            if let Some(b) = &app.settings.bundle
+            if let Some(b) = reset.as_ref().or(bundle)
                 && let Some(machine) = &b.printers.edited
             {
                 heights.extend(
@@ -262,7 +270,7 @@ impl App {
             });
         });
     }
-    fn install(&mut self, project: Project) -> Result<(), String> {
+    pub(super) fn install_calibration(&mut self, project: Project) -> Result<(), String> {
         self.editor.edit(|s| {
             *s = scene::Scene {
                 plates: scene::bed(&project.settings),
@@ -309,8 +317,11 @@ impl App {
         });
         if submit {
             d.confirm = None;
-            match d.project(self, accepted).and_then(|p| p.map(|p| self.install(p)).transpose()) {
-                Ok(Some(())) => return,
+            match d.project(self, accepted) {
+                Ok(Some(project)) => {
+                    self.request(files::Next::Calibration(Box::new(project)), ctx);
+                    return;
+                }
                 Ok(None) => d.error.clear(),
                 Err(e) => d.error = e,
             }
@@ -384,6 +395,74 @@ mod tests {
         s
     }
     #[test]
+    fn calibration_waits_for_unsaved_objects_and_opens_a_separate_project() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.load(cube);
+        let original = root.path().join("work.3mf");
+        app.write_file("save_project_as", &original).unwrap();
+        app.load(cube);
+        assert!(app.dirty());
+        let old = std::fs::read(&original).unwrap();
+        let mut d = Dialog::new(Some(PressureTower), &app.editor.scene.config);
+        let project = d.project(&app, false).unwrap().unwrap();
+        app.request(files::Next::Calibration(Box::new(project)), &Context::default());
+        assert!(app.files.modal(), "calibration replaced the unsaved plate without asking");
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        assert_eq!(app.files.project.as_ref(), Some(&original));
+        assert!(app.editor.scene.calibration.is_none());
+        assert_eq!(std::fs::read(&original).unwrap(), old);
+    }
+
+    #[test]
+    fn saving_before_calibration_keeps_the_original_project_and_resets_history() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.load(cube);
+        let original = root.path().join("work.3mf");
+        app.write_file("save_project_as", &original).unwrap();
+        app.load(cube);
+        app.desktop.config.settings["app"]["save_project_choise"] = "yes".into();
+        let mut d = Dialog::new(Some(PressureTower), &app.editor.scene.config);
+        let project = d.project(&app, false).unwrap().unwrap();
+        app.request(files::Next::Calibration(Box::new(project)), &Context::default());
+        assert!(app.editor.scene.calibration.is_some(), "{}", app.message);
+        assert!(app.files.project.is_none());
+        let saved = orca_project::read_archive(&original, orca_project::LoadStrategy::LOAD_MODEL).unwrap();
+        assert_eq!(saved.model.objects.len(), 2);
+        app.editor.command("undo").unwrap();
+        assert!(app.editor.scene.model.objects.is_empty());
+        assert!(!app.editor.enabled("undo"));
+    }
+
+    #[test]
+    fn calibration_uses_parent_after_dropping_embedded_preset() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::preset_dialogs::tests::test_app(root.path()).unwrap();
+        let prints = &mut app.settings.bundle.as_mut().unwrap().prints;
+        let original = app.editor.scene.config.floats("travel_speed").unwrap().to_vec();
+        assert_ne!(original, [123.]);
+        prints.edited.as_mut().unwrap().config.insert("travel_speed", orca_config::Value::Floats(vec![123.]));
+        prints.save_in_project("Project walls", "2.5.5", false).unwrap();
+        app.refresh_profiles().unwrap();
+        assert_eq!(app.editor.scene.config.string("print_settings_id"), Some("Project walls"));
+        let mut d = Dialog::new(Some(PressureTower), &app.editor.scene.config);
+        let project = d.project(&app, false).unwrap().unwrap();
+        assert_eq!(app.editor.scene.config.floats("travel_speed").unwrap(), [123.]);
+        assert_eq!(app.settings.bundle.as_ref().unwrap().prints.selected().unwrap().name, "Project walls");
+        assert_eq!(app.editor.scene.config.string("print_settings_id"), Some("Project walls"));
+        app.request(files::Next::Calibration(Box::new(project)), &Context::default());
+        assert!(app.editor.scene.calibration.is_some(), "{}", app.message);
+        let prints = &app.settings.bundle.as_ref().unwrap().prints;
+        assert!(!prints.is_embedded("Project walls"));
+        assert_eq!(prints.edited.as_ref().unwrap().name, "Standard");
+        assert_eq!(app.editor.scene.config.floats("travel_speed").unwrap(), original);
+        assert_eq!(app.editor.scene.config.string("print_settings_id"), Some("Standard"));
+    }
+
+    #[test]
     fn dialog_to_preview_matches_cpp() {
         for (case, mode) in [
             ("tower", PressureTower),
@@ -408,7 +487,7 @@ mod tests {
             dialog.p.step = args[3].parse().unwrap();
             dialog.p.nozzle_based_resize = args[5] == "1";
             let project = dialog.project(&app, false).unwrap().unwrap();
-            app.install(project).unwrap();
+            app.request(files::Next::Calibration(Box::new(project)), &Context::default());
             assert!(app.message.is_empty(), "{}", app.message);
             if case == "tower" {
                 let mut reached = vec![];
