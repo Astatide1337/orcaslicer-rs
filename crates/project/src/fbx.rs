@@ -163,10 +163,25 @@ fn inverse_rotation(m: Matrix) -> Matrix {
         [k * (e * i - f * h), k * (c * h - b * i), k * (b * f - c * e), 0.],
         [k * (f * g - d * i), k * (a * i - c * g), k * (c * d - a * f), 0.],
         [k * (d * h - e * g), k * (b * g - a * h), k * (a * e - b * d), 0.],
-        ID[3],
+        // The reciprocal determinant and this cofactor round separately.
+        [0., 0., 0., k * (a * (e * i - f * h) + b * (f * g - d * i) + c * (d * h - e * g))],
     ]
 }
-fn transform(parent: Matrix, node: &Node) -> Result<Matrix> {
+struct Transform {
+    mesh: Matrix,
+    children: Matrix,
+}
+fn scaled(m: Matrix, factors: [f32; 3]) -> Matrix {
+    let mut scale = ID;
+    for i in 0..3 {
+        scale[i][i] = factors[i];
+    }
+    mul(m, scale)
+}
+fn transform(parent: Matrix, node: &Node) -> Result<Transform> {
+    let mut geo_translation = [0.; 3];
+    let mut geo_rotation = [0.; 3];
+    let mut geo_scale = [1.; 3];
     let mut rotation_offset = [0.; 3];
     let mut rotation_pivot = [0.; 3];
     let mut scaling_offset = [0.; 3];
@@ -192,9 +207,9 @@ fn transform(parent: Matrix, node: &Node) -> Result<Matrix> {
                 }
                 "PreRotation" => &mut pre,
                 "PostRotation" => &mut post,
-                "GeometricRotation" | "GeometricScaling" | "GeometricTranslation" => {
-                    return Err(bad());
-                }
+                "GeometricRotation" => &mut geo_rotation,
+                "GeometricScaling" => &mut geo_scale,
+                "GeometricTranslation" => &mut geo_translation,
                 "RotationOffset" => &mut rotation_offset,
                 "RotationPivot" => &mut rotation_pivot,
                 "ScalingOffset" => &mut scaling_offset,
@@ -206,7 +221,11 @@ fn transform(parent: Matrix, node: &Node) -> Result<Matrix> {
     }
     // Assimp preserves pivot chains as separate nodes. In that case the
     // parent is multiplied before each component, which changes f32 rounding.
-    let chain = [pre, post, rotation_offset, rotation_pivot, scaling_offset, scaling_pivot].into_iter().any(nonzero);
+    let geo_scaled = nonzero(geo_scale.map(|x| x - 1.));
+    let chain = geo_scaled
+        || [geo_translation, geo_rotation, pre, post, rotation_offset, rotation_pivot, scaling_offset, scaling_pivot]
+            .into_iter()
+            .any(nonzero);
     let mut m = translate(if chain { parent } else { ID }, pos);
     m = translate(m, rotation_offset);
     m = translate(m, rotation_pivot);
@@ -220,15 +239,32 @@ fn transform(parent: Matrix, node: &Node) -> Result<Matrix> {
     m = translate(m, rotation_pivot.map(|x| -x));
     m = translate(m, scaling_offset);
     m = translate(m, scaling_pivot);
-    if scale.iter().map(|v| (v - 1.) * (v - 1.)).sum::<f32>() > f32::EPSILON {
-        let mut scaling = ID;
-        for i in 0..3 {
-            scaling[i][i] = scale[i];
-        }
-        m = mul(m, scaling);
+    if nonzero(scale.map(|x| x - 1.)) {
+        m = scaled(m, scale);
     }
     m = translate(m, scaling_pivot.map(|x| -x));
-    Ok(if chain { m } else { mul(parent, m) })
+    if !chain {
+        m = mul(parent, m);
+    }
+    // Geometric transforms affect the attached geometry only. Preserve
+    // the f32 rounding of Assimp's inverse nodes before descending.
+    m = translate(m, geo_translation);
+    let r = rotation(geo_rotation, order)?;
+    if nonzero(geo_rotation) {
+        m = mul(m, r);
+    }
+    if geo_scaled {
+        m = scaled(m, geo_scale);
+    }
+    let mesh = m;
+    if geo_scaled && geo_scale.iter().all(|x| x.abs() > f32::EPSILON) {
+        m = scaled(m, geo_scale.map(f32::recip));
+    }
+    if nonzero(geo_rotation) {
+        m = mul(m, inverse_rotation(r));
+    }
+    let children = translate(m, geo_translation.map(|x| -x));
+    Ok(Transform { mesh, children })
 }
 pub fn load_fbx(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
@@ -270,11 +306,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             links.entry(c.field(2)?.int()?).or_default().push(c.field(1)?.int()?);
         }
     }
-    let mut stack = vec![(0, ID)];
+    let mut stack = vec![(0, Transform { mesh: ID, children: ID })];
     let mut seen = HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
-    while let Some((id, m)) = stack.pop() {
+    while let Some((id, Transform { mesh: m, children: parent })) = stack.pop() {
         if !seen.insert(id) {
             return Err(bad());
         }
@@ -284,7 +320,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 continue;
             };
             if node.name == "Model" {
-                stack.push((*child, transform(m, node)?));
+                stack.push((*child, transform(parent, node)?));
             }
         }
         let mut materials = vec![];
