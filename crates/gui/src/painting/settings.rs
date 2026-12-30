@@ -256,6 +256,21 @@ mod tests {
     }
 
     #[test]
+    fn opening_texture_controls_keeps_saved_midlevel() {
+        let mut textures = Default::default();
+        let mut options = Options::default();
+        let slot =
+            read(&json!({"layers":[{"slot":0,"midlevel":2.0}]}), &mut textures, &mut options, &Default::default());
+        let before = snapshot(&textures, options);
+        let ctx = Context::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| textures[slot].controls(ui, &mut options));
+        });
+        assert_eq!(textures[slot].midlevel, 2.);
+        assert!(before == snapshot(&textures, options));
+    }
+
+    #[test]
     fn settings_round_trip() -> Result<(), String> {
         let mut e = Editor::default();
         e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;

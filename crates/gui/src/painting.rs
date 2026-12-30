@@ -265,7 +265,7 @@ impl Texture {
         ] {
             ui.add(Slider::new(field, range).text(label));
         }
-        ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        ui.add(Slider::new(&mut self.midlevel, 0.0..=10.).clamping(SliderClamping::Edits).text("Midlevel"));
         if self.unwrap {
             ui.label("UV edits use the original mesh");
             return;
@@ -282,7 +282,7 @@ impl Texture {
             );
             return;
         }
-        ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
+        ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).clamping(SliderClamping::Edits).text("Edge smoothing"));
         ui.checkbox(&mut options.displace_border, "Displace border");
         ui.add(
             DragValue::new(&mut options.smooth_iterations)
@@ -290,7 +290,7 @@ impl Texture {
                 .clamp_existing_to_range(false)
                 .prefix("Smoothing iterations "),
         );
-        ui.add(Slider::new(&mut options.smooth_strength, 0.0..=1.).text("Strength"));
+        ui.add(Slider::new(&mut options.smooth_strength, 0.0..=1.).clamping(SliderClamping::Edits).text("Strength"));
     }
 }
 fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::texture::Options) -> Result<(), String> {
@@ -570,6 +570,7 @@ impl App {
         });
         // Finish one undo step per interaction. An open panel must also reach Save and autosave.
         if !done
+            && self.prepare.pending.is_none()
             && brush.channel.is_none()
             && ui.input(|i| !i.pointer.any_down() && !i.events.is_empty())
             && let Err(e) = brush.save_settings(&mut self.editor)
