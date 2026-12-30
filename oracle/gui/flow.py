@@ -1113,6 +1113,39 @@ def drive():
                 flush(.6)
                 if selected()['filament_multi_colors'] != ' '.join(colors):
                     raise RuntimeError('Cancelling an edit changed the saved gradient')
+                side(29, 349)
+                flush(.6)
+                click(654, 264)  # solid
+                click(354, 310)  # first palette entry
+                click(852, 288)  # save current preview
+                def history():
+                    return json.loads(json.loads(config.read_text())['color_picker']['favorites'])
+                saved = history()
+                if len(saved) != 2 or saved[0]['type'] != 'solid' or saved[1] != favorite:
+                    raise RuntimeError(('Saving the current preview did not prepend a solid', saved))
+                click(692, 288)  # restore opening gradient
+                click(852, 288)
+                promoted = [favorite, saved[0]]
+                if history() != promoted:
+                    raise RuntimeError(('Restored gradient was not promoted', history()))
+                click(690, 343)
+                select_all()
+                for digit in '1234567':
+                    key(digit)
+                click(852, 288)
+                if history() != promoted:
+                    raise RuntimeError('Incomplete hex saved a stale colour')
+                click(352, 580)  # incomplete hex must block OK
+                capture('invalid_hex')
+                click(692, 288)
+                click(654, 264)
+                click(852, 288)
+                if history() != saved:
+                    raise RuntimeError(('Picker closed or failed to recover from incomplete hex', history()))
+                key('Escape')
+                flush(.6)
+                if history() != saved or selected()['filament_multi_colors'] != ' '.join(colors):
+                    raise RuntimeError('Cancel must retain favourites and leave the filament unchanged')
                 print('Favorite and saved gradient match', colors)
                 return
             if os.environ.get('ORCA_GUI_OVERRIDES'):
