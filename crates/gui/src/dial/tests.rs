@@ -221,3 +221,27 @@ fn standalone_emboss_commands_open_without_a_selection() {
         assert!(app.editor.scene.model.objects.is_empty());
     }
 }
+
+#[test]
+fn install_plugin_opens_hub_without_selecting_a_local_package() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new(dir.path());
+    let actions = app.dial_actions();
+    assert!(actions.iter().any(|a| a.id == "orca_command:install_local_plugin:orca"));
+    let action = actions
+        .iter()
+        .find(|a| a.id == "orca_command:install_plugin:orca")
+        .expect("Install Plugin missing from Speed Dial");
+    let ctx = Context::default();
+    let output = ctx.run(Default::default(), |ctx| app.run_action(action, "", ctx));
+    let urls = output
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            OutputCommand::OpenUrl(url) => Some(url.url.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(urls, ["https://cloud.orcaslicer.com/app/plugins/plugin-hub"]);
+}

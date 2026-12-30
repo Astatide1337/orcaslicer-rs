@@ -506,8 +506,9 @@ objects and exact geometry remain unverified.
 Adding Orca String Hell offers the original threshold suggestion when one
 top wall is enabled and the threshold is positive. Yes sets the process
 threshold to absolute zero. No keeps it. Plug-in actions are not listed yet.
-The missing native commands are AMS sync, preset sync and online plug-in
-installation. Exporting objects into separate files replaces
+Install Plugin opens the default OrcaCloud Plugin Hub. A custom cloud-agent
+URL is still unsupported. AMS sync and preset sync are missing from Speed
+Dial. Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen
 folder as it could in the original.
 
