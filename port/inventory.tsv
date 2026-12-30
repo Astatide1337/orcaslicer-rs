@@ -1728,7 +1728,7 @@ tests/libslic3r/test_cut_connectors.cpp	168	todo
 tests/libslic3r/test_drc.cpp	80	todo		
 tests/libslic3r/test_drop_oldest_queue.cpp	97	todo		
 tests/libslic3r/test_edge_grid.cpp	33	todo		
-tests/libslic3r/test_elephant_foot_compensation.cpp	614	todo		
+tests/libslic3r/test_elephant_foot_compensation.cpp	614	ported	crates/slices	crates/slices/tests/upstream_elephant.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_exclusion_volumes.cpp	601	todo		
 tests/libslic3r/test_filament_mixer.cpp	310	todo		
 tests/libslic3r/test_fill_corner_smoothing.cpp	278	todo		
