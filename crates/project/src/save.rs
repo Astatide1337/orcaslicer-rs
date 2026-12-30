@@ -814,3 +814,58 @@ pub(super) fn layer_data(model: &Model) -> Result<(String, String, String)> {
     }
     Ok((heights, ranges, brim))
 }
+
+#[test]
+fn saved_plates_reopen_with_their_own_settings_and_gcodes() {
+    use orca_model::custom_gcode::{Info, Item, Mode, Type};
+    let settings = |pairs: &[(&str, &str)]| Plate {
+        settings: pairs.iter().map(|&(k, v)| (k.to_owned(), v.to_owned())).collect(),
+        ..Plate::default()
+    };
+    let plates = vec![
+        settings(&[
+            ("plater_id", "1"),
+            ("bed_type", "Textured PEI Plate"),
+            ("print_sequence", "by object"),
+            ("spiral_mode", "true"),
+            ("first_layer_print_sequence", "2 1"),
+            ("filament_map_mode", "Manual"),
+            ("filament_maps", "2 1"),
+        ]),
+        settings(&[
+            ("plater_id", "2"),
+            ("bed_type", "Cool Plate"),
+            ("print_sequence", "by layer"),
+            ("spiral_mode", "false"),
+            ("other_layers_print_sequence", "2 5 1 2"),
+            ("other_layers_print_sequence_nums", "1"),
+        ]),
+    ];
+    let codes = |print_z, kind, extra: &str| Info {
+        mode: Mode::MultiAsSingle,
+        gcodes: vec![Item { print_z, kind, extruder: 1, color: String::new(), extra: extra.into() }],
+    };
+    let mut project = Project { plates, ..Project::default() };
+    let gcodes = [codes(1.4, Type::PausePrint, "insert nut"), codes(3.2, Type::Custom, "M117 plate 2")];
+    project.model.plates_custom_gcodes = (0..).zip(gcodes).collect();
+
+    // The flags of the window's save.
+    let data = store_bbs_3mf(&project, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).unwrap();
+    let path = std::env::temp_dir().join(format!("orca-plate-settings-{}.3mf", std::process::id()));
+    std::fs::File::create_new(&path).unwrap().write_all(&data).unwrap();
+    let loaded = crate::load_bbs_3mf(&path, LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG);
+    std::fs::remove_file(&path).unwrap();
+    let loaded = loaded.unwrap();
+
+    assert_eq!(loaded.plates.len(), 2);
+    for (saved, reopened) in project.plates.iter().zip(&loaded.plates) {
+        for (key, value) in &saved.settings {
+            assert_eq!(reopened.settings.get(key), Some(value), "{key}");
+        }
+    }
+    // Neither plate picks up a setting that only the other one has.
+    assert!(!loaded.plates[0].settings.contains_key("other_layers_print_sequence"));
+    assert!(!loaded.plates[1].settings.contains_key("first_layer_print_sequence"));
+    assert!(!loaded.plates[1].settings.contains_key("filament_maps"));
+    assert_eq!(loaded.model.plates_custom_gcodes, project.model.plates_custom_gcodes);
+}
