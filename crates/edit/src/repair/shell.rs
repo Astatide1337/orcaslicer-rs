@@ -80,12 +80,16 @@ pub(super) fn inward(
     let mut bounds = Vec::with_capacity(faces.len());
     let mut area = 0.;
     let mut volume = 0.;
+    let mut involved = std::collections::HashSet::new();
 
     for &f in faces {
         let (n, p) = plane(f, points);
         let twice_area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
         if twice_area == 0. {
-            return Err("degenerate face");
+            // CGAL self_intersections emits (face, face) for a collinear
+            // triangle and omits it from the box sweep.
+            involved.insert(f);
+            continue;
         }
         area += twice_area / 2.;
         volume += (0..3).map(|i| n[i] * (p[i] - f64::from(points[0][i]))).sum::<f64>() / 6.;
@@ -103,7 +107,9 @@ pub(super) fn inward(
         return Ok(None);
     }
     bounds.sort_unstable_by(|a, b| a.0[0].total_cmp(&b.0[0]));
-    let mut involved = std::collections::HashSet::new();
+    if 20 * involved.len() > faces.len() {
+        return Ok(Some(volume < 0.));
+    }
     for (i, &(lo, hi, f)) in bounds.iter().enumerate() {
         if i % 64 == 0 && !progress(i, faces.len()) {
             return Err("repair cancelled");
@@ -149,4 +155,16 @@ fn adjacent_faces_may_touch_but_not_overlap() {
     assert!(!hits([0, 7, 8]));
     assert!(hits([4, 5, 6]));
     assert!(hits([3, 7, 8]));
+}
+
+#[test]
+fn collinear_faces_count_toward_the_local_repair_limit() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut points = cube.vertices().to_vec();
+    points[1] = [10., 10., 0.];
+    let mesh = super::Mesh::new(points, cube.indices().to_vec()).unwrap();
+    let (fixed, stats) = super::repair_mesh(&mesh, |_, _| true).unwrap();
+    assert!(!stats.modified);
+    assert_eq!(fixed.vertices(), mesh.vertices());
+    assert_eq!(fixed.indices(), mesh.indices());
 }
