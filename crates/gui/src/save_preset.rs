@@ -2,7 +2,7 @@
 //! physical printer that follows a renamed printer preset.
 use crate::{
     App,
-    profiles::{Dialog, Switch, kind_name},
+    profiles::{AfterChanges, Dialog, kind_name},
 };
 use eframe::egui::*;
 use orca_config::defs::Mode;
@@ -17,7 +17,7 @@ const MODIFIED: &str = " (modified)";
 const BEDS: [&str; 6] = ["cool", "eng", "hot", "textured", "textured_cool", "supertack"];
 
 /// The preset change that waits for the save, with the options to keep.
-pub type Next = Option<(Switch, BTreeSet<String>)>;
+pub type Next = Option<(AfterChanges, BTreeSet<String>)>;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Physical {
@@ -194,7 +194,7 @@ impl App {
         }
         let project = coll.is_embedded(&p.name);
         let silenced = self.settings.profiles.silenced.contains(&p.name);
-        let warning = (kind == Kind::Filament && !silenced && !coll.dirty_options().is_empty())
+        let warning = (kind == Kind::Filament && !silenced && coll.current_is_dirty())
             .then(|| temperature_pairs(b, &self.cat))
             .flatten();
         let form = Form { kind, name, project, detach: false, physical: Physical::Change, next };
@@ -245,7 +245,15 @@ impl App {
             self.editor.revision += 1;
         }
         self.settings.persist(&mut self.desktop)?;
-        if let Some((s, _)) = form.next { self.choose(s, true) } else { self.refresh_profiles() }
+        match form.next {
+            Some((AfterChanges::Select(s), _)) => self.choose(s, true),
+            Some((AfterChanges::SyncAms(trays), _)) => {
+                self.refresh_profiles()?;
+                self.open_ams_sync(trays);
+                Ok(())
+            }
+            None => self.refresh_profiles(),
+        }
     }
     pub fn save_form(&self, ui: &mut Ui, form: &mut Form) -> Option<&'static str> {
         let b = self.settings.bundle.as_ref()?;

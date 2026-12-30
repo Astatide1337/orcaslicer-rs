@@ -329,7 +329,7 @@ impl App {
             let name = |kind| {
                 let coll = b.collection(kind);
                 let name = coll.edited.as_ref().map_or("", |p| &p.name);
-                format!("{name}{}", if coll.dirty_options().is_empty() { "" } else { " (modified)" })
+                format!("{name}{}", if coll.current_is_dirty() { " (modified)" } else { "" })
             };
             use orca_presets::Kind;
             let _ = writeln!(out, "Presets:    {}, {}", name(Kind::Machine), name(Kind::Process));

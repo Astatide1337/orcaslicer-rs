@@ -218,3 +218,56 @@ fn installed_templates() -> Result<()> {
     assert!(b.filaments.selected()?.compatible_with(m));
     Ok(())
 }
+
+#[test]
+fn ams_sync_resolves_unsaved_filament_before_mapping() -> Result<()> {
+    for answer in ["Cancel", "Discard", "Save"] {
+        let temp = tempfile::tempdir()?;
+        let mut app = test_app(temp.path())?;
+        let mut status = orca_device::MachineStatus::default();
+        status.apply(r#"{"print":{"command":"push_status","ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","tray_color":"FE1122FF"}]}]}}}"#)?;
+        let key = "filament_flow_ratio";
+        let b = app.settings.bundle.as_mut().unwrap();
+        let old = b.filaments.selected()?.config.floats(key).unwrap()[0];
+        let new = old + 0.01;
+        b.filaments.edited.as_mut().unwrap().config.set(key, Value::Floats(vec![new]))?;
+        app.refresh_profiles()?;
+        app.open_ams_sync(crate::device::report_trays(&status));
+        let dialog = app.settings.profiles.modal.take().expect("expected unsaved filament choice");
+        assert!(!app.settings.profiles.tools.active());
+        app.answer_profile(dialog, answer)?;
+        let b = app.settings.bundle.as_ref().unwrap();
+        assert_eq!(
+            b.filaments.find("PLA").unwrap().config.floats(key).unwrap()[0],
+            if answer == "Save" { new } else { old }
+        );
+        assert_eq!(b.filaments.selected()?.config.floats(key).unwrap()[0], if answer == "Discard" { old } else { new });
+        if answer == "Cancel" {
+            assert!(!app.settings.profiles.tools.active());
+        } else {
+            let page = app.settings.profiles.tools.page.take().unwrap();
+            assert!(matches!(page, Page::Sync { .. }));
+            page.apply(&mut app)?;
+            assert_eq!(app.editor.scene.config.strings("filament_colour").unwrap(), ["#FE1122"]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn ams_sync_skips_only_preset_identity_differences() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut app = test_app(temp.path())?;
+    let mut status = orca_device::MachineStatus::default();
+    status.apply(r#"{"print":{"command":"push_status","ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","tray_color":"FE1122FF"}]}]}}}"#)?;
+    let b = app.settings.bundle.as_mut().unwrap();
+    let key = "filament_settings_id";
+    b.filaments.edited.as_mut().unwrap().config.set(key, Value::Strings(vec!["Imported PLA".into()]))?;
+    assert_eq!(b.filaments.dirty_options(), [key]);
+    app.open_ams_sync(crate::device::report_trays(&status));
+    assert!(app.settings.profiles.modal.is_none(), "preset identity alone prompted");
+    let page = app.settings.profiles.tools.page.take().unwrap();
+    page.apply(&mut app)?;
+    assert_eq!(app.editor.scene.config.strings("filament_colour").unwrap(), ["#FE1122"]);
+    Ok(())
+}

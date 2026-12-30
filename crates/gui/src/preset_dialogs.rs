@@ -95,7 +95,7 @@ impl Create {
         if coll.find(&name).is_some() {
             return Err("A preset with this name already exists.".into());
         }
-        if !coll.dirty_options().is_empty() {
+        if coll.current_is_dirty() {
             return Err("Save or discard your changes before creating a preset.".into());
         }
         let mut p = coll.find(&self.base).ok_or("No preset selected")?.clone();
@@ -251,7 +251,7 @@ fn apply_slots(b: &mut PresetBundle, slots: &[Slot], mapping: bool) -> Result<()
     if selected.is_empty() || selected.iter().any(|s| b.filaments.find(&s.preset).is_none()) {
         return Err("There are no compatible filaments, and sync is not performed.".into());
     }
-    if !b.filaments.dirty_options().is_empty() {
+    if b.filaments.current_is_dirty() {
         return Err("Unsaved Changes".into());
     }
     let names = b.filament_names.clone();
@@ -359,6 +359,15 @@ impl App {
     }
     pub(super) fn open_ams_sync(&mut self, trays: Vec<orca_device::Tray>) {
         if let Some(b) = &self.settings.bundle {
+            if b.filaments.current_is_dirty() {
+                let dirty = b.filaments.dirty_options();
+                self.settings.profiles.modal = Some(crate::profiles::Dialog::Unsaved(
+                    crate::profiles::AfterChanges::SyncAms(trays),
+                    Kind::Filament,
+                    dirty.into_iter().collect(),
+                ));
+                return;
+            }
             self.settings.profiles.tools.open(Page::Sync { slots: sync_slots(b, trays), mapping: true });
         }
     }
@@ -641,7 +650,7 @@ impl Page {
             Self::Create(f) => f.save(app)?,
             Self::Pick { slot, selected, color, .. } => {
                 let b = app.settings.bundle.as_mut().ok_or("No preset selected")?;
-                if !b.filaments.dirty_options().is_empty() && b.filaments.selected()?.name != *selected {
+                if b.filaments.current_is_dirty() && b.filaments.selected()?.name != *selected {
                     return Err("Unsaved Changes".into());
                 }
                 let mut colors = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
@@ -656,7 +665,7 @@ impl Page {
             }
             Self::Compare { kind, left, right, keys } => {
                 let b = app.settings.bundle.as_ref().ok_or("No preset selected")?;
-                if Kind::ALL.into_iter().any(|k| !b.collection(k).dirty_options().is_empty()) {
+                if Kind::ALL.into_iter().any(|k| b.collection(k).current_is_dirty()) {
                     return Err("Unsaved Changes".into());
                 }
                 let c = b.collection(*kind).find(left).ok_or("Unknown preset")?.config.clone();
