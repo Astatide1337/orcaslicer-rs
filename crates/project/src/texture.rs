@@ -16,7 +16,7 @@ pub(super) struct Texture {
 }
 
 impl Texture {
-    fn read(path: &Path, budget: &mut usize) -> Result<Self> {
+    fn read(path: &Path, budget: &mut usize) -> Result<Option<Self>> {
         let file = std::fs::File::open(path)?;
         if !file.metadata()?.is_file() {
             return Err(bad());
@@ -28,9 +28,9 @@ impl Texture {
             if bytes.len() > 64 << 20 {
                 return Err(bad());
             }
-            return Self::scene(bytes, budget);
+            return Ok(Self::scene(bytes, budget).ok());
         }
-        Self::decode(reader, budget)
+        Ok(Self::decode(reader, budget).ok())
     }
     pub(super) fn scene(bytes: Vec<u8>, budget: &mut usize) -> Result<Self> {
         if bytes.starts_with(&[0xff, 0xd8]) {
@@ -148,6 +148,11 @@ pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Ve
             continue;
         }
         let Some(path) = super::resource_path::obj_texture(&root, &m.map_kd) else { continue };
+        // OBJ.cpp skips empty files, but a nonempty file gets a texture
+        // index even when decoding later fails in TexturePainting.cpp.
+        if path.metadata()?.len() == 0 {
+            continue;
+        }
         let texture = Texture::read(&path, &mut budget)?;
         first.get_or_insert(&m.map_kd);
         textures.insert(&m.map_kd, texture);
@@ -161,7 +166,7 @@ pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Ve
                 .find(|s| s.face_start <= i && i as isize <= s.face_end)
                 .and_then(|s| info.materials.get(&s.name));
             let texture = m.map_or(fallback, |m| textures.get(&m.map_kd));
-            if let Some(t) = texture {
+            if let Some(Some(t)) = texture {
                 t.sample(info.uvs.get(i).copied().unwrap_or_default().map(|[u, v]| [u, 1. - v]))
             } else {
                 m.map_or([192; 3], |m| m.kd.map(|v| (v * 255.) as u8))
