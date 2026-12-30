@@ -11,7 +11,7 @@ pub struct Design {
     pub enabled: bool,
     pub draft: Option<Feature>,
     #[cfg(unix)]
-    pub selection: std::collections::BTreeSet<usize>,
+    pub selection: Vec<usize>,
     tools: tools::Tools,
     mode: usize,
     start: Option<Pos2>,

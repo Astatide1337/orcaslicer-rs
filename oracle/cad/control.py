@@ -53,7 +53,9 @@ def exercise(path):
             raise ValueError('cycle accepted')
         call('sketch_begin')
         call('extrude', -32002)
-        call('sketch_add', rect=[0, 0, 10, 20])
+        rectangle = call('sketch_add', rect=[0, 0, 10, 20])
+        if rectangle['dof'] != 4 or call('sketch_describe')['constraints'] != 8:
+            raise ValueError(rectangle)
         call('sketch_add', type='circle', center=[5, 6], radius=2)
         call('sketch_select', entities=[4])
         call('sketch_construction')
@@ -62,6 +64,9 @@ def exercise(path):
         call('sketch_delete')
         if len(call('sketch_describe')['entities']) != 4:
             raise ValueError('expected four lines')
+        sketch = call('sketch_describe')
+        if sketch['dof'] != 4 or not sketch['solve_ok'] or sketch['constraints'] != 8:
+            raise ValueError(sketch)
         call('sketch_commit')
         call('sketch_begin')
         call('sketch_add', -32000, entities=[{'type': 'point'}, {'type': 'arc', 'radius': 4}])
