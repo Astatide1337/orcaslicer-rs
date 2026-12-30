@@ -563,8 +563,12 @@ coordinates with `python3 oracle/cad/patterns.py /tmp/cad-ref target/debug/examp
 after building the reference and `cargo build -p orca-cad --example cad_replay`.
 Other
 supported calls are `set_variable`,
-`set_feature_expr` and sketch begin, add, describe, select, construction,
-delete, cancel and commit. Geometry support matches the window. Scripted lines, points, arcs and circles use exact endpoint and axis
+`set_feature_expr` and sketch begin, add, describe, select,
+delete, construction toggling, mirror, offset, cancel and commit.
+`sketch_mirror` and `sketch_offset` use explicit entity indices, then the current
+selection, then the whole sketch. Offset follows the left side of a chain.
+Verify complete recipe records with `python3 oracle/cad/sketch_ops.py /tmp/cad-ref target/debug/examples/cad_replay`.
+Geometry support matches the window. Scripted lines, points, arcs and circles use exact endpoint and axis
 inference. A single connected chain of 512 diagonal segments exceeds the
 original solver's parameter limit and loses its join batch, while 520
 separate rectangles keep theirs. The local socket limits a sketch to 4096
