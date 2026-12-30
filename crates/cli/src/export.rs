@@ -56,16 +56,11 @@ pub fn print_info(object: &ModelObject) {
     println!("volume = {:.6}", stats.volume);
 }
 
-/// The original does not notice when it cannot write a file.
-fn write(path: &Path, store: impl FnOnce(BufWriter<File>) -> std::io::Result<()>) {
-    let _ = File::create(path).and_then(|f| store(BufWriter::new(f)));
-}
-
 /// One file for each object, in `to` or else in the folder `stl` of the output directory.
-pub fn stl(models: &Option<Model>, output: &str, to: Option<&str>) -> Result<()> {
+pub fn stl(run: &crate::run::Run, models: &Option<Model>, to: Option<&str>) -> Result<()> {
     let folder = match to.filter(|t| !t.is_empty()) {
         Some(to) => PathBuf::from(to),
-        None => Path::new(output).join("stl"),
+        None => Path::new(&run.report.directory).join("stl"),
     };
     for (i, object) in models.iter().flat_map(|m| &m.objects).enumerate() {
         let name = if object.name.is_empty() { &object.input_file } else { &object.name };
@@ -74,8 +69,14 @@ pub fn stl(models: &Option<Model>, output: &str, to: Option<&str>) -> Result<()>
             eprintln!("Could not create output directory for STL export");
             return Err(EXPORT_STL_ERROR.into());
         }
+        let path = folder.join(format!("obj_{}_{name}{end}", i + 1));
+        // its_write_stl_binary logs fopen failures, but the action continues.
+        let Ok(file) = File::create(&path) else {
+            run.log_error(&format!("its_write_stl_binary: Couldn't open {} for writing", path.display()));
+            continue;
+        };
         let mesh = TriangleMesh::new(object.mesh());
-        write(&folder.join(format!("obj_{}_{name}{end}", i + 1)), |out| store_stl(&mesh, out, true));
+        let _ = store_stl(&mesh, BufWriter::new(file), true);
     }
     Ok(())
 }
@@ -105,7 +106,7 @@ pub fn obj(models: &Option<Model>, output: &str) -> Result<()> {
         } else if !output.is_empty() {
             path = format!("{output}.obj").into();
         }
-        write(&path, |out| store_obj(&model_mesh(model), out));
+        let _ = File::create(path).and_then(|file| store_obj(&model_mesh(model), BufWriter::new(file)));
     }
     Ok(())
 }

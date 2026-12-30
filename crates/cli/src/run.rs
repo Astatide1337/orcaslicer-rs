@@ -456,8 +456,8 @@ impl Run {
                     }
                 }
                 "info" => models.iter().flat_map(|m| &m.objects).for_each(export::print_info),
-                "export_stl" => export::stl(&models, &self.report.directory, None)?,
-                "export_stls" => export::stl(&models, &self.report.directory, Some(self.text(action)))?,
+                "export_stl" => export::stl(self, &models, None)?,
+                "export_stls" => export::stl(self, &models, Some(self.text(action)))?,
                 "export_obj" => export::obj(&models, &self.report.directory)?,
                 "inspect_mesh" | "inspect_paint" => {
                     if let Some(model) = &mut models {
