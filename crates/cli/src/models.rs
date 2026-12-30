@@ -251,7 +251,13 @@ pub fn transform(
                     model.convert_small_units();
                 }
             }
-            "copy" | "split" | "repair" | "ground_largest_face" | "ground_face_normal" | "ground_face_point" => {
+            "ground_largest_face" | "ground_face_normal" | "ground_face_point" => {
+                let face = ground_face(key, run.text(key)).ok_or(INVALID_PARAMS)?;
+                if let Some(model) = models {
+                    ground(model, face)?;
+                }
+            }
+            "copy" | "split" | "repair" => {
                 return Err(unported(&format!("--{}", key.replace('_', "-"))).into());
             }
             _ => {
@@ -303,4 +309,75 @@ fn center(model: &mut Model, point: [f64; 2]) {
         grow(&mut first, object.instance_bounding_box(&object.instances[0], false));
     }
     model.objects.iter_mut().for_each(|o| o.translate_instances([0., 0., -first.min[2]]));
+}
+
+fn ground_face(key: &str, value: &str) -> Option<orca_edit::GroundFace> {
+    use orca_edit::GroundFace;
+    if key == "ground_largest_face" {
+        return Some(GroundFace::Largest);
+    }
+    // scanf("%lf,%lf,%lf%n") skips whitespace only before a number.
+    if value.split(',').any(|v| v.as_bytes().last().is_some_and(|&c| orca_config::cxx::is_space(c))) {
+        return None;
+    }
+    let xyz: Vec3d = orca_config::cxx::scan_numbers(value, b',')?;
+    if !xyz.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    if key == "ground_face_normal" {
+        (xyz.iter().map(|v| v * v).sum::<f64>().sqrt() >= EPSILON).then_some(GroundFace::Normal(xyz))
+    } else {
+        Some(GroundFace::Point(xyz))
+    }
+}
+
+fn ground(model: &mut Model, face: orca_edit::GroundFace) -> Result<()> {
+    add_default_instances(model);
+    let (mut laid, mut missed) = (false, false);
+    for object in &mut model.objects {
+        for i in 0..object.instances.len() {
+            let instance = object.instances[i].matrix(true);
+            let planes = crate::inspect::planes(object, instance)?;
+            if planes.is_empty() {
+                continue;
+            }
+            if let Some(plane) = face.select(&planes, instance) {
+                orca_edit::lay_on_face(object, i, plane.normal).map_err(|_| INVALID_PARAMS)?;
+                laid = true;
+            } else {
+                missed = true;
+            }
+        }
+    }
+    if missed && !laid {
+        return Err(INVALID_PARAMS.into());
+    }
+    Ok(())
+}
+
+#[test]
+fn ground_input_requires_three_finite_components() {
+    for bad in ["", "1,0", "1,0,0 ", "1 ,0,0", "NaN,0,0", "1,inf,0", "1,0,0,0"] {
+        assert!(ground_face("ground_face_point", bad).is_none(), "{bad}");
+    }
+    assert!(ground_face("ground_face_normal", "0,0,0").is_none());
+    assert!(ground_face("ground_face_point", "0,0,0").is_some());
+    assert!(ground_face("ground_face_normal", " 0x1, 0, 0").is_some());
+}
+
+#[test]
+fn grounding_uses_object_coordinates_and_accepts_a_partial_hit() {
+    use orca_edit::GroundFace;
+    let mut model = Model::default();
+    for size in [20., 5.] {
+        model.add_object().add_volume(orca_mesh::its_make_cube(size, 10., 8.), orca_model::ModelVolumeType::ModelPart);
+    }
+    assert!(ground(&mut model, GroundFace::Point([20.011, 5., 4.])).is_err());
+    let before = model.objects[1].instances[0].transform;
+    ground(&mut model, GroundFace::Point([20.009, 5., 4.])).unwrap();
+    assert_eq!(model.objects[1].instances[0].transform, before);
+    let obj = &model.objects[0];
+    let inst = &obj.instances[0];
+    assert_eq!(obj.instance_bounding_box(inst, false).min[2], 0.);
+    assert!(inst.transform.matrix[2][0] < -0.999);
 }

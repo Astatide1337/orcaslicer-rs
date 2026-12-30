@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-edit = { path = "../edit" }
 orca-gui = { path = "../gui" }
 orca-arrange = { path = "../arrange" }
 orca-config.workspace = true

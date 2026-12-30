@@ -169,7 +169,7 @@ impl Operation {
             use glam::{DMat3, DQuat, DVec3};
             let j = *s.selected.last().unwrap();
             let plane = |side: usize, index: usize| {
-                let p = planes[side][selected[side]];
+                let p = &planes[side][selected[side]];
                 let t = s.model.objects[index].instances[0].transform;
                 // The inverse rows become columns for the normal transform.
                 let n = DMat3::from_cols_array_2d(&t.block_inverse()) * DVec3::from(p.normal);

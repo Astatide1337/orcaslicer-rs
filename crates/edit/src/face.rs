@@ -68,11 +68,13 @@ pub(crate) fn flatten(normal: Vec3d) -> Transformation {
         [txz - twy, tyz + twx, 1. - (txx + tyy)],
     ])
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Plane {
     pub normal: Vec3d,
     pub center: Vec3d,
     pub area: f32,
+    frame: Transformation,
+    outline: Vec<Vec3d>,
 }
 
 fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Option<Plane> {
@@ -109,12 +111,18 @@ fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Opt
         return None;
     }
     let center = inverse.transform_point(frame.inverse().transform_point(center.map(|x| x / n as f64)));
-    Some(Plane { normal, center, area })
+    Some(Plane { normal, center, area, frame, outline: hull })
 }
 
 pub fn lay_on_face_planes(o: &ModelObject) -> Result<Vec<Plane>, HullMergeRequired> {
     let Some(first) = o.instances.first() else { return Ok(vec![]) };
-    let instance = first.matrix(true);
+    let mut faces = instance_planes(o, first.matrix(true))?;
+    faces.truncate(254);
+    Ok(faces)
+}
+
+/// The CLI considers all faces on each instance, without the gizmo's picking limit.
+pub fn instance_planes(o: &ModelObject, instance: Transformation) -> Result<Vec<Plane>, HullMergeRequired> {
     let mut parts = IndexedTriangleSet::default();
     for v in o.volumes.iter().filter(|v| v.is_model_part()) {
         let mut part = v.convex_hull().map(std::sync::Arc::unwrap_or_clone)?;
@@ -161,11 +169,68 @@ pub fn lay_on_face_planes(o: &ModelObject) -> Result<Vec<Plane>, HullMergeRequir
             i += 1;
         }
     }
-    let mut faces: Vec<_> = faces.into_iter().rev().flatten().collect();
-    libstdcxx_sort::sort(&mut faces, |p| p.area.to_bits());
-    faces.reverse();
-    faces.truncate(254);
-    Ok(faces)
+    let mut order: Vec<_> = (0..faces.len()).rev().collect();
+    libstdcxx_sort::sort(&mut order, |&i| faces[i].as_ref().unwrap().area.to_bits());
+    Ok(order.into_iter().rev().map(|i| faces[i].take().unwrap()).collect())
+}
+
+#[derive(Clone, Copy)]
+pub enum GroundFace {
+    Largest,
+    Normal(Vec3d),
+    Point(Vec3d),
+}
+
+impl GroundFace {
+    pub fn select(self, faces: &[Plane], instance: Transformation) -> Option<&Plane> {
+        let first = faces.first()?;
+        match self {
+            Self::Largest => {
+                let mut best = first;
+                for face in faces.iter().skip(1) {
+                    if f64::from(face.area) < f64::from(first.area) * (1. - 1e-3) {
+                        break;
+                    }
+                    if face.frame.matrix[2][2] < best.frame.matrix[2][2] {
+                        best = face;
+                    }
+                }
+                Some(best)
+            }
+            Self::Normal(n) => {
+                let direction = unit(n);
+                // Retain the first face on a tie.
+                faces.iter().reduce(|a, b| if dot(a.normal, direction) < dot(b.normal, direction) { b } else { a })
+            }
+            Self::Point(p) => {
+                let point = instance.transform_point(p);
+                faces.iter().find(|f| f.contains(point, 0.01))
+            }
+        }
+    }
+}
+
+impl Plane {
+    fn contains(&self, point: Vec3d, tolerance: f64) -> bool {
+        let p = self.frame.transform_point(point);
+        let points = &self.outline;
+        let z = points.iter().map(|v| v[2]).sum::<f64>() / points.len() as f64;
+        if (p[2] - z).abs() > tolerance {
+            return false;
+        }
+        let (mut left, mut right) = (false, false);
+        for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
+            let (x, y) = (b[0] - a[0], b[1] - a[1]);
+            let len = (x * x + y * y).sqrt();
+            if len < orca_geometry::EPSILON {
+                continue;
+            }
+            let side = (x * (p[1] - a[1]) - y * (p[0] - a[0])) / len;
+            left |= side > tolerance;
+            right |= side < -tolerance;
+        }
+        !(left && right)
+    }
 }
 
 pub fn lay_on_face(obj: &mut ModelObject, index: usize, normal: Vec3d) -> Result<(), &'static str> {
