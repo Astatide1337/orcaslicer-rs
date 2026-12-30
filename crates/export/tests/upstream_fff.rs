@@ -2225,6 +2225,8 @@ mod perimeters;
 
 #[path = "upstream_fff/fill.rs"]
 mod fill;
+#[path = "upstream_fff/gcodeprocessor.rs"]
+mod gcodeprocessor;
 #[path = "upstream_fff/multifilament.rs"]
 mod multifilament;
 #[path = "upstream_fff/skirt_brim.rs"]
