@@ -12,6 +12,30 @@ fn centered(position: Vec3, center: Vec3) -> Vec3 {
     position - center
 }
 
+// TexturePreviewCanvas::compute_smooth_normals accumulates raw cross
+// products in face order, so a larger adjacent triangle has more weight.
+fn normal(mesh: &orca_mesh::IndexedTriangleSet, tri: [usize; 3]) -> Vec3 {
+    let [a, b, c] = tri.map(|i| Vec3::from(mesh.vertices()[i]));
+    (b - a).cross(c - a)
+}
+fn unit(n: Vec3) -> Vec3 {
+    let length = n.length();
+    if length > 1e-8 { n / length } else { n }
+}
+fn smooth_normals(mesh: &orca_mesh::IndexedTriangleSet) -> Vec<Vec3> {
+    let mut sums = vec![Vec3::ZERO; mesh.vertices().len()];
+    for &tri in mesh.indices() {
+        let n = normal(mesh, tri);
+        for i in tri {
+            sums[i] += n;
+        }
+    }
+    for n in &mut sums {
+        *n = unit(*n);
+    }
+    sums
+}
+
 struct Camera {
     pitch: f32,
     yaw: f32,
@@ -165,9 +189,9 @@ impl Scene {
             "model",
             "shade",
             &[gpu::VertexBufferLayout {
-                array_stride: 16,
+                array_stride: 28,
                 step_mode: gpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Unorm8x4],
+                attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Unorm8x4,2=>Float32x3],
             }],
             gpu::CompareFunction::Less,
         );
@@ -176,9 +200,9 @@ impl Scene {
             "original",
             "textured",
             &[gpu::VertexBufferLayout {
-                array_stride: 20,
+                array_stride: 32,
                 step_mode: gpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2],
+                attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x3],
             }],
             gpu::CompareFunction::Less,
         );
@@ -204,11 +228,12 @@ impl Scene {
             }
         }
         let center = (hi + lo) * 0.5;
-        let mut data = Vec::<[f32; 4]>::new();
+        let mut data = Vec::<[f32; 7]>::new();
         for (source, assigned) in paint.sources.iter().zip(&paint.assignments) {
             let volume = &paint.model.objects[source.object].volumes[0];
             let original = mode == Mode::Original;
             let mesh = if original { &*volume.mesh } else { assigned.mesh.as_ref().unwrap_or(&volume.mesh) };
+            let smooth = original.then(|| smooth_normals(mesh));
             let mut mapped = vec![];
             if original && !source.textures.layers().is_empty() {
                 mapped.resize(mesh.indices().len(), false);
@@ -255,7 +280,8 @@ impl Scene {
                             mapped[face] = true;
                             for (&id, [u, v]) in tri.iter().zip(uv) {
                                 let p = centered(Vec3::from(mesh.vertices()[id]), center);
-                                coords.push([p.x, p.y, p.z, u, v]);
+                                let n = smooth.as_ref().unwrap()[id];
+                                coords.push([p.x, p.y, p.z, u, v, n.x, n.y, n.z]);
                             }
                         }
                         if !coords.is_empty() {
@@ -274,6 +300,7 @@ impl Scene {
             }
             for (i, tri) in mesh.indices().iter().enumerate() {
                 if !mapped.get(i).copied().unwrap_or(false) {
+                    let flat = unit(normal(mesh, *tri));
                     for &index in tri {
                         let p = centered(Vec3::from(mesh.vertices()[index]), center);
                         let [r, g, b] = if original {
@@ -283,10 +310,11 @@ impl Scene {
                         }
                         .copied()
                         .unwrap_or([178; 3]);
-                        data.push([p.x, p.y, p.z, f32::from_ne_bytes([r, g, b, 0])]);
+                        let n = smooth.as_ref().map_or(flat, |v| v[index]);
+                        data.push([p.x, p.y, p.z, f32::from_ne_bytes([r, g, b, 0]), n.x, n.y, n.z]);
                     }
                 }
-                if data.len() >= 3_000_000 || (!data.is_empty() && i + 1 == mesh.indices().len()) {
+                if data.len() >= 1_500_000 || (!data.is_empty() && i + 1 == mesh.indices().len()) {
                     vertices.push((
                         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                             label: Some("Import faces"),
@@ -391,6 +419,17 @@ impl Paint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normals_weight_by_area_and_leave_unreferenced_vertices_zero() {
+        let mesh = orca_mesh::IndexedTriangleSet::new(
+            vec![[0., 0., 0.], [1., 0., 0.], [0., 4., 0.], [0., 0., 3.], [2., 2., 2.]],
+            vec![[0, 1, 2], [0, 3, 1]],
+        )
+        .unwrap();
+        let shared = Vec3::new(0., 0.6, 0.8);
+        assert_eq!(smooth_normals(&mesh), [shared, shared, Vec3::Z, Vec3::Y, Vec3::ZERO]);
+    }
 
     #[test]
     fn orbit_and_pan_follow_texture_preview_canvas() {
