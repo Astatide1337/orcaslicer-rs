@@ -262,7 +262,7 @@ impl App {
             });
         });
     }
-    fn install(&mut self, project: Project) -> Result<(), String> {
+    pub(super) fn install_calibration(&mut self, project: Project) -> Result<(), String> {
         self.editor.edit(|s| {
             *s = scene::Scene {
                 plates: scene::bed(&project.settings),
@@ -309,8 +309,11 @@ impl App {
         });
         if submit {
             d.confirm = None;
-            match d.project(self, accepted).and_then(|p| p.map(|p| self.install(p)).transpose()) {
-                Ok(Some(())) => return,
+            match d.project(self, accepted) {
+                Ok(Some(project)) => {
+                    self.request(files::Next::Calibration(Box::new(project)), ctx);
+                    return;
+                }
                 Ok(None) => d.error.clear(),
                 Err(e) => d.error = e,
             }
@@ -384,6 +387,49 @@ mod tests {
         s
     }
     #[test]
+    fn calibration_waits_for_unsaved_objects_and_opens_a_separate_project() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.load(cube);
+        let original = root.path().join("work.3mf");
+        app.write_file("save_project_as", &original).unwrap();
+        app.load(cube);
+        assert!(app.dirty());
+        let old = std::fs::read(&original).unwrap();
+        let mut d = Dialog::new(Some(PressureTower), &app.editor.scene.config);
+        let project = d.project(&app, false).unwrap().unwrap();
+        app.request(files::Next::Calibration(Box::new(project)), &Context::default());
+        assert!(app.files.modal(), "calibration replaced the unsaved plate without asking");
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        assert_eq!(app.files.project.as_ref(), Some(&original));
+        assert!(app.editor.scene.calibration.is_none());
+        assert_eq!(std::fs::read(&original).unwrap(), old);
+    }
+
+    #[test]
+    fn saving_before_calibration_keeps_the_original_project_and_resets_history() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.load(cube);
+        let original = root.path().join("work.3mf");
+        app.write_file("save_project_as", &original).unwrap();
+        app.load(cube);
+        app.desktop.config.settings["app"]["save_project_choise"] = "yes".into();
+        let mut d = Dialog::new(Some(PressureTower), &app.editor.scene.config);
+        let project = d.project(&app, false).unwrap().unwrap();
+        app.request(files::Next::Calibration(Box::new(project)), &Context::default());
+        assert!(app.editor.scene.calibration.is_some(), "{}", app.message);
+        assert!(app.files.project.is_none());
+        let saved = orca_project::read_archive(&original, orca_project::LoadStrategy::LOAD_MODEL).unwrap();
+        assert_eq!(saved.model.objects.len(), 2);
+        app.editor.command("undo").unwrap();
+        assert!(app.editor.scene.model.objects.is_empty());
+        assert!(!app.editor.enabled("undo"));
+    }
+
+    #[test]
     fn dialog_to_preview_matches_cpp() {
         for (case, mode) in [
             ("tower", PressureTower),
@@ -408,7 +454,7 @@ mod tests {
             dialog.p.step = args[3].parse().unwrap();
             dialog.p.nozzle_based_resize = args[5] == "1";
             let project = dialog.project(&app, false).unwrap().unwrap();
-            app.install(project).unwrap();
+            app.request(files::Next::Calibration(Box::new(project)), &Context::default());
             assert!(app.message.is_empty(), "{}", app.message);
             if case == "tower" {
                 let mut reached = vec![];

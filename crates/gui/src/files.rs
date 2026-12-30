@@ -10,10 +10,10 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-#[derive(PartialEq)]
 pub enum Next {
     Close,
     New,
+    Calibration(Box<orca_calibration::Project>),
     /// A new project for the scene benchmark.
     Benchmark,
     Open(PathBuf),
@@ -137,7 +137,7 @@ impl App {
                     }
                 }
             }
-            Next::New | Next::Benchmark => {
+            Next::New | Next::Benchmark | Next::Calibration(_) => {
                 self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
                 if let Some(b) = &mut self.settings.bundle {
@@ -164,8 +164,14 @@ impl App {
                 self.preview.leave_file();
                 self.home = false;
                 self.fit = true;
-                if next == Next::Benchmark {
-                    self.load_benchmark(ctx);
+                match next {
+                    Next::Benchmark => self.load_benchmark(ctx),
+                    Next::Calibration(project) => {
+                        if let Err(error) = self.install_calibration(*project) {
+                            self.message = error;
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
