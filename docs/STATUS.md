@@ -564,8 +564,14 @@ after building the reference and `cargo build -p orca-cad --example cad_replay`.
 Other
 supported calls are `set_variable`,
 `set_feature_expr` and sketch begin, add, describe, select, construction,
-delete, cancel and commit. Geometry support matches the window. Sketch reports
-omit SolveSpace degrees of freedom and loop diagnostics. Topology queries,
+delete, cancel and commit. Geometry support matches the window. Scripted lines, points, arcs and circles use exact endpoint and axis
+inference. A single connected chain of 512 diagonal segments exceeds the
+original solver's parameter limit and loses its join batch, while 520
+separate rectangles keep theirs. The local socket limits a sketch to 4096
+entities and 65536 constraints to bound memory for repeated coincident
+points. Sketch reports include remaining degrees of freedom for supported
+endpoint systems. General nonlinear constraint rank, degeneracies, constraint
+conflict reporting and loop diagnostics remain open. Topology queries,
 measurement, mass properties, import and remaining actions are unavailable.
 Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
 in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
