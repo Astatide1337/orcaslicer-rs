@@ -167,6 +167,7 @@ const METHODS: &[&str] = &[
     "revolve",
     "transform",
     "mirror",
+    "pattern",
     "sketch_begin",
     "sketch_add",
     "sketch_commit",
@@ -235,7 +236,30 @@ fn string_param<'a>(p: &'a Json, key: &str, default: &'a str) -> Result<&'a str,
     };
     Err(format!("[json.exception.type_error.302] type must be string, but is {kind}"))
 }
+fn pattern(p: &Json) -> Result<Feature, String> {
+    let int = |key: &str, default| {
+        p.get(key).map_or(Ok(default), |v| {
+            v.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| format!("{key} must be an integer"))
+        })
+    };
+    let pattern_count = int("count", 3)?;
+    if pattern_count < 1 {
+        return Err("count must be >= 1".into());
+    }
+    Ok(Feature {
+        name: "Pattern".into(),
+        kind: Kind::Pattern,
+        pattern_count,
+        pattern_inclusive: true,
+        pattern_dir: int("dir", 0)?,
+        pattern_spacing: number(p, "spacing", 10.)?,
+        pattern_angle: number(p, "angle", 360.)?,
+        pattern_circular: p.get("circular").map_or(Ok(false), |v| v.as_bool().ok_or("circular must be boolean"))?,
+        ..Default::default()
+    })
+}
 fn body_operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
+    let pattern = (method == "pattern").then(|| pattern(p)).transpose()?;
     let fuse = method == "mirror" && string_param(p, "mode", "new")? == "add";
     let mut d = app.editor.design_doc()?;
     let bodies = d.recompute()?.len();
@@ -249,7 +273,7 @@ fn body_operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String>
         return Err(format!("body index out of range (have {bodies})"));
     }
     let index = d.recipe.features.len();
-    let feature = if method == "mirror" {
+    let feature = if method != "transform" {
         if fuse {
             return Err("Mirror boolean requires the solid kernel".into());
         }
@@ -259,15 +283,19 @@ fn body_operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String>
             _ => SketchPlane::default(),
         };
         pl.origin = d.origin;
-        Feature {
-            kind: Kind::Mirror,
-            name: "Mirror".into(),
-            plane: pl,
-            target_body,
-            mirror_keep_original: p
-                .get("keep_original")
-                .map_or(Ok(true), |v| v.as_bool().ok_or("keep_original must be boolean"))?,
-            ..Default::default()
+        if let Some(op) = pattern {
+            Feature { target_body, plane: pl, ..op }
+        } else {
+            Feature {
+                kind: Kind::Mirror,
+                name: "Mirror".into(),
+                plane: pl,
+                target_body,
+                mirror_keep_original: p
+                    .get("keep_original")
+                    .map_or(Ok(true), |v| v.as_bool().ok_or("keep_original must be boolean"))?,
+                ..Default::default()
+            }
         }
     } else {
         let xf_copy = p.get("copy").map_or(Ok(false), |v| v.as_bool().ok_or("copy must be boolean"))?;
@@ -401,7 +429,7 @@ fn entities(p: &Json) -> Result<Vec<SketchEntity>, String> {
 }
 fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
     match method {
-        "transform" | "mirror" => return body_operation(app, method, p),
+        "transform" | "mirror" | "pattern" => return body_operation(app, method, p),
         "describe_tools" => return Ok(serde_json::from_str(include_str!("cad-tools.json")).expect("CAD schema")),
         "describe_scene" => return describe(&app.editor.design_doc()?, app.editor.revision),
         "extrude" | "revolve" => return operation(app, method, p),
@@ -524,6 +552,27 @@ mod tests {
         fs::remove_file(&path).unwrap();
         drop(Server::bind(path.clone()).unwrap());
         assert!(!path.exists());
+    }
+    #[test]
+    fn patterns_use_the_target_and_plane_and_include_partial_sweep_endpoints() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        assert_eq!(call("pattern", json!({"count":0}))["error"]["message"], "count must be >= 1");
+        assert_eq!(call("pattern", json!({}))["error"]["message"], "no body to pattern");
+        assert_eq!(call("extrude", json!({"width":4,"height":6,"distance":2}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"copy":true,"dx":20}))["result"]["ok"], true);
+        assert_eq!(
+            call("pattern", json!({"body":0,"plane":"XZ","dir":1}))["result"],
+            json!({"ok":true,"pattern_index":3,"bodies":2,"error":""})
+        );
+        assert_eq!(call("pattern", json!({"circular":true,"angle":180}))["result"]["ok"], true);
+        let scene = call("describe_scene", json!({}));
+        let bodies = &scene["result"]["bodies"];
+        assert_eq!(bodies[0]["bbox"], json!({"min":[-2.,-3.,0.],"max":[2.,3.,22.]}));
+        assert_eq!(bodies[1]["bbox"], json!({"min":[-22.,-3.,0.],"max":[22.,22.,2.]}));
+        assert_eq!(call("pattern", json!({"count":0}))["error"]["code"], -32000);
+        assert_eq!(call("describe_scene", json!({})), scene);
     }
     #[test]
     fn mirror_replacement_appends_after_removing_the_target() {

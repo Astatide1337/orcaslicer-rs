@@ -153,6 +153,63 @@
       "summary": "Revolve a profile about a plane axis. Give an explicit `profile` offset from the axis (or a rectangle) — angle degrees about axis 0=plane X / 1=plane Y."
     },
     {
+      "name": "pattern",
+      "params": [
+        {
+          "default": false,
+          "name": "circular",
+          "type": "boolean"
+        },
+        {
+          "default": 3,
+          "min": 1,
+          "name": "count",
+          "type": "integer"
+        },
+        {
+          "default": 10,
+          "description": "linear step",
+          "name": "spacing",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 0,
+          "description": "linear axis: 0=plane X, 1=plane Y",
+          "enum": [
+            0,
+            1
+          ],
+          "name": "dir",
+          "type": "integer"
+        },
+        {
+          "default": 360,
+          "description": "circular total sweep",
+          "name": "angle",
+          "type": "number",
+          "unit": "deg"
+        },
+        {
+          "default": "XY",
+          "enum": [
+            "XY",
+            "XZ",
+            "YZ"
+          ],
+          "name": "plane",
+          "type": "string"
+        },
+        {
+          "default": -1,
+          "description": "target body; omit for the last body",
+          "name": "body",
+          "type": "integer"
+        }
+      ],
+      "summary": "Replicate a body: linear (count along a plane axis at spacing) or circular (count over an angle about the plane normal)."
+    },
+    {
       "name": "mirror",
       "params": [
         {

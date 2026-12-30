@@ -230,11 +230,11 @@ impl Body {
             if f.pattern_circular {
                 op.xf_pivot = f.plane.origin;
                 op.xf_axis = f.plane.normal;
-                op.xf_angle_deg = f.pattern_angle * i as f64 / divisor as f64;
             } else {
                 op.xf_translate = axis.map(|a| a * f.pattern_spacing * i as f64);
             }
-            let copy = self.moved(&op)?;
+            let step = (f.pattern_angle * PI / 180.) / divisor as f64;
+            let copy = self.rigid_move(&op, if f.pattern_circular { step * i as f64 } else { 0. })?;
             let [min, max] = copy.bounds();
             if bounds.iter().any(|[a, b]| (0..3).all(|j| min[j] <= b[j] && max[j] >= a[j])) {
                 return Err("Overlapping pattern requires solid fusion");
@@ -248,10 +248,14 @@ impl Body {
         Ok(body)
     }
     pub(crate) fn moved(&self, f: &Feature) -> Result<Self> {
+        let angle = if f.xf_angle_deg.abs() > 1e-12 { f.xf_angle_deg * PI / 180. } else { 0. };
+        self.rigid_move(f, angle)
+    }
+    fn rigid_move(&self, f: &Feature, angle: f64) -> Result<Self> {
         let mut result = self.clone();
         result.integrated_volume = None;
         let mirror = f.kind == CadFeatureType::Mirror;
-        let rotate = !mirror && f.xf_angle_deg.abs() > 1e-12;
+        let rotate = !mirror && angle != 0.;
         let origin = W::from(if mirror { f.plane.origin } else { f.xf_pivot });
         let axis = W::from(if mirror { f.plane.normal } else { f.xf_axis });
         if (mirror || rotate) && axis.length() < 1e-9 {
@@ -263,7 +267,6 @@ impl Body {
         let rotation = if rotate {
             let unit = axis / axis.length();
             let [x, y, z] = (unit / unit.length()).to_array();
-            let angle = f.xf_angle_deg * PI / 180.;
             let (s, c) = angle.sin_cos();
             let k = 1. - c;
             [
