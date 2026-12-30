@@ -1,16 +1,8 @@
 //! MeshRepair.cpp weld_border_vertices. Only join open edges, and only
 //! within a quarter of the shortest incident edge at both endpoints.
-use super::{Mesh, compact};
+use super::{Mesh, compact, root};
 use orca_geometry::KDTreeIndirect;
 use orca_mesh::Neighbors;
-
-fn root(ids: &mut [usize], mut i: usize) -> usize {
-    while i != ids[i] {
-        ids[i] = ids[ids[i]];
-        i = ids[i];
-    }
-    i
-}
 
 pub(super) fn close(mesh: &Mesh, neighbors: &[Neighbors]) -> Option<(Mesh, usize)> {
     // clean_soup orders vertices by first use before choosing union roots.
