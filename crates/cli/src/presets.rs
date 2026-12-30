@@ -128,9 +128,7 @@ impl Presets {
         }
     }
 
-    /// `resolve_system_preset`: the settings that a vendor gives the preset now. None if no vendor has it.
-    pub fn current(&mut self, kind: Kind, name: &str) -> Option<&DynamicConfig> {
-        let vendor = PresetBundle::find_vendor(&self.profiles, kind, name)?;
+    fn current(&mut self, kind: Kind, name: &str, vendor: &str) -> Option<&DynamicConfig> {
         let file =
             |root: &Path, extension: &str| Some(root.join(format!("{vendor}.{extension}"))).filter(|f| f.is_file());
         let system = self.data.join("system");
@@ -139,7 +137,7 @@ impl Presets {
         let source = file(root, "json").or_else(|| file(root, "opc"))?;
         if !self.vendors.contains_key(&source) {
             let cached = source.extension().is_some_and(|e| e == "opc");
-            self.vendors.insert(source.clone(), load_vendor(root, &vendor, cached).ok()?);
+            self.vendors.insert(source.clone(), load_vendor(root, vendor, cached).ok()?);
         }
         self.vendors[&source].collection(kind).find(name).map(|p| &p.config)
     }
@@ -228,5 +226,24 @@ fn load_vendor(root: &Path, vendor: &str, cached: bool) -> std::result::Result<P
     match bundle.failed_vendors.values().chain(&bundle.warnings).next() {
         Some(error) => Err(invalid(error)),
         None => Ok(bundle),
+    }
+}
+
+impl crate::run::Run {
+    /// Resolve the vendor before loading it. A listed profile that fails to
+    /// load is a different failure from a name absent from every manifest.
+    pub fn project_preset(&mut self, kind: Kind, name: &str, slot: Option<usize>) -> Option<&DynamicConfig> {
+        let profiles = &self.presets.profiles;
+        if let Some(vendor) = PresetBundle::find_vendor(profiles, kind, name) {
+            return self.presets.current(kind, name, &vendor);
+        }
+        if profiles.is_dir() {
+            self.log_error(&format!("find_preset_vendor Could not find vendor for preset {name}"));
+        }
+        match slot {
+            Some(n) => self.log_warning(&format!("CLI: system filament preset '{name}' not resolved (No vendor lists the preset); filament {n} keeps its values")),
+            None => self.log_warning(&format!("CLI: system preset '{name}' not resolved (No vendor lists the preset); the project keeps its values")),
+        }
+        None
     }
 }

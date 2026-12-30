@@ -516,3 +516,29 @@ fn desktop_file_url() {
     assert_eq!(Path::new(&absolute(uri.as_str())), file);
     assert_eq!(absolute("orcaslicer://open"), "orcaslicer://open");
 }
+
+#[test]
+fn missing_project_vendors_report_preserved_settings() {
+    use orca_presets::Kind;
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("missing.log");
+    let mut run = setup(&["--debug".into(), "2".into(), "--logfile".into(), log.display().to_string()]).unwrap();
+    run.presets = Presets::new(dir.path().into(), dir.path().into());
+    let mut project = crate::project::Source::default();
+    project.printer.system = "Unlisted printer".into();
+    project.filaments.push(crate::project::Named { system: "Unlisted PLA".into(), ..Default::default() });
+    assert!(project.current_filament(&mut run, 0).is_none());
+    let mut config = Kind::Machine.defaults();
+    config.set("printable_height", Value::Float(247.5)).unwrap();
+    project.refresh(&mut run, &mut config, Kind::Machine, 2, true).unwrap();
+    assert_eq!(config.float("printable_height"), Some(247.5));
+    assert_eq!(
+        std::fs::read_to_string(log).unwrap_or_default(),
+        concat!(
+            "find_preset_vendor Could not find vendor for preset Unlisted PLA\n",
+            "CLI: system filament preset 'Unlisted PLA' not resolved (No vendor lists the preset); filament 1 keeps its values\n",
+            "find_preset_vendor Could not find vendor for preset Unlisted printer\n",
+            "CLI: system preset 'Unlisted printer' not resolved (No vendor lists the preset); the project keeps its values\n",
+        )
+    );
+}

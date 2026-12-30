@@ -420,7 +420,7 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
     if source.native && machine.is_none() {
         for number in 1..=source.filaments.len() {
             if files.filaments.iter().all(|s| s.number != number)
-                && let Some(loaded) = source.current_filament(&mut run.presets, number - 1)
+                && let Some(loaded) = source.current_filament(run, number - 1)
             {
                 files.filaments.push(Slot { number, loaded, refreshed: true });
             }
@@ -437,10 +437,10 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
     }
     let same = [machine.is_none(), process.is_none()];
     if !has_files[0] && files.current_machine.is_none() {
-        source.refresh(&mut run.presets, &mut config, Kind::Machine, count + 1, keep)?;
+        source.refresh(run, &mut config, Kind::Machine, count + 1, keep)?;
     }
     if !has_files[1] && files.current_process.is_none() {
-        source.refresh(&mut run.presets, &mut config, Kind::Process, 0, keep)?;
+        source.refresh(run, &mut config, Kind::Process, 0, keep)?;
     }
 
     strings(&mut config, "different_settings_to_system").resize(count + 2, String::new());
