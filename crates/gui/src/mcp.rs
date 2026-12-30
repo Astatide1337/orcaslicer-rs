@@ -239,7 +239,11 @@ fn string_param<'a>(p: &'a Json, key: &str, default: &'a str) -> Result<&'a str,
 fn pattern(p: &Json) -> Result<Feature, String> {
     let int = |key: &str, default| {
         p.get(key).map_or(Ok(default), |v| {
-            v.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| format!("{key} must be an integer"))
+            v.as_f64()
+                .map(f64::trunc)
+                .filter(|&n| n >= i32::MIN as f64 && n <= i32::MAX as f64)
+                .map(|n| n as i32)
+                .ok_or_else(|| format!("{key} must be an integer"))
         })
     };
     let pattern_count = int("count", 3)?;
@@ -552,6 +556,23 @@ mod tests {
         fs::remove_file(&path).unwrap();
         drop(Server::bind(path.clone()).unwrap());
         assert!(!path.exists());
+    }
+    #[test]
+    fn patterns_can_separate_rotated_solids_with_overlapping_bounds() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        assert_eq!(call("extrude", json!({"width":10,"height":1,"distance":2}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"angle":45}))["result"]["ok"], true);
+        let before = call("describe_scene", json!({}));
+        assert_eq!(call("pattern", json!({"count":2,"spacing":1}))["result"]["ok"], false);
+        assert_eq!(call("describe_scene", json!({})), before);
+        assert_eq!(call("pattern", json!({"count":2,"spacing":3}))["result"]["ok"], true);
+        assert_eq!(call("pattern", json!({"count":3.0,"spacing":25}))["result"]["ok"], true);
+        let bodies = app.editor.design_doc().unwrap().recompute().unwrap();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(bodies[0].volume, 120.);
+        assert_eq!(bodies[0].triangles.len(), 72);
     }
     #[test]
     fn patterns_use_the_target_and_plane_and_include_partial_sweep_endpoints() {
