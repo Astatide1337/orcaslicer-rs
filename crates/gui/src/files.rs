@@ -51,7 +51,7 @@ pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub(super) fn is_gcode(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g"))
 }
-fn accepted_path(path: &Path) -> bool {
+pub(super) fn accepted_path(path: &Path) -> bool {
     is_gcode(path)
         || path.extension().is_some_and(|ext| {
             ext.eq_ignore_ascii_case("zip") || (!ext.eq_ignore_ascii_case("xml") && crate::import::model_file(path))
@@ -319,7 +319,9 @@ impl App {
             }
             "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
             "export_toolpaths" => self.preview.export_obj(path)?,
-            "export_project" => replace(path, &self.editor.scene.project_bytes(true)?)?,
+            "export_project" => {
+                replace(path, &self.editor.scene.project_snapshot(true, self.settings.bundle.as_ref())?)?
+            }
             "export_config" => {
                 let mut c = self.editor.scene.config.clone();
                 for key in [
@@ -338,7 +340,7 @@ impl App {
             }
             "save_project" | "save_project_as" => {
                 self.plugins.event("ProjectBeforeSave", &path.to_string_lossy());
-                replace(path, &self.editor.scene.project_bytes(true)?)?;
+                replace(path, &self.editor.scene.project_snapshot(true, self.settings.bundle.as_ref())?)?;
                 self.plugins.event("ProjectAfterSave", &path.to_string_lossy());
                 self.remember_project(path);
                 self.desktop.saved();

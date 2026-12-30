@@ -43,6 +43,25 @@ impl PresetBundle {
         Ok(())
     }
 
+    /// Preserve already resolved profiles when rebuilding installed presets.
+    /// Importing archive deltas would discard detached profiles and profiles
+    /// whose parent is unavailable after changing the installed printers.
+    pub fn restore_project_presets(&mut self, previous: &Self) -> Result<()> {
+        for (kind, _) in KINDS {
+            let old = previous.collection(kind);
+            let new = self.collection_mut(kind);
+            for (name, version) in &old.embedded {
+                let preset = old.presets.get(name).ok_or("Missing project preset")?;
+                if new.presets.contains_key(name) {
+                    return Err(format!("Installed preset conflicts with project preset: {name}").into());
+                }
+                new.presets.insert(name.clone(), preset.clone());
+                new.embedded.insert(name.clone(), version.clone());
+            }
+        }
+        Ok(())
+    }
+
     pub fn project_embedded_presets(&self) -> Result<Vec<EmbeddedPreset>> {
         let mut items = vec![];
         for (kind, source) in KINDS {

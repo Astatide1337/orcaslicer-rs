@@ -24,7 +24,19 @@ impl Scene {
         self.project_bytes(false)
     }
     pub fn project_bytes(&self, pictures: bool) -> Result<Vec<u8>, String> {
-        let p = self.saved(pictures)?;
+        self.project_snapshot(pictures, None)
+    }
+    /// Plater collects the current project presets when it writes a 3MF.
+    /// The input archive only describes the presets at the time it was opened.
+    pub fn project_snapshot(
+        &self,
+        pictures: bool,
+        bundle: Option<&orca_presets::PresetBundle>,
+    ) -> Result<Vec<u8>, String> {
+        let mut p = self.saved(pictures)?;
+        if let Some(bundle) = bundle {
+            p.presets = bundle.project_embedded_presets().map_err(|e| e.to_string())?;
+        }
         store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
     }
     /// The project as it is written into a file.

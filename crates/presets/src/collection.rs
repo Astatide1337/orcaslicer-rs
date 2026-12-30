@@ -395,6 +395,15 @@ impl PresetCollection {
         }
         Ok(())
     }
+    /// Project presets have no files or sync metadata on disk.
+    pub fn delete_from_project(&mut self, name: &str) -> Result<()> {
+        if !self.is_embedded(name) || self.presets.values().any(|p| p.inherits() == name) {
+            return Err("unknown, protected or referenced preset".into());
+        }
+        self.embedded.remove(name);
+        self.remove_entry(name);
+        Ok(())
+    }
     pub fn delete(&mut self, dir: &Path, name: &str) -> Result<()> {
         self.check_user(name)?;
         let info = dir.join(format!("{name}.info"));
@@ -412,12 +421,15 @@ impl PresetCollection {
                 write_atomic(&info, lines.as_bytes())?;
             }
         }
+        self.remove_entry(name);
+        Ok(())
+    }
+    fn remove_entry(&mut self, name: &str) {
         self.presets.remove(name);
         if self.edited.as_ref().is_some_and(|p| p.name == name) {
             let next = self.ordered().next().cloned();
             self.edited = next;
         }
-        Ok(())
     }
     pub fn rename(&mut self, dir: &Path, old: &str, new: &str, version: &str) -> Result<()> {
         self.check_user(old)?;

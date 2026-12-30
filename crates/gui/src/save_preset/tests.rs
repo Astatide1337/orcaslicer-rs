@@ -131,3 +131,81 @@ fn own_preset_saves_directly_and_temperatures_warn() -> Result<()> {
     assert_eq!(saved.ints("nozzle_temperature_initial_layer"), Some(&[231][..]));
     Ok(())
 }
+
+#[test]
+fn save_project_includes_current_embedded_presets() -> Result<()> {
+    use orca_project::{LoadStrategy, read_archive};
+    let temp = tempfile::tempdir()?;
+    let mut app = test_app(temp.path())?;
+    app.load(std::path::Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+    let file = temp.path().join("saved.3mf");
+    app.write_file("save_project_as", &file)?;
+    app.settings.bundle.as_mut().unwrap().prints.edited.as_mut().unwrap().config.insert("wall_loops", Value::Int(7));
+    let mut save = Form::named(Kind::Process, "Project walls");
+    save.project = true;
+    app.finish_save(save)?;
+    assert!(app.dirty());
+    assert!(app.save_file("save_project")?);
+    let export = temp.path().join("copy.3mf");
+    app.write_file("export_project", &export)?;
+    for path in [&file, &export] {
+        let p = read_archive(path, LoadStrategy::LOAD_CONFIG | LoadStrategy::LOAD_MODEL)?;
+        assert_eq!(p.presets.len(), 1);
+        assert_eq!(p.presets[0].name, "Project walls");
+        assert_eq!(p.presets[0].config.int("wall_loops"), Some(7));
+    }
+    let local = app.settings.profiles.user.join("process/Project walls.json");
+    assert!(!local.exists());
+    app.load(&file);
+    assert!(app.message.is_empty(), "{}", app.message);
+    assert!(app.settings.bundle.as_ref().unwrap().prints.is_embedded("Project walls"));
+    app.settings.bundle.as_mut().unwrap().prints.edited.as_mut().unwrap().config.insert("wall_loops", Value::Int(9));
+    let mut overwrite = Form::named(Kind::Process, "Project walls");
+    overwrite.project = true;
+    app.finish_save(overwrite)?;
+    // Add/Remove printers or filaments rebuilds the installed preset bundle.
+    app.settings.restore(temp.path(), &app.desktop.config, &mut app.editor.scene)?;
+    assert!(app.settings.bundle.as_ref().unwrap().prints.is_embedded("Project walls"));
+    let backup = app.editor.scene.project_snapshot(false, app.settings.bundle.as_ref())?;
+    let recovery = temp.path().join("recovery.3mf");
+    std::fs::write(&recovery, backup)?;
+    assert!(app.save_file("save_project")?);
+    for path in [&recovery, &file] {
+        let p = read_archive(path, LoadStrategy::LOAD_CONFIG | LoadStrategy::LOAD_MODEL)?;
+        assert_eq!(p.presets.len(), 1);
+        assert_eq!(p.presets[0].config.int("wall_loops"), Some(9));
+    }
+    std::fs::create_dir_all(local.parent().unwrap())?;
+    std::fs::write(&local, "independent local file")?;
+    app.answer_profile(Dialog::Delete(Kind::Process, "Project walls".into()), "Delete")?;
+    assert!(app.dirty());
+    assert!(app.save_file("save_project")?);
+    assert!(read_archive(&file, LoadStrategy::LOAD_CONFIG | LoadStrategy::LOAD_MODEL)?.presets.is_empty());
+    assert_eq!(std::fs::read_to_string(local)?, "independent local file");
+    Ok(())
+}
+
+#[test]
+fn wizard_keeps_resolved_project_presets_without_installed_parent() -> Result<()> {
+    for detach in [true, false] {
+        let temp = tempfile::tempdir()?;
+        let mut app = test_app(temp.path())?;
+        let mut save = Form::named(Kind::Process, "Project only");
+        save.project = true;
+        save.detach = detach;
+        app.finish_save(save)?;
+        let before = app.settings.bundle.as_ref().unwrap().project_embedded_presets()?;
+        let resolved = app.settings.bundle.as_ref().unwrap().prints.selected()?.config.clone();
+        std::fs::remove_file(app.settings.profiles.user.join("process/base/Standard.json"))?;
+        app.settings.restore(temp.path(), &app.desktop.config, &mut app.editor.scene)?;
+        let b = app.settings.bundle.as_ref().unwrap();
+        assert_eq!(b.prints.selected()?.name, "Project only");
+        let after = b.project_embedded_presets()?;
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].version, before[0].version);
+        assert_eq!(after[0].config.string("inherits"), before[0].config.string("inherits"));
+        assert_eq!(b.prints.selected()?.config.iter().count(), resolved.iter().count());
+        assert!(b.prints.selected()?.config.diff(&resolved).is_empty());
+    }
+    Ok(())
+}

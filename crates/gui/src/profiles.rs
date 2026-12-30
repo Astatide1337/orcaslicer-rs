@@ -91,7 +91,11 @@ impl Settings {
             .name
             .clone();
         let dir = coll.user_folder(&self.profiles.user.join(kind.name()), name);
-        b.collection_mut(kind).delete(&dir, name)?;
+        if coll.is_embedded(name) {
+            b.collection_mut(kind).delete_from_project(name)?;
+        } else {
+            b.collection_mut(kind).delete(&dir, name)?;
+        }
         if kind == Kind::Machine {
             b.select_printer(&replacement)?;
         } else {
@@ -297,7 +301,11 @@ impl App {
             (Dialog::Temperatures(w), _) => self.answer_temperatures(w, answer)?,
             (Dialog::Save(form), "OK") => self.finish_save(form)?,
             (Dialog::Delete(k, name), "Delete") => {
+                let embedded = self.settings.bundle.as_ref().is_some_and(|b| b.collection(k).is_embedded(&name));
                 self.settings.remove_preset(&mut self.desktop, k, &name)?;
+                if embedded {
+                    self.editor.revision += 1;
+                }
                 self.refresh_profiles()?;
             }
             _ => {}
