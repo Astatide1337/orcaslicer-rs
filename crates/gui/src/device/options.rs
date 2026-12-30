@@ -9,6 +9,7 @@ pub(super) struct Options {
     pub print: bool,
     pub safety: bool,
     unavailable_until: f64,
+    ai_level: Sensitivity,
     /// The option whose activation waits for an answer, and the value to send.
     confirm: Option<(PrintOption, u8)>,
 }
@@ -155,6 +156,15 @@ impl Options {
         command
     }
 
+    // PrintOptionsDialog starts with Low and only changes the selection
+    // when the reported level matches an entry in the three-item list.
+    fn ai_selection(&mut self, reported: Sensitivity) -> Sensitivity {
+        if reported != Sensitivity::Never {
+            self.ai_level = reported;
+        }
+        self.ai_level
+    }
+
     fn row(
         &mut self,
         ui: &mut Ui,
@@ -217,7 +227,9 @@ impl Options {
         if !note.is_empty() {
             ui.weak(cat.tr(note));
         }
-        let old_level = options.sensitivity(option);
+        let old_level = options
+            .sensitivity(option)
+            .map(|level| if option == PrintOption::Ai { self.ai_selection(level) } else { level });
         let mut level = old_level;
         if let Some(level) = level.as_mut() {
             ui.horizontal(|ui| {
@@ -294,4 +306,12 @@ fn choose(ui: &mut Ui, cat: &Language, value: &mut u8, choices: &[(u8, &str)], e
             }
         });
     });
+}
+
+#[test]
+fn unlisted_level_preserves_the_ai_combo_selection() {
+    let mut dialog = Options::default();
+    assert_eq!(dialog.ai_selection(Sensitivity::Never), Sensitivity::Low);
+    assert_eq!(dialog.ai_selection(Sensitivity::High), Sensitivity::High);
+    assert_eq!(dialog.ai_selection(Sensitivity::Never), Sensitivity::High);
 }
