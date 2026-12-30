@@ -42,9 +42,37 @@ pub struct Paint {
     sources: Vec<Source>,
     assignments: Vec<Assignment>,
     count: usize,
+    applied_count: usize,
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
+    auto_merge: bool,
+    rows: Vec<usize>,
+    retained: texture_import::Retained,
     confirmed: bool,
+}
+impl Paint {
+    fn rematch(&mut self, existing: &[String], sort: bool) {
+        if sort {
+            self.retained = Default::default();
+        } else {
+            // Toggling auto-merge preserves the virtual colors still in use.
+            self.retained.update(&self.colors, &self.slots, existing);
+        }
+        if self.auto_merge {
+            // Before the first draw prepare_import has already found the nearest slots.
+            if !self.rows.is_empty() {
+                self.slots = texture_import::matching(&self.colors, existing);
+            }
+            texture_import::apply_threshold(&self.colors, existing, &mut self.slots);
+        } else {
+            self.slots = vec![0; self.colors.len()];
+        }
+        if sort {
+            let (resolved, _, _) = texture_import::resolve(&self.colors, &self.slots, existing, &self.retained);
+            self.rows = (0..self.colors.len()).collect();
+            self.rows.sort_by_key(|&i| resolved[i]);
+        }
+    }
 }
 fn local(p: &Path) -> bool {
     p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
@@ -120,13 +148,18 @@ impl Batch {
         }
         let (colors, assignments) =
             texture_import::convert(&sources, &model, 0).ok_or("Failed to convert model colors")?;
+        let count = if colors.len() >= 2 { colors.len() } else { 4 };
         Ok(Paint {
             model,
             batch: self,
             sources,
             assignments,
-            count: colors.len(),
+            count,
+            applied_count: count,
             slots: vec![0; colors.len()],
+            auto_merge: true,
+            rows: Vec::new(),
+            retained: Default::default(),
             confirmed: false,
             colors,
         })
@@ -246,18 +279,29 @@ impl App {
         let mut colors = self.import_filaments();
         let original = colors.len();
         let mut map = [0u8; 33];
+        let mut moves = std::collections::BTreeMap::new();
         if apply {
-            for (i, (&slot, &[r, g, b])) in paint.slots.iter().zip(&paint.colors).enumerate() {
-                let slot = if slot == 0 {
-                    colors.push(format!("#{r:02X}{g:02X}{b:02X}"));
-                    colors.len()
-                } else {
-                    slot
-                };
+            let (slots, added, _) = texture_import::resolve(&paint.colors, &paint.slots, &colors, &paint.retained);
+            // Plater::apply_textured_mesh_import_result inserts physical colors
+            // before mixed entries. Dialog slots, unlike project slots, append.
+            let at = self.settings.bundle.as_ref().map_or(original, filaments::physical_end);
+            let n = added.len();
+            if n > 0 {
+                moves.extend((at..original).map(|i| (i, i + n)));
+            }
+            colors.extend(added);
+            for (i, slot) in slots.into_iter().enumerate() {
                 if slot > 32 || slot > colors.len() {
                     return Err("The material list supports at most 32 colors.".into());
                 }
-                map[i + 1] = slot as u8;
+                let target = if slot > original {
+                    at + (slot - original)
+                } else if slot > at {
+                    slot + n
+                } else {
+                    slot
+                };
+                map[i + 1] = target as u8;
             }
         }
         if apply {
@@ -271,10 +315,9 @@ impl App {
             if colors.len() > original {
                 if let Some(b) = &mut self.settings.bundle {
                     backup = Some((b.filament_names.clone(), b.project_config.clone()));
-                    for _ in original..colors.len() {
-                        filaments::resize(b, true).map_err(|e| e.to_string())?;
+                    for color in colors.into_iter().skip(original) {
+                        filaments::insert_physical(b, color, None).map_err(|e| e.to_string())?;
                     }
-                    b.project_config.insert("filament_colour", Value::Strings(colors));
                     config = Some(b.full_config_secure().map_err(|e| e.to_string())?);
                 } else {
                     let mut c = self.editor.scene.config.clone();
@@ -282,7 +325,7 @@ impl App {
                     config = Some(c);
                 }
             }
-            self.editor.insert_models(paint.model, paint.batch.multipart, paint.batch.auto, config)
+            self.editor.insert_models(paint.model, paint.batch.multipart, paint.batch.auto, config, &moves)
         })();
         if let Err(e) = result {
             if let (Some(b), Some((names, config))) = (&mut self.settings.bundle, backup) {
@@ -290,6 +333,9 @@ impl App {
                 b.project_config = config;
             }
             return Err(e);
+        }
+        if let Some(&slot) = moves.get(&self.settings.profiles.filament) {
+            self.settings.profiles.filament = slot;
         }
         for source in &paint.batch.sources {
             self.desktop.remember(source);
@@ -315,6 +361,8 @@ impl App {
             Some(prompt) => prompt,
         };
         let mut answer = None;
+        let mut pending = false;
+        let reminder = self.tr("Reminder: parameters changed, click Apply to take effect");
         let modal = Modal::new(Id::new("model import")).show(ctx, |ui| {
             match &mut prompt {
                 Prompt::Archive(batch) => {
@@ -344,9 +392,18 @@ impl App {
                 }
                 Prompt::Colors(paint) => {
                     ui.heading(self.tr("Import Model"));
+                    let existing = self.import_filaments();
+                    if paint.rows.is_empty() {
+                        paint.rematch(&existing, true);
+                    }
                     ui.horizontal(|ui| {
                         ui.label(self.tr("Color Count"));
-                        ui.add(DragValue::new(&mut paint.count).range(1..=32));
+                        for n in [4, 8, 16] {
+                            ui.selectable_value(&mut paint.count, n, n.to_string());
+                        }
+                    });
+                    ui.add(Slider::new(&mut paint.count, 1..=32));
+                    ui.horizontal(|ui| {
                         let auto = ui.button(self.tr("Auto")).clicked();
                         if auto || ui.button(self.tr("Apply")).clicked() {
                             if let Some((colors, assignments)) = texture_import::convert(
@@ -354,22 +411,42 @@ impl App {
                                 &paint.model,
                                 if auto { 0 } else { paint.count },
                             ) {
-                                paint.count = colors.len();
-                                paint.slots = colors
-                                    .iter()
-                                    .map(|c| paint.colors.iter().position(|old| old == c).map_or(0, |i| paint.slots[i]))
-                                    .collect();
+                                if colors.len() >= 2 {
+                                    paint.count = colors.len();
+                                }
+                                paint.applied_count = paint.count;
                                 paint.colors = colors;
                                 paint.assignments = assignments;
+                                paint.rematch(&existing, true);
                             } else {
                                 self.message = self.tr("Failed to convert model colors");
                             }
                         }
                     });
+                    pending = paint.count != paint.applied_count;
+                    if pending {
+                        ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
+                    }
                     ui.label(self.tr("Filament Mapping"));
-                    let existing = self.import_filaments();
+                    if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
+                        paint.rematch(&existing, false);
+                    }
+                    let (resolved, added, dropped) =
+                        texture_import::resolve(&paint.colors, &paint.slots, &existing, &paint.retained);
+                    let installed = existing.len();
+                    let mut available = existing;
+                    available.extend(added);
+                    if dropped {
+                        ui.colored_label(
+                            Color32::from_rgb(255, 111, 0),
+                            self.tr("The project supports up to %d filaments. Extra filaments will be discarded.")
+                                .replace("%d", "32"),
+                        );
+                    }
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
-                        for (i, (&[r, g, b], slot)) in paint.colors.iter().zip(&mut paint.slots).enumerate() {
+                        for &i in &paint.rows {
+                            let [r, g, b] = paint.colors[i];
+                            let slot = &mut paint.slots[i];
                             ui.horizontal(|ui| {
                                 ui.colored_label(Color32::from_rgb(r, g, b), "■");
                                 ui.monospace(format!("#{r:02X}{g:02X}{b:02X}"));
@@ -377,11 +454,11 @@ impl App {
                                     if i == 0 {
                                         self.tr("Add filament")
                                     } else {
-                                        format!("{}  {}", i, existing.get(i - 1).map_or("", String::as_str))
+                                        format!("{}  {}", i, available.get(i - 1).map_or("", String::as_str))
                                     }
                                 };
-                                ComboBox::from_id_salt(i).selected_text(label(*slot)).show_ui(ui, |ui| {
-                                    for i in 0..=existing.len().min(32) {
+                                ComboBox::from_id_salt(i).selected_text(label(resolved[i])).show_ui(ui, |ui| {
+                                    for i in 0..=installed.min(32) {
                                         ui.selectable_value(slot, i, label(i));
                                     }
                                 });
@@ -399,7 +476,10 @@ impl App {
             }
             ui.horizontal(|ui| {
                 let ok = if matches!(prompt, Prompt::Colors(_)) { "Confirm" } else { "OK" };
-                if ui.button(self.tr(ok)).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                let confirm = ui.button(self.tr(ok));
+                if pending {
+                    confirm.on_hover_text(&reminder);
+                } else if confirm.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                     answer = Some(true);
                 }
                 ui.button(self.tr("Cancel")).clicked()
@@ -600,6 +680,78 @@ mod tests {
         std::fs::write(&p, bytes).unwrap();
         drop_file(&mut app, &Context::default(), p);
         assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), mesh.its().indices().len());
+    }
+    #[test]
+    fn imported_physical_filaments_precede_mixes_and_keep_display_colors() {
+        let Some(resources) = std::env::var_os("ORCA_PRESET_RESOURCES").map(PathBuf::from) else { return };
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(&resources);
+        assert!(app.desktop.start(root.path(), &[]).unwrap());
+        app.start_profiles().unwrap();
+        app.install_printer("BBL", "Bambu Lab A1", "0.4").unwrap();
+        app.settings.profiles.wizard = None;
+        let b = app.settings.bundle.as_mut().unwrap();
+        filaments::insert_physical(b, "#123456".into(), None).unwrap();
+        crate::mixed_dialog::Mixed::from_components(vec![1, 2], vec![50, 50]).save(b).unwrap();
+        assert!(b.is_mixed_filament(2));
+        app.refresh_profiles().unwrap();
+        app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        app.editor.scene.model.objects[0].config.insert("extruder", Value::Int(3));
+        let mut range = orca_config::DynamicConfig::default();
+        range.insert("extruder", Value::Int(3));
+        app.editor.scene.model.objects[0].layer_config_ranges.insert([1., 3.], range);
+        app.settings.profiles.filament = 2;
+        app.begin_import(vec![fixture("external.gltf")], false, true);
+        let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
+        paint.slots.fill(0);
+        let expected: Vec<_> = paint.colors.iter().map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")).collect();
+        app.finish_import(*paint, true).unwrap();
+        let b = app.settings.bundle.as_ref().unwrap();
+        let mixed = 2 + expected.len();
+        assert!(b.is_mixed_filament(mixed));
+        assert_eq!(app.settings.profiles.filament, mixed);
+        for key in ["filament_colour", "filament_multi_colour"] {
+            assert_eq!(&b.project_config.strings(key).unwrap()[2..mixed], &expected);
+        }
+        for command in ["undo", "redo"] {
+            app.editor.command(command).unwrap();
+            let obj = &app.editor.scene.model.objects[0];
+            assert_eq!(obj.config.int("extruder"), Some(mixed as i32 + 1));
+            assert_eq!(obj.layer_config_ranges.iter().next().unwrap().1.int("extruder"), Some(mixed as i32 + 1));
+        }
+    }
+    #[test]
+    fn pending_color_count_does_not_confirm_old_assignments() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        drop_file(&mut app, &ctx, fixture("external.gltf"));
+        let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
+        let original = paint.count;
+        paint.count = if original == 8 { 16 } else { 8 };
+        key(&mut app, &ctx, Key::Enter);
+        assert!(app.editor.scene.model.objects.is_empty(), "confirmed the old palette");
+        let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
+        paint.count = original;
+        key(&mut app, &ctx, Key::Enter);
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
+    }
+    #[test]
+    fn sphere_dialog_adds_filaments_when_nearest_colors_are_poor_matches() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        app.editor.scene.config.insert("filament_colour", Value::Strings(vec!["#FF0000".into(), "#0000FF".into()]));
+        app.load(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../oracle/texture/fixtures/two_color_sphere/test_two_color_sphere.obj"),
+        );
+        let ctx = Context::default();
+        let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx));
+        let Some(Prompt::Colors(paint)) = &app.files.import else { panic!() };
+        assert_eq!(paint.slots, [0, 0]);
+        key(&mut app, &ctx, Key::Enter);
+        assert_eq!(app.editor.scene.config.strings("filament_colour").unwrap().len(), 4);
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
     }
     // tests/libslic3r/test_texture_import.cpp, including the external JPEG.
     #[test]

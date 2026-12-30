@@ -121,6 +121,10 @@ pub fn write(
 
 /// `remap_model_filament_slots`: follows filaments that moved during the import.
 pub fn remap_filaments(model: &mut Model, moves: &BTreeMap<usize, usize>) {
+    remap_objects(&mut model.objects, moves);
+}
+
+pub fn remap_objects(objects: &mut [orca_model::ModelObject], moves: &BTreeMap<usize, usize>) {
     if moves.is_empty() {
         return;
     }
@@ -136,8 +140,11 @@ pub fn remap_filaments(model: &mut Model, moves: &BTreeMap<usize, usize>) {
             c.insert("extruder", Value::Int(*to as i32 + 1));
         }
     };
-    for object in &mut model.objects {
+    for object in objects {
         extruder(&mut object.config);
+        for range in object.layer_config_ranges.configs_mut() {
+            extruder(range);
+        }
         for v in &mut object.volumes {
             extruder(&mut v.config);
             v.mmu_segmentation_facets.remap_states(&v.mesh, &states);

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod apply;
 mod metadata;
 pub use apply::{Applied, Published};
-pub use metadata::{read, remap_filaments, strip, write};
+pub use metadata::{read, remap_filaments, remap_objects, strip, write};
 
 /// `publish_base_key`: "retraction_length#2" gives "retraction_length".
 pub fn base_key(key: &str) -> &str {
