@@ -42,6 +42,7 @@ pub struct Paint {
     sources: Vec<Source>,
     assignments: Vec<Assignment>,
     count: usize,
+    applied_count: usize,
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
     auto_merge: bool,
@@ -147,12 +148,14 @@ impl Batch {
         }
         let (colors, assignments) =
             texture_import::convert(&sources, &model, 0).ok_or("Failed to convert model colors")?;
+        let count = if colors.len() >= 2 { colors.len() } else { 4 };
         Ok(Paint {
             model,
             batch: self,
             sources,
             assignments,
-            count: colors.len(),
+            count,
+            applied_count: count,
             slots: vec![0; colors.len()],
             auto_merge: true,
             rows: Vec::new(),
@@ -341,6 +344,8 @@ impl App {
             Some(prompt) => prompt,
         };
         let mut answer = None;
+        let mut pending = false;
+        let reminder = self.tr("Reminder: parameters changed, click Apply to take effect");
         let modal = Modal::new(Id::new("model import")).show(ctx, |ui| {
             match &mut prompt {
                 Prompt::Archive(batch) => {
@@ -376,7 +381,12 @@ impl App {
                     }
                     ui.horizontal(|ui| {
                         ui.label(self.tr("Color Count"));
-                        ui.add(DragValue::new(&mut paint.count).range(1..=32));
+                        for n in [4, 8, 16] {
+                            ui.selectable_value(&mut paint.count, n, n.to_string());
+                        }
+                    });
+                    ui.add(Slider::new(&mut paint.count, 1..=32));
+                    ui.horizontal(|ui| {
                         let auto = ui.button(self.tr("Auto")).clicked();
                         if auto || ui.button(self.tr("Apply")).clicked() {
                             if let Some((colors, assignments)) = texture_import::convert(
@@ -384,7 +394,10 @@ impl App {
                                 &paint.model,
                                 if auto { 0 } else { paint.count },
                             ) {
-                                paint.count = colors.len();
+                                if colors.len() >= 2 {
+                                    paint.count = colors.len();
+                                }
+                                paint.applied_count = paint.count;
                                 paint.colors = colors;
                                 paint.assignments = assignments;
                                 paint.rematch(&existing, true);
@@ -393,6 +406,10 @@ impl App {
                             }
                         }
                     });
+                    pending = paint.count != paint.applied_count;
+                    if pending {
+                        ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
+                    }
                     ui.label(self.tr("Filament Mapping"));
                     if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
                         paint.rematch(&existing, false);
@@ -442,7 +459,10 @@ impl App {
             }
             ui.horizontal(|ui| {
                 let ok = if matches!(prompt, Prompt::Colors(_)) { "Confirm" } else { "OK" };
-                if ui.button(self.tr(ok)).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                let confirm = ui.button(self.tr(ok));
+                if pending {
+                    confirm.on_hover_text(&reminder);
+                } else if confirm.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                     answer = Some(true);
                 }
                 ui.button(self.tr("Cancel")).clicked()
@@ -643,6 +663,22 @@ mod tests {
         std::fs::write(&p, bytes).unwrap();
         drop_file(&mut app, &Context::default(), p);
         assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), mesh.its().indices().len());
+    }
+    #[test]
+    fn pending_color_count_does_not_confirm_old_assignments() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        drop_file(&mut app, &ctx, fixture("external.gltf"));
+        let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
+        let original = paint.count;
+        paint.count = if original == 8 { 16 } else { 8 };
+        key(&mut app, &ctx, Key::Enter);
+        assert!(app.editor.scene.model.objects.is_empty(), "confirmed the old palette");
+        let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
+        paint.count = original;
+        key(&mut app, &ctx, Key::Enter);
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
     }
     #[test]
     fn sphere_dialog_adds_filaments_when_nearest_colors_are_poor_matches() {
