@@ -233,6 +233,12 @@ fn finished_filename_statistics_are_numbers() {
     config.insert("gcode_comments", Value::Bool(true));
     let mut print = apply(arranged(cube(), &config), config, false);
     let export = process_and_export(&mut print);
+    // The original formatter rejects a bare equality in this template.
+    // Check that diagnostic too, then exercise the same predicates as conditions.
+    let err = orca_export::finished_output_filename(&print, &export, "Saved").unwrap_err();
+    assert!(err.to_string().contains("Expecting tag alternative"));
+    print.settings.config.filename_format = "{if int(total_weight*10) > 0}true{else}false{endif}_{initial_tool}_{initial_extruder}_{initial_no_support_extruder}_\
+                  {total_toolchanges}_{if total_wipe_tower_filament == 0}true{else}false{endif}_{first_object_name}_{input_filename_base}.gcode".into();
     let name = orca_export::finished_output_filename(&print, &export, "Saved").unwrap();
     assert_eq!(name, "true_0_0_0_0_true_object.stl_Saved.gcode");
 }

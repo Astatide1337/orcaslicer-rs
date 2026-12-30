@@ -471,6 +471,12 @@ fn slice_plate(
         orca_export::export
     };
     let export = exporter(print, &plate, orca_export::run::template_seed()).map_err(|e| failed(run, e, number))?;
+    if interactive && let Ok(base) = std::env::var("ORCA_GUI_FILENAME_BASE") {
+        // Resolve time, tool and material placeholders while the finished print
+        // is available. The GUI keeps this suggestion separate from the spool path.
+        let name = orca_export::finished_output_filename(print, &export, &base).map_err(|e| e.to_string());
+        eprintln!("ORCA_FILENAME {}", serde_json::to_string(&(number, name)).unwrap());
+    }
     for warning in export.notices.iter().chain(export.precise_seam_warning.iter()) {
         run.pipe.warning(warning);
     }

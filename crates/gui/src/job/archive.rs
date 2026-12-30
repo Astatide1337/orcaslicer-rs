@@ -327,6 +327,7 @@ mod tests {
             warnings: String::new(),
             conflicts: vec![],
             towers: vec![],
+            names: Default::default(),
             retained: Default::default(),
         };
         assert_eq!(read(&source, "Auxiliaries/private.txt"), "private");

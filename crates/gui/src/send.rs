@@ -35,6 +35,18 @@ struct SendFile {
     print: bool,
     confirm: Option<Action>,
 }
+// Only the basename is suggested. A directory in a local template must not
+// select a remote upload folder.
+fn upload_name(template: &str, bundle: bool) -> String {
+    let ascii = orca_i18n::fold_utf8_to_ascii(template, false);
+    let basename = ascii.rsplit(['/', '\\']).next().unwrap_or_default();
+    let mut name = std::path::PathBuf::from(basename);
+    if bundle {
+        name.set_extension("gcode.3mf");
+    }
+    name.to_string_lossy().into_owned()
+}
+
 impl SendFile {
     fn suffix(&self) -> &'static str {
         if self.bundle { ".3mf" } else { ".gcode" }
@@ -210,7 +222,7 @@ impl Printers {
             let _ = tx.send(run());
         });
     }
-    fn prepare(&mut self, revision: (u64, usize), bundle: bool) {
+    fn prepare(&mut self, revision: (u64, usize), bundle: bool, name: String) {
         if !self.configured() {
             self.configure();
             return;
@@ -225,7 +237,7 @@ impl Printers {
                 groups,
                 storage,
                 bundle,
-                name: format!("plate_{}.gcode{}", revision.1 + 1, if bundle { ".3mf" } else { "" }),
+                name,
                 print: host.post_upload_actions().contains(&Action::StartPrint),
                 ..Default::default()
             }))
@@ -591,7 +603,18 @@ impl App {
         }
     }
     pub fn print(&mut self) {
-        self.printers.prepare((self.editor.revision, self.editor.scene.current), self.editor.scene.upload_as_3mf());
+        let plate = self.editor.scene.current;
+        let bundle = self.editor.scene.upload_as_3mf();
+        let name = self.output.as_ref().and_then(|(_, out)| out.names.get(&(plate + 1)));
+        let name = match name {
+            Some(Ok(template)) => upload_name(template, bundle),
+            Some(Err(error)) => {
+                self.printers.notice = error.clone();
+                return;
+            }
+            None => upload_name(&format!("plate_{}.gcode", plate + 1), bundle),
+        };
+        self.printers.prepare((self.editor.revision, plate), bundle, name);
     }
     pub fn device(&mut self, ctx: &Context) {
         if self.monitor.is_some()
@@ -646,6 +669,12 @@ mod tests {
         assert_eq!(fresh.selected_full_name(), "Renamed * Machine");
         Ok(())
     }
+    #[test]
+    fn send_suggests_the_finished_basename_only() {
+        assert_eq!(upload_name("jobs/Bracket_PLA_9m33s.gcode", false), "Bracket_PLA_9m33s.gcode");
+        assert_eq!(upload_name(r"jobs\part.2.gcode", true), "part.2.gcode.3mf");
+    }
+
     #[test]
     fn calibration_send_uses_the_available_plain_gcode() {
         let dir = tempfile::tempdir().unwrap();
