@@ -19,6 +19,13 @@ pub struct Design {
     distance: Option<f64>,
     zoom: Option<f32>,
     selected_body: Option<usize>,
+    body_visible: Vec<bool>,
+}
+impl Design {
+    pub(super) fn reset_body_view(&mut self) {
+        self.body_visible.clear();
+        self.selected_body = None;
+    }
 }
 #[cfg(unix)]
 impl Design {
@@ -217,9 +224,13 @@ impl App {
         if bodies.is_empty() {
             return Err(self.tr("Nothing to commit — add a feature first"));
         }
+        // DesignPanel::on_commit uses the pick mesh for one body and
+        // filters the per-body meshes only for multi-body documents.
+        self.design.body_visible.resize(bodies.len(), true);
         let parts: Vec<_> = bodies
             .iter()
             .enumerate()
+            .filter(|(i, _)| bodies.len() == 1 || self.design.body_visible[*i])
             .map(|(i, body)| {
                 let name = if bodies.len() == 1 {
                     self.tr("Design Body")
@@ -229,7 +240,10 @@ impl App {
                 (body, name)
             })
             .collect();
-        let assembly = (bodies.len() > 1 && self.desktop.text("design_commit_mode") != "bodies")
+        if parts.is_empty() {
+            return Err(self.tr("All bodies hidden — show one before committing"));
+        }
+        let assembly = (parts.len() > 1 && self.desktop.text("design_commit_mode") != "bodies")
             .then(|| self.tr("Design Assembly"));
         self.editor.send_bodies(&parts, assembly)
     }
@@ -306,6 +320,7 @@ impl App {
             {
                 d = Document::decode(&std::fs::read(path).map_err(|e| e.to_string())?)?;
                 self.design.tools.selection.clear();
+                self.design.reset_body_view();
                 self.design.selected = None;
                 self.design.tools.fit = true;
                 changed = true;
@@ -430,17 +445,33 @@ impl App {
             }
             match &bodies {
                 Ok(b) => {
+                    self.design.body_visible.resize(b.len(), true);
                     for (i, body) in b.iter().enumerate() {
-                        if ui
-                            .selectable_label(
-                                body_index == Some(i),
-                                format!("{} {} · {:.3} mm³", self.tr("Body"), i + 1, body.volume),
-                            )
-                            .clicked()
-                        {
-                            self.design.selected_body = Some(i);
-                        }
+                        ui.horizontal(|ui| {
+                            let visible = self.design.body_visible[i];
+                            let (icon, action) =
+                                if visible { ("design_eye", "Hide") } else { ("design_eye_off", "Show") };
+                            let title = self.tr(action);
+                            let button = self.icon(icon).map_or_else(
+                                || Button::new(title.clone()),
+                                |image| Button::image(image.fit_to_exact_size(Vec2::splat(16.))).frame(false),
+                            );
+                            if ui.add(button).on_hover_text(title).clicked() {
+                                self.design.body_visible[i] = !visible;
+                                self.design.selected_body = Some(i);
+                                self.message.clear();
+                            }
+                            let label =
+                                RichText::new(format!("{} {} · {:.3} mm³", self.tr("Body"), i + 1, body.volume));
+                            if ui
+                                .selectable_label(body_index == Some(i), if visible { label } else { label.weak() })
+                                .clicked()
+                            {
+                                self.design.selected_body = Some(i);
+                            }
+                        });
                         if body_index == Some(i)
+                            && self.design.body_visible[i]
                             && let Some(xf_translate) = preview(ui, body, true)
                         {
                             d.recipe.features.push(Feature {
@@ -684,6 +715,34 @@ mod tests {
         assert_eq!(objects.len(), 2);
         assert_eq!(objects[1].name, "Design Body 2");
         assert!(objects.iter().all(|o| o.volumes.len() == 1));
+        Ok(())
+    }
+
+    #[test]
+    fn commit_filters_hidden_bodies_without_renumbering() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let mut d = Document::default();
+        d.recipe.features.push(Feature::default());
+        for distance in [3., 4., 5.] {
+            d.recipe.features.push(Feature { kind: Kind::Extrude, sketch_ref: 0, distance, ..Default::default() });
+        }
+        app.editor.commit_design(&d)?;
+        let bodies = d.recompute()?;
+        app.design.body_visible = vec![false, true];
+        app.commit_bodies(&bodies)?;
+        let assembly = &app.editor.scene.model.objects[0];
+        assert_eq!(assembly.volumes.len(), 2);
+        assert_eq!(assembly.volumes[0].name, "Design Body 2");
+        assert_eq!(assembly.volumes[1].name, "Design Body 3");
+        app.design.body_visible = vec![false, true, false];
+        app.commit_bodies(&bodies)?;
+        assert_eq!(app.editor.scene.model.objects[1].name, "Design Body 2");
+        app.design.body_visible.fill(false);
+        let revision = app.editor.revision;
+        assert_eq!(app.commit_bodies(&bodies).unwrap_err(), "All bodies hidden — show one before committing");
+        assert_eq!(revision, app.editor.revision);
+        assert_eq!(app.editor.design_doc()?.encode(), d.encode());
         Ok(())
     }
 }

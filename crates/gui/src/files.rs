@@ -151,6 +151,7 @@ impl App {
                 }
                 let revision = self.editor.revision + 1;
                 self.editor = Editor::default();
+                self.design.reset_body_view();
                 self.editor.scene = scene;
                 self.editor.revision = revision;
                 self.files.project = None;
