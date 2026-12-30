@@ -270,7 +270,7 @@ impl App {
         }
         let s = a.scene.as_mut().unwrap();
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        self.camera.navigate(ui, &r, s, &mut self.fit, &mut self.previous_size, &self.desktop);
+        self.camera.navigate(ui, &r, s, &mut self.fit, &mut self.previous_size, &mut self.desktop);
         let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()

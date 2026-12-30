@@ -1,4 +1,5 @@
 //! Camera.cpp select_view, set_default_orientation and Camera.hpp update_zoom.
+use crate::desktop::Desktop;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 #[derive(Clone)]
@@ -7,15 +8,23 @@ pub struct Camera {
     pub yaw: f32,
     pub zenith: f32,
     pub perspective: bool,
+    pub(super) prevent_auto_type: bool,
     pub zoom: f64,
 }
 impl Default for Camera {
     fn default() -> Self {
-        Self { target: Vec3::ZERO, yaw: 45., zenith: 45., perspective: true, zoom: 1. }
+        Self { target: Vec3::ZERO, yaw: 45., zenith: 45., perspective: true, prevent_auto_type: true, zoom: 1. }
     }
 }
 impl Camera {
+    // Geometric picking fixtures use the canonical projection of each view.
+    #[cfg(test)]
     pub fn view(&mut self, name: &str) {
+        let mut desktop = Desktop::default();
+        desktop.config.settings["app"]["auto_perspective"] = true.into();
+        self.select_view(name, &mut desktop);
+    }
+    pub fn select_view(&mut self, name: &str, desktop: &mut Desktop) {
         (self.yaw, self.zenith) = match name {
             "view_top" => (0., 0.),
             "view_bottom" => (0., 180.),
@@ -26,7 +35,22 @@ impl Camera {
             "view_plate" => (0., 45.),
             _ => (45., 45.),
         };
-        self.perspective = self.zenith == 45.;
+        self.auto_type(self.zenith == 45., desktop);
+    }
+    pub fn set_type(&mut self, perspective: bool, desktop: &mut Desktop) {
+        if self.perspective != perspective {
+            self.perspective = perspective;
+            self.prevent_auto_type = true;
+            desktop.config.settings["app"]["use_perspective_camera"] = perspective.into();
+            desktop.dirty = true;
+        }
+    }
+    // A manual projection survives orbiting until the next axial view.
+    fn auto_type(&mut self, perspective: bool, desktop: &mut Desktop) {
+        if desktop.flag("auto_perspective") && (!perspective || !self.prevent_auto_type) {
+            self.set_type(perspective, desktop);
+            self.prevent_auto_type = false;
+        }
     }
     pub fn wheel(&mut self, steps: f64, min: f64) {
         self.zoom = (self.zoom / (1. - steps.clamp(-4., 4.) * 0.1)).max(min).min(250.);
@@ -38,7 +62,7 @@ impl Camera {
         scene: &crate::scene::Scene,
         reset: &mut bool,
         previous_size: &mut Option<Vec2>,
-        desktop: &crate::desktop::Desktop,
+        desktop: &mut Desktop,
     ) {
         let rect = r.rect;
         let [w, h, _] = scene.plates.size;
@@ -62,7 +86,7 @@ impl Camera {
         cam.scroll(ui, r, 0.2 * fit, desktop);
     }
     /// Orbits or pans with the action that Preferences gives to the held button.
-    pub fn drag(&mut self, r: &eframe::egui::Response, desktop: &crate::desktop::Desktop) {
+    pub fn drag(&mut self, r: &eframe::egui::Response, desktop: &mut Desktop) {
         use eframe::egui::PointerButton;
         let d = r.drag_delta();
         let action = if r.dragged_by(PointerButton::Primary) {
@@ -73,6 +97,7 @@ impl Camera {
             desktop.number("right_mouse_drag_action", 1)
         };
         if r.dragged() && action == 2 {
+            self.auto_type(true, desktop);
             let speed = desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
             self.yaw += d.x * speed;
             self.zenith += d.y * speed;

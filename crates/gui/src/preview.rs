@@ -406,7 +406,7 @@ impl App {
             tab.standalone.as_ref().unwrap_or(&self.editor.scene),
             &mut tab.fit,
             &mut self.previous_size,
-            &self.desktop,
+            &mut self.desktop,
         );
         if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
             self.action("slice_all", ui.ctx());
