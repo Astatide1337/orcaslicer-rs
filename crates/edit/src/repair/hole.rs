@@ -213,40 +213,54 @@ pub(super) fn triangulate(
     for i in 0..n - 1 {
         table[i][i + 1] = Some(Patch::default());
     }
-    for span in 2..n {
-        for i in 0..n - span {
-            let k = i + span;
-            if local.is_none() && span < n - 1 && edges.contains_key(&(ids[i], ids[k])) {
-                continue;
-            }
-            for j in i + 1..k {
-                let (Some(l), Some(r)) = (table[i][j], table[j][k]) else {
-                    continue;
-                };
-                let (normal, _) = plane([ids[i], ids[j], ids[k]], points);
-                let area = dot(normal, normal).sqrt() / 2.;
-                if area == 0. {
+    let facets = local.map(|_| facets(ids, points));
+    for limited in [true, false] {
+        for span in 2..n {
+            for i in 0..n - span {
+                let k = i + span;
+                if local.is_none() && span < n - 1 && edges.contains_key(&(ids[i], ids[k])) {
                     continue;
                 }
-                let mut angle = l.angle.max(r.angle);
-                for (a, b, c) in [(i, j, k), (j, k, i), (k, i, j)] {
-                    let other = if (a + 1) % n == b {
-                        edges[&(ids[b], ids[a])]
-                    } else if a < b {
-                        ids[table[a][b].unwrap().middle]
-                    } else {
+                for j in i + 1..k {
+                    if limited && facets.as_ref().is_some_and(|f| !f[(i * n + j) * n + k]) {
+                        continue;
+                    }
+                    let (Some(l), Some(r)) = (table[i][j], table[j][k]) else {
                         continue;
                     };
-                    let mut q = [ids[a], ids[b], ids[c], other].map(|v| points[v].map(f64::from));
-                    if let Some(v) = local.and_then(|m| m.get(&(ids[a], ids[b]))) {
-                        q[3] = *v;
+                    let (normal, _) = plane([ids[i], ids[j], ids[k]], points);
+                    let area = dot(normal, normal).sqrt() / 2.;
+                    if area == 0. {
+                        continue;
                     }
-                    angle = angle.max(fold(q));
+                    let mut angle = l.angle.max(r.angle);
+                    for (a, b, c) in [(i, j, k), (j, k, i), (k, i, j)] {
+                        let other = if (a + 1) % n == b {
+                            edges[&(ids[b], ids[a])]
+                        } else if a < b {
+                            ids[table[a][b].unwrap().middle]
+                        } else {
+                            continue;
+                        };
+                        let mut q = [ids[a], ids[b], ids[c], other].map(|v| points[v].map(f64::from));
+                        if let Some(v) = local.and_then(|m| m.get(&(ids[a], ids[b]))) {
+                            q[3] = *v;
+                        }
+                        angle = angle.max(fold(q));
+                    }
+                    let area = l.area + r.area + area;
+                    if table[i][k].is_none_or(|old| (angle, area) < (old.angle, old.area)) {
+                        table[i][k] = Some(Patch { angle, area, middle: j });
+                    }
                 }
-                let area = l.area + r.area + area;
-                if table[i][k].is_none_or(|old| (angle, area) < (old.angle, old.area)) {
-                    table[i][k] = Some(Patch { angle, area, middle: j });
-                }
+            }
+        }
+        if table[0][n - 1].is_some() || facets.is_none() {
+            break;
+        }
+        for (i, row) in table.iter_mut().enumerate() {
+            for cell in row.iter_mut().skip(i + 2) {
+                *cell = None;
             }
         }
     }
@@ -274,4 +288,107 @@ pub(super) fn third([a, b, c]: [V; 3]) -> V {
     let u = std::array::from_fn(|i| v[i] - e[i] * d);
     let scale = 0.5 * 3f64.sqrt() * dot(e, e).sqrt() / dot(u, u).sqrt();
     std::array::from_fn(|i| 0.5 * (a[i] + b[i]) - scale * u[i])
+}
+
+// A triangle admits an empty sphere iff the constraints on the center
+// along its circumaxis have a common interval. Keep its two tightest
+// bounds as input points, so the comparisons use insphere directly.
+fn facets(ids: &[usize], points: &[[f32; 3]]) -> Vec<bool> {
+    use robust::{Coord3D, insphere, orient3d};
+    let p: Vec<_> = ids
+        .iter()
+        .map(|&i| {
+            let [x, y, z] = points[i].map(f64::from);
+            Coord3D { x, y, z }
+        })
+        .collect();
+    let n = p.len();
+    let mut out = vec![false; n * n * n];
+    let mut border = vec![false; n];
+    for i in 0..n {
+        for j in i + 1..n {
+            'candidate: for k in j + 1..n {
+                let [a, b, c] = [i, j, k].map(|v| p[v]);
+                let (normal, origin) = plane([ids[i], ids[j], ids[k]], points);
+                if normal == [0.; 3] {
+                    continue;
+                }
+                let [x, y, z] = std::array::from_fn(|axis| origin[axis] + normal[axis]);
+                let tip = Coord3D { x, y, z };
+                let mut bounds = [None, None];
+                for (l, &q) in p.iter().enumerate() {
+                    if i == l || j == l || k == l {
+                        continue;
+                    }
+                    let side = orient3d(a, b, c, q);
+                    if side == 0. {
+                        let circle = insphere(a, b, c, tip, q);
+                        // CGAL's symbolic perturbation excludes the lexicographically
+                        // greatest point of a cocircular quad from the diagonal.
+                        if circle == 0. {
+                            let vs = [i, j, k, l];
+                            let m = (0..4)
+                                .max_by(|&r, &s| {
+                                    points[ids[vs[r]]]
+                                        .partial_cmp(&points[ids[vs[s]]])
+                                        .unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .unwrap();
+                            if m < 3 {
+                                let [u, v, w] = [m, (m + 1) % 3, (m + 2) % 3].map(|r| p[vs[r]]);
+                                if orient3d(v, w, u, tip) * orient3d(v, w, q, tip) > 0. {
+                                    continue 'candidate;
+                                }
+                            }
+                        }
+                        if circle * orient3d(a, b, c, tip) > 0. {
+                            continue 'candidate;
+                        }
+                        continue;
+                    }
+                    let pos = usize::from(side > 0.);
+                    if let Some(v) = bounds[1 - pos]
+                        && insphere(a, b, c, v, q) * side < 0.
+                    {
+                        continue 'candidate;
+                    }
+                    if bounds[pos].is_none_or(|v| insphere(a, b, c, v, q) * side > 0.) {
+                        bounds[pos] = Some(q);
+                    }
+                }
+                out[(i * n + j) * n + k] = true;
+                for (a, b) in [(i, j), (j, k), (k, i)] {
+                    if (a + 1) % n == b {
+                        border[a] = true;
+                    }
+                }
+            }
+        }
+    }
+    for (i, &present) in border.iter().enumerate() {
+        if present {
+            continue;
+        }
+        for j in 0..n {
+            let mut t = [i, (i + 1) % n, j];
+            t.sort_unstable();
+            out[(t[0] * n + t[1]) * n + t[2]] = true;
+        }
+    }
+    out
+}
+
+#[test]
+fn cocircular_diagonal_excludes_the_lexicographically_largest_point() {
+    let points = [[0., 0., 0.], [2., 0., 0.], [2., 1., 0.], [0., 1., 0.]];
+    let mut ids = [0, 1, 2, 3];
+    for _ in 0..4 {
+        let allowed = facets(&ids, &points);
+        for i in 0..4 {
+            let mut t = ids.iter().enumerate().filter(|&(_, v)| *v != i).map(|(k, _)| k);
+            let [a, b, c] = std::array::from_fn(|_| t.next().unwrap());
+            assert_eq!(allowed[(a * 4 + b) * 4 + c], i == 0 || i == 2);
+        }
+        ids.rotate_left(1);
+    }
 }

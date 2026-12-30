@@ -6,7 +6,7 @@ const UNSUPPORTED: &str = "self-intersection remeshing unavailable";
 
 pub(super) fn repair(
     faces: &mut Vec<Face>,
-    points: &[Point],
+    points: &mut Vec<Point>,
     mut involved: BTreeSet<usize>,
     volume: f64,
     progress: &mut impl FnMut(usize, usize) -> bool,
@@ -19,8 +19,11 @@ pub(super) fn repair(
             }
         }
     }
+    let tree = orca_geometry::AabbTreeTriangles::new_f32(points, faces, 0.).ok_or(UNSUPPORTED)?;
+    let original_len = points.len();
     let mut candidate = faces.clone();
-    let mut deleted = BTreeSet::new();
+    // Surface_mesh reuses deleted face handles in reverse removal order.
+    let mut deleted = Vec::new();
     while !involved.is_empty() {
         let faces = &candidate;
         let mut region = BTreeSet::new();
@@ -61,7 +64,11 @@ pub(super) fn repair(
         for i in &region {
             involved.remove(i);
         }
+        if region.len() == 1 {
+            continue;
+        }
         let mut remaining = region.clone();
+        let checkpoint = points.len();
         let mut patch = vec![];
         while let Some(start) = remaining.pop_first() {
             let mut part = BTreeSet::from([start]);
@@ -77,22 +84,25 @@ pub(super) fn repair(
                     }
                 }
             }
-            if let Ok(mut next) = fill(&part, &region, faces, points, &edges) {
+            if let Ok(mut next) = fill(&part, &region, faces, points, &edges, &tree) {
                 patch.append(&mut next);
+                if !valid(&patch, points) {
+                    patch.clear();
+                    break;
+                }
             } else {
                 patch.clear();
                 break;
             }
         }
-        if patch.len() > region.len() || patch.is_empty() || !valid(&patch, points) {
-            patch = fill(&region, &region, faces, points, &edges)?;
+        if patch.is_empty() {
+            points.truncate(checkpoint);
+            patch = fill(&region, &region, faces, points, &edges, &tree)?;
             if !valid(&patch, points) {
                 return Err(UNSUPPORTED);
             }
         }
-        if patch.len() > region.len() {
-            return Err(UNSUPPORTED);
-        }
+
         for &i in &region {
             let f = faces[i];
             for k in 0..3 {
@@ -100,8 +110,13 @@ pub(super) fn repair(
             }
         }
         for f in patch {
-            let id = region.pop_last().ok_or(UNSUPPORTED)?;
-            candidate[id] = f;
+            let id = if let Some(id) = region.pop_last().or_else(|| deleted.pop()) {
+                candidate[id] = f;
+                id
+            } else {
+                candidate.push(f);
+                candidate.len() - 1
+            };
             for k in 0..3 {
                 if edges.insert((f[k], f[(k + 1) % 3]), (id, f[(k + 2) % 3])).is_some() {
                     return Err(UNSUPPORTED);
@@ -113,7 +128,7 @@ pub(super) fn repair(
     if edges.keys().any(|&(a, b)| !edges.contains_key(&(b, a))) {
         return Err(UNSUPPORTED);
     }
-    let mut region = deleted;
+    let mut region: BTreeSet<_> = deleted.into_iter().collect();
     // Surface_mesh::collect_garbage fills the first gap from the last live face.
     while let Some(i) = region.pop_first() {
         while region.remove(&(candidate.len() - 1)) {
@@ -132,6 +147,7 @@ pub(super) fn repair(
     if (after - volume).abs() > 1e-3 * volume.abs() {
         // MeshRepair restores its backup when the patch changes the
         // signed volume by more than one part in a thousand.
+        points.truncate(original_len);
         return Ok(false);
     }
     *faces = candidate;
@@ -146,7 +162,34 @@ fn sharp(f: Face, g: Face, points: &[Point]) -> bool {
     len > 0. && dot(n, m).abs() <= len * 60f64.to_radians().cos()
 }
 
-fn valid(patch: &[Face], points: &[Point]) -> bool {
+pub(super) fn valid<T: Copy + Into<f64>>(patch: &[Face], points: &[[T; 3]]) -> bool {
+    // The partial patch must itself be a manifold triangle soup after
+    // each constrained sub-hole, even if the next one would close a fan.
+    let mut links = HashMap::<usize, HashMap<usize, usize>>::new();
+    for f in patch {
+        for k in 0..3 {
+            if links.entry(f[k]).or_default().insert(f[(k + 1) % 3], f[(k + 2) % 3]).is_some() {
+                return false;
+            }
+        }
+    }
+    for fan in links.values() {
+        let ends: BTreeSet<_> = fan.values().copied().collect();
+        if ends.len() != fan.len() {
+            return false;
+        }
+        let start = fan.keys().find(|k| !ends.contains(k)).or_else(|| fan.keys().next()).unwrap();
+        let mut current = start;
+        for step in 0..fan.len() {
+            let Some(next) = fan.get(current) else {
+                return false;
+            };
+            if next == start && step + 1 != fan.len() {
+                return false;
+            }
+            current = next;
+        }
+    }
     patch.iter().enumerate().all(|(i, &f)| {
         plane(f, points).0 != [0.; 3] && !patch[i + 1..].iter().any(|&g| shell::intersects(f, g, points))
     })
@@ -157,8 +200,9 @@ fn fill(
     region: &BTreeSet<usize>,
     whole: &BTreeSet<usize>,
     faces: &[Face],
-    points: &[Point],
+    points: &mut Vec<Point>,
     edges: &Edges,
+    tree: &orca_geometry::AabbTreeTriangles<'_>,
 ) -> Result<Vec<Face>, &'static str> {
     let mut border = vec![];
     for &i in region {
@@ -201,7 +245,8 @@ fn fill(
             third.insert((a, b), hole::third([a, b, c].map(|id| points[id].map(f64::from))));
         }
     }
-    let patch = hole::triangulate(&ids, points, &exterior, Some(&third)).map_err(|_| UNSUPPORTED)?;
+    let mut patch = hole::triangulate(&ids, points, &exterior, Some(&third)).map_err(|_| UNSUPPORTED)?;
+    super::refine::adapt(&mut patch, points, tree)?;
     // check_patch_compatibility follows triangulation. Trying another
     // diagonal here would retain a constraint the reference discards.
     if patch.iter().any(|f| (0..3).any(|k| exterior.contains_key(&(f[k], f[(k + 1) % 3])))) {

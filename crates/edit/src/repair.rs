@@ -3,6 +3,7 @@
 mod groups;
 mod hole;
 mod local;
+mod refine;
 mod shell;
 mod weld;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
@@ -146,8 +147,8 @@ fn orient(
     Ok(border.into_iter().map(|(i, k)| (faces[i][k], faces[i][(k + 1) % 3])).collect())
 }
 
-fn plane(f: Face, verts: &[[f32; 3]]) -> ([f64; 3], [f64; 3]) {
-    let [a, b, c] = f.map(|i| verts[i].map(f64::from));
+fn plane<T: Copy + Into<f64>>(f: Face, verts: &[[T; 3]]) -> ([f64; 3], [f64; 3]) {
+    let [a, b, c] = f.map(|i| verts[i].map(Into::into));
     let n = std::array::from_fn(|i| {
         let j = (i + 1) % 3;
         let k = (i + 2) % 3;
@@ -255,7 +256,7 @@ pub fn repair_mesh(
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
     }
-    let reverse = shell::inward(&mut faces, &mut stats, &points, shell::tolerance(mesh), &mut progress)?
+    let reverse = shell::inward(&mut faces, &mut stats, &mut points, shell::tolerance(mesh), &mut progress)?
         .ok_or("The mesh does not enclose any volume.")?;
     if !progress(faces.len(), faces.len()) {
         return Err("repair cancelled");

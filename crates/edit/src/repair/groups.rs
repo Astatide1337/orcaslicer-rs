@@ -337,7 +337,7 @@ pub(super) fn closed(
     if neighbors.iter().flatten().any(Option::is_none) {
         return Ok(None);
     }
-    let points = mesh.vertices();
+    let mut points = mesh.vertices().to_vec();
     let mut seen = vec![false; neighbors.len()];
     let mut shells = vec![];
     let mut flat = 0;
@@ -371,19 +371,21 @@ pub(super) fn closed(
                 hi[k] = hi[k].max(points[v][k]);
             }
         }
-        let Some(inward) = shell::inward(&mut faces, &mut stats, points, tolerance, &mut *progress)? else {
+        let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, &mut *progress)? else {
             flat += 1;
             for &v in faces.iter().flatten() {
                 owner[v] = Some(usize::MAX);
             }
             continue;
         };
+        owner.resize(points.len(), Some(shells.len()));
         let sign = if inward { -1 } else { 1 };
         shells.push(Shell { faces, lo, hi, sign, crossing: false });
     }
     if shells.is_empty() {
         return Err("The mesh does not enclose any volume.");
     }
+    let points = points.as_slice();
     // Query all shells against one tree so overlapping part bounds do
     // not require comparing every pair of triangles.
     let rebuilt;

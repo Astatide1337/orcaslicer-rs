@@ -4,7 +4,7 @@ use robust::{Coord, Coord3D, orient2d, orient3d};
 
 type Point = [f32; 3];
 
-fn point([x, y, z]: Point) -> Coord3D<f32> {
+fn point<T: Copy + Into<f64>>([x, y, z]: [T; 3]) -> Coord3D<T> {
     Coord3D { x, y, z }
 }
 
@@ -12,7 +12,7 @@ fn same_side(a: f64, b: f64) -> bool {
     (a > 0. && b > 0.) || (a < 0. && b < 0.)
 }
 
-fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
+fn edge_hits<T: Copy + Into<f64>>([p, q]: [[T; 3]; 2], tri: [[T; 3]; 3]) -> bool {
     let [a, b, c] = tri.map(point);
     let (u, v) = (point(p), point(q));
     let (s, t) = (orient3d(a, b, c, u), orient3d(a, b, c, v));
@@ -22,7 +22,7 @@ fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
     if s == 0. && t == 0. {
         // In the triangle plane, look for a separating edge of either polygon.
         for i in 0..3 {
-            let project = |r: Point| Coord { x: r[i], y: r[(i + 1) % 3] };
+            let project = |r: [T; 3]| Coord { x: r[i], y: r[(i + 1) % 3] };
             let [a, b, c] = tri.map(project);
             let winding = orient2d(a, b, c);
             if winding == 0. {
@@ -43,7 +43,7 @@ fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
     !side.iter().any(|&d| d < 0.) || !side.iter().any(|&d| d > 0.)
 }
 
-pub(super) fn intersects(a: Face, b: Face, points: &[Point]) -> bool {
+pub(super) fn intersects<T: Copy + Into<f64>>(a: Face, b: Face, points: &[[T; 3]]) -> bool {
     let shared = a.map(|i| b.contains(&i));
     if shared.iter().filter(|&&s| s).count() == 2 {
         // Adjacent triangles overlap only when coplanar on the same side of the edge.
@@ -74,7 +74,7 @@ pub(super) fn tolerance(mesh: &super::Mesh) -> f64 {
 pub(super) fn inward(
     faces: &mut Vec<Face>,
     stats: &mut super::RepairStats,
-    points: &[Point],
+    points: &mut Vec<Point>,
     tolerance: f64,
     mut progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<Option<bool>, &'static str> {
