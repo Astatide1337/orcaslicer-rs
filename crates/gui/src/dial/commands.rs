@@ -137,16 +137,14 @@ impl App {
             "calib_input_shaping_damp" => test(self, Some(Test::Damping)),
             "calib_vfa" => test(self, Some(Test::Vfa)),
             "view_default" => {
-                self.camera.view("view_plate");
+                self.camera.select_view("view_plate", &mut self.desktop);
                 self.fit = true;
             }
             "view_fit_bed" => self.fit = true,
             "view_toggle_perspective" => {
-                self.camera.perspective ^= true;
-                self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
-                self.desktop.dirty = true;
+                self.camera.set_type(!self.camera.perspective, &mut self.desktop);
             }
-            key if key.starts_with("view_") => self.camera.view(key),
+            key if key.starts_with("view_") => self.camera.select_view(key, &mut self.desktop),
             "obj_delete" => return self.object_command("delete_selected", ctx),
             "obj_delete_all" => return self.object_command("delete_all", ctx),
             "obj_instances_up" => return self.object_command("add_instance", ctx),

@@ -45,9 +45,9 @@ impl App {
                         }
                     }
                 });
-                if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
-                    self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
-                    self.desktop.dirty = true;
+                let mut perspective = self.camera.perspective;
+                if ui.checkbox(&mut perspective, self.cat.tr("Perspective")).changed() {
+                    self.camera.set_type(perspective, &mut self.desktop);
                 }
                 let mut zoom = self.desktop.flag("zoom_to_mouse");
                 if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
@@ -120,7 +120,7 @@ impl App {
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
-            cam.drag(&r, &self.desktop);
+            cam.drag(&r, &mut self.desktop);
         }
         cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));

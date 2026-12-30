@@ -603,7 +603,7 @@ impl App {
             "gizmo_scale" => self.toggle_tool(Tool::Scale),
             "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
             key if key.starts_with("view_") => {
-                self.camera.view(key);
+                self.camera.select_view(key, &mut self.desktop);
                 self.fit = true;
             }
             _ => {
@@ -688,8 +688,14 @@ impl App {
                         self.reset_window_layout(ui.ctx());
                         ui.close();
                     }
-                    if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
-                        self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
+                    for (perspective, label) in [(true, "Use Perspective View"), (false, "Use Orthogonal View")] {
+                        if ui.radio(self.camera.perspective == perspective, self.cat.tr(label)).clicked() {
+                            self.camera.set_type(perspective, &mut self.desktop);
+                        }
+                    }
+                    let mut auto = self.desktop.flag("auto_perspective");
+                    if ui.add_enabled(!self.home, Checkbox::new(&mut auto, self.cat.tr("Auto Perspective"))).changed() {
+                        self.desktop.config.settings["app"]["auto_perspective"] = auto.into();
                         self.desktop.dirty = true;
                     }
                     if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
@@ -1250,4 +1256,27 @@ mod drag_tests {
         editor.command("undo").unwrap();
         assert!(editor.scene.model.objects.is_empty());
     }
+}
+
+#[test]
+fn projection_follows_camera_preferences_and_manual_overrides() {
+    let mut app = App::new(Path::new("."));
+    let ctx = Context::default();
+    app.desktop.config.settings["app"]["use_perspective_camera"] = true.into();
+    app.action("view_top", &ctx);
+    assert!(app.camera.perspective, "automatic projection defaults to off");
+    app.desktop.config.settings["app"]["auto_perspective"] = true.into();
+    app.action("view_front", &ctx);
+    assert!(!app.camera.perspective);
+    assert!(!app.desktop.flag("use_perspective_camera"));
+    assert!(app.desktop.dirty);
+    app.action("view_plate", &ctx);
+    assert!(app.camera.perspective);
+    assert!(app.desktop.flag("use_perspective_camera"));
+    app.command("view_toggle_perspective", "", &ctx);
+    app.action("view_default", &ctx);
+    assert!(!app.camera.perspective, "manual orthographic choice is sticky");
+    app.command("view_left", "", &ctx);
+    app.command("view_iso", "", &ctx);
+    assert!(app.camera.perspective);
 }
