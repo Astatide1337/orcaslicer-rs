@@ -140,22 +140,21 @@ pub fn repair_mesh(
     let mut points = compact(&soup, &mut faces);
     let border = orient(&mut faces, &points, &mut stats)?;
     let dirty = merged != 0 || stats.removed_triangles > 0 || stats.reversed_shells > 0 || !border.is_empty();
-    if !border.is_empty() {
-        let (a, b) = border[0];
-        let next = |i| border.iter().find(|e| e.0 == i).map(|e| e.1).ok_or("broken boundary");
-        let c = next(b)?;
-        let d = next(c)?;
-        match border.len() {
-            3 if d == a => faces.push([c, b, a]),
-            _ => faces.extend(hole::fill(&border, &faces, &points)?),
+    for boundary in hole::cycles(&border)? {
+        if boundary.len() == 3 {
+            let (a, b) = boundary[0];
+            faces.push([boundary[1].1, b, a]);
+        } else {
+            faces.extend(hole::fill(&boundary, &faces, &points)?);
         }
-        stats.filled_holes = 1;
+        stats.filled_holes += 1;
     }
     if !dirty {
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
     }
-    let reverse = shell::inward(&faces, &points, &mut progress)?;
+    let reverse = shell::inward(&faces, &points, shell::tolerance(mesh), &mut progress)?
+        .ok_or("The mesh does not enclose any volume.")?;
     if !progress(faces.len(), faces.len()) {
         return Err("repair cancelled");
     }
@@ -237,4 +236,31 @@ fn missing_side_uses_reference_diagonal_and_face_order() {
     assert_eq!(fixed.indices().len(), 12);
     assert_eq!(fixed.triangle(10), [[20., 20., 20.], [0., 20., 0.], [0., 20., 20.]]);
     assert_eq!(fixed.triangle(11), [[20., 20., 20.], [20., 20., 0.], [0., 20., 0.]]);
+}
+
+#[test]
+fn two_holes_touching_at_one_vertex_use_separate_patches() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut faces = cube.indices().to_vec();
+    faces.remove(8);
+    faces.remove(1);
+    let mesh = Mesh::new(cube.vertices().to_vec(), faces).unwrap();
+    let (fixed, stats) = repair_mesh(&mesh, |_, _| true).unwrap();
+    assert_eq!(stats.filled_holes, 2);
+    assert_eq!(fixed.triangle(10), [[0., 0., 0.], [0., 20., 0.], [20., 20., 0.]]);
+    assert_eq!(fixed.triangle(11), [[0., 20., 20.], [0., 0., 0.], [0., 0., 20.]]);
+}
+
+#[test]
+fn flat_shell_threshold_uses_the_whole_model_diagonal() {
+    let mut cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let thin = Mesh::new(
+        vec![[30., 0., 0.], [30., 1., 0.], [31., 0., 0.], [30., 0., 0.0005]],
+        vec![[0, 1, 2], [0, 2, 3], [1, 3, 2], [3, 1, 0]],
+    )
+    .unwrap();
+    cube.merge(&thin);
+    let (fixed, stats) = repair_mesh(&cube, |_, _| true).unwrap();
+    assert_eq!(stats.removed_shells, 1);
+    assert_eq!(fixed.indices().len(), 12);
 }

@@ -47,12 +47,31 @@ fn emit(i: usize, k: usize, table: &[Vec<Option<Patch>>], ids: &[usize], out: &m
 // ties by excluding the greatest projected vertex from the diagonal.
 fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) -> bool {
     use robust::{Coord, incircle, orient2d};
-    let (mut n, p) = plane([ids[0], ids[1], ids[2]], points);
-    let Some(first) = n.iter().find(|&&x| x != 0.) else {
+    // Triangulate_hole_polyline projects near-planar boundaries onto
+    // the averaged fan normal. Its default threshold uses the Z span.
+    let mut n = [0.; 3];
+    let mut count = 0;
+    for pair in ids[1..].windows(2) {
+        let (m, _) = plane([ids[0], pair[0], pair[1]], points);
+        if let Some(first) = m.iter().find(|&&x| x != 0.) {
+            for i in 0..3 {
+                n[i] += m[i] * first.signum();
+            }
+            count += 1;
+        }
+    }
+    if count == 0 {
         return false;
-    };
-    if *first < 0. {
-        n = n.map(|x| -x);
+    }
+    let n = n.map(|x| x / f64::from(count));
+    let vertices: Vec<_> = ids.iter().map(|&i| points[i].map(f64::from)).collect();
+    let p = std::array::from_fn(|i| vertices.iter().map(|v| v[i]).sum::<f64>() / ids.len() as f64);
+    let high = vertices.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max);
+    let low = vertices.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min);
+    // The closed polyline contributes its first point twice to this sum.
+    let sum = vertices.iter().chain(&vertices[..1]).map(|&v| dot(n, sub(v, p)).powi(2) / dot(n, n)).sum::<f64>();
+    if sum / ids.len() as f64 > (high - low).powi(2) / 16. {
+        return false;
     }
     let [x, y, z] = n;
     let u = if z.abs() >= y.abs() { [z, 0., -x] } else { [y, -x, 0.] };
@@ -60,11 +79,9 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
     let norm = |a: V| a[0].hypot(a[1]).hypot(a[2]);
     let (length_u, length_v) = (norm(u), norm(v));
     let mut xy = vec![];
-    for &id in ids {
-        let q = sub(points[id].map(f64::from), p);
-        if dot(n, q) != 0. {
-            return false;
-        }
+    let vertices_origin = vertices[0];
+    for vertex in vertices {
+        let q = sub(vertex, vertices_origin);
         xy.push(Coord { x: dot(u, q) / length_u, y: dot(v, q) / length_v });
     }
     let len = ids.len();
@@ -101,6 +118,52 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
         todo.extend([(i, j), (j, k)]);
     }
     true
+}
+
+type Edge = (usize, usize);
+
+// Split at repeated vertices and restore the original halfedge order.
+// Two holes can touch at a single vertex without sharing an edge.
+pub(super) fn cycles(border: &[Edge]) -> Result<Vec<Vec<Edge>>, &'static str> {
+    let mut next = HashMap::<usize, Vec<usize>>::new();
+    for (i, &(a, _)) in border.iter().enumerate().rev() {
+        next.entry(a).or_default().push(i);
+    }
+    let mut out = vec![];
+    for &(start, _) in border {
+        let mut path = vec![];
+        let mut position = HashMap::new();
+        let mut current = start;
+        loop {
+            if let Some(&offset) = position.get(&current) {
+                let mut cycle = path.split_off(offset);
+                for &index in &cycle {
+                    let (a, _) = border[index];
+                    position.remove(&a);
+                }
+                if cycle.len() < 3 {
+                    return Err("degenerate boundary");
+                }
+                let first = cycle.iter().enumerate().min_by_key(|(_, id)| *id).unwrap().0;
+                cycle.rotate_left(first);
+                out.push(cycle);
+                if current == start {
+                    break;
+                }
+            }
+            let Some(index) = next.get_mut(&current).and_then(Vec::pop) else {
+                if !path.is_empty() {
+                    return Err("broken boundary");
+                }
+                break;
+            };
+            position.insert(current, path.len());
+            path.push(index);
+            current = border[index].1;
+        }
+    }
+    out.sort_unstable_by_key(|cycle| cycle[0]);
+    Ok(out.into_iter().map(|cycle| cycle.into_iter().map(|i| border[i]).collect()).collect())
 }
 
 pub(super) fn fill(border: &[(usize, usize)], faces: &[Face], points: &[[f32; 3]]) -> Result<Vec<Face>, &'static str> {

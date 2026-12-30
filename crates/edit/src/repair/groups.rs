@@ -83,6 +83,8 @@ pub(super) fn closed(
     let points = mesh.vertices();
     let mut seen = vec![false; neighbors.len()];
     let mut shells = vec![];
+    let mut flat = 0;
+    let tolerance = shell::tolerance(mesh);
     let mut owner = vec![None; points.len()];
     for start in 0..neighbors.len() {
         if seen[start] {
@@ -116,8 +118,18 @@ pub(super) fn closed(
                 hi[k] = hi[k].max(points[v][k]);
             }
         }
-        let sign = if shell::inward(&faces, points, &mut *progress)? { -1 } else { 1 };
+        let Some(inward) = shell::inward(&faces, points, tolerance, &mut *progress)? else {
+            flat += 1;
+            for &v in faces.iter().flatten() {
+                owner[v] = Some(usize::MAX);
+            }
+            continue;
+        };
+        let sign = if inward { -1 } else { 1 };
         shells.push(Shell { faces, lo, hi, sign, repaired, crossing: false });
+    }
+    if shells.is_empty() {
+        return Err("The mesh does not enclose any volume.");
     }
     // Query all shells against one tree so overlapping part bounds do
     // not require comparing every pair of triangles.
@@ -127,13 +139,20 @@ pub(super) fn closed(
             return Err("repair cancelled");
         }
         let a = owner[face[0]].unwrap();
+        if a == usize::MAX {
+            continue;
+        }
         let [p, q, r] = face.map(|v| points[v]);
         let lo = std::array::from_fn(|k| f64::from(p[k].min(q[k]).min(r[k])));
         let hi = std::array::from_fn(|k| f64::from(p[k].max(q[k]).max(r[k])));
         for j in tree.intersecting_boxes(lo, hi) {
             let other = mesh.indices()[j];
             let b = owner[other[0]].unwrap();
-            if i < j && a != b && !(shells[a].crossing && shells[b].crossing) && shell::intersects(face, other, points)
+            if i < j
+                && b != usize::MAX
+                && a != b
+                && !(shells[a].crossing && shells[b].crossing)
+                && shell::intersects(face, other, points)
             {
                 shells[a].crossing = true;
                 shells[b].crossing = true;
@@ -161,7 +180,7 @@ pub(super) fn closed(
             }
         }
     }
-    let mut stats = RepairStats { removed_triangles: removed, ..Default::default() };
+    let mut stats = RepairStats { removed_shells: flat, removed_triangles: removed, ..Default::default() };
     let mut output = Mesh::default();
     for (i, s) in shells.iter().enumerate() {
         let mut winding = 0;
