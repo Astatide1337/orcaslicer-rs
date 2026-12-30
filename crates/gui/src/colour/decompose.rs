@@ -55,53 +55,6 @@ pub fn material_matches(a: &str, b: &str) -> bool {
         && (a == b || a.strip_suffix(" Basic") == Some(b) || b.strip_suffix(" Basic") == Some(a))
 }
 
-// libstdc++ partitions above 16 entries before its final insertion sort.
-// Equal distances can straddle the eighth entry, so preserve that partition order.
-fn ranked(candidates: &mut [(Filament<'_>, f64)]) {
-    if candidates.len() > 16 {
-        let middle = candidates.len() / 2;
-        let last = candidates.len() - 1;
-        let [a, b, c] = [candidates[1].1, candidates[middle].1, candidates[last].1];
-        let pivot = if a < b {
-            if b < c {
-                middle
-            } else if a < c {
-                last
-            } else {
-                1
-            }
-        } else if a < c {
-            1
-        } else if b < c {
-            last
-        } else {
-            middle
-        };
-        candidates.swap(0, pivot);
-        let pivot = candidates[0].1;
-        let (mut left, mut right) = (1, candidates.len());
-        loop {
-            while candidates[left].1 < pivot {
-                left += 1;
-            }
-            right -= 1;
-            while pivot < candidates[right].1 {
-                right -= 1;
-            }
-            if left >= right {
-                break;
-            }
-            candidates.swap(left, right);
-            left += 1;
-        }
-        let (low, high) = candidates.split_at_mut(left);
-        ranked(low);
-        ranked(high);
-    } else {
-        candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
-    }
-}
-
 pub fn recommend(target: [u8; 3], filaments: &[Filament<'_>], material: &str) -> Option<Recipe> {
     let target_lab = lab(target);
     let all: Vec<_> = filaments.iter().filter(|f| !f.mixed).filter_map(|&f| Some((f, rgb(f.color)?))).collect();
@@ -117,7 +70,8 @@ pub fn recommend(target: [u8; 3], filaments: &[Filament<'_>], material: &str) ->
     }
     let mut candidates: Vec<_> = candidates.into_iter().map(|(f, c)| (f, distance(target_lab, lab(c)))).collect();
     if candidates.len() > 8 {
-        ranked(&mut candidates);
+        // Equal distances can straddle the eighth entry.
+        orca_geometry::cxx_sort::sort_by(&mut candidates, |a, b| a.1 < b.1);
         candidates.truncate(8);
     }
     let mut best = None;

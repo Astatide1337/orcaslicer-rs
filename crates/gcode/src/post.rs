@@ -211,6 +211,8 @@ pub fn run_post_process_scripts(
         if sidecar.exists() {
             let text = fs::read_to_string(&sidecar).map_err(error)?;
             let name = text.split('\n').next().unwrap_or("");
+            // The original reads the file in the text mode of Windows.
+            let name = if cfg!(windows) { name.strip_suffix('\r').unwrap_or(name) } else { name };
             *output = if host == "File" {
                 let p = Path::new(name);
                 let dest = if p.file_name().is_some() && p.parent() == Some(Path::new("")) {

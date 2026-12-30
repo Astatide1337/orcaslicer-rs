@@ -1012,7 +1012,7 @@ impl ToolOrdering {
 fn apply_first_order(v: &mut [u32], seq: &[i32]) {
     if seq.len() >= v.len() {
         let rank = |x: &u32| seq.iter().position(|&y| y == *x as i32);
-        orca_clipper2::libstdcxx_sort::sort_by(v, |a, b| match (rank(a), rank(b)) {
+        orca_clipper2::cxx_sort::sort_by(v, |a, b| match (rank(a), rank(b)) {
             (Some(a), Some(b)) => a.cmp(&b),
             _ => std::cmp::Ordering::Equal,
         })

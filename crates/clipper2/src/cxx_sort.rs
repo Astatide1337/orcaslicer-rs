@@ -1,9 +1,18 @@
-//! Reproduce libstdc++ stl_algo.h and stl_heap.h tie permutations.
-//! The comparator must give a strict weak ordering.
+//! The order in which `std::sort` and its relatives leave equal elements. The C++ standard does not say, so the
+//! official releases differ: that for Windows uses Microsoft's STL, the others follow libstdc++ (stl_algo.h and
+//! stl_heap.h) here. The comparator must give a strict weak ordering.
+//!
+//! `RUSTFLAGS='--cfg orca_cxx="msvc"'` chooses the order of Windows on any system, and `"libstdcxx"` that of Linux.
+pub mod msvc;
 use std::cmp::Ordering;
+/// Whether the program follows the C++ library of the official release for Windows.
+pub const MSVC: bool = cfg!(any(orca_cxx = "msvc", all(windows, not(orca_cxx = "libstdcxx"))));
 type Compare<'a, T> = &'a mut dyn FnMut(&T, &T) -> Ordering;
 
 pub fn sort_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if MSVC {
+        return msvc::sort(a, &mut |x, y| cmp(x, y).is_lt());
+    }
     if a.len() < 2 {
         return;
     }
@@ -16,14 +25,16 @@ pub fn sort_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
         }
     }
 }
+fn heap_sort<T>(a: &mut [T], cmp: Compare<T>) {
+    make_heap_by(a, &mut *cmp);
+    for n in (2..=a.len()).rev() {
+        pop_heap_by(&mut a[..n], &mut *cmp);
+    }
+}
 fn intro<T>(mut a: &mut [T], mut depth: u32, cmp: Compare<T>) {
     while a.len() > 16 {
         if depth == 0 {
-            make_heap_by(a, &mut *cmp);
-            for n in (2..=a.len()).rev() {
-                pop_heap_by(&mut a[..n], &mut *cmp);
-            }
-            return;
+            return heap_sort(a, cmp);
         }
         depth -= 1;
         let i = partition(a, cmp);
@@ -109,8 +120,11 @@ fn partition<T>(a: &mut [T], cmp: Compare<T>) -> usize {
     }
     i
 }
-/// libstdc++ introselect, including the unsorted permutations on either side.
+/// `std::nth_element`, including the unsorted permutations on either side.
 pub fn nth_element_by<T>(mut a: &mut [T], mut n: usize, mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if MSVC {
+        return msvc::nth_element(a, n, &mut |x, y| cmp(x, y).is_lt());
+    }
     if n >= a.len() {
         return;
     }

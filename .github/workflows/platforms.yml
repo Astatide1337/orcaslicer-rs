@@ -44,7 +44,11 @@ jobs:
       # Desktop files are registered with xdg-mime.
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -qq -y xdg-utils
+      # The fixtures come from the original on Linux. The order of Microsoft's library, which the program follows on
+      # Windows, is judged by the comparison with the official release below.
       - run: cargo test --workspace --release --no-fail-fast
+        env:
+          RUSTFLAGS: --cfg orca_cxx="libstdcxx"
 
   build:
     strategy:
@@ -63,6 +67,20 @@ jobs:
             target/release/deps
           key: build-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: cargo build --release -p orca-cli
+      # Hash tables, sorting and random numbers against the C++ library of the system.
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /O2 /std:c++17 /EHsc oracle\cxx\cxx.cpp /Fe:cxx.exe
+      - if: runner.os == 'Linux'
+        run: g++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
+      - if: runner.os != 'macOS'
+        run: |
+          cargo run --release -p orca-cxx --example cxx_replay > ours.txt
+          ./cxx > theirs.txt
+          wc -l theirs.txt
+          cmp ours.txt theirs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: orca-slicer-${{ matrix.os }}
@@ -129,6 +147,46 @@ jobs:
         with:
           name: differences-${{ matrix.os }}-${{ matrix.shard }}
           path: out
+
+  # The packaged program with its window: open a model, slice and export it.
+  window:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: 3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a
+          path: reference
+          sparse-checkout: resources
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-slicer-${{ matrix.os }}
+          path: ours
+      - run: pip install --break-system-packages pyautogui pillow
+      - run: |
+          python3 scripts/package.py ours/orca-slicer* reference/resources package
+          if [ "$RUNNER_OS" = macOS ]; then program=package/OrcaSlicer.app/Contents/MacOS/OrcaSlicer
+          else program=package/OrcaSlicer/orca-slicer.exe; fi
+          python3 oracle/platforms/window.py "$program" reference/resources out
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: window-${{ matrix.os }}
+          path: |
+            out/*.png
+            out/*.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: package
 
   # Compilers for ARM fuse multiplications with additions, so the official releases for ARM and for x86-64 disagree.
   # Ours has to give the same as the one for x86-64.

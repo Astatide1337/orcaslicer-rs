@@ -142,7 +142,7 @@ pub fn compare_rationals(p1: Coord, q1: Coord, p2: Coord, q2: Coord) -> i8 {
 }
 
 /// Point.hpp ClosestPointInRadiusLookup. Store equal keys in insertion
-/// order and walk each cell backwards to match libstdc++ equal_range.
+/// order and walk each cell like `equal_range`.
 #[derive(Debug)]
 pub struct ClosestPointInRadiusLookup {
     radius2: f64,
@@ -178,7 +178,7 @@ impl ClosestPointInRadiusLookup {
         (-1..=0)
             .flat_map(move |y| (-1..=0).map(move |x| corner + Point::new(x, y)))
             .filter_map(|key| self.cells.get(&key))
-            .flat_map(|cell| cell.iter().rev())
+            .flat_map(|cell| orca_cxx::equal_range(cell))
             .filter_map(move |&(id, q)| {
                 let d = (p - q).norm_squared();
                 (d <= self.radius2).then_some((id, d))

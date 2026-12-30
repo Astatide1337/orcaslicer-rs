@@ -1,7 +1,7 @@
 //! SkeletalTrapezoidation.cpp: propagate beadings, place and connect junctions.
 use super::{Graph, fraction};
 use crate::{Beading, ExtrusionLine, Junction, Strategy};
-use orca_clipper2::libstdcxx_sort::{pop_heap_by, push_heap_by, sort_by};
+use orca_clipper2::cxx_sort::{pop_heap_by, push_heap_by, sort_by};
 use orca_geometry::Point;
 
 #[derive(Clone, Default)]

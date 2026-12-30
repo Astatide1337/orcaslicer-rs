@@ -5,7 +5,7 @@ use crate::{
     Scale, clip_all_to_bbox, intersection_filled, offset_lines, offset_polygon, union_ex, union_safety_offset_ex,
 };
 use crate::{clip_zpaths, to_zpath, track_z_intersection};
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_clipper2::z;
 use std::cell::RefCell;
 use std::rc::Rc;

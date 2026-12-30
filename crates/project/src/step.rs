@@ -453,7 +453,7 @@ fn read_step(path: &Path, native: Option<StepOptions>) -> Result<Model> {
     let options = stepmesh::Options { max_triangles: Some(2_000_000), ..Default::default() };
     let mut model = Model::default();
     let obj = model.add_object();
-    obj.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    obj.name = crate::mesh::object_name(path);
     obj.input_file = path.to_string_lossy().into_owned();
     let mut add = |name: String, mesh: IndexedTriangleSet| -> Result<()> {
         if mesh.indices().is_empty() {

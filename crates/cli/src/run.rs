@@ -59,7 +59,7 @@ impl Run {
             std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path }).ok()
         });
         if let Some(mut file) = file.as_ref()
-            && writeln!(file, "{message}").is_ok()
+            && write!(file, "{message}{}", if cfg!(windows) { "\r\n" } else { "\n" }).is_ok()
         {
             return;
         }

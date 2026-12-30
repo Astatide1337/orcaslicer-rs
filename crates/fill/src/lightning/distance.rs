@@ -1,4 +1,5 @@
 use super::*;
+use orca_cxx::MSVC;
 #[derive(Clone, Copy)]
 struct Cell {
     p: Point,
@@ -10,8 +11,22 @@ impl Cell {
         if (b.d - self.d).abs() > r { self.d < b.d } else { self.key < b.key }
     }
 }
-// The comparison is not transitive. Reproduce libstdc++'s insertion
-// runs and merge directions instead of relying on a Rust stable sort.
+// The comparison is not transitive. Reproduce the insertion runs and merge
+// directions of the C++ library instead of relying on a Rust stable sort.
+fn insertion(chunk: &mut [Cell], r: Coord) {
+    for i in 1..chunk.len() {
+        let v = chunk[i];
+        let mut j = i;
+        if v.before(chunk[0], r) {
+            j = 0
+        } else {
+            while j > 0 && v.before(chunk[j - 1], r) {
+                j -= 1
+            }
+        }
+        chunk[j..=i].rotate_right(1)
+    }
+}
 fn sort(cells: &mut [Cell], r: Coord) {
     fn merge(v: &mut [Cell], mid: usize, r: Coord, back: bool, tmp: &mut Vec<Cell>) {
         tmp.clear();
@@ -46,25 +61,64 @@ fn sort(cells: &mut [Cell], r: Coord) {
         }
         v.copy_from_slice(tmp)
     }
+    /// The last merge of Microsoft's `stable_sort`. It skips what is in place already and then knows the lowest and the
+    /// highest element, so it compares other pairs than a plain merge.
+    fn finish(v: &mut [Cell], mid: usize, r: Coord) {
+        let Some(first) = (0..mid).find(|&i| v[mid].before(v[i], r)) else { return };
+        let highest = v[mid - 1];
+        let last = (mid + 1..v.len()).rev().find(|&i| v[i].before(highest, r)).unwrap_or(mid) + 1;
+        let (left, right) = (v[first..mid].to_vec(), v[mid..last].to_vec());
+        let (n, m) = (left.len(), right.len());
+        let mut out = Vec::with_capacity(n + m);
+        if n == 1 || m == 1 {
+            out.extend_from_slice(&right);
+            out.extend_from_slice(&left);
+        } else if n <= m {
+            let (mut i, mut j) = (0, 1);
+            out.push(right[0]);
+            while i < n - 1 && j < m {
+                if right[j].before(left[i], r) {
+                    out.push(right[j]);
+                    j += 1
+                } else {
+                    out.push(left[i]);
+                    i += 1
+                }
+            }
+            // The highest element goes last.
+            out.extend_from_slice(&right[j..]);
+            out.extend_from_slice(&left[i..]);
+        } else {
+            let (mut i, mut j) = (n - 1, m);
+            out.push(left[n - 1]);
+            while i > 0 && j > 1 {
+                if right[j - 1].before(left[i - 1], r) {
+                    i -= 1;
+                    out.push(left[i])
+                } else {
+                    j -= 1;
+                    out.push(right[j])
+                }
+            }
+            // The lowest element goes first.
+            out.extend(left[..i].iter().rev());
+            out.extend(right[..j].iter().rev());
+            out.reverse()
+        }
+        v[first..last].copy_from_slice(&out);
+    }
+    if MSVC && cells.len() <= 32 {
+        return insertion(cells, r);
+    }
+    let run = if MSVC { 32 } else { 7 };
     let mid = cells.len().div_ceil(2);
     let mut tmp = Vec::with_capacity(cells.len());
     let (a, b) = cells.split_at_mut(mid);
     for part in [a, b] {
-        for chunk in part.chunks_mut(7) {
-            for i in 1..chunk.len() {
-                let v = chunk[i];
-                let mut j = i;
-                if v.before(chunk[0], r) {
-                    j = 0
-                } else {
-                    while j > 0 && v.before(chunk[j - 1], r) {
-                        j -= 1
-                    }
-                }
-                chunk[j..=i].rotate_right(1)
-            }
+        for chunk in part.chunks_mut(run) {
+            insertion(chunk, r)
         }
-        let mut step = 7;
+        let mut step = run;
         while step < part.len() {
             for block in part.chunks_mut(2 * step) {
                 if block.len() > step {
@@ -73,6 +127,9 @@ fn sort(cells: &mut [Cell], r: Coord) {
             }
             step *= 2;
         }
+    }
+    if MSVC {
+        return finish(cells, mid, r);
     }
     merge(cells, mid, r, cells.len() % 2 == 1, &mut tmp)
 }

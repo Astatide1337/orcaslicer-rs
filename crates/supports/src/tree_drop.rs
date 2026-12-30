@@ -44,44 +44,10 @@ fn outside(ps: &[ExPolygon], dilated: &[ExPolygon], p: Point, limit: f64) -> Opt
 
 // libstdc++ inserts at the head of each bucket and prepends new buckets.
 fn order(nodes: &[Node], group: &[usize]) -> Vec<usize> {
-    fn add(l: &mut Vec<usize>, heads: &mut HashMap<usize, usize>, nodes: &[Node], i: usize, n: usize) {
-        let p = nodes[i].position;
-        let key = ((89 * 31 + p.x) * 31 + p.y) as usize % n;
-        let idx = heads.insert(key, i).map_or(0, |old| l.iter().position(|&j| j == old).unwrap());
-        l.insert(idx, i)
-    }
-    let mut unique = HashMap::new();
-    let mut heads = HashMap::new();
-    let mut list = vec![];
-    let mut size = 13;
-    for &i in group {
-        if unique.insert(nodes[i].position, i).is_some() {
-            continue;
-        }
-        if list.len() == size {
-            size = match size {
-                13 => 29,
-                29 => 59,
-                59 => 127,
-                127 => 257,
-                257 => 541,
-                541 => 1109,
-                1109 => 2357,
-                2357 => 5087,
-                5087 => 10273,
-                10273 => 20753,
-                20753 => 42043,
-                42043 => 85229,
-                _ => size * 2 + 1,
-            };
-            heads.clear();
-            for j in std::mem::take(&mut list) {
-                add(&mut list, &mut heads, nodes, j, size)
-            }
-        }
-        add(&mut list, &mut heads, nodes, i, size)
-    }
-    list.into_iter().map(|j| unique[&nodes[j].position]).collect()
+    let mut last = HashMap::new();
+    let first: Vec<_> = group.iter().copied().filter(|&i| last.insert(nodes[i].position, i).is_none()).collect();
+    let hash = |i: usize| ((89 * 31 + nodes[i].position.x) * 31 + nodes[i].position.y) as usize;
+    orca_cxx::hash_order(first, hash).into_iter().map(|i| last[&nodes[i].position]).collect()
 }
 fn spanning_tree(nodes: &[Node], ids: &[usize]) -> Vec<Vec<usize>> {
     let mut edges = vec![vec![]; nodes.len()];

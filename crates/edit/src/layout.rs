@@ -1,5 +1,5 @@
 //! GLGizmoAlignment.cpp and GLGizmoBrimEars.cpp.
-use orca_geometry::{BoundingBoxf3, Scale, Vec3d, diff_ex, douglas_peucker, libstdcxx_sort, union_ex_pair};
+use orca_geometry::{BoundingBoxf3, Scale, Vec3d, cxx_sort, diff_ex, douglas_peucker, union_ex_pair};
 use orca_mesh::slicer::{MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex};
 use orca_model::{BrimPoint, Model, ModelObject, ModelVolumeType};
 
@@ -39,7 +39,7 @@ pub fn alignment_offsets(
             return Err("distribution requires at least three items and no parent");
         }
         let mut order: Vec<_> = (0..n).collect();
-        libstdcxx_sort::sort_by(&mut order, |&i, &j| coord(boxes[i]) < coord(boxes[j]));
+        cxx_sort::sort_by(&mut order, |&i, &j| coord(boxes[i]) < coord(boxes[j]));
         let (first, last) = (boxes[order[0]], boxes[order[n - 1]]);
         let (start, end) = if parts {
             (all.min[axis] + first.size()[axis] * 0.5, all.max[axis] - last.size()[axis] * 0.5)

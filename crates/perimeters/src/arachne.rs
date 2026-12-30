@@ -1,7 +1,7 @@
 //! PerimeterGenerator.cpp variable-width wall ordering and extrusion.
 use crate::{PerimeterError, PerimeterGenerator, Perimeters, overhang::Support};
 use orca_arachne::{ExtrusionLine, WallParams, WallToolPaths};
-use orca_clipper2::{libstdcxx_sort::sort_by, z};
+use orca_clipper2::{cxx_sort::sort_by, z};
 use orca_config::enums::{ArcFittingMode, WallDirection, WallSequence};
 use orca_fill::thick_polyline_to_multi_path;
 use orca_geometry::*;
@@ -96,39 +96,9 @@ fn clip(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> Vec<Thic
 }
 
 // libstdc++ inserts at the front of the bucket, or the whole list for a new bucket.
-pub(crate) fn hash_order<T: Copy>(items: impl IntoIterator<Item = T>, hash: impl Fn(T) -> usize) -> Vec<T> {
-    let mut primes = [
-        13, 29, 59, 127, 257, 541, 1109, 2357, 5087, 10273, 20753, 42043, 85229, 172933, 351061, 712697, 1447153,
-        2938679, 5967347, 12117689, 24607243, 49969847, 101473717, 206062531, 418451333, 849749479, 1725587117,
-        3504151727,
-    ]
-    .into_iter();
-    // libstdc++ prepends each new bucket and prepends within a bucket.
-    let mut items = items.into_iter().peekable();
-    let mut list = vec![];
-    while items.peek().is_some() {
-        let size = primes.next().unwrap();
-        let count = size - list.len();
-        let mut heads = vec![usize::MAX; size];
-        let mut buckets = Vec::new();
-        let mut nodes = Vec::new();
-        for item in list.drain(..).chain(items.by_ref().take(count)) {
-            let bucket = hash(item) % size;
-            if heads[bucket] == usize::MAX {
-                buckets.push(bucket)
-            }
-            nodes.push((item, heads[bucket]));
-            heads[bucket] = nodes.len() - 1;
-        }
-        for bucket in buckets.into_iter().rev() {
-            let mut pos = heads[bucket];
-            while pos != usize::MAX {
-                list.push(nodes[pos].0);
-                pos = nodes[pos].1;
-            }
-        }
-    }
-    list
+/// The original keeps the lines as `int`.
+fn index_hash(id: usize) -> usize {
+    orca_cxx::hash::int(id as i32) as usize
 }
 fn start_point(paths: &[ExtrusionPath], closed: bool) -> Point {
     let mut start = paths[0].polyline.points[0].xy();
@@ -145,7 +115,7 @@ fn start_point(paths: &[ExtrusionPath], closed: bool) -> Point {
                 }
             }
         }
-        for (p, count, overhang) in hash_order(points, |(p, _, _)| ((89 * 31 + p.x) * 31 + p.y) as usize) {
+        for (p, count, overhang) in orca_cxx::hash_order(points, |(p, _, _)| ((89 * 31 + p.x) * 31 + p.y) as usize) {
             if count == 1 {
                 start = p;
                 if !overhang {
@@ -416,7 +386,7 @@ fn proximity(lines: &mut Vec<&ExtrusionLine>, external: Coord, internal: Coord) 
                 .iter()
                 .enumerate()
                 .filter_map(|(id, l)| (l.inset == 1 && touches(lines[outer[i]], l, external)).then_some(id));
-            for id in hash_order(neighbors, |id| id) {
+            for id in orca_cxx::hash_order(neighbors, index_hash) {
                 let l = lines[id];
                 if !first.contains(&id) {
                     first.push(id);
@@ -449,14 +419,14 @@ fn proximity(lines: &mut Vec<&ExtrusionLine>, external: Coord, internal: Coord) 
             }
             depth += 1;
             let mut next = vec![];
-            for id in hash_order(level, |id| id) {
+            for id in orca_cxx::hash_order(level, index_hash) {
                 for (k, l) in lines.iter().enumerate() {
                     if l.inset == depth && !next.contains(&k) && touches(lines[id], l, internal) {
                         next.push(k)
                     }
                 }
             }
-            level = hash_order(next, |id| id);
+            level = orca_cxx::hash_order(next, index_hash);
             level.retain(|&id| !used[id]);
         }
     }
