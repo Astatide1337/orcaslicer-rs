@@ -170,6 +170,7 @@ const METHODS: &[&str] = &[
     "pattern",
     "sketch_begin",
     "sketch_add",
+    "sketch_mirror",
     "sketch_commit",
     "sketch_cancel",
     "sketch_describe",
@@ -553,9 +554,36 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             app.design.draft = None;
             Ok(json!({"ok":true,"features":d.recipe.features.len()}))
         }
-        "sketch_add" => {
-            let add = entities(p)?;
+        "sketch_add" | "sketch_mirror" => {
             let n = items.len();
+            let add = if method == "sketch_mirror" {
+                let a = point(p, "axis_a")?;
+                let b = if p.get("axis_b").is_some() { point(p, "axis_b")? } else { [0., 1.] };
+                let ids = if let Some(v) = p.get("entities") {
+                    serde_json::from_value::<Vec<i32>>(v.clone())
+                        .map_err(|e| e.to_string())?
+                        .into_iter()
+                        .map(|i| i as usize)
+                        .collect()
+                } else if selection.is_empty() {
+                    (0..n).collect()
+                } else {
+                    selection.clone()
+                };
+                let mut src = Vec::new();
+                for e in ids.into_iter().filter_map(|i| items.get(i)) {
+                    if n + src.len() >= 4096 {
+                        return Err("Too many sketch entities".into());
+                    }
+                    src.push(e.clone());
+                }
+                if src.is_empty() {
+                    return Err("nothing to mirror".into());
+                }
+                orca_cad::mirror_entities(src, a, b)
+            } else {
+                entities(p)?
+            };
             if n + add.len() > 4096 {
                 return Err("Too many sketch entities".into());
             }
@@ -568,8 +596,10 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
                 return Err("Too many sketch constraints".into());
             }
             draft.entity_constraints.extend(constraints);
-            let mut result =
-                json!({"ok":added!=0,"first_index":if added==0 {-1}else{n as i32},"added":added,"entities":n+added});
+            let mut result = json!({"ok":added!=0,"first_index":if added==0 {-1}else{n as i32},"added":added});
+            if method == "sketch_add" {
+                result["entities"] = json!(n + added);
+            }
             if let Some(dof) = draft.endpoint_dof() {
                 result["dof"] = json!(dof);
             }
@@ -649,6 +679,31 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mirror_continues_a_scripted_chain() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        call("sketch_begin", json!({}));
+        call(
+            "sketch_add",
+            json!({"entities":[{"type":"line","p0":[0.,1.],"p1":[3.,1.]},{"type":"line","p0":[3.,1.],"p1":[0.,4.]}]}),
+        );
+        assert_eq!(call("sketch_mirror", json!({"entities":[]}))["error"]["message"], "nothing to mirror");
+        let r = call("sketch_mirror", json!({}));
+        assert_eq!(r["result"]["first_index"], 2);
+        assert_eq!(r["result"]["added"], 2);
+        let rows = call("sketch_describe", json!({}));
+        let e = &rows["result"]["entities"];
+        assert_eq!(e[2]["p0"], e[1]["p1"]);
+        assert_eq!(e[2]["p1"], json!([-3., 1.]));
+        assert_eq!(e[3]["p1"], e[0]["p0"]);
+        call("sketch_select", json!({"entities":[2]}));
+        let r = call("sketch_mirror", json!({"axis_a":[1.,2.],"axis_b":[1.,2.]}));
+        assert_eq!(r["result"]["added"], 1);
+        let rows = call("sketch_describe", json!({}));
+        assert_eq!(rows["result"]["entities"][4]["p0"], e[2]["p0"]);
+    }
     #[test]
     fn scripted_constraints_survive_reindexing() {
         let mut app = App::new(Path::new(""));
