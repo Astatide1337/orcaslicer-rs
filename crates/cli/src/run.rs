@@ -405,6 +405,7 @@ impl Run {
             models::transform(self, &mut models, arrange, count)?;
         let chosen = self.chosen();
         if chosen < 0 || source.native && chosen as usize > count {
+            self.log_error(&format!("invalid plate id {chosen}, total {count}"));
             return Err(INVALID_PARAMS.into());
         }
         // Slicing a plate that does not exist does nothing if the plates are not those of a project.
@@ -481,6 +482,11 @@ impl Run {
                 "load_slicedata" | "export_slicedata" => {
                     let load = action == "load_slicedata";
                     if (load && (limits.export_cache || repetitions > 1)) || (!load && limits.load_cache) {
+                        self.log_error(if load && !limits.export_cache {
+                            "should not set load_slicedata when set repetitions."
+                        } else {
+                            "should not set load_slicedata and export_slicedata together."
+                        });
                         return Err(INVALID_PARAMS.into());
                     }
                     limits.load_cache = load;
