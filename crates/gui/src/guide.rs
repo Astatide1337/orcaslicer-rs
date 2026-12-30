@@ -403,6 +403,20 @@ impl App {
                 }
             }
         }
+        // AppConfig only records profile selections and a subset of the
+        // project settings. Reloading it resets the tower and nozzle maps.
+        let previous = if let Some(b) = &self.settings.bundle {
+            let mut project = b.project_config.clone();
+            let scene = &self.editor.scene.config;
+            project.apply_only(
+                scene,
+                b.project_config.iter().map(|(key, _)| key).filter(|key| scene.has(key)),
+                true,
+            )?;
+            b.printers.selected().ok().map(|p| (p.name.clone(), b.filament_names.clone(), project))
+        } else {
+            None
+        };
         self.settings.install_vendors(&self.root, models.keys())?;
         self.desktop.save_with(|app| {
             store(app, models, names);
@@ -443,6 +457,12 @@ impl App {
                 }
             }
         }
+        if let Some((printer, filaments, project)) = previous
+            && b.printers.selected()?.name == printer
+            && b.filament_names == filaments
+        {
+            b.project_config = project;
+        }
         for (kind, keys, c) in edits {
             if let Some(p) = b.collection_mut(kind).edited.as_mut() {
                 p.config.apply_only(&c, keys.iter().map(String::as_str), true)?;
@@ -453,7 +473,6 @@ impl App {
         let scene = &mut self.editor.scene;
         scene.artwork = settings::artwork(&self.root, self.settings.bundle.as_ref().unwrap(), &scene.config);
         self.fit = true;
-        self.editor.revision += 1;
         Ok(())
     }
     /// One more printer, as if the user had chosen it.
