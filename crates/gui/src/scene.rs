@@ -16,6 +16,8 @@ pub type Import = (publish::Published, DynamicConfig);
 
 #[derive(Clone)]
 pub struct Scene {
+    /// Names what the undo history holds; a step back or forth brings it along.
+    pub(crate) state: u64,
     pub cad: Option<std::sync::Arc<Vec<u8>>>,
     pub details: crate::pages::Details,
     pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
@@ -42,6 +44,7 @@ impl Default for Scene {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
         Self {
+            state: 0,
             cad: None,
             calibration: None,
             original: None,
@@ -78,6 +81,8 @@ pub struct Editor {
     clipboard: Vec<ModelObject>,
     part_clipboard: Option<ModelObject>,
     pub revision: u64,
+    /// The revisions that the undo history accounts for.
+    history: u64,
     dragging: bool,
     pub placement: crate::arranging::Placement,
     /// What the last arranging has to say.
@@ -94,12 +99,12 @@ impl Editor {
             if let Some((places, tool)) = self.landing.take() {
                 self.scene.land(&places, tool);
                 let _ = self.scene.plates.reload_all_objects(&self.scene.model);
-                self.revision += 1;
+                self.changed();
             }
             let purge = self.scene.sync_purge_tower().unwrap_or(true);
             let moved = self.settle(true);
             if purge || moved {
-                self.revision += 1;
+                self.changed();
             }
         }
     }
@@ -119,7 +124,7 @@ impl Editor {
             f(&mut next)?;
             next.plates.reload_all_objects(&next.model)?;
             self.scene = next;
-            self.revision += 1;
+            self.changed();
         } else {
             self.edit(f)?;
         }
@@ -139,9 +144,22 @@ impl Editor {
     pub fn configure(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         self.end_drag();
         let (past, future) = (std::mem::take(&mut self.past), std::mem::take(&mut self.future));
+        let (state, history) = (self.scene.state, self.history);
         let result = self.edit(f);
+        // No step takes this back, so it counts as a change outside the history.
+        (self.scene.state, self.history) = (state, history);
         (self.past, self.future) = (past, future);
         result
+    }
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.history += 1;
+        self.scene.state = self.revision;
+    }
+    /// Equal to an earlier one when nothing is different for a saved project: the state of the history,
+    /// and the number of revisions made outside it.
+    pub fn saved_state(&self) -> (u64, u64) {
+        (self.scene.state, self.revision - self.history)
     }
     /// `Plater::priv::undo_redo_to`: the settings stay as they are, and the towers get their places back.
     fn step(&mut self, undo: bool) -> Result<(), String> {
@@ -167,6 +185,7 @@ impl Editor {
             self.settle(false);
         }
         self.revision += 1;
+        self.history += 1;
         Ok(())
     }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
@@ -177,6 +196,8 @@ impl Editor {
         next.plates.reload_all_objects(&next.model)?;
         next.current = next.current.min(next.plates.plates.len() - 1);
         next.sync_purge_tower()?;
+        // Undo keeps the settings, so a change of them stays unsaved after it.
+        let kept = self.scene.config.diff(&next.config).iter().any(|k| !k.starts_with("wipe_tower_"));
         let count = self.scene.plates.plates.len();
         // An opened project brings the places of its towers along.
         let opened = next.original.as_ref().map(std::sync::Arc::as_ptr)
@@ -193,7 +214,10 @@ impl Editor {
         if opened {
             self.past.clear();
         }
-        self.revision += 1;
+        self.changed();
+        if kept && !opened {
+            self.history -= 1;
+        }
         Ok(())
     }
     #[cfg(test)]
