@@ -30,6 +30,14 @@ json compare(const json& request)
     std::vector<NozzleInfo> nozzles{
         {"0.4", Slic3r::nvtStandard, 0, 0}, {"0.4", Slic3r::nvtStandard, 1, 1}
     };
+    if (request.contains("mounts")) {
+        nozzles.clear();
+        for (int head : request.at("mounts").get<std::vector<int>>())
+            nozzles.push_back({"0.4", Slic3r::nvtStandard, head, int(nozzles.size())});
+        auto preload = request.at("preload").get<std::vector<bool>>();
+        const auto r = simulate_filament_change_time(used, nozzles, filaments, heads, groups, params, preload, true);
+        return json::array({r.actual_time, r.sliced_time});
+    }
     auto result = simulate_filament_change_time(used, nozzles, filaments, heads, groups, params, {false, false}, true);
 
     struct Item { int id; };
