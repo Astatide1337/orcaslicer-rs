@@ -1,13 +1,14 @@
 //! `Print::_make_wipe_tower`: what the prime tower has to do on every layer.
 use crate::exporter::fail;
 use crate::tools;
+use orca_config::cxx::format_g;
 use orca_config::enums::{PrimeVolumeMode, TimelapseType, WipeTowerType};
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::*;
 use orca_slicer::print::grouping::NozzleGroups;
 use orca_slicer::print::tool_ordering::{SupportVolumes, WipingExtrusions};
-use orca_slicer::print::{Print, PrintSettings, Result, SupportLayer};
+use orca_slicer::print::{Error, Print, PrintSettings, Result, SupportLayer};
 use orca_toolpath::ExtrusionRole;
 use orca_wipetower::{PlannedChange, PlannedLayer, TowerData, TowerRequest, build, compact_z, sparse};
 use std::collections::BTreeMap;
@@ -285,7 +286,18 @@ fn check_place(settings: &PrintSettings, data: &TowerData, shared_bed: &[Polygon
     footprint.translate(Point::new(settings.scale.scale(x).round() as Coord, settings.scale.scale(y).round() as Coord));
     let footprint = vec![footprint];
     if !shared_bed.is_empty() && !diff(&footprint, shared_bed).is_empty() {
-        return Err(fail("Prime tower is partially outside the printable area, and it cannot be printed.\n"));
+        let corners = |polygons: &[Polygon]| {
+            let b = polygons.extents();
+            [b.min, b.max].map(|p| {
+                let [x, y] = [p.x, p.y].map(|v| format_g(settings.scale.unscaled(v), 6));
+                format!("[{x},{y}]")
+            })
+        };
+        let ([a, b], [c, d]) = (corners(&footprint), corners(shared_bed));
+        return Err(Error::Logged {
+            line: format!("wipe tower footprint {a}-{b} leaves printable {c}-{d}"),
+            message: "Prime tower is partially outside the printable area, and it cannot be printed.\n".into(),
+        });
     }
     let excluded = settings.full_config.get_bed_excluded_area();
     let polygon = |points: Vec<[i32; 2]>| {
