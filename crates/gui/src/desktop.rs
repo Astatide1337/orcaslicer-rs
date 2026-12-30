@@ -323,18 +323,25 @@ impl App {
 
     // Plater asks about the previous session in a modal dialog. Until it is
     // resolved, edits could neither be backed up nor safely replaced by Restore.
+    pub(super) fn restore_backup(&mut self) {
+        if let Some(path) = self.desktop.recovery.clone()
+            && self.load_3mf(&path, false)
+        {
+            self.desktop.recovery = None;
+        }
+    }
+
     pub(super) fn recovery_pending(&mut self, ctx: &Context) -> bool {
         if let Some(path) = self.desktop.recovery.clone() {
-            Window::new(self.tr("Unsaved projects")).collapsible(false).show(ctx, |ui| {
+            CentralPanel::default().show(ctx, |_| {});
+            Modal::new(Id::new("recover project")).show(ctx, |ui| {
+                ui.heading(self.tr("Unsaved projects"));
                 if !self.message.is_empty() {
                     ui.colored_label(ui.visuals().error_fg_color, &self.message);
                 }
                 ui.label(self.tr("Previously unsaved items have been detected. Do you want to restore them?"));
                 if ui.button(self.tr("Restore")).clicked() {
-                    self.load(&path);
-                    if self.message.is_empty() {
-                        self.desktop.recovery = None;
-                    }
+                    self.restore_backup();
                 }
                 if ui.button(self.tr("Discard")).clicked() {
                     match fs::remove_file(&path) {
@@ -345,7 +352,12 @@ impl App {
             });
             if self.desktop.recovery.is_none() {
                 let inputs = std::mem::take(&mut self.desktop.startup_files);
+                let warning = std::mem::take(&mut self.message);
                 self.open_inputs(&inputs, ctx);
+                if !warning.is_empty() {
+                    self.message =
+                        if self.message.is_empty() { warning } else { format!("{warning}\n{}", self.message) };
+                }
                 ctx.request_repaint();
             }
             return true;

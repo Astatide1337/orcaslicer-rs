@@ -308,8 +308,12 @@ impl App {
             self.begin_import(vec![path.to_owned()], false, true);
             return;
         }
+        self.load_3mf(path, self.desktop.text("project_load_behaviour") == "load_geometry_only");
+    }
+    // A preset warning can occur after the editor has already adopted the project.
+    fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
         let previous = self.editor.scene.original.clone();
-        match self.editor.load_project(path, self.desktop.text("project_load_behaviour") == "load_geometry_only") {
+        match self.editor.load_project(path, geometry_only) {
             Ok(import) => {
                 self.home = false;
                 self.desktop.log("Model opened");
@@ -332,7 +336,7 @@ impl App {
                         if let Err(error) = self.open_published(import) {
                             self.message = error.to_string();
                         }
-                        return;
+                        return true;
                     }
                     self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
@@ -348,10 +352,12 @@ impl App {
                     self.plugins.event("ObjectAdded", &path.to_string_lossy());
                     self.desktop.remember(path);
                 }
+                true
             }
             Err(e) => {
                 self.desktop.record("error", &e);
                 self.message = format!("{} — {e}", path.display());
+                false
             }
         }
     }
