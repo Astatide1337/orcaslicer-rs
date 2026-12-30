@@ -199,11 +199,18 @@ def drive():
             old.write_text('{"name":"Old ABS","from":"User","version":"2.4.0.0","inherits":"Bambu ABS @BBL P1P"}')
             original = old.read_bytes()
         filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
-        if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH') or os.environ.get('ORCA_GUI_FIT'):
+        mixed_drop = os.environ.get('ORCA_GUI_MIXED_DROP')
+        if grouping or filament_flow or mixed_drop or any(
+                os.environ.get('ORCA_GUI_' + key) for key in ('UNDO_SAVE', 'PUBLISH', 'FIT')):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            if mixed_drop:
+                env['EXTRA_OBJ'] = str(cube)
+                tool.write_text('#!/bin/sh\nif [ "$1" = --getopenfilename ]; then\n'
+                                '  printf "%s\\n" "$HOME/z.3mf" "$EXTRA_OBJ" "$HOME/a.3mf"\n'
+                                'else printf "%s\\n" "$2"; fi\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
         if bundles:
@@ -614,6 +621,59 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if mixed_drop:
+                import xml.etree.ElementTree as ET
+                ctrl('s')
+                until(lambda: list(root.glob('*.3mf')))
+                saved, = root.glob('*.3mf')
+                before = saved.read_bytes()
+                first, last = root / 'a.3mf', root / 'z.3mf'
+                first.write_bytes(before)
+                last.write_bytes(before)
+                ctrl('o')
+                flush(2)
+                capture('mixed_projects')
+                ctrl('s')
+                until(lambda: first.read_bytes() != before)
+                with zipfile.ZipFile(first) as archive:
+                    model = ET.fromstring(archive.read('3D/3dmodel.model'))
+                    items = model.findall('{*}build/{*}item')
+                if len(items) != 3 or last.read_bytes() != before or saved.read_bytes() != before:
+                    raise RuntimeError(('Mixed import saved wrong objects or project', len(items)))
+                print('Saved three instances to a.3mf, preserving z.3mf and the original project')
+                return
+            if os.environ.get('ORCA_GUI_UNDO_SAVE'):
+                ctrl('s')
+                until(lambda: list(root.glob('*.3mf')))
+                saved, = root.glob('*.3mf')
+                before = saved.read_bytes()
+                with zipfile.ZipFile(saved) as project:
+                    project.getinfo('3D/3dmodel.model')
+                click(105, 145)
+                key('KP_Add')
+                flush(.7)
+                ctrl('n')
+                flush(.7)
+                capture('unsaved_edit')
+                crop = subprocess.check_output(['convert', str(output / 'unsaved_edit.png'), '-crop',
+                                                '530x120+375+344', '-resize', '200%', 'png:-'])
+                prompt = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=crop)
+                if b'unsaved changes' not in prompt:
+                    raise RuntimeError(('Missing prompt after adding an instance', prompt))
+                click(540, 430)  # Cancel New Project
+                ctrl('z')
+                flush(.7)
+                capture('undo_to_save')
+                ctrl('q')
+                try:
+                    result = app.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    capture('unexpected_prompt')
+                    raise
+                if result != 0 or saved.read_bytes() != before:
+                    raise RuntimeError(('Quit after Undo changed the saved project or failed', result))
+                print('New Project prompted after edit, Undo restored clean exit and preserved saved bytes')
+                return
             if os.environ.get('ORCA_GUI_DIAL') or os.environ.get('ORCA_GUI_FIT'):
                 def chord(modifier, name):
                     held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))

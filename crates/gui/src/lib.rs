@@ -297,7 +297,7 @@ impl App {
             return;
         }
         let name = path.to_string_lossy().to_ascii_lowercase();
-        if name.ends_with(".gcode") || name.ends_with(".gcode.3mf") {
+        if files::is_gcode(path) || name.ends_with(".gcode.3mf") {
             match self.preview.open(path) {
                 Ok(()) => {
                     self.home = false;

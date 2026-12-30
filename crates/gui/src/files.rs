@@ -17,11 +17,17 @@ pub enum Next {
     /// A new project for the scene benchmark.
     Benchmark,
     Open(PathBuf),
+    /// One save decision covers the entire drop. Only the first 3MF supplies settings.
+    OpenBatch {
+        first: PathBuf,
+        projects: Vec<PathBuf>,
+        models: Vec<PathBuf>,
+    },
 }
 #[derive(Default)]
 pub struct Files {
     pub project: Option<PathBuf>,
-    saved: u64,
+    saved: (u64, u64),
     pending: Option<Next>,
     pub import: Option<crate::import::Prompt>,
     multi: Option<(Vec<PathBuf>, bool)>,
@@ -41,18 +47,21 @@ pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
+pub(super) fn is_gcode(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gcode") || ext.eq_ignore_ascii_case("g"))
+}
 fn project_path(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
 }
 impl App {
     pub fn remember_project(&mut self, path: &Path) {
         self.files.project = Some(path.into());
-        self.files.saved = self.editor.revision;
+        self.files.saved = self.editor.saved_state();
         self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
         self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.into()));
     }
     pub fn dirty(&self) -> bool {
-        self.files.saved != self.editor.revision
+        self.files.saved != self.editor.saved_state()
             && (!self.editor.scene.model.objects.is_empty()
                 || self.files.project.is_some()
                 || self.editor.scene.cad.is_some())
@@ -80,6 +89,32 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Next::Open(ref path) => self.load(path),
+            Next::OpenBatch { first, projects, models } => {
+                self.load(&first);
+                // Keep a failed open visible and never append to the previous project.
+                if !self.message.is_empty() {
+                    return;
+                }
+                if self.preview.external() {
+                    self.message = self.tr("Unable to add models in preview mode");
+                    return;
+                }
+                if !projects.is_empty() {
+                    self.begin_import(projects, false, true);
+                }
+                // Plater still attempts the meshes if loading the extra projects failed.
+                if !models.is_empty() {
+                    let project_error = std::mem::take(&mut self.message);
+                    self.begin_import(models, false, true);
+                    if !project_error.is_empty() {
+                        if self.message.is_empty() {
+                            self.message = project_error;
+                        } else {
+                            self.message = format!("{project_error}\n{}", self.message);
+                        }
+                    }
+                }
+            }
             Next::New | Next::Benchmark => {
                 self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
@@ -100,7 +135,7 @@ impl App {
                 self.editor.revision = revision;
                 self.files.project = None;
                 self.publish = Default::default();
-                self.files.saved = self.editor.revision;
+                self.files.saved = self.editor.saved_state();
                 self.output = None;
                 self.preview.leave_file();
                 self.home = false;
@@ -120,12 +155,33 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.files.pending = Some(Next::Close);
         }
-        let paths: Vec<_> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let paths: Vec<_> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.as_ref())
+                .filter(|p| {
+                    is_gcode(p)
+                        || p.extension().is_some_and(|ext| {
+                            ext.eq_ignore_ascii_case("zip")
+                                || (!ext.eq_ignore_ascii_case("xml") && crate::import::model_file(p))
+                        })
+                })
+                .cloned()
+                .collect()
+        });
         if !paths.is_empty() && !self.files.modal() {
             self.import_paths(paths, ctx);
         }
     }
     pub fn import_paths(&mut self, mut paths: Vec<PathBuf>, ctx: &Context) {
+        if self.preview.external_name().is_some()
+            && !paths.is_empty()
+            && paths.iter().all(|p| !project_path(p) && !is_gcode(p))
+        {
+            self.message = self.tr("Unable to add models in preview mode");
+            return;
+        }
         if paths.len() == 1 {
             let path = paths.pop().unwrap();
             if project_path(&path) && !path.to_string_lossy().to_ascii_lowercase().ends_with(".gcode.3mf") {
@@ -134,11 +190,24 @@ impl App {
                 self.load(&path);
             }
         } else if !paths.is_empty() {
-            if paths.iter().any(|p| project_path(p)) {
-                self.message = self.tr("Only one project file can be opened at a time.");
+            let gcode = paths.iter().filter(|path| is_gcode(path)).count();
+            if gcode != 0 {
+                self.message = self.tr(if gcode == paths.len() {
+                    "Only one G-code file can be opened at a time."
+                } else {
+                    "G-code files and models cannot be loaded together!"
+                });
                 return;
             }
-            self.files.multi = Some((paths, true));
+            // Plater::load_files sorts by filename before separating file types.
+            paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+            let (projects, models): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| project_path(p));
+            let mut projects = projects.into_iter();
+            if let Some(first) = projects.next() {
+                self.request(Next::OpenBatch { first, projects: projects.collect(), models }, ctx);
+            } else {
+                self.files.multi = Some((models, true));
+            }
         }
     }
     /// The project's name, or that of its first object.
@@ -170,7 +239,7 @@ impl App {
         {
             let Some(path) = dialog::save("Design.bin", "bin")? else { return Ok(false) };
             replace(&path, cad)?;
-            self.files.saved = self.editor.revision;
+            self.files.saved = self.editor.saved_state();
             return Ok(true);
         }
         let ext = match id {
@@ -357,6 +426,99 @@ mod tests {
         PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
     }
     #[test]
+    fn mixed_drop_opens_the_first_sorted_project_and_imports_the_rest_as_models() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        let first = temp.path().join("a.3mf");
+        let second = temp.path().join("z.3mf");
+        app.load(&cube());
+        app.editor.scene.model.objects[0].name = "First".into();
+        app.write_file("save_project_as", &first)?;
+        app.editor.scene.model.objects[0].name = "Second".into();
+        app.write_file("save_project_as", &second)?;
+        let ctx = Context::default();
+        app.import_paths(vec![second.clone(), cube(), first.clone()], &ctx);
+        assert_eq!(app.files.project.as_ref(), Some(&first), "{}", app.message);
+        let names: Vec<_> = app.editor.scene.model.objects.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, ["First", "Second", "20mm_cube.obj"], "{}", app.message);
+        assert!(app.dirty());
+        app.import_paths(vec![second, first], &ctx);
+        assert!(app.files.pending.is_some());
+        assert_eq!(app.editor.scene.model.objects.len(), 3);
+        let pending = app.files.pending.take().unwrap();
+        app.proceed(pending, &ctx);
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_drop_rejects_gcode_and_does_not_append_after_a_failed_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let ctx = Context::default();
+        app.import_paths(vec![cube(), "toolpath.G".into()], &ctx);
+        assert_eq!(app.message, "G-code files and models cannot be loaded together!");
+        app.import_paths(vec!["one.g".into(), "two.gcode".into()], &ctx);
+        assert_eq!(app.message, "Only one G-code file can be opened at a time.");
+        app.import_paths(vec![cube(), temp.path().join("missing.3mf")], &ctx);
+        assert!(app.message.contains("missing.3mf"));
+        assert!(app.editor.scene.model.objects.is_empty());
+        assert!(!app.files.modal());
+    }
+
+    #[test]
+    fn broken_additional_project_does_not_suppress_the_mesh() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        let first = temp.path().join("a.3mf");
+        app.load(&cube());
+        app.write_file("save_project_as", &first)?;
+        app.import_paths(vec![first, temp.path().join("z.3mf"), cube()], &Context::default());
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        assert!(app.message.contains("z.3mf"), "{}", app.message);
+        assert!(app.dirty());
+        Ok(())
+    }
+
+    #[test]
+    fn sliced_archive_first_reports_why_mesh_was_not_added() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let file = temp.path().join("a.gcode.3mf");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        archive.start_file("Metadata/plate_1.gcode", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(include_bytes!("../../gcode-viewer/tests/small.gcode")).unwrap();
+        archive.finish().unwrap();
+        app.import_paths(vec![cube(), file], &Context::default());
+        assert!(app.preview.external(), "{}", app.message);
+        assert_eq!(app.message, "Unable to add models in preview mode");
+    }
+
+    #[test]
+    fn dropped_g_opens_preview_and_blocks_mesh_import() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let path = temp.path().join("test.G");
+        std::fs::copy("../gcode-viewer/tests/small.gcode", &path).unwrap();
+        let mut input = RawInput::default();
+        for path in [path, temp.path().join("notes.txt")] {
+            input.dropped_files.push(DroppedFile { path: Some(path), ..Default::default() });
+        }
+        let ctx = Context::default();
+        let _ = ctx.run(input, |ctx| app.file_input(ctx));
+        assert!(app.preview.external(), "{}", app.message);
+        for active in [true, false] {
+            app.preview.active = active;
+            app.message.clear();
+            app.import_paths(vec![cube()], &ctx);
+            assert_eq!(app.message, "Unable to add models in preview mode");
+        }
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+
+    #[test]
     fn saved_project_has_rendered_plates() -> Result<(), String> {
         use orca_project::{LoadStrategy, Picture, read_archive};
         let temp = tempfile::tempdir().unwrap();
@@ -413,6 +575,83 @@ mod tests {
         fresh.load(&b);
         assert_eq!(fresh.editor.scene.model.objects.len(), 1);
         assert!(!fresh.dirty());
+        Ok(())
+    }
+    #[test]
+    fn undo_and_redo_follow_the_saved_state() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.write_file("save_project_as", &temp.path().join("a.3mf"))?;
+        app.editor.command("add_instance")?;
+        app.editor.command("undo")?;
+        assert!(!app.dirty(), "back at the saved state");
+        app.editor.command("redo")?;
+        assert!(app.dirty(), "redo leaves it");
+        // Saved in the middle of the history: both directions ask, the way back does not.
+        app.save_file("save_project")?;
+        app.editor.command("undo")?;
+        assert!(app.dirty());
+        app.editor.command("redo")?;
+        assert!(!app.dirty());
+        // Another branch of the same length is another state.
+        app.editor.command("undo")?;
+        app.editor.command("add_plate")?;
+        assert!(app.dirty());
+        app.editor.command("undo")?;
+        assert!(app.dirty());
+        Ok(())
+    }
+    #[test]
+    fn changes_outside_the_history_stay_unsaved_after_undo() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.write_file("save_project_as", &temp.path().join("a.3mf"))?;
+        // A settings change, then a step taken and undone.
+        app.editor.configure(|_| Ok(()))?;
+        assert!(app.dirty());
+        app.editor.command("add_instance")?;
+        app.editor.command("undo")?;
+        assert!(app.dirty());
+        // A step that changes a setting, which undo keeps.
+        app.save_file("save_project")?;
+        app.editor.edit(|s| {
+            s.config
+                .set_deserialize(
+                    "layer_height",
+                    "0.12",
+                    &mut orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable),
+                )
+                .map_err(|e| e.to_string())
+        })?;
+        app.editor.command("undo")?;
+        assert_eq!(app.editor.scene.config.float("layer_height"), Some(0.12));
+        assert!(app.dirty());
+        // Undo restores the tower coordinates, but keeps a changed tower angle.
+        app.save_file("save_project")?;
+        app.editor.edit(|s| {
+            s.config
+                .set_deserialize(
+                    "wipe_tower_rotation_angle",
+                    "17",
+                    &mut orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable),
+                )
+                .map_err(|e| e.to_string())
+        })?;
+        app.editor.command("undo")?;
+        assert_eq!(app.editor.scene.config.float("wipe_tower_rotation_angle"), Some(17.));
+        assert!(app.dirty());
+        // A bare revision change, as when presets are loaded again.
+        app.save_file("save_project")?;
+        app.editor.revision += 1;
+        app.editor.command("add_instance")?;
+        let before = app.editor.revision;
+        app.editor.command("undo")?;
+        assert!(app.editor.revision > before, "caches still see a new revision");
+        assert!(app.dirty());
         Ok(())
     }
     #[test]
