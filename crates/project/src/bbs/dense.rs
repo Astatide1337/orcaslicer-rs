@@ -1,9 +1,13 @@
-//! Split model files written by Orca often contain a single unpainted mesh.
+//! Split model files written by Orca often contain a single mesh.
 //! Keep those rows out of the metadata DOM. Only consume the exact numeric
 //! tags emitted by save::mesh. Anything else uses the ordinary XML reader.
 use super::*;
 
-pub(super) struct Dense {
+type Paint<'a> = (usize, usize, &'a str);
+
+pub(super) struct Dense<'a> {
+    paint: Vec<Paint<'a>>,
+    pub cost: usize,
     pub xml: String,
     offset: usize,
     vertices: Vec<[f32; 3]>,
@@ -14,31 +18,52 @@ fn trim(s: &str) -> &str {
     s.trim_matches([' ', '\t', '\n', '\r'])
 }
 
-fn rows<T: std::str::FromStr>(s: &str, fields: [&str; 3], left: &mut usize) -> Option<Vec<[T; 3]>> {
+fn rows<'a, T: std::str::FromStr>(
+    s: &'a str,
+    fields: [&str; 3],
+    left: &mut usize,
+    mut paint: Option<&mut Vec<Paint<'a>>>,
+) -> Option<Vec<[T; 3]>> {
     let mut result = Vec::new();
     for line in trim(s).split('\n') {
         *left = left.checked_sub(1)?;
         let line = trim(line).strip_prefix(fields[0])?.strip_suffix("\"/>")?;
         let (x, rest) = line.split_once(fields[1])?;
         let (y, z) = rest.split_once(fields[2])?;
+        let mut attrs = z.split("\" ");
+        let z = attrs.next()?;
+        // Writer order is strictly increasing. Duplicates, unknown fields and
+        // encoded values must pass through XML attribute and namespace checks.
+        let mut next = 0;
+        for attr in attrs {
+            let (key, value) = attr.split_once("=\"")?;
+            let channel = next + PAINT[next..].iter().position(|&k| k == key)?;
+            if value.is_empty() || !value.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase()) {
+                return None;
+            }
+            *left = left.checked_sub(value.len())?;
+            paint.as_mut()?.push((result.len(), channel, value));
+            next = channel + 1;
+        }
         result.push([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?]);
     }
     Some(result)
 }
 
-impl Dense {
-    pub fn extract(data: &[u8], available: usize) -> Option<Self> {
+impl<'a> Dense<'a> {
+    pub fn extract(data: &'a [u8], available: usize) -> Option<Self> {
         let text = std::str::from_utf8(data).ok()?;
         let (before, body) = text.split_once("<mesh>")?;
         let (body, after) = body.split_once("</mesh>")?;
         let (points, triangles) = trim(body).strip_prefix("<vertices>")?.split_once("</vertices>")?;
         let triangles = trim(triangles).strip_prefix("<triangles>")?.strip_suffix("</triangles>")?;
         let mut left = available;
-        let vertices = rows::<f32>(points, ["<vertex x=\"", "\" y=\"", "\" z=\""], &mut left)?;
+        let vertices = rows::<f32>(points, ["<vertex x=\"", "\" y=\"", "\" z=\""], &mut left, None)?;
         if vertices.iter().flatten().any(|v| !v.is_finite()) {
             return None;
         }
-        let faces = rows(triangles, ["<triangle v1=\"", "\" v2=\"", "\" v3=\""], &mut left)?;
+        let mut paint = Vec::new();
+        let faces = rows(triangles, ["<triangle v1=\"", "\" v2=\"", "\" v3=\""], &mut left, Some(&mut paint))?;
         let xml = format!("{before}<mesh></mesh>{after}");
         let offset = before.len();
         // A literal <mesh> inside a comment or CDATA must never become geometry.
@@ -52,10 +77,10 @@ impl Dense {
         {
             return None;
         }
-        Some(Self { xml, offset, vertices, faces })
+        Some(Self { xml, offset, vertices, faces, paint, cost: available - left })
     }
 
-    pub fn len(&self) -> usize {
+    pub fn geometry_cost(&self) -> usize {
         self.vertices.len() + self.faces.len()
     }
 
@@ -63,9 +88,14 @@ impl Dense {
         children(object, "mesh").next().is_some_and(|m| m.range().start == self.offset)
     }
 
-    pub fn shape(&self, budget: &mut usize) -> Result<Shape<'static>> {
-        *budget = budget.checked_sub(self.len()).ok_or_else(bad)?;
-        Ok(Shape { vertices: self.vertices.clone(), faces: self.faces.clone(), ..Shape::default() })
+    pub fn shape(&self, budget: &mut usize) -> Result<Shape<'a>> {
+        *budget = budget.checked_sub(self.cost).ok_or_else(bad)?;
+        Ok(Shape {
+            vertices: self.vertices.clone(),
+            faces: self.faces.clone(),
+            paint: self.paint.clone(),
+            ..Shape::default()
+        })
     }
 }
 
@@ -85,6 +115,23 @@ mod tests {
     </triangles>
 </mesh>
 </object></resources></model>"#;
+
+    #[test]
+    fn dense_paint_preserves_channel_numbers_hex_codes_and_budget() {
+        let attrs = PAINT.iter().map(|key| format!(" {key}=\"4\"")).collect::<String>();
+        let input = MODEL.replace("v3=\"2\"", &format!("v3=\"2\"{attrs}"));
+        let rows = Dense::extract(input.as_bytes(), 16).expect("writer paint layout");
+        let mut budget = 31;
+        let shape = rows.shape(&mut budget).unwrap();
+        assert_eq!(shape.paint, (0..12).map(|slot| (0, slot, "4")).collect::<Vec<_>>());
+        assert_eq!(budget, 15);
+        assert!(rows.shape(&mut budget).is_err());
+        assert!(Dense::extract(input.as_bytes(), 15).is_none());
+        for bad in ["paint_color=\"4\" paint_color=\"4\"", "paint_seam=\"&#52;\"", "paint_seam=\"4\" extra=\"A\""] {
+            let invalid = MODEL.replace("v3=\"2\"", &format!("v3=\"2\" {bad}"));
+            assert!(Dense::extract(invalid.as_bytes(), 100).is_none());
+        }
+    }
 
     #[test]
     fn large_model_routes_only_the_compacted_object_to_the_numeric_reader() {
