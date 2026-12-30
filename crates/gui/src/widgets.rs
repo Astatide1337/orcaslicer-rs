@@ -240,8 +240,8 @@ impl App {
                 self.icon(name);
             }
             Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
-                if change.key.ends_with("_gcode") {
-                    ui.heading(self.tr("Edit Custom G-code (%1%)").replace("%1%", change.key));
+                if let Some(key) = editor.placeholder_key {
+                    ui.heading(self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
                 } else {
                     ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
