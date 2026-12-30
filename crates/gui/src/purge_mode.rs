@@ -1,7 +1,7 @@
 //! The choice between full and short purging at filament changes: PurgeModeDialog.cpp.
 use crate::{App, release_dialogs::confirmation_buttons};
 use eframe::egui::*;
-use orca_config::{Value, enums::PrimeVolumeMode as Mode};
+use orca_config::enums::PrimeVolumeMode as Mode;
 
 const STANDARD: &str = "Perform full purging with speed and temperature transition for the best print quality.";
 const FAST: &str = "Uses optimized purge temperature, multiplier and stronger extrusion for faster purging. May cause slight color mixing in some extreme cases.";
@@ -59,7 +59,7 @@ impl App {
         if answer == Some(true)
             && let Some(b) = &mut self.settings.bundle
         {
-            b.project_config.insert("prime_volume_mode", Value::Enum(selected as i32));
+            b.set_purge_mode(selected);
             if let Err(e) = self.refresh_profiles() {
                 self.message = e.to_string();
             }
@@ -87,8 +87,12 @@ fn a_mode_needs_its_printer() {
         b.printers.edited = printer(saving, fast);
         assert_eq!(b.purge_modes(), [saving, fast]);
         for (mode, kept) in (0..).zip(kept) {
-            b.project_config.insert("prime_volume_mode", Value::Enum(mode));
+            b.set_purge_mode([Mode::Default, Mode::Saving, Mode::Fast][mode as usize]);
             assert_eq!(b.limit_purge_mode(), mode != kept);
+            assert_eq!(
+                b.project_config.get("prime_volume_mode").unwrap().serialize().unwrap(),
+                ["Default", "Saving", "Fast"][kept as usize]
+            );
             assert_eq!(b.project_config.enumeration::<Mode>("prime_volume_mode").map(|m| m as i32), Some(kept));
         }
     }

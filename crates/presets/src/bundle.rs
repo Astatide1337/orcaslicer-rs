@@ -351,6 +351,18 @@ impl PresetBundle {
         let fast = printer.config.bool("support_fast_purge_mode").unwrap_or_default();
         [nozzles.iter().any(|n| *n > 1 && *n != orca_config::option::NIL_INT), fast]
     }
+    /// Keep the enum names when the project configuration is serialized to 3MF.
+    pub fn set_purge_mode(&mut self, mode: orca_config::enums::PrimeVolumeMode) {
+        self.project_config.insert(
+            "prime_volume_mode",
+            orca_config::ConfigOption {
+                value: Value::Enum(mode as i32),
+                nullable: false,
+                enum_map: Some(orca_config::enums::PrimeVolumeMode::MAP),
+            },
+        );
+    }
+
     /// Resets a mode of a project that this printer does not have (`TabPrinter::on_preset_loaded`).
     pub fn limit_purge_mode(&mut self) -> bool {
         use orca_config::enums::PrimeVolumeMode as Mode;
@@ -361,7 +373,7 @@ impl PresetBundle {
             _ => true,
         };
         if !known {
-            self.project_config.insert("prime_volume_mode", Value::Enum(Mode::Default as i32));
+            self.set_purge_mode(Mode::Default);
         }
         !known
     }

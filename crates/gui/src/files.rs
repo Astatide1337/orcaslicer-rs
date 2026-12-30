@@ -533,6 +533,32 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_purge_mode_is_clean_after_open() -> Result<(), String> {
+        use orca_config::{Value, enums::PrimeVolumeMode as Mode};
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.editor.scene.config.set("prime_volume_mode", Value::Enum(Mode::Fast as i32)).unwrap();
+        let file = temp.path().join("fast.3mf");
+        app.write_file("save_project_as", &file)?;
+        let bytes = std::fs::read(&file).unwrap();
+        let raw = orca_project::read_archive(
+            &file,
+            orca_project::LoadStrategy::LOAD_CONFIG | orca_project::LoadStrategy::LOAD_MODEL,
+        )
+        .unwrap();
+        assert_eq!(raw.config.enumeration::<Mode>("prime_volume_mode"), Some(Mode::Fast));
+        app.load(&file);
+        assert!(app.message.is_empty(), "{}", app.message);
+        assert_eq!(app.editor.scene.config.enumeration::<Mode>("prime_volume_mode"), Some(Mode::Default));
+        assert_eq!(app.editor.scene.config.get("prime_volume_mode").unwrap().serialize().unwrap(), "Default");
+        assert!(!app.dirty(), "normalizing a project on open should not prompt on close");
+        assert_eq!(std::fs::read(file).unwrap(), bytes);
+        Ok(())
+    }
+
+    #[test]
     fn saved_project_has_rendered_plates() -> Result<(), String> {
         use orca_project::{LoadStrategy, Picture, read_archive};
         let temp = tempfile::tempdir().unwrap();

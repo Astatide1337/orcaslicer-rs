@@ -337,13 +337,14 @@ impl App {
                         return;
                     }
                     self.plugins.event("ProjectOpened", &path.to_string_lossy());
+                    if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
+                        self.message = error.to_string();
+                    }
+                    // Record the effective configuration after printer-specific adjustments.
                     if !self.desktop.is_backup(path) {
                         self.remember_project(path);
                     } else {
                         self.files.project = None;
-                    }
-                    if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
-                        self.message = error.to_string();
                     }
                 } else {
                     self.plugins.event("ObjectAdded", &path.to_string_lossy());
