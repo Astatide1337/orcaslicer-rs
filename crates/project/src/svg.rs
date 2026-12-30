@@ -142,14 +142,22 @@ fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
 }
 
 /// Parses the XML and refuses oversized, deeply nested and unsupported documents.
-fn document(data: &[u8]) -> Result<usvg::roxmltree::Document<'_>> {
+fn document(data: &[u8], model: bool) -> Result<usvg::roxmltree::Document<'_>> {
     if data.len() > 8 << 20 {
         return Err(bad());
     }
-    let doc = xml(data)?;
+    // NanoSVG ignores an SVG DOCTYPE. roxmltree never fetches the
+    // external identifier. Keep internal subsets and entity declarations
+    // disabled, and preserve the stricter emboss parser.
+    let text = std::str::from_utf8(data).map_err(|_| bad())?;
+    let allow_dtd = model
+        && !text.contains("<!ENTITY")
+        && text.split("<!DOCTYPE").skip(1).all(|d| d.split_once('>').is_some_and(|(prefix, _)| !prefix.contains('[')));
+    let doc = Document::parse_with_options(text, roxmltree::ParsingOptions { nodes_limit: 4_000_000, allow_dtd })
+        .map_err(|_| bad())?;
     if doc
         .descendants()
-        .any(|n| matches!(n.tag_name().name(), "use" | "image" | "text") || n.ancestors().take(129).count() > 128)
+        .any(|n| matches!(n.tag_name().name(), "image" | "text") || n.ancestors().take(129).count() > 128)
     {
         return Err(bad());
     }
@@ -158,10 +166,15 @@ fn document(data: &[u8]) -> Result<usvg::roxmltree::Document<'_>> {
 
 /// Shared parser for model import and emboss. External resource resolution is disabled.
 pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
-    outlines(&document(data)?)
+    outlines(&document(data, false)?)
 }
 
 fn outlines(doc: &usvg::roxmltree::Document) -> Result<usvg::Tree> {
+    // Only the native model reader may ignore <use>. Never let the
+    // fallback renderer expand references.
+    if doc.descendants().any(|n| n.has_tag_name("use")) {
+        return Err(bad());
+    }
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),
@@ -183,7 +196,7 @@ pub fn load_svg_exact(path: &Path) -> Result<Model> {
 fn read_svg(path: &Path, strict: bool) -> Result<Model> {
     let mut data = vec![];
     std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
-    let doc = document(&data)?;
+    let doc = document(&data, true)?;
     if let Some(model) = super::nano::parse(&doc, path) {
         return Ok(model);
     }
@@ -220,4 +233,38 @@ fn read_svg(path: &Path, strict: bool) -> Result<Model> {
         return Err(bad());
     }
     Ok(model)
+}
+
+#[test]
+fn model_import_ignores_editor_metadata_and_unresolved_copies() {
+    let rect = include_str!("../examples/fixtures/rect.svg");
+    let path = Path::new("test.svg");
+    let read = |s: &str| super::nano::parse(&document(s.as_bytes(), true).unwrap(), path).unwrap();
+    let reference = read(rect);
+    let original = &reference.objects[0].volumes[0].mesh;
+    assert_eq!(original.indices().len(), 140);
+    for input in [
+        format!(
+            r#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">{rect}"#
+        ),
+        rect.replace(
+            "<rect",
+            r#"<sodipodi:namedview xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"/><rect"#,
+        ),
+        rect.replace("</svg>", r##"<use href="#a" x="50"/></svg>"##),
+    ] {
+        let model = read(&input);
+        let parts = &model.objects[0].volumes;
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].mesh.vertices(), original.vertices());
+        assert_eq!(parts[0].mesh.indices(), original.indices());
+    }
+}
+
+#[test]
+fn external_resources_and_entity_definitions_are_not_resolved() {
+    assert!(document(br#"<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///missing">]><svg/>"#, true).is_err());
+    assert!(document(br#"<!DOCTYPE svg [<!ENTITY x "abc">]><svg/>"#, true).is_err());
+    assert!(parse_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><use href="remote.svg"/></svg>"#).is_err());
+    assert!(parse_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="remote.png"/></svg>"#).is_err());
 }

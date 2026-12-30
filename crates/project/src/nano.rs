@@ -470,7 +470,9 @@ pub(super) fn parse(doc: &Document<'_>, path: &Path) -> Option<Model> {
         }) {
             continue;
         }
-        if matches!(node.tag_name().name(), "svg" | "g" | "style") {
+        if matches!(node.tag_name().name(), "svg" | "g" | "style" | "use")
+            || node.tag_name().namespace() == Some("http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd")
+        {
             continue;
         }
         let mut matrix = ID;
