@@ -98,6 +98,8 @@ fn sources(s: &MachineStatus) -> Vec<Tray> {
 pub(crate) fn slot_name(ams: i32, slot: i32) -> String {
     match ams {
         0..=25 => format!("{}{}", (b'A' + ams as u8) as char, slot + 1),
+        // GUI_App::transition_tridid names single-slot AMS HT units by station.
+        128..=135 => format!("HT-{}", (b'A' + (ams - 128) as u8) as char),
         254 | 255 => format!("Ext {}", 256 - ams),
         _ => format!("{}-{}", ams, slot + 1),
     }
@@ -934,4 +936,12 @@ fn upgraded_printer_can_require_confirmation_even_for_the_same_model() {
     assert!(model_warning("C12", "other", false));
     assert!(!model_warning("", "C11", true));
     assert!(!model_warning("C11", "", false));
+}
+
+#[test]
+fn high_temperature_ams_uses_station_letters() {
+    assert_eq!(slot_name(128, 0), "HT-A");
+    assert_eq!(slot_name(135, 0), "HT-H");
+    assert_eq!(slot_name(0, 3), "A4");
+    assert_eq!(slot_name(3, 0), "D1");
 }
