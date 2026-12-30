@@ -242,8 +242,8 @@ fn slice(
             if control.lock().unwrap().cancelled { Err("Slicing cancelled".to_owned()) } else { Ok(()) }
         };
         check()?;
-        let crate::calibration::Slice { gcode, warnings, pattern, postprocess } =
-            crate::calibration::slice(scene, |p, text| {
+        let crate::calibration::Slice { filename, gcode, warnings, pattern, postprocess } =
+            crate::calibration::slice(scene, filename_base, |p, text| {
                 check()?;
                 tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
             })?;
@@ -256,7 +256,7 @@ fn slice(
             conflicts: vec![],
             pattern,
             dir,
-            names: Default::default(),
+            names: [(1, filename)].into(),
             retained: Default::default(),
             plates: vec![1],
             warnings,

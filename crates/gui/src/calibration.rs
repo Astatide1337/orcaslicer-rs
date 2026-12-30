@@ -535,6 +535,7 @@ impl App {
 
 #[derive(Debug)]
 pub struct Slice {
+    pub filename: Result<String, String>,
     pub postprocess: Vec<String>,
     pub gcode: String,
     pub warnings: String,
@@ -543,7 +544,11 @@ pub struct Slice {
 
 // Calibration parameters are transient in Plater. A 3MF round trip alone would
 // silently drop per-layer changes, so use the same export entry as the oracle.
-pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<(), String>) -> Result<Slice, String> {
+pub fn slice(
+    mut s: scene::Scene,
+    filename_base: &str,
+    mut progress: impl FnMut(u32, &str) -> Result<(), String>,
+) -> Result<Slice, String> {
     if s.current != 0 || s.plates.plates.len() != 1 {
         return Err("Calibration requires one plate".into());
     }
@@ -581,6 +586,7 @@ pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<
         s.calibration.as_ref().map(|(m, p)| (*m, p)),
     )
     .map_err(|e| e.to_string())?;
+    let filename = orca_export::finished_output_filename(&print, &result, filename_base).map_err(|e| e.to_string());
     let warnings = validation
         .warnings
         .into_iter()
@@ -590,7 +596,7 @@ pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<
         .collect::<Vec<_>>()
         .join("\n");
     let pattern = matches!(s.calibration, Some((PressurePattern, _))).then_some(print.model.custom_gcode);
-    Ok(Slice { gcode: result.gcode, warnings, pattern, postprocess: result.result.postprocess_warnings })
+    Ok(Slice { filename, gcode: result.gcode, warnings, pattern, postprocess: result.result.postprocess_warnings })
 }
 
 #[cfg(test)]
@@ -1050,14 +1056,21 @@ mod tests {
             assert!(app.message.is_empty(), "{}", app.message);
             if case == "tower" {
                 let mut reached = vec![];
-                let stopped = slice(app.editor.scene.clone(), |p, _| {
+                let stopped = slice(app.editor.scene.clone(), "", |p, _| {
                     reached.push(p);
                     if p == 15 { Err("Slicing cancelled".into()) } else { Ok(()) }
                 });
                 assert_eq!(stopped.unwrap_err(), "Slicing cancelled");
                 assert_eq!(reached, [5, 15]);
             }
-            let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, PathBuf::new(), false);
+            let job = job::Job::with_inventory(
+                app.editor.scene.clone(),
+                app.editor.revision,
+                PathBuf::new(),
+                false,
+                None,
+                case.into(),
+            );
             assert!(matches!(job.events.recv().unwrap(), job::Event::Slicing));
             let mut stages = vec![];
             let result = loop {
@@ -1088,6 +1101,12 @@ mod tests {
             flate2::read::GzDecoder::new(std::fs::File::open(dir.join("cpp.gcode.gz")).unwrap())
                 .read_to_string(&mut expected)
                 .unwrap();
+            let time = expected
+                .lines()
+                .find_map(|line| line.strip_prefix("; estimated printing time (normal mode) = "))
+                .unwrap()
+                .replace(' ', "");
+            assert_eq!(output.names[&1], Ok(format!("{case}_PLA_{time}.gcode")));
             let got = unstamped(std::fs::read_to_string(output.path(0)).unwrap());
             let expected = unstamped(expected);
             assert!(
@@ -1102,7 +1121,7 @@ mod tests {
                 flate2::read::GzDecoder::new(std::fs::File::open(dir.join("moved.gcode.gz")).unwrap())
                     .read_to_string(&mut reference)
                     .unwrap();
-                let actual = slice(moved, |_, _| Ok(())).unwrap().gcode;
+                let actual = slice(moved, "", |_, _| Ok(())).unwrap().gcode;
                 let (actual, reference) = (unstamped(actual), unstamped(reference));
                 assert!(
                     actual == reference,
@@ -1147,7 +1166,7 @@ mod tests {
                 let mut edited = app.editor.scene.clone();
                 let mut invalid = edited.clone();
                 invalid.config.set("wall_loops", orca_config::Value::Int(i32::MAX)).unwrap();
-                assert!(slice(invalid, |_, _| Ok(())).is_err());
+                assert!(slice(invalid, "", |_, _| Ok(())).is_err());
                 let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
                 for (key, v) in [
                     ("initial_layer_speed", "22"),
@@ -1164,7 +1183,7 @@ mod tests {
                 flate2::read::GzDecoder::new(std::fs::File::open(dir.join("edited.gcode.gz")).unwrap())
                     .read_to_string(&mut reference)
                     .unwrap();
-                let actual = slice(edited, |_, _| Ok(())).unwrap().gcode;
+                let actual = slice(edited, "", |_, _| Ok(())).unwrap().gcode;
                 let (actual, reference) = (unstamped(actual), unstamped(reference));
                 assert!(
                     actual == reference,
