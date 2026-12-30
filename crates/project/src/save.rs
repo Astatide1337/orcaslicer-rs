@@ -355,6 +355,9 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
             "pattern_bbox_file",
         ];
         for k in keys {
+            if k == "filament_maps" && plate.settings.get("filament_map_mode").is_none_or(|mode| mode == "Auto") {
+                continue;
+            }
             if k == "gcode_file" && !flags.contains(SaveStrategy::WITH_GCODE) {
                 continue;
             }

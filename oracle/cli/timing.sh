@@ -43,12 +43,16 @@ run() (
     )
     local model="$ORCA_ROOT/reference/tests/data/20mm_cube.obj"
     case "$mode" in
-        repetitions)
+        repetitions|reexport)
             # Both implementations reopen the same project from the original.
             model="$work/original-archive-3/test.3mf"
             settings=()
             plate=1
-            extra=(--repetitions 3) ;;
+            if [[ $mode == reexport ]]; then
+                extra=(--export-3mf test.3mf)
+            else
+                extra=(--repetitions 3)
+            fi ;;
         archive) extra=(--export-3mf test.3mf) ;;
         placed)
             # The CLI has no --center switch. Supply a cube already on the bed.
@@ -81,7 +85,7 @@ compare() {
     for file in result.json plate_1.gcode; do
         cmp "$work/original-$mode-$limit/$file" "$work/rust-$mode-$limit/$file"
     done
-    if [[ $mode == archive || $mode == placed || $mode == combined ]]; then
+    if [[ $mode == archive || $mode == reexport || $mode == placed || $mode == combined ]]; then
         python3 - "$work/original-$mode-$limit/test.3mf" "$work/rust-$mode-$limit/test.3mf" <<'PYTHON'
 import sys
 from zipfile import ZipFile
@@ -125,3 +129,4 @@ compare combined 3 0
 compare clones 3 0
 compare merged_clones 3 0
 compare repetitions 3 0
+compare reexport 3 0

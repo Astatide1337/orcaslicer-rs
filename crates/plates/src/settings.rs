@@ -25,8 +25,6 @@ impl PartPlate {
         self.name = settings.get("plater_name").cloned().unwrap_or_default();
         self.locked = settings.get("locked").is_some_and(|v| v == "true");
         let c = &mut self.config;
-        // An omitted override is written by the grouping dialog's Same as Global mode.
-        c.remove("filament_map_mode");
         for &(key, option) in OPTIONS {
             let Some(v) = self.metadata.remove(key) else { continue };
             if option == "filament_map_mode" && v == "Auto" {

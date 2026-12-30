@@ -273,7 +273,7 @@ impl Editor {
                         s.plates = bed(&s.config);
                         s.model = std::mem::take(&mut p.model);
                         if !p.plates.is_empty() {
-                            s.plates.load_from_3mf_structure(&s.model, &p.plates)?;
+                            s.plates.load_project_plates(&s.model, &p.plates)?;
                         }
                         s.cad = [crate::design::RECIPE, "Metadata/SnapOrca_cad.bin"].into_iter().find_map(|path| {
                             p.parts

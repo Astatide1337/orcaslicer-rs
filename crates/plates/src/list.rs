@@ -228,7 +228,17 @@ impl PartPlateList {
         }
         Ok(())
     }
+    /// On disk, old or absent grouping modes leave the new plate's Auto For Flush default intact.
+    pub fn load_project_plates(&mut self, m: &Model, data: &[Plate]) -> Result<()> {
+        self.restore_plates(m, data, true)
+    }
+
+    /// In a live settings snapshot an absent mode means Same as Global.
     pub fn load_from_3mf_structure(&mut self, m: &Model, data: &[Plate]) -> Result<()> {
+        self.restore_plates(m, data, false)
+    }
+
+    fn restore_plates(&mut self, m: &Model, data: &[Plate], from_file: bool) -> Result<()> {
         if data.len() > MAX_PLATES {
             return Err("plate limit exceeded".into());
         }
@@ -239,6 +249,9 @@ impl PartPlateList {
         let mut plates = vec![];
         for (i, d) in data.iter().enumerate() {
             let mut p = PartPlate::new(i, self.compute_origin(i, cols), self.size, &self.shapes);
+            if !from_file {
+                p.config.remove("filament_map_mode");
+            }
             p.load_settings(&d.settings)?;
             plates.push(p);
         }
