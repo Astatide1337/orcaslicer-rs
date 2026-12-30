@@ -1,4 +1,5 @@
 //! MainFrame.cpp, calib_dlg.cpp and Plater.cpp calibration project setup.
+mod vfa;
 use super::*;
 use orca_calibration::{
     Mode::{self, *},
@@ -20,7 +21,7 @@ pub(super) struct Dialog {
     pass: Pass,
     pattern: Pattern,
     error: String,
-    confirm: Option<Adjustment>,
+    confirm: Option<vfa::Notice>,
 }
 impl Dialog {
     pub(super) fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
@@ -151,14 +152,11 @@ impl Dialog {
                 use orca_config::enums::GCodeFlavor;
                 let flavor = c.enumeration::<GCodeFlavor>("gcode_flavor");
                 let shared = flavor == Some(GCodeFlavor::RepRapFirmware);
-                ComboBox::from_label(cat.tr("Input shaper type")).selected_text(cat.tr(&p.shaper_type)).show_ui(
-                    ui,
-                    |ui| {
-                        for &label in dialog::shapers(c) {
-                            ui.selectable_value(&mut p.shaper_type, label.to_owned(), cat.tr(label));
-                        }
-                    },
-                );
+                ComboBox::from_label(cat.tr("Input shaper type")).selected_text(&p.shaper_type).show_ui(ui, |ui| {
+                    for &label in dialog::shapers(c) {
+                        ui.selectable_value(&mut p.shaper_type, label.to_owned(), label);
+                    }
+                });
                 ui.weak(cat.tr(match flavor {
                     Some(GCodeFlavor::MarlinFirmware | GCodeFlavor::MarlinLegacy) => {
                         "Marlin version => 2.1.2\nFixed-Time motion not yet implemented."
@@ -253,13 +251,16 @@ impl Dialog {
                         .filter_map(|p| p.config.float("layer_height")),
                 );
             }
-            match dialog::vfa_adjustment(c, &p, self.auto, &heights)? {
-                Adjustment::None => {}
-                Adjustment::ReducedHeight(h) => p.vfa_layer_height = h,
-                a if !accepted => {
-                    self.confirm = Some(a);
+            let adjustment = dialog::vfa_adjustment(c, &p, self.auto, &heights)?;
+            if !accepted {
+                self.confirm = vfa::notice(&app.cat, c, &p, self.auto, adjustment);
+                if self.confirm.is_some() {
                     return Ok(None);
                 }
+            }
+            match adjustment {
+                Adjustment::None => {}
+                Adjustment::ReducedHeight(h) => p.vfa_layer_height = h,
                 Adjustment::ConfirmLowerSpeed { height, end } => {
                     p.vfa_layer_height = height;
                     p.end = end;
@@ -351,24 +352,47 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let accepted = d.confirm.is_some();
-        Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
-            match d.confirm {
-                Some(Adjustment::ConfirmLowerSpeed { height, end }) => {
-                    ui.label(format!("Use {height:.3} mm layers and lower the end speed to {end:.1} mm/s?"));
-                }
-                Some(Adjustment::ConfirmClamping { limit }) => {
-                    ui.label(format!("Speed will be limited to {limit:.1} mm/s. Continue?"));
-                }
-                _ => d.fields(ui, &self.editor.scene.config, &self.cat),
-            }
-            if !d.error.is_empty() {
-                ui.colored_label(ui.visuals().error_fg_color, self.cat.tr(&d.error));
-            }
-            ui.horizontal(|ui| {
-                submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
-                cancel = ui.button(self.tr("Cancel")).clicked();
+        if let Some(notice) = &d.confirm {
+            let modal = Modal::new(Id::new("VFA adjustment")).show(ctx, |ui| {
+                ui.set_width(430.);
+                ui.heading(self.tr(d.title()));
+                ui.label(&notice.text);
+                ui.horizontal(|ui| {
+                    let label = if notice.question { "Yes" } else { "OK" };
+                    let accept = ui.add_enabled(self.job.is_none(), Button::new(self.tr(label)));
+                    submit = accept.clicked();
+                    if notice.question {
+                        let no = ui.button(self.tr("No"));
+                        if ui.memory(|m| m.focused().is_none()) {
+                            no.request_focus();
+                        }
+                        cancel = no.clicked();
+                    } else if ui.memory(|m| m.focused().is_none()) {
+                        accept.request_focus();
+                    }
+                });
             });
-        });
+            // The original ignores the return value of the informational OK dialog.
+            // A backdrop click is not a dismissal in the native dialog.
+            if !modal.backdrop_response.clicked() && modal.should_close() {
+                if notice.question {
+                    cancel = true;
+                } else {
+                    submit = self.job.is_none();
+                }
+            }
+        } else {
+            Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
+                d.fields(ui, &self.editor.scene.config, &self.cat);
+                if !d.error.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, self.cat.tr(&d.error));
+                }
+                ui.horizontal(|ui| {
+                    submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
+                    cancel = ui.button(self.tr("Cancel")).clicked();
+                });
+            });
+        }
         if submit {
             d.confirm = None;
             match d.project(self, accepted) {
@@ -552,6 +576,90 @@ mod tests {
             assert!(!app.calibration.as_ref().unwrap().p.nozzle_based_resize, "{mode:?}");
             let unscaled = app.calibration.take().unwrap().project(&app, false).unwrap().unwrap();
             assert_eq!(unscaled.settings.float("initial_layer_print_height"), Some(0.22));
+        }
+    }
+
+    #[test]
+    fn vfa_announces_reduced_height_before_starting() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::preset_dialogs::tests::test_app(root.path()).unwrap();
+        let prints = &mut app.settings.bundle.as_mut().unwrap().prints;
+        prints.presets.get_mut("High strength").unwrap().config.insert("layer_height", orca_config::Value::Float(0.1));
+        let c = &mut app.editor.scene.config;
+        c.insert("filament_max_volumetric_speed", orca_config::Value::Floats(vec![10.]));
+        let mut d = Dialog::new(Some(Vfa), c);
+        app.cat = Language::load(root.path(), "en").unwrap();
+        assert!(d.project(&app, false).unwrap().is_none(), "missing layer height notice");
+        let notice = d.confirm.as_ref().unwrap();
+        assert!(!notice.question);
+        assert!(notice.text.contains("reduced to 0.10 mm"), "{}", notice.text);
+        let project = d.project(&app, true).unwrap().unwrap();
+        assert_eq!(project.params.vfa_layer_height, 0.1);
+        assert_eq!(project.params.end, 200.);
+    }
+
+    #[test]
+    fn vfa_proposes_lower_speed_or_warns_about_clamping() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::preset_dialogs::tests::test_app(root.path()).unwrap();
+        app.cat = Language::load(root.path(), "en").unwrap();
+        let c = &mut app.editor.scene.config;
+        c.insert("filament_max_volumetric_speed", orca_config::Value::Floats(vec![6.]));
+        let mut d = Dialog::new(Some(Vfa), c);
+        d.p.end = 400.;
+        assert!(d.project(&app, false).unwrap().is_none());
+        let notice = d.confirm.as_ref().unwrap();
+        assert!(notice.question);
+        assert!(notice.text.contains("end speed lowered to"), "{}", notice.text);
+        assert!(!notice.text.contains('%'));
+        assert!(d.project(&app, true).unwrap().unwrap().params.end < 400.);
+        d.auto = false;
+        assert!(d.project(&app, false).unwrap().is_none());
+        let notice = d.confirm.as_ref().unwrap();
+        assert!(notice.question);
+        assert!(notice.text.contains("Enable \"Auto-adjust\""), "{}", notice.text);
+        assert!(!notice.text.contains('%'));
+        assert_eq!(d.project(&app, true).unwrap().unwrap().params.end, 400.);
+        d.p.nozzle_based_resize = false;
+        assert!(d.project(&app, false).unwrap().is_none());
+        assert!(d.confirm.as_ref().unwrap().text.contains("Auto-scale for nozzle"));
+    }
+
+    #[test]
+    fn vfa_notice_keyboard_distinguishes_information_from_a_question() {
+        for (question, key) in [(true, Key::Enter), (true, Key::Escape), (false, Key::Escape), (false, Key::Enter)] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = crate::preset_dialogs::tests::test_app(root.path()).unwrap();
+            let prints = &mut app.settings.bundle.as_mut().unwrap().prints;
+            prints
+                .presets
+                .get_mut("High strength")
+                .unwrap()
+                .config
+                .insert("layer_height", orca_config::Value::Float(0.1));
+            let c = &mut app.editor.scene.config;
+            c.insert("filament_max_volumetric_speed", orca_config::Value::Floats(vec![10.]));
+            let mut d = Dialog::new(Some(Vfa), c);
+            d.auto = !question;
+            assert!(d.project(&app, false).unwrap().is_none());
+            assert_eq!(d.confirm.as_ref().unwrap().question, question);
+            app.calibration = Some(d);
+            let ctx = Context::default();
+            for _ in 0..2 {
+                let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            }
+            let events =
+                vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+            if question {
+                let form = app.calibration.unwrap();
+                assert!(form.confirm.is_none(), "{key:?}");
+                assert_eq!(form.p.end, 200.);
+                assert!(app.editor.scene.calibration.is_none());
+            } else {
+                assert!(app.calibration.is_none(), "{key:?}");
+                assert_eq!(app.editor.scene.calibration.unwrap().1.vfa_layer_height, 0.1);
+            }
         }
     }
 
