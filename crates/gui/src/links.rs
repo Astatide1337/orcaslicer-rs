@@ -152,7 +152,7 @@ impl App {
             }
             match rx.try_recv() {
                 Ok(Response::Release(result)) => self.help.update = Some(result),
-                Ok(Response::File(path)) => self.load(&path),
+                Ok(Response::File(path)) => self.import_paths(vec![path], ctx),
                 Ok(Response::Message(s)) => self.message = s,
                 Err(mpsc::TryRecvError::Empty) => self.requests.pending.push(rx),
                 Err(e) => self.message = e.to_string(),
@@ -215,4 +215,24 @@ fn completed_downloads_wait_for_each_import_decision() {
     app.poll_requests(&ctx);
     assert!(app.requests.pending.is_empty());
     assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
+}
+
+#[test]
+fn downloaded_project_asks_before_replacing_unsaved_objects() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = App::new(root.path());
+    let ctx = Context::default();
+    let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+    app.load(cube);
+    let project = root.path().join("download.3mf");
+    std::fs::write(&project, app.editor.scene.project().unwrap()).unwrap();
+    app.load(cube);
+    assert!(app.dirty());
+    let (tx, rx) = mpsc::channel();
+    tx.send(Response::File(project)).unwrap();
+    app.requests.pending.push(rx);
+    app.poll_requests(&ctx);
+    assert_eq!(app.editor.scene.model.objects.len(), 2);
+    assert!(app.dirty());
+    assert!(app.files.modal());
 }
