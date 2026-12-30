@@ -324,9 +324,7 @@ impl Run {
         self.check_lists()?;
         self.pipe = crate::pipe::Pipe::start(self.text("pipe"));
         self.pipe.progress(1, "Start to load files");
-        let mut hulls = crate::inspect::Hulls::default();
-        let inspecting = self.has_action("inspect_mesh");
-        let (models, mut source) = models::load(self, inspecting.then_some(&mut hulls))?;
+        let (models, mut source) = models::load(self)?;
         // With loose files after it a project counts as one of them.
         source.native &= models.len() == 1;
         let custom = self.custom_gcodes()?;
@@ -433,7 +431,7 @@ impl Run {
                 "inspect_mesh" | "inspect_paint" => {
                     if let Some(model) = &mut models {
                         let report = if action == "inspect_mesh" {
-                            crate::inspect::mesh(model, &self.inputs, &hulls)?
+                            crate::inspect::mesh(model, &self.inputs)?
                         } else {
                             crate::inspect::paint(model, &self.inputs)
                         };

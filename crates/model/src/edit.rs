@@ -227,21 +227,50 @@ impl Model {
             return;
         };
         let factor = conversion.factor();
-        for (object, _) in self.objects.iter_mut().zip(sizes).filter(|(_, v)| *v < threshold) {
-            for part in &mut object.volumes {
+        // The original scales shared geometry in place, then checks the
+        // next object's *current* volume. Keep sharing within this model
+        // without touching earlier snapshots that hold the same Arc.
+        let mut aliases = std::collections::HashMap::new();
+        for (i, object) in self.objects.iter().enumerate() {
+            for (j, part) in object.volumes.iter().enumerate() {
+                aliases.entry(Arc::as_ptr(&part.mesh)).or_insert_with(Vec::new).push((i, j));
+            }
+        }
+        for i in 0..self.objects.len() {
+            if self.objects[i].stl_volume() >= threshold {
+                continue;
+            }
+            for j in 0..self.objects[i].volumes.len() {
+                let part = &mut self.objects[i].volumes[j];
+                let shared = aliases.remove(&Arc::as_ptr(&part.mesh)).unwrap();
+                part.transform.set_offset(part.transform.offset().map(|v| v * f64::from(factor)));
+                if conversion == ConversionType::FromMeter {
+                    part.source.from_meters = true;
+                } else {
+                    part.source.from_inches = true;
+                }
+                let hull = part.convex_hull().ok().map(|h| {
+                    let mut hull = TriangleMesh::new(Arc::unwrap_or_clone(h));
+                    hull.scale([factor; 3]);
+                    Arc::new(hull.into_its())
+                });
                 let its = Arc::unwrap_or_clone(std::mem::take(&mut part.mesh));
                 let mut mesh = match part.loaded_stats {
                     Some(stats) => TriangleMesh::with_stats(its, stats),
                     None => TriangleMesh::new(its),
                 };
                 mesh.scale([factor; 3]);
-                part.loaded_stats = Some(*mesh.stats());
-                part.mesh = Arc::new(mesh.into_its());
-                part.transform.set_offset(part.transform.offset().map(|v| v * f64::from(factor)));
-                match conversion {
-                    ConversionType::FromMeter => part.source.from_meters = true,
-                    _ => part.source.from_inches = true,
+                let stats = *mesh.stats();
+                let mesh = Arc::new(mesh.into_its());
+                let cache = crate::HullCache::default();
+                cache.set(&mesh, hull);
+                for &(object, volume) in &shared {
+                    let v = &mut self.objects[object].volumes[volume];
+                    v.mesh = mesh.clone();
+                    v.loaded_stats = Some(stats);
+                    v.hull = cache.clone();
                 }
+                aliases.insert(Arc::as_ptr(&mesh), shared);
             }
         }
     }
@@ -285,4 +314,21 @@ fn small_unit_conversion_uses_one_threshold_per_model() {
     assert!(model.objects[0].volumes[0].source.from_inches);
     assert_eq!(model.objects[0].volumes[0].mesh.bounds().1[0], 12.7);
     assert!(!model.objects[1].volumes[0].source.from_inches);
+}
+
+#[test]
+fn unit_conversion_rechecks_the_shared_mesh_before_scaling_clone_offsets() {
+    let mut model = Model::default();
+    model.add_object().add_volume(orca_mesh::its_make_cube(0.02, 0.02, 0.02), crate::ModelVolumeType::ModelPart);
+    let original = model.clone();
+    model.objects.push(model.objects[0].duplicate());
+    model.convert_small_units();
+    let first = &model.objects[0].volumes[0];
+    let second = &model.objects[1].volumes[0];
+    assert_eq!(second.transform.offset(), original.objects[0].volumes[0].transform.offset());
+    assert!(first.source.from_meters && !second.source.from_meters);
+    assert!(Arc::ptr_eq(&first.mesh, &second.mesh));
+    assert_eq!(second.mesh.bounds().1[0], 10.);
+    assert_eq!(second.convex_hull().unwrap().bounds().1[0], 10.);
+    assert_eq!(original.objects[0].volumes[0].mesh.bounds().1[0], 0.01);
 }
