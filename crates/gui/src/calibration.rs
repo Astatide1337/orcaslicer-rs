@@ -533,12 +533,16 @@ impl App {
     }
 }
 
+#[derive(Debug)]
+pub struct Slice {
+    pub gcode: String,
+    pub warnings: String,
+    pub pattern: Option<orca_model::custom_gcode::Info>,
+}
+
 // Calibration parameters are transient in Plater. A 3MF round trip alone would
 // silently drop per-layer changes, so use the same export entry as the oracle.
-pub fn slice(
-    mut s: scene::Scene,
-    mut progress: impl FnMut(u32, &str) -> Result<(), String>,
-) -> Result<(String, String), String> {
+pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<(), String>) -> Result<Slice, String> {
     if s.current != 0 || s.plates.plates.len() != 1 {
         return Err("Calibration requires one plate".into());
     }
@@ -579,7 +583,8 @@ pub fn slice(
         .chain(result.notices)
         .collect::<Vec<_>>()
         .join("\n");
-    Ok((result.gcode, warnings))
+    let pattern = matches!(s.calibration, Some((PressurePattern, _))).then_some(print.model.custom_gcode);
+    Ok(Slice { gcode: result.gcode, warnings, pattern })
 }
 
 #[cfg(test)]
@@ -1091,13 +1096,47 @@ mod tests {
                 flate2::read::GzDecoder::new(std::fs::File::open(dir.join("moved.gcode.gz")).unwrap())
                     .read_to_string(&mut reference)
                     .unwrap();
-                let (actual, _) = slice(moved, |_, _| Ok(())).unwrap();
+                let actual = slice(moved, |_, _| Ok(())).unwrap().gcode;
                 let (actual, reference) = (unstamped(actual), unstamped(reference));
                 assert!(
                     actual == reference,
                     "moved pattern differs at byte {:?}",
                     actual.bytes().zip(reference.bytes()).position(|(a, b)| a != b)
                 );
+
+                // A completed slice must publish the same paths to the project
+                // that were sent to preview, including after saving and reopening.
+                let mut changed = app.editor.scene.clone();
+                changed.model.objects[0].translate_instances([7., -4., 0.]);
+                let mut reopened = App::new(&app.root);
+                reopened.editor.scene = changed;
+                reopened.start_slicing("slice_plate");
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                while reopened.job.is_some() {
+                    assert!(std::time::Instant::now() < deadline);
+                    reopened.poll_job();
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                assert!(reopened.output.is_some(), "{}", reopened.message);
+                let tmp = tempfile::tempdir().unwrap();
+                let path = tmp.path().join("moved.3mf");
+                std::fs::write(&path, reopened.editor.scene.project().unwrap()).unwrap();
+                let saved = orca_project::load_bbs_3mf(
+                    &path,
+                    orca_project::LoadStrategy::LOAD_CONFIG | orca_project::LoadStrategy::LOAD_MODEL,
+                )
+                .unwrap();
+                let mut expected_model = reopened.editor.scene.model.clone();
+                orca_calibration::refresh_pressure_pattern(
+                    &mut expected_model,
+                    &reopened.editor.scene.config,
+                    &dialog.p,
+                )
+                .unwrap();
+                let stored = &saved.model.plates_custom_gcodes[&0].gcodes;
+                let expected = &expected_model.plates_custom_gcodes[&0].gcodes;
+                assert_eq!(stored.len(), 4);
+                assert!(stored == expected, "saved pattern still uses the old position");
 
                 let mut edited = app.editor.scene.clone();
                 let mut invalid = edited.clone();
@@ -1119,7 +1158,7 @@ mod tests {
                 flate2::read::GzDecoder::new(std::fs::File::open(dir.join("edited.gcode.gz")).unwrap())
                     .read_to_string(&mut reference)
                     .unwrap();
-                let (actual, _) = slice(edited, |_, _| Ok(())).unwrap();
+                let actual = slice(edited, |_, _| Ok(())).unwrap().gcode;
                 let (actual, reference) = (unstamped(actual), unstamped(reference));
                 assert!(
                     actual == reference,
