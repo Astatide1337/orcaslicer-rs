@@ -67,6 +67,7 @@ impl Scene {
 }
 
 pub struct Output {
+    pub pattern: Option<orca_model::custom_gcode::Info>,
     pub warnings: String,
     dir: TempDir,
     plates: Vec<usize>,
@@ -142,13 +143,13 @@ fn slice(
             if control.lock().unwrap().cancelled { Err("Slicing cancelled".to_owned()) } else { Ok(()) }
         };
         check()?;
-        let (gcode, warnings) = crate::calibration::slice(scene, |p, text| {
+        let crate::calibration::Slice { gcode, warnings, pattern } = crate::calibration::slice(scene, |p, text| {
             check()?;
             tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
         })?;
         check()?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { dir, plates: vec![1], warnings, towers: vec![], all: false });
+        return Ok(Output { pattern, dir, plates: vec![1], warnings, towers: vec![], all: false });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -235,7 +236,7 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    Ok(Output { dir, plates, warnings, towers, all })
+    Ok(Output { pattern: None, dir, plates, warnings, towers, all })
 }
 impl Job {
     pub fn cancelled(&self) -> bool {
@@ -340,6 +341,7 @@ mod tests {
         let mut app = crate::App::new(root.path());
         let (tx, events) = mpsc::channel();
         let output = Output {
+            pattern: None,
             dir: tempfile::tempdir().unwrap(),
             plates: vec![1],
             warnings: String::new(),
@@ -392,6 +394,7 @@ mod tests {
 #[test]
 fn export_failure_keeps_previous_file_and_preview() {
     let output = Output {
+        pattern: None,
         warnings: String::new(),
         dir: tempfile::tempdir().unwrap(),
         plates: vec![1],

@@ -360,16 +360,7 @@ impl App {
             return self.design.enabled;
         }
         if self.editor.scene.calibration.is_some()
-            && matches!(
-                id,
-                "slice_all"
-                    | "add_plate"
-                    | "save_project"
-                    | "save_project_as"
-                    | "import_model"
-                    | "import_zip"
-                    | "export_archive"
-            )
+            && matches!(id, "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_archive")
         {
             return false;
         }
@@ -903,7 +894,14 @@ impl App {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
                     match result {
-                        Ok(output) => {
+                        Ok(mut output) => {
+                            // Publish the paths to the project only after checking
+                            // cancellation and the revision of the sliced scene.
+                            if let Some(pattern) = output.pattern.take() {
+                                let model = &mut self.editor.scene.model;
+                                model.plates_custom_gcodes.insert(0, pattern.clone());
+                                model.custom_gcode = pattern;
+                            }
                             self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;

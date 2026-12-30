@@ -88,7 +88,7 @@ impl App {
                 || self.editor.scene.cad.is_some())
     }
     pub fn request(&mut self, next: Next, ctx: &Context) {
-        if self.dirty() && self.editor.scene.calibration.is_none() {
+        if self.dirty() {
             match self.desktop.text("save_project_choise") {
                 "yes" => match self.save_file("save_project") {
                     Ok(true) => self.proceed(next, ctx),
@@ -197,7 +197,7 @@ impl App {
             return;
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
-            if self.dirty() && self.editor.scene.calibration.is_none() {
+            if self.dirty() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.files.pending = Some(Next::Close);
             } else {
@@ -677,6 +677,71 @@ mod tests {
         fresh.load(&b);
         assert_eq!(fresh.editor.scene.model.objects.len(), 1);
         assert!(!fresh.dirty());
+        Ok(())
+    }
+    fn close_window(app: &mut App) {
+        let mut input = RawInput::default();
+        input.viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
+        let _ = Context::default().run(input, |ctx| app.file_input(ctx));
+    }
+    fn generated(app: &mut App) {
+        app.load(&cube());
+        let project = orca_calibration::Project {
+            model: app.editor.scene.model.clone(),
+            settings: app.editor.scene.config.clone(),
+            mode: Some(orca_calibration::Mode::PressureTower),
+            params: Default::default(),
+        };
+        app.editor = Editor::default();
+        app.request(Next::Calibration(Box::new(project)), &Context::default());
+        assert!(app.editor.scene.calibration.is_some(), "{}", app.message);
+    }
+    #[test]
+    fn calibration_prompts_until_saved() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        generated(&mut app);
+        assert!(app.dirty());
+        assert!(app.enabled("save_project") && app.enabled("save_project_as"));
+        close_window(&mut app);
+        assert!(matches!(app.files.pending.take(), Some(Next::Close)));
+        app.write_file("save_project_as", &temp.path().join("generated.3mf")).unwrap();
+        assert!(!app.dirty());
+        close_window(&mut app);
+        assert!(!app.files.modal());
+        app.request(Next::New, &Context::default());
+        assert!(!app.files.modal());
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+    #[test]
+    fn edited_calibration_asks_before_new_open_and_close() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        generated(&mut app);
+        app.write_file("save_project_as", &temp.path().join("initial.3mf"))?;
+        app.editor.scene.selected = [0].into();
+        app.editor.command("add_instance")?;
+        let ctx = Context::default();
+        for next in [Next::New, Next::Open(temp.path().join("other.3mf"))] {
+            app.request(next, &ctx);
+            assert!(app.files.pending.take().is_some());
+        }
+        close_window(&mut app);
+        assert!(matches!(app.files.pending.take(), Some(Next::Close)));
+        assert_eq!(app.editor.scene.model.objects[0].instances.len(), 2);
+        // Undo returns to the print as generated.
+        app.editor.command("undo")?;
+        assert!(!app.dirty());
+        // Saved, then edited again.
+        app.editor.command("redo")?;
+        app.write_file("save_project_as", &temp.path().join("cal.3mf"))?;
+        assert!(!app.dirty());
+        app.editor.scene.selected = [0].into();
+        app.editor.command("add_instance")?;
+        app.request(Next::New, &ctx);
+        assert!(app.files.modal());
         Ok(())
     }
     #[test]

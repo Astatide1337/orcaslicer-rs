@@ -187,7 +187,7 @@ To repeat, use 38 attempts for seed 70 and 13 for each later seed, 3 jobs and 1 
 Two of the slices with several filaments differ or are refused:
 
 - In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
-- In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
+- In one of seed 28, two objects lie beside the bed. The official command line leaves them out, and so does this program. The replay program does not, so the generator now skips such plates.
 
 Printers with several nozzles need the last argument `nozzles`, and Bambu Lab printers `bambu` or `bambu-nozzles`. For seeds 801–806 (Bambu Lab printers with one nozzle, up to 3 filaments, prime towers and up to 3 objects) all 170 files in the current replay cache are identical, including s802_9. For seeds 821–827 (up to 4 filaments on Bambu Lab printers with several nozzles, with towers, nozzle changes and maps chosen by hand) 190 of 192 are identical: s827_31 has random fuzzy skin, and s821_48 only fails in the replay program, while the command line program writes the same file. The original names objects by numbers from a count of everything it ever made, so comparisons only use their order. Outside belt mode it skips belts when changing random options or using multiple filaments, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Slices are stored in `oracle/export/cases` and run with `cargo test`.
 
