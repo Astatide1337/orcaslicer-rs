@@ -499,8 +499,9 @@ section. The replay in `crates/gui/src/dial/tests.rs` holds 40 cases that
 `oracle/gui/dial.mjs` recorded from the original page; `ORCA_DIAL_CASES` names
 a larger set (4,500 cases agree). `ORCA_GUI_DIAL=1` runs it in the window.
 Plug-in actions are not listed yet. Text and SVG need a selected object, while
-the original also makes new objects; the wall hint after adding Orca String Hell
-is missing. These commands are left out because the
+the original also makes new objects. Adding Orca String Hell offers the
+original threshold suggestion when one top wall is enabled and the threshold
+is positive. Yes sets the process threshold to absolute zero. No keeps it. These commands are left out because the
 program cannot do them yet: AMS and preset synchronization, migrating filament
 presets, the network test, the 3D benchmark, plug-in refresh and installation,
 and resetting the window layout. Exporting objects into separate files replaces
