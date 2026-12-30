@@ -171,6 +171,7 @@ const METHODS: &[&str] = &[
     "sketch_begin",
     "sketch_add",
     "sketch_mirror",
+    "sketch_offset",
     "sketch_commit",
     "sketch_cancel",
     "sketch_describe",
@@ -537,6 +538,9 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
         }
         _ => {}
     }
+    if method == "sketch_offset" && p.get("distance").is_none() {
+        return Err("sketch_offset needs 'distance'".into());
+    }
     let draft = app.design.draft.as_mut().ok_or("no sketch is open")?;
     let items = &mut draft.entities;
     let selection = &mut app.design.selection;
@@ -554,11 +558,9 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             app.design.draft = None;
             Ok(json!({"ok":true,"features":d.recipe.features.len()}))
         }
-        "sketch_add" | "sketch_mirror" => {
+        "sketch_add" | "sketch_mirror" | "sketch_offset" => {
             let n = items.len();
-            let add = if method == "sketch_mirror" {
-                let a = point(p, "axis_a")?;
-                let b = if p.get("axis_b").is_some() { point(p, "axis_b")? } else { [0., 1.] };
+            let add = if method != "sketch_add" {
                 let ids = if let Some(v) = p.get("entities") {
                     serde_json::from_value::<Vec<i32>>(v.clone())
                         .map_err(|e| e.to_string())?
@@ -572,15 +574,29 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
                 };
                 let mut src = Vec::new();
                 for e in ids.into_iter().filter_map(|i| items.get(i)) {
-                    if n + src.len() >= 4096 {
+                    if src.len() >= 4096 {
                         return Err("Too many sketch entities".into());
                     }
                     src.push(e.clone());
                 }
-                if src.is_empty() {
-                    return Err("nothing to mirror".into());
+                if method == "sketch_offset" {
+                    let d = number(p, "distance", 0.)?;
+                    if src.is_empty() {
+                        return Err("nothing to offset".into());
+                    }
+                    let out = orca_cad::offset_entities(&src, d);
+                    if out.is_empty() {
+                        return Err("offset produced nothing (ellipses and splines are not offset)".into());
+                    }
+                    out
+                } else {
+                    let a = point(p, "axis_a")?;
+                    let b = if p.get("axis_b").is_some() { point(p, "axis_b")? } else { [0., 1.] };
+                    if src.is_empty() {
+                        return Err("nothing to mirror".into());
+                    }
+                    orca_cad::mirror_entities(src, a, b)
                 }
-                orca_cad::mirror_entities(src, a, b)
             } else {
                 entities(p)?
             };
@@ -679,6 +695,24 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offset_repairs_rectangle_corners_and_preserves_inputs() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        call("sketch_begin", json!({}));
+        call("sketch_add", json!({"rect":[0,0,10,20]}));
+        assert_eq!(call("sketch_offset", json!({}))["error"]["message"], "sketch_offset needs 'distance'");
+        let r = call("sketch_offset", json!({"distance":1.}));
+        assert_eq!(r["result"]["added"], 4);
+        let rows = call("sketch_describe", json!({}));
+        let e = &rows["result"]["entities"];
+        assert_eq!(e[0]["p0"], json!([0., 0.]));
+        for (i, p) in [[1., 1.], [9., 1.], [9., 19.], [1., 19.]].iter().enumerate() {
+            assert_eq!(e[4 + i]["p0"], json!(p));
+            assert_eq!(e[4 + i]["p1"], e[4 + (i + 1) % 4]["p0"]);
+        }
+    }
     #[test]
     fn mirror_continues_a_scripted_chain() {
         let mut app = App::new(Path::new(""));
