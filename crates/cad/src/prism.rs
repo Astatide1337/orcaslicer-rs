@@ -359,7 +359,19 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
             let rings: Vec<_> = std::iter::once(outer).chain(contours.flatten()).collect();
             let outer = &rings[0];
             let a = area(outer).abs() - rings[1..].iter().map(|r| area(r).abs()).sum::<f64>();
-            let part = art_prism(rings, a, depth, f.extrude_end)?;
+            let part = if rings.len() == 1
+                && a == 0.
+                && outer.iter().all(|&p| (outer[1] - outer[0]).perp_dot(p - outer[0]) == 0.)
+            {
+                // A blind sweep of a collinear wire keeps its walls. The
+                // two-half fuse fails for this region only (SketchEngine).
+                if matches!(f.extrude_end, ExtrudeEnd::Symmetric | ExtrudeEnd::TwoSided | ExtrudeEnd::ThroughAll) {
+                    continue;
+                }
+                art_walls(outer, depth)?
+            } else {
+                art_prism(rings, a, depth, f.extrude_end)?
+            };
             let offset = out.vertices.len() as u32;
             out.vertices.extend(part.vertices);
             out.triangles.extend(part.triangles.into_iter().map(|t| t.map(|i| i + offset)));
@@ -398,6 +410,24 @@ fn art_contour(points: Vec<[f64; 2]>) -> Option<Vec<V>> {
         ring.pop();
     }
     (ring.len() >= 3).then_some(ring)
+}
+
+fn art_walls(outer: &[V], depth: f64) -> Result<Body> {
+    let points: Vec<_> = outer.iter().map(|p| p.to_array()).collect();
+    let walls = orca_occt::sketch_prism(&points, &[points.len()], depth.abs(), &[false])
+        .filter(|faces| faces.len() == 2 * points.len() && depth.abs() >= 1e-9)
+        .ok_or("Invalid sketch wall")?;
+    let vertices = points.into_iter().flat_map(|[x, y]| [[x, y, 0.], [x, y, depth]]).collect();
+    let triangles = walls
+        .into_iter()
+        .map(|mut face| {
+            if depth < 0. {
+                face.swap(1, 2);
+            }
+            face.map(|i| i as u32)
+        })
+        .collect();
+    Ok(Body { vertices, triangles, volume: 0. })
 }
 
 // CadDocument uses make_extrude_regions for text and SVG. Two-sided

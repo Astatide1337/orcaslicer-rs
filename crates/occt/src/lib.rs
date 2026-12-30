@@ -803,7 +803,8 @@ fn mesh_prism(points: &[Point], lengths: &[usize], height: f64, sketch: Option<&
         first += count;
     }
     if area.abs() < EPS * EPS {
-        return None;
+        // A supplied plane still permits wall faces without a planar cap.
+        return sketch.map(|_| faces);
     }
     let u = if area < 0. { -1. } else { 1. };
     let [x, y] = if sketch.is_some() { [0., 0.] } else { center.map(|c| c / weight) };

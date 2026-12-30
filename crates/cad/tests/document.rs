@@ -880,3 +880,28 @@ fn sketch_art_preserves_underlying_edges_after_wire_orientation_repair() {
     assert_eq!(triangle(8), [[2., 4., 3.], [0., 0., 3.], [2., 2., 3.]]);
     assert_eq!(triangle(30), [[6., 2., 0.], [2., 2., 0.], [2., 2., 3.]]);
 }
+
+#[test]
+fn collapsed_glyph_keeps_blind_walls_but_cannot_fuse() {
+    let flat = vec![vec![[20., 0.], [21., 0.], [22., 0.], [22., 0.0005]]];
+    let rect = vec![vec![[0., 0.], [12., 0.], [12., 10.], [0., 10.]]];
+    let mut d = Document::default();
+    d.recipe.features = vec![
+        Feature { imported_regions: vec![rect, flat], ..Default::default() },
+        Feature { kind: CadFeatureType::Extrude, sketch_ref: 0, distance: 6., flip: true, ..Default::default() },
+    ];
+    let mixed = &d.recompute().unwrap()[0];
+    assert_eq!(mixed.volume, 720.);
+    assert_eq!(mixed.triangles.len(), 18);
+    d.recipe.features[1].extrude_end = ExtrudeEnd::Symmetric;
+    let remaining = &d.recompute().unwrap()[0];
+    assert_eq!(remaining.triangles.len(), 20);
+    assert_eq!(remaining.bounds(), [[0., 0., -3.], [12., 10., 3.]]);
+    d.recipe.features[0].imported_regions.remove(0);
+    assert!(d.recompute().is_err());
+    d.recipe.features[1].extrude_end = ExtrudeEnd::Blind;
+    let sheet = &d.recompute().unwrap()[0];
+    assert_eq!(sheet.volume, 0.);
+    assert_eq!(sheet.triangles.len(), 6);
+    assert_eq!(sheet.triangles[0].map(|i| sheet.vertices[i as usize]), [[21., 0., 0.], [20., 0., -6.], [20., 0., 0.]]);
+}
