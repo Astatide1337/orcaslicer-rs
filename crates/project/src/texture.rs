@@ -11,6 +11,7 @@ pub(super) struct Texture {
     width: usize,
     height: usize,
     channels: usize,
+    orientation: u8,
     pixels: Vec<u8>,
 }
 
@@ -33,24 +34,49 @@ impl Texture {
     }
     pub(super) fn scene(bytes: Vec<u8>, budget: &mut usize) -> Result<Self> {
         if bytes.starts_with(&[0xff, 0xd8]) {
-            use zune_jpeg::{JpegDecoder, zune_core::bytestream::ZCursor};
+            use zune_jpeg::{
+                JpegDecoder,
+                zune_core::{bytestream::ZCursor, colorspace::ColorSpace},
+            };
             let mut jpeg = JpegDecoder::new(ZCursor::new(&bytes));
             jpeg.decode_headers().map_err(|_| bad())?;
             let info = jpeg.info().ok_or_else(bad)?;
             let (width, height) = (usize::from(info.width), usize::from(info.height));
+            let cmyk = matches!(jpeg.input_colorspace(), Some(ColorSpace::CMYK | ColorSpace::YCCK));
+            if cmyk {
+                jpeg.set_options(jpeg.options().jpeg_set_out_colorspace(ColorSpace::CMYK));
+            }
+            let channels = if cmyk { 4 } else { 3 };
             let size = jpeg.output_buffer_size().ok_or_else(bad)?;
             if width == 0
                 || height == 0
-                || size != width.checked_mul(height).and_then(|n| n.checked_mul(3)).ok_or_else(bad)?
+                || size != width.checked_mul(height).and_then(|n| n.checked_mul(channels)).ok_or_else(bad)?
             {
                 return Err(bad());
             }
             *budget = budget.checked_sub(size).ok_or_else(bad)?;
-            let pixels = jpeg.decode().map_err(|_| bad())?;
+            let orientation = if jpeg.exif().is_some() {
+                libjpeg_turbo_rs::probe(&bytes).ok().and_then(|info| info.exif_orientation).unwrap_or(1)
+            } else {
+                1
+            };
+            let mut pixels = jpeg.decode().map_err(|_| bad())?;
             if pixels.len() != size {
                 return Err(bad());
             }
-            return Ok(Self { width, height, channels: 3, pixels });
+            if cmyk {
+                // OpenCV icvCvt_CMYK2BGR_8u_C4C3R rounds via a right shift.
+                // Compact in place after charging for the full four-channel buffer.
+                for i in 0..size / 4 {
+                    let black = u16::from(pixels[i * 4 + 3]);
+                    for c in 0..3 {
+                        let ink = u16::from(pixels[i * 4 + c]);
+                        pixels[i * 3 + c] = (black - (((255 - ink) * black) >> 8)) as u8;
+                    }
+                }
+                pixels.truncate(size / 4 * 3);
+            }
+            return Ok(Self { width, height, channels: 3, orientation, pixels });
         }
         Self::decode(std::io::Cursor::new(bytes), budget)
     }
@@ -66,6 +92,7 @@ impl Texture {
             width: frame.width as usize,
             height: frame.height as usize,
             channels: frame.color_type.samples(),
+            orientation: 1,
             pixels,
         })
     }
@@ -77,10 +104,26 @@ impl Texture {
             let i = (x as usize).min(size - 1);
             (i, (i + 1).min(size - 1), x - i as f32)
         };
-        let (x0, x1, wx) = axis(uv.map(|v| v[0]), self.width);
-        let (y0, y1, wy) = axis(uv.map(|v| v[1]), self.height);
+        // OpenCV applies EXIF before sampling. Map the four bilinear
+        // neighbors back to storage instead of copying the rotated image.
+        let (width, height) = match self.orientation {
+            5..=8 => (self.height, self.width),
+            _ => (self.width, self.height),
+        };
+        let (x0, x1, wx) = axis(uv.map(|v| v[0]), width);
+        let (y0, y1, wy) = axis(uv.map(|v| v[1]), height);
         std::array::from_fn(|k| {
             let at = |x: usize, y: usize| {
+                let (x, y) = match self.orientation {
+                    2 => (width - 1 - x, y),
+                    3 => (width - 1 - x, height - 1 - y),
+                    4 => (x, height - 1 - y),
+                    5 => (y, x),
+                    6 => (y, width - 1 - x),
+                    7 => (height - 1 - y, width - 1 - x),
+                    8 => (height - 1 - y, x),
+                    _ => (x, y),
+                };
                 f32::from(self.pixels[(y * self.width + x) * self.channels + if self.channels < 3 { 0 } else { k }])
             };
             let row = |y| at(x0, y) * (1. - wx) + at(x1, y) * wx;
@@ -89,7 +132,7 @@ impl Texture {
     }
 }
 
-/// Sample PNG textures at triangle centroids. The CLI deliberately skips
+/// Sample PNG and JPEG textures at triangle centroids. The CLI deliberately skips
 /// texture painting when it constructs an assembly.
 pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Vec<[u8; 3]>> {
     if faces == 0 || faces > 8_000_000 || info.pngs.is_empty() {
