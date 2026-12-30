@@ -56,6 +56,22 @@ def compare(cpp, rust):
                         print(mode, case, kind, a == twin, a[:18], b[:18])
         write(path, 5, True, False, False)
         unbound = dump(cpp, path, 'assimp')
+        for reverse, unused in [(False, False), (True, False), (True, True)]:
+            bind(path, 5, 1)
+            doc = json.loads(path.read_text())
+            if unused:
+                doc['meshes'].append(json.loads(json.dumps(doc['meshes'][0])))
+            attrs = doc['meshes'][-1]['primitives'][0]['attributes']
+            attrs['JOINTS_1'] = attrs['JOINTS_0']
+            attrs['WEIGHTS_1'] = attrs['WEIGHTS_0']
+            if reverse:
+                attrs['JOINTS_0'] = attrs.pop('JOINTS_0')
+            path.write_text(json.dumps(doc))
+            expected = b'@error\n' if reverse and not unused else unbound
+            if all(dump(exe, path, 'assimp') == expected for exe in (cpp, rust)):
+                same += 1
+            else:
+                print('reordered joint sets', reverse, unused)
         for which in ['skin', 'joint', 'matrix', 'weight', 'unused_joint', 'unbound', 'out_of_range', 'gap']:
             bind(path, 5, 1)
             doc = json.loads(path.read_text())
@@ -87,8 +103,8 @@ def compare(cpp, rust):
                 same += 1
             else:
                 print(which, a[:24], b[:24])
-    print(f'{same} of 80 identical skinned mesh dumps')
-    return same == 80
+    print(f'{same} of 83 identical skinned mesh dumps')
+    return same == 83
 
 
 if __name__ == '__main__':

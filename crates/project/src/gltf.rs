@@ -53,6 +53,9 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
         (data, None)
     };
     let mut doc: Json = serde_json::from_slice(json).map_err(|_| bad())?;
+    if doc["meshes"].as_array().is_some_and(|meshes| meshes.iter().any(has_numbered_sets)) {
+        check_set_order(json, &doc)?;
+    }
     let buffers = doc["buffers"].as_array().ok_or_else(bad)?;
     if doc["asset"]["version"] != "2.0" || !(1..=1024).contains(&buffers.len()) {
         return Err(bad());
@@ -93,6 +96,79 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
     }
     Ok((doc, bytes))
 }
+fn has_numbered_sets(mesh: &Json) -> bool {
+    mesh["primitives"].as_array().is_some_and(|primitives| {
+        primitives.iter().any(|p| {
+            p["attributes"].as_object().is_some_and(|attrs| {
+                attrs.keys().any(
+                    |k| matches!(k.split_once('_'), Some(("JOINTS" | "WEIGHTS" | "TEXCOORD" | "COLOR", n)) if n != "0"),
+                )
+            })
+        })
+    })
+}
+
+// glTF2 Mesh::Read requires each numbered set to follow its predecessor in
+// file order. serde_json::Value sorts keys. Inspect just the attribute keys
+// in a second streaming pass for assets with multiple sets.
+fn check_set_order(json: &[u8], doc: &Json) -> Result<()> {
+    use serde::{
+        Deserialize,
+        de::{IgnoredAny, MapAccess, Visitor},
+    };
+    #[derive(Deserialize)]
+    struct Document {
+        meshes: Vec<Mesh>,
+    }
+    #[derive(Deserialize)]
+    struct Mesh {
+        primitives: Vec<Primitive>,
+    }
+    #[derive(Deserialize)]
+    struct Primitive {
+        attributes: Sets,
+    }
+    struct Sets(bool);
+    impl<'de> Deserialize<'de> for Sets {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+            d.deserialize_map(Self(true))
+        }
+    }
+    impl<'de> Visitor<'de> for Sets {
+        type Value = Self;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("glTF primitive attributes")
+        }
+        fn visit_map<A: MapAccess<'de>>(mut self, mut attrs: A) -> std::result::Result<Self, A::Error> {
+            let mut next = [0usize; 4];
+            while let Some((name, _)) = attrs.next_entry::<String, IgnoredAny>()? {
+                let Some((kind, n)) = name.split_once('_') else { continue };
+                let Some(i) = ["JOINTS", "WEIGHTS", "TEXCOORD", "COLOR"].iter().position(|&k| k == kind) else {
+                    continue;
+                };
+                if n.parse::<usize>().ok() != Some(next[i]) {
+                    self.0 = false;
+                }
+                next[i] += 1;
+            }
+            Ok(self)
+        }
+    }
+    let ordered: Document = serde_json::from_slice(json).map_err(|_| bad())?;
+    // The importer lazily reads only meshes reached from the active scene.
+    let invalid: std::collections::HashSet<_> = ordered
+        .meshes
+        .iter()
+        .enumerate()
+        .filter(|(_, mesh)| mesh.primitives.iter().any(|p| !p.attributes.0))
+        .map(|(i, _)| i)
+        .collect();
+    if !invalid.is_empty() && world_meshes(doc)?.iter().any(|(mesh, _)| invalid.contains(mesh)) {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 fn view_data<'a>(doc: &Json, bin: &'a [u8], source: &Json) -> Result<&'a [u8]> {
     let view = &doc["bufferViews"][index(&source["bufferView"])?];
     if index(&view["buffer"])? != 0 {
@@ -395,15 +471,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
             // Mesh::Read resolves binding references before a node selects a
-            // skin. Validate contiguous numeric sets independently of JSON map order.
+            // skin. Numbered set order was validated while parsing the source.
             if first_instance {
                 let attributes = p["attributes"].as_object().ok_or_else(bad)?;
                 for (name, id) in attributes {
-                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), suffix)) = name.split_once('_') {
-                        let set = suffix.parse::<usize>().map_err(|_| bad())?;
-                        if set > 0 && !attributes.contains_key(&format!("{kind}_{}", set - 1)) {
-                            return Err(bad());
-                        }
+                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), _)) = name.split_once('_') {
                         Accessor::new(&doc, &bin, id, kind, &mut sparse)?;
                     }
                 }
