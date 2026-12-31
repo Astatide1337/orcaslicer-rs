@@ -90,7 +90,7 @@ def drive():
     def capture(name):
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
-    def click_label(name, label, crop):
+    def click_label(name, label, crop, *, phrase=False, offset=0):
         capture(name)
         picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
                                            crop, '-resize', '200%', 'png:-'])
@@ -101,14 +101,19 @@ def drive():
             if len(word) == 12 and word[0] == '5':
                 lines.setdefault(tuple(word[1:5]), []).append(word)
         for line in lines.values():
-            if ' '.join(w[11] for w in line).lower() == label.lower():
-                _, left, top = crop.split('+')
-                x, y, width, height = map(int, line[0][6:10])
-                click(int(left) + x // 2 + width // 4, int(top) + y // 2 + height // 4)
-                return
+            target = label.lower().split()
+            actual = [w[11].lower() for w in line]
+            starts = range(len(line) - len(target) + 1) if phrase else [0] if actual == target else []
+            for index in starts:
+                if actual[index:index + len(target)] == target:
+                    _, left, top = crop.split('+')
+                    x, y, width, height = map(int, line[index][6:10])
+                    click(int(left) + x // 2 + width // 4 + offset, int(top) + y // 2 + height // 4)
+                    return
         raise RuntimeError(f'{name} is missing the control {label!r}')
 
     output = Path(sys.argv[1]).resolve()
+    bambu_lan = bool(os.environ.get("ORCA_GUI_BAMBU_LAN"))
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
@@ -355,8 +360,103 @@ def drive():
             fixture = fixture.replace('; belt_printer = 0', '; belt_printer = 1').replace(
                 '; CONFIG_BLOCK_END', '; CONFIG_BLOCK_END\n; belt_slice_rotation_angle = 45')
             opened.write_text(fixture)
+        native_printer = None
+        if bambu_lan:
+            from oracle.gui.bambu_lan import CODE, Printer
+            data = root / 'OrcaSlicer'
+            system = data / 'system'
+            system.mkdir(parents=True)
+            profiles = cube.parents[2] / 'resources/profiles'
+            for name in ('BBL', 'BBL.json', 'OrcaFilamentLibrary', 'OrcaFilamentLibrary.json'):
+                (system / name).symlink_to(profiles / name)
+            (data / 'OrcaSlicer.conf').write_text(json.dumps({
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
+                            'filament': 'Bambu PLA Basic @BBL A1'},
+            }))
+            native_printer = Printer(root / "native-printer", 2021, 8883, 990)
         app = subprocess.Popen([program, opened], env=env, cwd=root)
         try:
+            if native_printer:
+                def text(name, crop='1280x450+0+0'):
+                    capture(name)
+                    picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
+                                                       crop, '-resize', '200%', 'png:-'])
+                    return subprocess.check_output(
+                        ['tesseract', 'stdin', 'stdout', '--psm', '11'], input=picture,
+                        stderr=subprocess.DEVNULL, env=dict(os.environ, OMP_THREAD_LIMIT='1')).decode()
+
+                until(lambda: 'Bambu Lab A1' in text('native-prepare', '344x320+0+0'))
+                click(1109, 44)
+                until(lambda: list(root.glob('orca-gui-*/sliced.gcode.3mf')))
+                until(lambda: 'Slice complete' in text('native-sliced', '470x165+810+655'))
+                click(415, 45)
+                until(lambda: 'Select Printer' in text('native-device'))
+                click_label('native-picker-button', 'Select Printer', '1280x180+0+0')
+                until(lambda: 'Loopback Bambu' in text('native-discovery'))
+                click_label('native-announcement', 'Loopback Bambu', '1280x500+0+0', phrase=True)
+                until(lambda: 'Access code' in text('native-pairing'))
+                click_label('native-code-input', 'Access code', '1280x600+0+0', offset=82)
+                # Xvfb runs without a window manager to set keyboard focus.
+                x.XDefaultRootWindow.restype = ctypes.c_ulong
+                ancestor, parent = ctypes.c_ulong(), ctypes.c_ulong()
+                children, count = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+                x.XQueryTree(display, ctypes.c_ulong(x.XDefaultRootWindow(display)),
+                             ctypes.byref(ancestor), ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count))
+                focused = False
+                for child in children[:count.value]:
+                    name = ctypes.c_char_p()
+                    x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                    if name.value == b'OrcaSlicer':
+                        x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                        focused = True
+                    if name:
+                        x.XFree(name)
+                    if focused:
+                        break
+                if children:
+                    x.XFree(children)
+                assert focused, "OrcaSlicer main window is missing"
+                flush(.2)
+                for digit in CODE:
+                    key(digit)
+                click_label('native-connect', 'Connect', '1280x600+0+0')
+
+                def status_visible():
+                    screen = text('native-status', '1280x570+0+0')
+                    return all(word in screen for word in ('Loopback Bambu', '54.5', '218.0', 'IDLE'))
+
+                until(status_visible)
+                found, = (data / 'bambu-lan').glob('*.json')
+                assert found.stat().st_mode & 0o777 == 0o600
+                assert json.loads(found.read_text())['code'] == CODE
+
+                def reports():
+                    return [json.loads(line) for line in (native_printer.root / "mqtt").read_text().splitlines()]
+
+                def uploaded():
+                    return list(native_printer.root.glob('*.3mf'))
+
+                click_label('native-print-button', 'Print', '140x170+0+306', phrase=True)
+                until(lambda: 'Send print job' in text('native-send-dialog', '500x210+0+75'))
+                click(99, 258)  # Send only
+                until(lambda: 'File uploaded' in text('native-sent'))
+                assert not any(packet.get('print', {}).get('command') == 'project_file' for packet in reports())
+
+                click_label('native-print-again', 'Print', '140x170+0+306', phrase=True)
+                until(lambda: 'Send print job' in text('native-print-dialog', '500x210+0+75'))
+                click(40, 258)  # Print
+                if 'Confirm' in text('native-confirmation'):
+                    click_label('native-confirm-button', 'Confirm', '900x650+100+50')
+                until(lambda: 'Printer accepted the print request' in text('native-accepted'))
+                expected, = root.glob('orca-gui-*/sliced.gcode.3mf')
+                assert len(uploaded()) == 2
+                assert all(path.read_bytes() == expected.read_bytes() for path in uploaded())
+                submitted, = [packet['print'] for packet in reports()
+                              if packet.get('print', {}).get('command') == 'project_file']
+                assert submitted['param'] == 'Metadata/plate_1.gcode'
+                print("Native Bambu Device displayed SSDP and MQTT status, then sent and printed the sliced archive over FTPS.")
+                return
             if device:
                 client, _ = listener.accept()
                 client.settimeout(10)
@@ -2450,6 +2550,8 @@ def drive():
             if help_server:
                 help_server.shutdown()
                 help_server.server_close()
+            if native_printer:
+                native_printer.close()
             if moonraker:
                 moonraker.shutdown()
                 moonraker.server_close()
