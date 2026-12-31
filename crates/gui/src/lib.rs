@@ -42,6 +42,7 @@ mod help;
 mod hints;
 mod import;
 mod job;
+mod keep;
 mod keys_dialog;
 mod layers;
 mod lines;
@@ -797,12 +798,10 @@ impl App {
                     self.start_slicing(id);
                 }
             }
-            "open_project" | "import_zip" => {
-                let (title, filter) = match id {
-                    "open_project" => (self.tr("Choose one file (3MF):"), "*.3mf *.3MF"),
-                    _ => (format!("{}:", self.tr("Choose ZIP file")), "*.zip *.ZIP"),
-                };
-                match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick(filter) {
+            "open_project" => self.request(files::Next::Choose, ctx),
+            "import_zip" => {
+                let title = format!("{}:", self.tr("Choose ZIP file"));
+                match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick("*.zip *.ZIP") {
                     Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
                     Err(e) => self.message = e,
                 }

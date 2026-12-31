@@ -1,6 +1,8 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
-    App, dialog, mesh_export,
+    App, dialog,
+    keep::After,
+    mesh_export,
     release_dialogs::message_box_with,
     scene::{Editor, Scene},
 };
@@ -13,6 +15,8 @@ use tempfile::NamedTempFile;
 
 pub enum Next {
     Close,
+    /// Asks for the project to open.
+    Choose,
     New,
     Calibration(Box<orca_calibration::Project>),
     /// A new project for the scene benchmark.
@@ -31,6 +35,8 @@ pub struct Files {
     saved: (u64, u64),
     saved_config: Option<orca_config::DynamicConfig>,
     pending: Option<Next>,
+    /// What to do with changed presets.
+    pub(crate) presets: Option<crate::keep::Question>,
     pub import: Option<crate::import::Prompt>,
     /// Files that wait until the questions about others are answered.
     pub next_imports: std::collections::VecDeque<(Vec<PathBuf>, bool, bool)>,
@@ -45,7 +51,11 @@ pub struct Files {
 }
 impl Files {
     pub fn modal(&self) -> bool {
-        self.pending.is_some() || self.multi.is_some() || self.import.is_some() || !self.notices.is_empty()
+        self.pending.is_some()
+            || self.presets.is_some()
+            || self.multi.is_some()
+            || self.import.is_some()
+            || !self.notices.is_empty()
     }
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -107,15 +117,15 @@ impl App {
         if self.dirty() {
             match self.desktop.text("save_project_choise") {
                 "yes" => match self.save_file("save_project") {
-                    Ok(true) => self.proceed(next, ctx),
-                    Ok(false) => (),
+                    // Without a file for it the project is not saved, as if the answer were no.
+                    Ok(saved) => self.settle(After::Project(next), saved, ctx),
                     Err(e) => self.message = e,
                 },
-                "no" => self.proceed(next, ctx),
+                "no" => self.settle(After::Project(next), false, ctx),
                 _ => self.files.pending = Some(next),
             }
         } else {
-            self.proceed(next, ctx);
+            self.settle(After::Project(next), false, ctx);
         }
     }
     pub(super) fn proceed(&mut self, next: Next, ctx: &Context) {
@@ -126,6 +136,14 @@ impl App {
                 self.desktop.finish_close();
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            Next::Choose => {
+                let title = self.tr("Choose one file (3MF):");
+                match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick("*.3mf *.3MF") {
+                    Ok(Some(path)) => self.load(&path),
+                    Ok(None) => {}
+                    Err(e) => self.message = e,
+                }
             }
             Next::Open(ref path) => self.load(path),
             Next::OpenBatch { first, projects, models } => {
@@ -215,9 +233,11 @@ impl App {
             return;
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
-            if self.dirty() {
+            if self.dirty() || !self.unsaved_kinds().is_empty() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-                self.files.pending = Some(Next::Close);
+                if !self.files.modal() {
+                    self.request(Next::Close, ctx);
+                }
             } else if self.printers.keeps_open() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             } else {
@@ -538,14 +558,17 @@ impl App {
             }
             match choice {
                 Some(0) => match self.save_file("save_project") {
-                    Ok(true) => self.proceed(next, ctx),
+                    Ok(true) => self.settle(After::Project(next), true, ctx),
                     Ok(false) => {}
                     Err(e) => self.message = e,
                 },
-                Some(1) => self.proceed(next, ctx),
+                Some(1) => self.settle(After::Project(next), false, ctx),
                 None => self.files.pending = Some(next),
                 _ => {}
             }
+        } else if let Some(question) = self.files.presets.take() {
+            self.presets_dialog(question, ctx);
+            ctx.request_repaint();
         } else if let Some(paths) = self.files.multi.take() {
             self.begin_multiple_import(paths);
             ctx.request_repaint();

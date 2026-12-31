@@ -181,20 +181,29 @@ fn fill(text: &str, values: &[&str]) -> String {
 
 impl App {
     /// Tab::save_preset. A preset change saves the user's own preset under its name without asking.
-    pub fn request_save(&mut self, kind: Kind, next: Next) -> Result<()> {
-        let b = self.settings.bundle.as_ref().ok_or("No preset selected")?;
-        let coll = b.collection(kind);
+    /// `can_overwrite`
+    pub(crate) fn overwritable(&self, kind: Kind) -> bool {
+        let b = self.settings.bundle.as_ref();
+        b.and_then(|b| b.collection(kind).selected().ok()).is_some_and(|p| p.vendor.is_none())
+    }
+    /// The form that saves a preset under the name that is suggested for it.
+    pub(crate) fn name_form(&self, kind: Kind) -> Result<Form> {
+        let coll = self.settings.bundle.as_ref().ok_or("No preset selected")?.collection(kind);
         let p = coll.selected()?;
-        let own = p.vendor.is_none();
-        let direct = own && next.is_some();
-        let mut name =
-            if own { p.name.clone() } else { format!("{} - {}", p.name, self.cat.context("PresetName", "Copy")) };
-        if !direct && name.to_ascii_lowercase().ends_with(".ini") {
+        let mut name = if p.vendor.is_none() {
+            p.name.clone()
+        } else {
+            format!("{} - {}", p.name, self.cat.context("PresetName", "Copy"))
+        };
+        if p.vendor.is_some() && name.to_ascii_lowercase().ends_with(".ini") {
             name.truncate(name.len() - 4);
         }
-        let project = coll.is_embedded(&p.name);
+        Ok(Form { fresh: true, project: coll.is_embedded(&p.name), ..Form::named(kind, &name) })
+    }
+    pub fn request_save(&mut self, kind: Kind, next: Next) -> Result<()> {
+        let direct = next.is_some() && self.overwritable(kind);
         let warning = self.temperature_warning(kind);
-        let form = Form { kind, name, project, detach: false, next, fresh: true };
+        let form = Form { next, ..self.name_form(kind)? };
         if let Some(text) = warning {
             self.settings.profiles.modal =
                 Some(Dialog::Temperatures(Warning { text, silence: false, save: Some((form, direct)) }));
@@ -257,20 +266,21 @@ impl App {
         let text = self.tr("The selected printer does not support multiple bed types.\nBed type overrides were reset to the global bed type.");
         self.settings.profiles.modal = Some(Dialog::Note { title: "Plate bed types reset".into(), text, then: None });
     }
-    pub fn finish_save(&mut self, form: Form) -> Result<()> {
+    /// Saves a preset, without the settings of `undone`.
+    pub(crate) fn store_preset(&mut self, form: &Form, undone: Option<&BTreeSet<String>>) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         if let Status::Invalid(text) = check_name(b, form.kind, &form.name, &self.cat) {
             return Err(text.into());
         }
         let coll = b.collection_mut(form.kind);
         let original = coll.selected()?.clone();
-        if let Some((_, keys)) = &form.next {
+        if let Some(keys) = undone {
             let mut filtered = original.config.clone();
             let saved = &coll.find(&original.name).ok_or("Unknown preset")?.config;
             filtered.apply_only(saved, keys.iter().map(String::as_str), true)?;
             coll.edited.as_mut().unwrap().config = filtered;
         }
-        if let Err(e) = self.settings.save_preset(&form) {
+        if let Err(e) = self.settings.save_preset(form) {
             self.settings.bundle.as_mut().unwrap().collection_mut(form.kind).edited = Some(original);
             return Err(e);
         }
@@ -278,6 +288,10 @@ impl App {
         if form.project {
             self.editor.revision += 1;
         }
+        Ok(())
+    }
+    pub fn finish_save(&mut self, form: Form) -> Result<()> {
+        self.store_preset(&form, form.next.as_ref().map(|next| &next.1))?;
         self.settings.persist(&mut self.desktop)?;
         match form.next {
             Some((AfterChanges::Select(s), _)) => self.choose(s, true),
@@ -290,9 +304,35 @@ impl App {
         }
     }
     pub fn save_form(&self, ui: &mut Ui, form: &mut Form) -> Option<&'static str> {
-        let b = self.settings.bundle.as_ref()?;
-        let coll = b.collection(form.kind);
+        self.save_forms(ui, std::slice::from_mut(form))
+    }
+    /// One or more presets to name in one dialog.
+    pub(crate) fn save_forms(&self, ui: &mut Ui, forms: &mut [Form]) -> Option<&'static str> {
         crate::controls::title(ui, self.tr("Save preset"));
+        let (mut valid, mut enter) = (true, false);
+        for (i, form) in forms.iter_mut().enumerate() {
+            if i > 0 {
+                ui.add_space(15.);
+            }
+            let row = ui.push_id(i, |ui| self.save_row(ui, form)).inner;
+            valid &= row.0;
+            enter |= row.1;
+        }
+        let mut answer = (valid && enter).then_some("OK");
+        crate::controls::answers(ui, |ui| {
+            if crate::controls::main(ui, valid, self.tr("OK")).clicked() {
+                answer = Some("OK");
+            }
+            if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
+                answer = Some("Cancel");
+            }
+        });
+        answer
+    }
+    /// The name of one preset: whether it can be used, and whether Enter was pressed in its field.
+    fn save_row(&self, ui: &mut Ui, form: &mut Form) -> (bool, bool) {
+        let Some(b) = &self.settings.bundle else { return (false, false) };
+        let coll = b.collection(form.kind);
         ui.set_width(360.);
         ui.spacing_mut().item_spacing.y = 5.;
         ui.label(save_as(&self.cat, form.kind));
@@ -332,16 +372,7 @@ impl App {
         }
         let valid = !matches!(status, Status::Invalid(_));
         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let mut answer = (valid && enter).then_some("OK");
-        crate::controls::answers(ui, |ui| {
-            if crate::controls::main(ui, valid, self.tr("OK")).clicked() {
-                answer = Some("OK");
-            }
-            if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
-                answer = Some("Cancel");
-            }
-        });
-        answer
+        (valid, enter)
     }
     pub fn temperature_form(&self, ui: &mut Ui, w: &mut Warning) -> Option<&'static str> {
         crate::controls::title(ui, self.tr("Temperature Safety Check"));
