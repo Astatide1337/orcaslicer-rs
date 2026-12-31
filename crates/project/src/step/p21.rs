@@ -1,6 +1,6 @@
 //! Bounded ISO 10303-21 DATA reader. Entity references stay as IDs until
 //! transfer, so cycles and forward references do not recurse through the graph.
-use super::{Result, bad};
+use super::{MANY, Result, bad};
 use std::collections::BTreeMap;
 pub struct Exchange {
     pub entities: BTreeMap<u64, Entity>,
@@ -133,10 +133,10 @@ impl<'a> Parser<'a> {
 pub fn parse(data: &[u8]) -> Result<Exchange> {
     let input = std::str::from_utf8(data).map_err(|_| bad())?;
     let (_, s) = input.split_once("DATA;").ok_or_else(bad)?;
-    let mut p = Parser { s, left: 4_000_000 };
+    let mut p = Parser { s, left: 10 * MANY };
     let mut entities = BTreeMap::new();
     while p.take('#')? {
-        if entities.len() >= 1_000_000 {
+        if entities.len() >= MANY {
             return Err(bad());
         }
         let id = p.word()?.parse().map_err(|_| bad())?;
