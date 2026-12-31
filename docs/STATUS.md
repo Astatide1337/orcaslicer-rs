@@ -527,6 +527,37 @@ A synthetic X1 Carbon with a three-nozzle override used to exercise the GUI
 is not a working printer profile. The original crashed when slicing it and
 Rust returned -100. No physical printer was tested.
 
+### Embossed Text Fonts
+
+The Text tool loads font families on first use in a worker. Linux uses Fontconfig
+for system families and includes the bundled resource fonts. Windows reads installed font files
+and registry paths, and macOS scans the standard font directories. Search is
+case-insensitive. Visible rows render previews using the entered text. The
+picker supports native bold and italic faces, synthetic boldness and skew when
+needed, and collection face indices under Advanced.
+
+The style picker uses the original `font` and `font:N` sections of
+`OrcaSlicer.conf` for the active style, font descriptor and emboss settings.
+It can load, save, save as, rename and remove styles. The project writer
+preserves the native descriptor, style name and portable font fields in 3MF.
+When a font is unavailable, users see the original warning and can confirm
+the suggested substitute or select an installed font.
+
+`oracle/edit/compare.py` with `emboss --installed` matched two C++ runs and
+Rust on 3,000 requests across seeds 551 and 4193, including 2,100 installed-font
+outlines with seven faces, native bold and italic, synthetic styling and a
+nonzero TTC index. The standard emboss comparisons also matched 15,210
+requests across seeds 601, 903 and 1919. The Linux window flow
+(`ORCA_GUI_EMBOSS_FONTS=1 python3 oracle/gui/flow.py SCREENSHOTS`) exercises
+filtering, previews, bold and italic, style persistence across restart and a
+nonzero collection face, plus the warning for a missing font. With
+`ORCA_GUI_EMBOSS_REFERENCE` set to the C++
+`oracle/project/main.cpp` executable, the flow also checks text attributes
+after a 3MF round-trip through both applications. The Windows cross-compilation
+check passed. Windows and macOS still need runtime comparison. Style thumbnails,
+placement from a saved style's rotation and distance, and exact platform defaults
+remain open.
+
 ### Speed Dial
 
 Space opens the action search with the original's ranking, English hints,

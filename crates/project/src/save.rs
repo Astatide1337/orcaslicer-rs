@@ -622,8 +622,8 @@ fn details(s: &mut String, v: &orca_model::ModelVolume, flags: SaveStrategy) {
             s,
             "   <slic3rpe:text text=\"{}\" style_name=\"{}\" font_descriptor=\"{}\" font_descriptor_type=\"{ty}\" ",
             double_quoted(&t.text),
-            escape(&t.name),
-            escape(&t.path)
+            double_quoted(&t.name),
+            double_quoted(&t.path)
         )
         .unwrap();
         let f = &t.properties;
@@ -885,4 +885,41 @@ fn saved_plates_reopen_with_their_own_settings_and_gcodes() {
     assert!(!loaded.plates[1].settings.contains_key("first_layer_print_sequence"));
     assert!(!loaded.plates[1].settings.contains_key("filament_maps"));
     assert_eq!(loaded.model.plates_custom_gcodes, project.model.plates_custom_gcodes);
+}
+
+#[test]
+fn native_emboss_descriptor_survives_xml_attribute_normalization() {
+    use orca_model::FontSource;
+
+    let mut model = Model::default();
+    let part = model.add_object().add_volume(IndexedTriangleSet::default(), orca_model::ModelVolumeType::ModelPart);
+    let descriptor =
+        "3;93;0;0;-1;<plist>\n<dict>\t<key>NSFontNameAttribute</key>\r<string>A & B</string></dict>\n</plist>";
+    part.text_configuration = Some(orca_model::TextConfiguration {
+        source: FontSource::Mac,
+        name: "Text\tstyle".into(),
+        path: descriptor.into(),
+        properties: orca_model::FontProperties {
+            collection_number: Some(2),
+            face_name: Some("A & B".into()),
+            style: Some("italic".into()),
+            weight: Some("bold".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let mut serialized = "<part xmlns:slic3rpe=\"http://schemas.slic3r.org/3mf/2017/06\">\n".to_owned();
+    details(&mut serialized, part, SaveStrategy::empty());
+    serialized.push_str("</part>");
+    let tree = xml(serialized.as_bytes()).unwrap();
+    part.text_configuration = None;
+    crate::extras::details(tree.root_element(), part, &Default::default(), &mut 0).unwrap();
+    let loaded = part.text_configuration.as_ref().unwrap();
+    assert_eq!(loaded.source, FontSource::Mac);
+    assert_eq!(loaded.path, descriptor);
+    assert_eq!(loaded.name, "Text\tstyle");
+    assert_eq!(loaded.properties.collection_number, Some(2));
+    assert_eq!(loaded.properties.face_name.as_deref(), Some("A & B"));
+    assert_eq!(loaded.properties.style.as_deref(), Some("italic"));
+    assert_eq!(loaded.properties.weight.as_deref(), Some("bold"));
 }

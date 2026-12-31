@@ -118,6 +118,7 @@ def drive():
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
     rack_flow = bool(os.environ.get("ORCA_GUI_RACK"))
+    fonts_flow = bool(os.environ.get("ORCA_GUI_EMBOSS_FONTS"))
     assist_flow = bool(os.environ.get("ORCA_GUI_EXTERNAL_ASSIST"))
     object_details = bool(os.environ.get("ORCA_GUI_OBJECT_DETAILS"))
     archive_import = bool(os.environ.get("ORCA_GUI_FILE_ARCHIVE"))
@@ -202,7 +203,7 @@ def drive():
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
         if (grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow
-                or assist_flow or object_details or archive_import or download_flow):
+                or assist_flow or object_details or archive_import or download_flow or fonts_flow):
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -222,8 +223,8 @@ def drive():
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
                             'filament': 'Bambu PLA Basic @BBL A1'},
-            } if assist_flow else {
-                'app': {'version': '2.5.5'},
+            } if assist_flow or fonts_flow else {
+                'app': {'version': '2.5.5', **({'save_project_choise': 'no'} if fonts_flow else {})},
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
             } if bundles else {
@@ -235,6 +236,12 @@ def drive():
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD/details.3mf"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        if fonts_flow:
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\ncat "$PWD/emboss-path"\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
         if print_all:
@@ -534,6 +541,166 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if fonts_flow:
+                def write(value):
+                    for char in value:
+                        key('space' if char == ' ' else char)
+
+                def read_config():
+                    return json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text())
+
+                def locate(label, crop='580x660+340+75'):
+                    capture('emboss-controls')
+                    picture = subprocess.check_output(['convert', str(output / 'emboss-controls.png'),
+                                                       '-crop', crop, '-resize', '200%', 'png:-'])
+                    words = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
+                                                    input=picture, stderr=subprocess.DEVNULL).decode().splitlines()
+                    lines = {}
+                    for word in (row.split('\t') for row in words[1:]):
+                        if len(word) == 12 and word[0] == '5':
+                            lines.setdefault(tuple(word[1:5]), []).append(word)
+                    tokens = label.lower().split()
+                    for line in lines.values():
+                        for i in range(len(line) - len(tokens) + 1):
+                            if [w[11].lower() for w in line[i:i + len(tokens)]] == tokens:
+                                _, left, top = crop.split('+')
+                                x, y, width, height = map(int, line[i][6:10])
+                                return int(left) + x // 2 + width // 4, int(top) + y // 2 + height // 4
+                    raise RuntimeError(f'Cannot find {label!r} in emboss controls')
+
+                def press(label, dx=0, dy=0, **more):
+                    x, y = locate(label, **more)
+                    click(x + dx, y + dy)
+
+                def open_text():
+                    key('space')
+                    flush(.5)
+                    write('add text')
+                    key('Return')
+                    flush(1.5)
+
+                def pick_font(family, screenshot):
+                    x, y = locate('Font')
+                    click(x + 140, y)
+                    flush(.4)
+                    write(family.lower())
+                    flush(.6)
+                    capture(screenshot)
+                    crop = f'160x195+{x + 23}+{y + 37}'
+                    press(family, crop=crop)
+
+                open_text()
+                press('Text', dx=25, dy=46)
+                select_all()
+                write('sample')
+                pick_font('Liberation Sans', 'emboss-font-search')
+                font_x, font_y = locate('Font')
+                click(font_x + 328, font_y)  # Italic
+                click(font_x + 347, font_y)  # Bold
+                press('Save as new style')
+                select_all()
+                write('sample style')
+                press('OK')
+                until(lambda: read_config().get('font:6', {}).get('name') == 'sample style')
+                style = read_config()['font:6']
+                assert style['descriptor'] == 'Liberation Sans Bold Italic 10', style
+
+                press('Rename style')
+                select_all()
+                write('renamed style')
+                press('OK')
+                until(lambda: read_config()['font:6']['name'] == 'renamed style')
+                press('Cancel')
+                app.terminate()
+                app.wait(timeout=10)
+                app = subprocess.Popen([program, opened], env=env, cwd=root)
+                until(focus_main_window)
+                flush(1)
+                # A forced restart may offer to recover the disposable test cube.
+                try:
+                    locate('Unsaved projects')
+                except RuntimeError:
+                    pass
+                else:
+                    press('Discard')
+                    flush(1)
+                open_text()
+                locate('renamed style')
+                press('Remove style')
+                press('OK')
+                until(lambda: 'font:6' not in read_config())
+                press('Text', dx=25, dy=46)
+                select_all()
+                write('sample')
+
+                pick_font('Noto Sans CJK KR', 'emboss-collection-font')
+                press('Advanced')
+                collection_x, collection_y = locate('Collection')
+                click(collection_x + 88, collection_y)
+                click(collection_x + 60, collection_y + 46)  # Collection face 1.
+                capture('emboss-collection')
+                press('Apply')
+                flush(2)
+                saved = root / 'emboss.3mf'
+                (root / 'emboss-path').write_text(str(saved))
+                ctrl('s')
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    entries = {name: archive.read(name) for name in archive.namelist()}
+                settings = entries['Metadata/model_settings.config'].decode()
+                assert 'face_name="Noto Sans CJK KR"' in settings and 'collection="1"' in settings, settings
+                assert 'font_descriptor_type="wxFontDescriptor_Linux"' in settings, settings
+                (output / 'emboss.3mf').write_bytes(saved.read_bytes())
+
+                if reference := os.environ.get('ORCA_GUI_EMBOSS_REFERENCE'):
+                    rewritten = root / 'emboss-original.3mf'
+                    subprocess.run([reference, 'bbs', rewritten], input=str(saved) + '\n',
+                                   text=True, stdout=subprocess.DEVNULL, check=True)
+
+                    def font_fields(path):
+                        with zipfile.ZipFile(path) as archive:
+                            config = archive.read('Metadata/model_settings.config').decode()
+                        tag, = re.findall(r'<slic3rpe:text ([^>]+)>', config)
+                        return {key: html.unescape(value) for key, value in re.findall(r'(\w+)="([^"]*)"', tag)}
+
+                    assert font_fields(saved) == font_fields(rewritten)
+                    (root / 'emboss-path').write_text(str(rewritten))
+                    ctrl('o')
+                    flush(2)
+                    (root / 'emboss-path').write_text(str(root / 'emboss-reopened.3mf'))
+                    # Save As forces a fresh write from the document opened from C++.
+                    shift = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Shift_L'))
+                    test.XTestFakeKeyEvent(display, shift, 1, 0)
+                    ctrl('s')
+                    test.XTestFakeKeyEvent(display, shift, 0, 0)
+                    flush(.1)
+                    reopened = root / 'emboss-reopened.3mf'
+                    until(reopened.exists)
+                    assert font_fields(saved) == font_fields(reopened)
+                    print('Rust and original C++ preserved all text attributes in both 3MF directions')
+
+                missing = root / 'emboss-missing.3mf'
+                with zipfile.ZipFile(missing, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                    for name, data in entries.items():
+                        archive.writestr(name, data.replace(b'Noto Sans CJK KR', b'Unavailable Emboss Face')
+                                         if name == 'Metadata/model_settings.config' else data)
+                (root / 'emboss-path').write_text(str(missing))
+                ctrl('o')
+                flush(2)
+                press('sample', crop='250x130+0+115')  # Select the text part in the object tree.
+                open_text()
+                capture('emboss-font-missing')
+                picture = subprocess.check_output(['convert', str(output / 'emboss-font-missing.png'),
+                                                   '-crop', '376x45+451+330', '-resize', '300%',
+                                                   '-colorspace', 'gray', '-threshold', '85%', 'png:-'])
+                warning = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=picture,
+                                                  stderr=subprocess.DEVNULL).decode()
+                warning = ' '.join(warning.split()).replace('”', '"').replace('“', '"').replace('’', "'")
+                assert warning == ('Can\'t load exactly same font ("Unavailable Emboss Face"). '
+                                   'Application selected a similar one ("Sans"). '
+                                   'You have to specify font for enable edit text.'), warning
+                print('Emboss font previews, bold/italic, style save/rename/reload/delete, TTC face and missing-font warning checked')
+                return
             if archive_import:
                 capture('archive-preview')
                 checkboxes = '14x34+460+393'
