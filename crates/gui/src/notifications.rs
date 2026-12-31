@@ -64,18 +64,24 @@ struct Notice {
     /// Only the first two lines are shown.
     short: bool,
 }
+/// Between two pictures of something that moves.
+const FRAME: Duration = Duration::from_millis(32);
 impl Notice {
-    fn opacity(&self) -> f32 {
+    /// How long it stays, or `None` until it is closed.
+    fn lifetime(&self) -> Option<f32> {
         let duration = self.level.seconds();
-        if duration == 0 || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..)) {
-            return 1.;
-        }
-        (1. - (self.age - duration as f32) / 2.).clamp(0., 1.)
+        let stays = duration == 0 || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..));
+        (!stays).then_some(duration as f32)
+    }
+    fn opacity(&self) -> f32 {
+        self.lifetime().map_or(1., |duration| (1. - (self.age - duration) / 2.).clamp(0., 1.))
     }
 }
 #[derive(Default)]
 pub(super) struct Manager {
     items: Vec<Notice>,
+    /// When the ages were counted last; the window may sleep in between.
+    counted: Option<f64>,
     checked: Option<(Instant, Vec<Drive>)>,
     pub tips: hints::Tips,
     info: object_info::Info,
@@ -97,6 +103,16 @@ impl Manager {
             Action::Export(path.into(), mount),
             None,
         );
+    }
+    /// Counts the time shown and returns when the first notice starts to fade or changes again.
+    fn count(&mut self, seconds: f32) -> Option<Duration> {
+        for n in &mut self.items {
+            // One that has just come was not there during the time before.
+            n.age = if n.age == 0. { f32::MIN_POSITIVE } else { n.age + seconds };
+        }
+        self.items.retain(|n| n.opacity() > 0.);
+        let left = self.items.iter().filter_map(|n| Some(n.lifetime()? - n.age)).reduce(f32::min)?;
+        Some(Duration::from_secs_f32(left.max(0.)).max(FRAME))
     }
     /// An export on a drive that was unplugged or unmounted elsewhere can no longer be opened or ejected.
     fn watch_drives(&mut self, ctx: &Context) {
@@ -271,6 +287,8 @@ impl App {
         }
         let (preview, home) = (self.preview.active, self.home);
         let shown = |n: &Notice| !(preview || home) || !matches!(n.action, Action::Object(..));
+        let (now, focused) = ctx.input(|i| (i.time, i.focused));
+        let dt = manager.counted.take().map_or(0., |since| (now - since) as f32);
         if !manager.items.iter().any(shown) && self.job.is_none() {
             return;
         }
@@ -278,7 +296,6 @@ impl App {
         let mut close = None;
         let (mut fold, unfolded) = (None, self.desktop.flag("show_hints"));
         let mut eject = None;
-        let dt = ctx.input(|i| if i.focused { i.unstable_dt.min(0.5) } else { 0. });
         let cat = &self.cat;
         let job = &self.job;
         let response = Area::new("notifications".into())
@@ -403,14 +420,14 @@ impl App {
         if let Some(i) = close {
             manager.items.remove(i);
         }
-        if !response.response.contains_pointer() {
-            for n in &mut manager.items {
-                n.age += dt;
+        if focused && !response.response.contains_pointer() {
+            manager.counted = Some(now);
+            if let Some(wait) = manager.count(dt) {
+                ctx.request_repaint_after(wait);
             }
-            manager.items.retain(|n| n.opacity() > 0.);
         }
-        if job.is_some() || manager.items.iter().any(|n| n.level.seconds() > 0) {
-            ctx.request_repaint_after(Duration::from_millis(if job.is_some() { 32 } else { 100 }));
+        if job.is_some() {
+            ctx.request_repaint_after(FRAME);
         }
         if let Some(drive) = eject {
             let texts = if drives::eject(&drive) {
@@ -488,6 +505,19 @@ fn warning_and_export_lifetime() {
     }
     assert_eq!(m.items[0].opacity(), 0.5);
     assert_eq!(m.items[1].opacity(), 1.);
+}
+
+#[test]
+fn notices_wake_the_window_only_to_fade() {
+    let mut m = Manager::default();
+    m.regular("Short".into());
+    m.warn("Stays".into());
+    // The first count follows a long idle time that the notice was not part of.
+    assert_eq!(m.count(500.), Some(Duration::from_secs(10)));
+    assert_eq!(m.count(10.5), Some(FRAME));
+    assert_eq!(m.items[0].opacity(), 0.75);
+    assert_eq!(m.count(2.), None);
+    assert_eq!(m.items.len(), 1);
 }
 
 #[test]

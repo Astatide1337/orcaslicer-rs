@@ -965,6 +965,11 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        // The toolbar and the speed dial use these dialogs while the object list is hidden.
+        let choice = std::mem::take(&mut self.prepare.tree.choice);
+        if !self.home && !self.preview.active {
+            self.tree_dialog(ctx, choice);
+        }
         self.arrange_notices();
         self.tower_notices();
         self.notifications(ctx);
