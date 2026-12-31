@@ -255,13 +255,10 @@ impl App {
                                     let selected = Volume::from_i32(*current).filter(|v| volumes.contains(v));
                                     let selected = selected.or_else(|| volumes.last().copied()).unwrap();
                                     let text = self.tr(get_nozzle_volume_type_string(selected));
-                                    let button = look::choice(
-                                        ui,
-                                        vec2(ui.available_width().min(width - 38.), 22.),
-                                        1,
-                                        &text,
-                                        None,
-                                    );
+                                    // A resizable SidePanel also measures its children. Filling the
+                                    // available width from inside this row can widen it on every frame.
+                                    let flow_width = if rows == 1 { 330. } else { 95. };
+                                    let button = look::choice(ui, vec2(flow_width, 22.), 1, &text, None);
                                     look::list(&button, |ui| {
                                         for &volume in volumes {
                                             if ui
