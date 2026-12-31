@@ -318,7 +318,7 @@ fn a_project_does_not_say_how_the_printer_is_reached() -> Result<()> {
     let name = "Packed".to_owned();
     let item = EmbeddedPreset { name: name.clone(), kind: PresetKind::Machine, version: "2.5.5".into(), config };
     bundle.load_project_embedded_presets(&[item])?;
-    bundle.printers.selected = name;
+    bundle.printers.select(&name, true)?;
     assert_eq!(kept(&bundle), own);
     Ok(())
 }
