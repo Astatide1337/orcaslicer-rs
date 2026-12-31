@@ -31,6 +31,7 @@ mod filament_grouping;
 mod filament_order;
 mod filaments;
 mod files;
+mod finalize;
 mod fit;
 mod flush_dialog;
 mod frame;
@@ -275,6 +276,7 @@ struct App {
     cloning: Option<clone::Form>,
     printers: send::Printers,
     questions: Vec<questions::Question>,
+    finishing: Option<finalize::Finishing>,
     connection: Option<connection::Window>,
     preview: preview::Tab,
     home: bool,
@@ -350,6 +352,7 @@ impl App {
             cloning: None,
             printers: Default::default(),
             questions: Vec::new(),
+            finishing: None,
             connection: None,
             preview: Default::default(),
             home: false,
@@ -511,6 +514,10 @@ impl App {
         {
             return false;
         }
+        // The G-code that scripts work on is still needed.
+        if self.finishing.is_some() && (id.starts_with("slice_") || id.starts_with("export_")) {
+            return false;
+        }
         if matches!(id, "import_model" | "import_zip") && self.preview.external() {
             return false;
         }
@@ -667,6 +674,7 @@ impl App {
                     filename_base: name.unwrap_or_default().to_owned(),
                     allow_mixed_temperatures: self.desktop.flag("enable_high_low_temp_mixed_printing"),
                     before: self.history.before(&self.editor.scene),
+                    scripts: self.slice_scripts(),
                 };
                 let mut job = job::Job::with_options(snapshot, self.editor.revision, exe, id == "slice_all", options);
                 let scene = &self.editor.scene;

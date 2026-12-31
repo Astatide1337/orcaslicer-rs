@@ -7,6 +7,7 @@ pub use ascii_fold::{ascii_replacement, fold_utf8_to_ascii};
 
 use std::{fs, path::Path};
 
+#[derive(Clone)]
 pub struct Language {
     pub code: String,
     messages: Vec<(String, String)>,

@@ -3,7 +3,7 @@
 mod archive;
 mod history;
 mod input;
-use crate::{preview::plates::Card, scene::Scene};
+use crate::{Language, preview::plates::Card, scene::Scene};
 pub use history::{Before, History};
 pub use input::{Input, complete, labels};
 use orca_gcode_viewer::Preview;
@@ -114,7 +114,7 @@ pub struct Output {
     /// Refreshed PA commands by zero-based plate index.
     pub patterns: BTreeMap<usize, orca_model::custom_gcode::Info>,
     pub warnings: String,
-    dir: TempDir,
+    dir: Arc<TempDir>,
     plates: Vec<usize>,
     // A later single-plate job may share an earlier batch directory with several plates.
     retained: BTreeMap<usize, Arc<TempDir>>,
@@ -142,7 +142,7 @@ fn open(path: &Path, plate: usize, seam: f32) -> Result<Preview, String> {
 impl Output {
     fn new(dir: TempDir, plates: Vec<usize>, all: bool) -> Self {
         Self {
-            dir,
+            dir: Arc::new(dir),
             plates,
             all,
             conflicts: vec![],
@@ -203,7 +203,7 @@ impl Output {
         Ok(())
     }
     pub fn path(&self, current: usize) -> std::path::PathBuf {
-        let dir = self.retained.get(&(current + 1)).map_or(&self.dir, Arc::as_ref);
+        let dir = self.retained.get(&(current + 1)).unwrap_or(&self.dir);
         dir.path().join(format!("plate_{}.gcode", current + 1))
     }
     /// The numbers of the plates with a result.
@@ -238,7 +238,7 @@ impl Output {
         self.towers.retain(|(p, _)| *p != plate);
     }
     pub fn keep_other_plates(&mut self, old: Self) {
-        let dir = Arc::new(old.dir);
+        let dir = old.dir;
         self.retained = old.retained;
         for plate in old.plates {
             self.retained.insert(plate, dir.clone());
@@ -307,45 +307,55 @@ impl Output {
         Ok(file)
     }
 
-    pub fn export(
-        &self,
-        path: &Path,
-        kind: Export,
-        current: usize,
-        process: Option<&mut Processor<'_>>,
-    ) -> Result<(), String> {
-        let allowed = match kind {
+    /// The folder of a plate's files, which stays as long as it is held.
+    pub fn hold(&self, current: usize) -> Arc<TempDir> {
+        self.retained.get(&(current + 1)).unwrap_or(&self.dir).clone()
+    }
+    pub fn exportable(&self, kind: &Export, current: usize) -> bool {
+        match kind {
             Export::Gcode => self.contains(current),
             Export::Plate => self.ready(current),
             Export::All => self.contains(current) && self.all_ready(),
-        };
-        if !allowed {
-            return Err("Slice again before export".into());
         }
-        let mut file =
-            NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
-                .map_err(|e| e.to_string())?;
-        let path_for_plate = self.path(current);
-        let package = path_for_plate.with_file_name("sliced.gcode.3mf");
-        match kind {
-            Export::Plate | Export::All => archive::selected(
-                &package,
-                file.as_file_mut(),
-                current + 1,
-                if matches!(kind, Export::All) { archive::Scope::All } else { archive::Scope::Plate },
-                process,
-            )?,
-            Export::Gcode => {
-                std::io::copy(&mut fs::File::open(path_for_plate).map_err(|e| e.to_string())?, &mut file)
-                    .map_err(|e| e.to_string())?;
-                if let Some(process) = process {
-                    process(file.path())?;
-                }
-            }
-        }
-        file.persist(path).map_err(|e| e.to_string())?;
-        Ok(())
     }
+}
+/// Writes the archive of a sliced plate, or of all, that lies beside its G-code.
+pub fn export_archive(
+    gcode: &Path,
+    path: &Path,
+    current: usize,
+    all: bool,
+    process: &mut Processor<'_>,
+) -> Result<(), String> {
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut file = NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    let scope = if all { archive::Scope::All } else { archive::Scope::Plate };
+    archive::selected(
+        &gcode.with_file_name("sliced.gcode.3mf"),
+        file.as_file_mut(),
+        current + 1,
+        scope,
+        Some(process),
+    )?;
+    file.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+/// Bambu printers get their G-code post-processed where it lies, so that Preview shows the result.
+fn post_process(dir: &TempDir, plates: &[usize], scene: &Scene, cat: Option<&Language>) -> Result<(), String> {
+    let Some(cat) = cat else { return Ok(()) };
+    for plate in plates {
+        let mut config = scene.config.clone();
+        config.apply(&scene.plates.plates[plate - 1].config, false).map_err(|e| e.to_string())?;
+        // The plug-ins live in the window and work on what is exported.
+        config.set("slicing_pipeline_plugin", orca_config::Value::Strings(vec![])).map_err(|e| e.to_string())?;
+        let mut path = dir.path().join(format!("plate_{plate}.gcode"));
+        let mut name = path.to_string_lossy().into_owned();
+        let tr = |text: &str| cat.tr(text).to_owned();
+        let none = |_: &[String], _: &Path, _: &str, _: &str, _: &orca_config::DynamicConfig| Ok(());
+        orca_gcode::post::run_post_process_scripts(&mut path, false, "File", &mut name, &config, &tr, none)
+            .map_err(|e| e.0)?;
+    }
+    archive::refresh(&dir.path().join("sliced.gcode.3mf"), plates)
 }
 pub enum Event {
     Postprocess(String),
@@ -362,6 +372,8 @@ pub struct Options {
     pub filename_base: String,
     pub allow_mixed_temperatures: bool,
     pub before: BTreeMap<usize, Before>,
+    /// Set when scripts change the G-code as soon as it is there. Their messages are in this language.
+    pub scripts: Option<Language>,
 }
 pub struct Job {
     pub all: bool,
@@ -396,7 +408,7 @@ fn slice(
     options: Options,
     control: &Mutex<Control>,
 ) -> Result<Output, String> {
-    let Options { inventory, filename_base, before, .. } = options;
+    let Options { inventory, filename_base, before, scripts, .. } = options;
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
     if scene.calibration.is_some() {
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
@@ -464,6 +476,7 @@ fn slice(
             .map_err(|e| e.to_string())?;
         check()?;
         save_new(&dir.path().join("sliced.gcode.3mf"), &archive)?;
+        post_process(&dir, &plates, &scene, scripts.as_ref())?;
         let mut output = Output { patterns, names, warnings, seams, ..Output::new(dir, plates, all) };
         output.read(scene.current + 1, control)?;
         return Ok(output);
@@ -591,6 +604,7 @@ fn slice(
     if plates.iter().any(|plate| !checks.contains_key(plate)) {
         return Err("Missing checks for finished G-code".into());
     }
+    post_process(&dir, &plates, &scene, scripts.as_ref())?;
     let mut output = Output { names, warnings, towers, seams, checks, ..Output::new(dir, plates, all) };
     for details in conflicts {
         let (plate, height, names) = details.map_err(|e| e.to_string())?;
@@ -884,9 +898,8 @@ mod tests {
         assert_eq!(three.names[&1].as_deref(), Ok("first.gcode"));
         assert_eq!(three.names[&2].as_deref(), Ok("new.gcode"));
         for (plate, expected) in ["old 0", "new 1", "new 2"].into_iter().enumerate() {
-            let path = three.dir.path().join("output.gcode");
-            three.export(&path, Export::Gcode, plate, None).unwrap();
-            assert_eq!(fs::read_to_string(path).unwrap(), expected);
+            assert!(three.exportable(&Export::Gcode, plate));
+            assert_eq!(fs::read_to_string(three.path(plate)).unwrap(), expected);
         }
         assert!(!three.all);
         three.invalidate_plate(0);
@@ -983,24 +996,4 @@ mod tests {
             Some("Slicing cancelled")
         );
     }
-}
-
-#[test]
-fn export_failure_keeps_previous_file_and_preview() {
-    let output = Output::new(tempfile::tempdir().unwrap(), vec![1], false);
-    let path = output.dir.path().join("export.gcode");
-    fs::write(&path, "previous").unwrap();
-    fs::write(output.path(0), "preview").unwrap();
-    let result = output.export(
-        &path,
-        Export::Gcode,
-        0,
-        Some(&mut |tmp| {
-            fs::write(tmp, "partial").unwrap();
-            Err("failed".into())
-        }),
-    );
-    assert!(result.is_err());
-    assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
-    assert_eq!(fs::read_to_string(output.path(0)).unwrap(), "preview");
 }

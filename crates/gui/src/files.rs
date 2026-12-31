@@ -1,6 +1,6 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
-    App, dialog, job, mesh_export,
+    App, dialog, mesh_export,
     release_dialogs::message_box_with,
     scene::{Editor, Scene},
 };
@@ -400,12 +400,11 @@ impl App {
             self.settings.errors.push_back(crate::typed::Message { title, text, logo: "exclamation" });
             return Ok(false);
         }
-        if id.starts_with("export_") {
+        if matches!(id, "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive") {
+            self.begin_export(id, path)?;
+        } else if id.starts_with("export_") {
             self.write_file(id, path)?;
-            if let Some(folder) = path.parent() {
-                self.desktop.config.settings["app"]["last_export_path"] = folder.to_string_lossy().into();
-            }
-            self.notices.exported(path);
+            self.exported(path);
         } else {
             self.message.clear();
         }
@@ -414,24 +413,7 @@ impl App {
     pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {
         match id {
             "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive" => {
-                if !self.enabled(id) {
-                    return Err("Slice again before export".into());
-                }
-                let config = &self.editor.scene.config;
-                let mut process = |tmp: &Path| self.plugins.process(tmp, path, config);
-                let pipeline = config
-                    .strings("slicing_pipeline_plugin")
-                    .is_some_and(|names| names.iter().any(|name| !name.is_empty()));
-                self.output.as_ref().unwrap().1.export(
-                    path,
-                    match id {
-                        "export_all_archive" => job::Export::All,
-                        "export_sliced_file" => job::Export::Plate,
-                        _ => job::Export::Gcode,
-                    },
-                    self.editor.scene.current,
-                    if pipeline { Some(&mut process) } else { None },
-                )?;
+                self.export_sliced(id, path)?;
             }
             "export_stl" | "export_drc" => {
                 if let Some(e) = mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())? {
@@ -523,6 +505,7 @@ impl App {
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         self.export_again();
+        self.follow_finishing(ctx);
         if let Some(mut notice) = self.files.notices.pop_front() {
             if !notice.preference.is_some_and(|(key, _)| self.desktop.flag(key)) && !notice.show(self, ctx) {
                 self.files.notices.push_front(notice);

@@ -15,7 +15,7 @@ const STORAGE: &str = "printhost_storage";
 const HINT: &str = "Use forward slashes ( / ) as a directory separator if needed.";
 
 #[derive(Default)]
-pub(super) struct SendFile {
+pub(crate) struct SendFile {
     pub bundle: bool,
     pub revision: (u64, usize),
     pub name: String,
@@ -33,13 +33,13 @@ pub(super) struct SendFile {
     pub asked: Option<(Action, Asked)>,
 }
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Asked {
+pub(crate) enum Asked {
     Suffix,
     /// "Is printer clean", for a printer at Prusa Connect.
     Clean,
 }
 #[derive(Default)]
-pub(super) enum Extra {
+pub(crate) enum Extra {
     #[default]
     None,
     Elegoo(Elegoo),
@@ -47,7 +47,7 @@ pub(super) enum Extra {
     Flashforge(Flashforge),
 }
 #[derive(Default)]
-pub(super) struct Elegoo {
+pub(crate) struct Elegoo {
     print: bool,
     timelapse: bool,
     leveling: bool,
@@ -56,7 +56,7 @@ pub(super) struct Elegoo {
     bed: i32,
 }
 #[derive(Default)]
-pub(super) struct Creality {
+pub(crate) struct Creality {
     reading: Option<mpsc::Receiver<hosts::CrealityPrinter>>,
     status: &'static str,
     /// The printer takes several filaments.
@@ -70,7 +70,7 @@ pub(super) struct Creality {
     /// Only this one may be changed, as it comes from the external spool.
     locked: Option<usize>,
 }
-struct Slot {
+pub(crate) struct Slot {
     tool: String,
     kind: String,
     color: String,
@@ -78,7 +78,7 @@ struct Slot {
     id: i64,
 }
 #[derive(Default)]
-pub(super) struct Flashforge {
+pub(crate) struct Flashforge {
     leveling: bool,
     timelapse: bool,
     station: bool,
@@ -92,7 +92,7 @@ pub(super) struct Flashforge {
     filaments: Vec<Used>,
     picking: Option<usize>,
 }
-struct Used {
+pub(crate) struct Used {
     id: usize,
     kind: String,
     color: String,
