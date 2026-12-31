@@ -48,6 +48,7 @@ enum Action {
     None,
     Export(PathBuf, Option<Drive>),
     Jump(Jump),
+    VendorUpdate,
 }
 struct Notice {
     level: Level,
@@ -59,7 +60,7 @@ struct Notice {
 impl Notice {
     fn opacity(&self) -> f32 {
         let duration = self.level.seconds();
-        if duration == 0 || matches!(self.action, Action::Export(_, Some(_))) {
+        if duration == 0 || matches!(self.action, Action::Export(_, Some(_)) | Action::VendorUpdate) {
             return 1.;
         }
         (1. - (self.age - duration as f32) / 2.).clamp(0., 1.)
@@ -114,6 +115,12 @@ impl Manager {
     }
     pub fn short_info(&mut self, text: String) {
         self.push(Level::PrintInfoShort, text, Action::None, None);
+    }
+    pub fn vendor_update(&mut self) {
+        self.push(Level::Important, "A new configuration is available. Update now?".into(), Action::VendorUpdate, None);
+    }
+    pub fn clear_vendor_update(&mut self) {
+        self.items.retain(|notice| notice.action != Action::VendorUpdate);
     }
     pub fn regular(&mut self, text: String) {
         self.push(Level::Regular, text, Action::None, None);
@@ -308,6 +315,11 @@ impl App {
                                         }
                                         match &n.action {
                                             Action::None => {}
+                                            Action::VendorUpdate => {
+                                                if ui.link(cat.tr("More")).clicked() {
+                                                    action = n.action.clone();
+                                                }
+                                            }
                                             Action::Jump(_) => {
                                                 if ui.link(cat.tr("Jump to")).clicked() {
                                                     action = n.action.clone();
@@ -376,6 +388,7 @@ impl App {
         }
         match action {
             Action::Jump(j) => self.jump(j),
+            Action::VendorUpdate => self.vendor_updates.dialog = true,
             Action::Export(path, _) => {
                 if let Some(dir) = path.parent()
                     && let Err(e) = pages::open_path(dir)

@@ -23,7 +23,7 @@ pub struct ApplyReport {
 
 type Metadata = BTreeMap<String, String>;
 
-fn metadata(path: &Path) -> io::Result<Metadata> {
+pub(crate) fn metadata(path: &Path) -> io::Result<Metadata> {
     match fs::read_to_string(path.with_extension("info")) {
         Ok(data) => Ok(data
             .lines()
@@ -35,11 +35,11 @@ fn metadata(path: &Path) -> io::Result<Metadata> {
     }
 }
 
-fn field<'a>(metadata: &'a Metadata, field: &str) -> &'a str {
+pub(crate) fn field<'a>(metadata: &'a Metadata, field: &str) -> &'a str {
     metadata.get(field).map(String::as_str).unwrap_or_default()
 }
 
-fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+pub(crate) fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::other("Missing preset destination"))?;
     fs::create_dir_all(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
@@ -49,7 +49,7 @@ fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn store_info(path: &Path, info: &Metadata) -> io::Result<()> {
+pub(crate) fn store_info(path: &Path, info: &Metadata) -> io::Result<()> {
     if info.values().any(|value| value.contains(['\r', '\n', '\0'])) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid preset metadata"));
     }
@@ -57,7 +57,7 @@ fn store_info(path: &Path, info: &Metadata) -> io::Result<()> {
     atomic(&path.with_extension("info"), text.as_bytes())
 }
 
-fn present_path(root: &Path, kind: Kind, name: &str) -> io::Result<Option<PathBuf>> {
+pub(crate) fn present_path(root: &Path, kind: Kind, name: &str) -> io::Result<Option<PathBuf>> {
     let kind = root.join(kind.name());
     for parent in [kind.clone(), kind.join("base")] {
         let path = parent.join(format!("{name}.json"));
@@ -71,7 +71,7 @@ fn present_path(root: &Path, kind: Kind, name: &str) -> io::Result<Option<PathBu
     Ok(None)
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
         && name != ".."
@@ -119,6 +119,18 @@ pub fn apply_profiles(
     pull: &Pull,
     complete: bool,
     ctx: &mut SubstitutionContext,
+) -> orca_presets::Result<ApplyReport> {
+    apply_profiles_impl(bundle, root, account, pull, complete, ctx, false)
+}
+
+pub(crate) fn apply_profiles_impl(
+    bundle: &mut PresetBundle,
+    root: &Path,
+    account: &str,
+    pull: &Pull,
+    complete: bool,
+    ctx: &mut SubstitutionContext,
+    protect_pending: bool,
 ) -> orca_presets::Result<ApplyReport> {
     fs::create_dir_all(root)?;
     let lock = fs::OpenOptions::new()
@@ -208,6 +220,13 @@ pub fn apply_profiles(
             let destination = if parent.is_empty() { base.join("base") } else { base }.join(format!("{name}.json"));
             let path = previous_path.as_deref().unwrap_or(&destination);
             let mut info = metadata(path)?;
+            if protect_pending
+                && previous_path.is_some()
+                && (field(&info, "user_id") != account || matches!(field(&info, "sync_info"), "create" | "update"))
+            {
+                report.skipped.push(name.into());
+                continue;
+            }
             let local_timestamp = field(&info, "updated_time").parse::<i64>().unwrap_or_default();
             let timestamp = profile.content["updated_time"]
                 .as_str()

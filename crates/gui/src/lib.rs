@@ -8,6 +8,7 @@ mod belt_tower;
 mod benchmark;
 mod calibration;
 mod camera;
+mod cloud_account;
 mod colour;
 mod device;
 mod drives;
@@ -77,6 +78,7 @@ mod settings;
 mod sidebar;
 mod tree;
 mod update;
+mod vendor_updates;
 mod viewport;
 mod widgets;
 
@@ -192,6 +194,8 @@ struct App {
     control: Option<mcp::Server>,
     requests: links::Requests,
     help: help::Help,
+    cloud_account: cloud_account::Account,
+    vendor_updates: vendor_updates::Updates,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     languages: Vec<(&'static str, &'static str)>,
@@ -240,6 +244,8 @@ impl App {
             control: None,
             requests: Default::default(),
             help: Default::default(),
+            cloud_account: Default::default(),
+            vendor_updates: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             languages,
@@ -1115,6 +1121,8 @@ impl App {
         });
         self.arrange_notices();
         self.tower_notices();
+        self.vendor_update_tick(ctx);
+        self.cloud_tick(ctx);
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
@@ -1123,6 +1131,8 @@ impl App {
         self.modes_question(ctx);
         self.string_hell_question(ctx);
         self.profile_dialog(ctx);
+        self.vendor_update_dialog(ctx);
+        self.cloud_dialogs(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);
