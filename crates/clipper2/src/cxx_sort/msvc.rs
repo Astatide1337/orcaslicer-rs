@@ -1,5 +1,8 @@
 //! `std::sort` and `std::nth_element` of Microsoft's STL (`<algorithm>`, Apache-2.0 WITH LLVM-exception), for the
 //! order of equal elements. Its heap functions leave the same order as those of libstdc++.
+//!
+//! Newer releases of the library let `nth_element` fall back to medians of medians when it partitions badly. That is
+//! not ported.
 type Less<'a, T> = &'a mut dyn FnMut(&T, &T) -> bool;
 const SMALL: usize = 32;
 

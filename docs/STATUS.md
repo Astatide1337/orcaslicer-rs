@@ -44,6 +44,10 @@ on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
 systems on Linux. The AppImage recipe is in `scripts/appimage.sh`. The window has
 not been driven on Windows or macOS.
 
+The original checks all objects at the same time whether they need support, and only the last warning reaches `result.json`.
+For two equal objects (seed 7101, case 109) 13 of 24 runs of the official program named the first one and 11 the second. So
+the comparison ignores the number that tells such copies apart, and nothing else of the warning.
+
 ## Units
 
 "Rechecked" means that the other of the two authors ran the comparison with new random seeds.

@@ -3,7 +3,7 @@ use std::cmp::Ordering;
 
 use orca_clipper2::cxx_sort;
 use orca_cxx::{
-    HashOrder, equal_range, hash, hash_order,
+    HashOrder, LIBRARY, Library, equal_range, hash, hash_order,
     random::{Engine, Mt19937, Mt19937_64, sample, shuffle},
 };
 
@@ -124,7 +124,10 @@ fn sorting() {
     }
     for n in [100, 1000, 5000] {
         adversary(n, false);
-        adversary(n, true);
+        // Microsoft's falls back to medians of medians, which is not ported.
+        if LIBRARY != Library::Microsoft {
+            adversary(n, true);
+        }
     }
 }
 

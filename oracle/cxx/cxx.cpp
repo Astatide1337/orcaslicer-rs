@@ -133,7 +133,10 @@ static void sorting()
     }
     for (int64_t n : {100, 1000, 5000}) {
         adversary(n, false);
+#ifndef _MSC_VER
+        // Microsoft's falls back to medians of medians, which is not ported.
         adversary(n, true);
+#endif
     }
 }
 
