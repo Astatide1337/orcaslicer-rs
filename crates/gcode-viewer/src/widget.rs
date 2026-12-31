@@ -254,7 +254,7 @@ impl Controls {
         if self.one_layer {
             s.layers[0] = s.layers[1];
         }
-        if old[1] != s.layers[1] || (delta != 0 && !self.lower && !ctx.wants_keyboard_input()) {
+        if old[1] != s.layers[1] || (delta != 0 && !self.lower && free) {
             s.moves = [0, usize::MAX];
         }
         let layer = s.layers[active];

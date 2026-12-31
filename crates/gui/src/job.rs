@@ -802,7 +802,12 @@ mod tests {
         };
         assert_eq!(show(&mut app, 0), 1);
         // A command on the first plate keeps its old paths in view.
-        app.editor.edit(|s| Ok(s.model.plates_custom_gcodes.entry(0).or_default().check_mode())).unwrap();
+        app.editor
+            .edit(|s| {
+                s.model.plates_custom_gcodes.entry(0).or_default().check_mode();
+                Ok(())
+            })
+            .unwrap();
         app.preview.stale = Some((app.editor.revision, 0));
         assert_eq!([show(&mut app, 0), show(&mut app, 1), show(&mut app, 0)], [1, 2, 1]);
     }
