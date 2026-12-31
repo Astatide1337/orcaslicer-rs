@@ -620,7 +620,8 @@ impl Plugins {
         }
         Ok(())
     }
-    pub fn process(&mut self, path: &Path, output: &Path, config: &DynamicConfig) -> Result<()> {
+    /// The step `psGCodePostProcess` of the slicing-pipeline plug-ins.
+    pub fn process(&mut self, path: &Path, output: &str, config: &DynamicConfig, cat: &Language) -> Result<()> {
         let names = config.strings("slicing_pipeline_plugin").unwrap_or_default();
         if names.is_empty() {
             return Ok(());
@@ -637,9 +638,13 @@ impl Plugins {
         }
         for name in names.iter().filter(|s| !s.is_empty()) {
             let p = self.resolve(config, name)?;
-            p.execute(name, json!({"path":path,"output_name":output,"config":values}))?;
+            p.execute(name, json!({"path":path,"output_name":output,"config":values})).map_err(|e| {
+                let e = e.strip_prefix(&format!("{name}: ")).unwrap_or(&e).to_owned();
+                cat.tr("Post-processing plugin %1% failed.\nError: %2%").replace("%1%", name).replace("%2%", &e)
+            })?;
             if !path.is_file() {
-                return Err(format!("{name} deleted the G-code file"));
+                let text = "Post-processing plugin %1% failed.\n\nThe post-processing plugin is expected to modify the G-code file %2% in place, but the G-code file was deleted.\nPlease check the plugin implementation.\n";
+                return Err(cat.tr(text).replace("%1%", name).replace("%2%", &path.display().to_string()));
             }
         }
         Ok(())
@@ -833,15 +838,18 @@ impl App {
     /// GUI_App::install_local_plugin: no plug-in window, the outcome is a notification.
     pub fn install_local_plugin(&mut self) {
         let Some(root) = self.plugin_folder() else { return };
-        let result = dialog::pick("*.py *.whl *.PY *.WHL").and_then(|source| {
-            let Some(source) = source else { return Ok(None) };
-            if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
-                self.plugins.confirm = Some(Confirmation::Overwrite(source));
-                return Ok(None);
-            }
-            self.plugins.install_file(&root, &source, false)?;
-            Ok(Some(()))
-        });
+        let result = dialog::Chooser::new(self.cat.tr("Select plugin package"))
+            .kind("Plugin files")
+            .pick("*.py *.whl *.PY *.WHL")
+            .and_then(|source| {
+                let Some(source) = source else { return Ok(None) };
+                if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
+                    self.plugins.confirm = Some(Confirmation::Overwrite(source));
+                    return Ok(None);
+                }
+                self.plugins.install_file(&root, &source, false)?;
+                Ok(Some(()))
+            });
         self.report_install(result);
     }
     fn report_install(&mut self, result: Result<Option<()>>) {
@@ -900,7 +908,12 @@ impl App {
                     }
                     if ui.button(tr("Install local plugin")).clicked() {
                         let result = (|| {
-                            let Some(source) = dialog::pick("*.py *.whl *.PY *.WHL")? else { return Ok(()) };
+                            let Some(source) = dialog::Chooser::new(self.cat.tr("Select plugin package"))
+                                .kind("Plugin files")
+                                .pick("*.py *.whl *.PY *.WHL")?
+                            else {
+                                return Ok(());
+                            };
                             if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
                                 plugins.confirm = Some(Confirmation::Overwrite(source));
                                 Ok(())
@@ -1110,6 +1123,7 @@ fn script_and_pipeline_lifecycle() {
     let root = dir.path();
     let source = root.join("Test Package.py");
     fs::write(&source, include_str!("../../../oracle/plugins/fixture.py")).unwrap();
+    let cat = Language::load(Path::new("."), "en").unwrap();
     let mut plugins = Plugins::default();
     let path = install(root, &source, false, &mut plugins).unwrap();
     assert_eq!(discover(root).unwrap(), std::slice::from_ref(&path));
@@ -1119,7 +1133,7 @@ fn script_and_pipeline_lifecycle() {
     config.set("slicing_pipeline_plugin", orca_config::Value::Strings(vec!["Mark".into()])).unwrap();
     let file = root.join("slice.gcode");
     fs::write(&file, "G1 X1\n").unwrap();
-    assert!(plugins.process(&file, &file, &config).is_err());
+    assert!(plugins.process(&file, "slice.gcode", &config, &cat).is_err());
     plugins.packages.insert(path.clone(), Package::load(&path).unwrap());
     let mut snapshot = config.clone();
     assert!(plugins.prepare_slice(&mut snapshot).is_err());
@@ -1131,9 +1145,9 @@ fn script_and_pipeline_lifecycle() {
     let echo = plugins.packages.get_mut(&path).unwrap().execute("Echo", json!({})).unwrap();
     assert!(echo.contains("cube.3mf"));
     config.set("plugins", orca_config::Value::Strings(vec!["Other;;Mark".into()])).unwrap();
-    assert!(plugins.process(&file, &file, &config).is_err());
+    assert!(plugins.process(&file, "slice.gcode", &config, &cat).is_err());
     config.set("plugins", orca_config::Value::Strings(vec!["Test_Package;;Mark".into()])).unwrap();
-    plugins.process(&file, &file, &config).unwrap();
+    plugins.process(&file, "slice.gcode", &config, &cat).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), "G1 X1\n; processed");
     drop(plugins);
     assert!(path.with_file_name("unloaded").is_file());

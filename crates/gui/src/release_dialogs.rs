@@ -20,8 +20,19 @@ pub(super) fn message_text(ui: &mut Ui, title: &str, text: &str, logo: Option<Im
             ui.add_space(64.);
         }
         ui.add_space(20.);
-        ui.add(Label::new(RichText::new(text).size(look::TEXT)).wrap());
+        ui.add(Label::new(message_words(ui, text)).wrap());
     });
+}
+/// The original shows messages as a web page, whose letters are a little wider apart.
+fn message_words(ui: &Ui, text: &str) -> egui::text::LayoutJob {
+    let format = egui::TextFormat {
+        font_id: FontId::proportional(look::TEXT),
+        color: ui.visuals().text_color(),
+        extra_letter_spacing: 0.41,
+        line_height: Some(19.),
+        ..Default::default()
+    };
+    egui::text::LayoutJob::single_section(text.into(), format)
 }
 
 /// `MsgDialog`: a message with its picture at the left, as wide as its longest line up to 68 em. A closed box answers
@@ -45,8 +56,6 @@ pub(super) fn message_box_with(
     buttons: &[&str],
     tick: Option<(&mut bool, String)>,
 ) -> Option<usize> {
-    let line = ctx
-        .fonts_mut(|f| f.layout_no_wrap(text.into(), FontId::proportional(look::TEXT), Color32::PLACEHOLDER).size().x);
     let labels: Vec<_> = buttons.iter().map(|b| (*b, true)).collect();
     let room = ctx.content_rect().width() - 24. - MESSAGE_TEXT_INSET;
     // The key press that opened the message doesn't answer it.
@@ -62,12 +71,15 @@ pub(super) fn message_box_with(
         if let Some((_, name)) = &tick {
             answers += button_width(ui, name);
         }
+        let words = message_words(ui, text);
+        let line = ui.fonts_mut(|f| f.layout_job(words)).size().x;
         ui.set_width(MESSAGE_TEXT_INSET + (18. + line).min(824.).min(room + 8.).max(answers + 10.));
         message_text(ui, title, text, logo);
         let left = |ui: &mut Ui| {
             if let Some((on, name)) = tick {
                 ui.add_space(MESSAGE_TEXT_INSET);
-                crate::controls::tick(ui, on, name);
+                ui.spacing_mut().icon_spacing = 5.;
+                crate::controls::tick(ui, on, RichText::new(name).size(look::TEXT * 13. / 14.));
             }
         };
         dialog_footer(ui, &labels, 0, left)

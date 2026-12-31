@@ -240,8 +240,12 @@ fn number(
 }
 
 impl App {
-    fn choose_file(&mut self, d: &mut Dialog, filter: &str, extensions: &[&str]) -> Option<PathBuf> {
-        match dialog::pick(filter) {
+    fn choose_file(&mut self, d: &mut Dialog, title: &str, extensions: &[&str]) -> Option<PathBuf> {
+        let (kind, filter) = match extensions {
+            ["stl"] => ("STL files", "*.stl *.STL"),
+            _ => ("Texture", "*.png *.svg *.PNG *.SVG"),
+        };
+        match dialog::Chooser::new(self.tr(title)).kind(self.tr(kind)).pick(filter) {
             Ok(path) => {
                 let path = path?;
                 let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
@@ -322,7 +326,8 @@ impl App {
                 Page::Custom => {
                     let button = place(16., 76., 342., 34.);
                     if wide(ui, button, true, &self.tr("Load shape from STL...")).clicked()
-                        && let Some(path) = self.choose_file(&mut d, "*.stl *.STL", &["stl"])
+                        && let Some(path) =
+                            self.choose_file(&mut d, "Choose an STL file to import bed shape from:", &["stl"])
                     {
                         match projection(&path) {
                             Ok(shape) => (d.loaded, changed) = (shape, true),
@@ -336,14 +341,19 @@ impl App {
                 d.update();
             }
             let (load, remove) = self.bed_file(ui, all.min + vec2(0., 161.), "Texture", &d.texture);
-            if load && let Some(path) = self.choose_file(&mut d, "*.png *.svg *.PNG *.SVG", &["png", "svg"]) {
+            if load
+                && let Some(path) =
+                    self.choose_file(&mut d, "Choose a file to import bed texture from (PNG/SVG):", &["png", "svg"])
+            {
                 d.texture = path.to_string_lossy().into_owned();
             }
             if remove {
                 d.texture.clear();
             }
             let (load, remove) = self.bed_file(ui, all.min + vec2(0., 313.), "Model", &d.model);
-            if load && let Some(path) = self.choose_file(&mut d, "*.stl *.STL", &["stl"]) {
+            if load
+                && let Some(path) = self.choose_file(&mut d, "Choose an STL file to import bed model from:", &["stl"])
+            {
                 d.model = path.to_string_lossy().into_owned();
             }
             if remove {

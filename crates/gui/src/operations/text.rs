@@ -221,7 +221,7 @@ impl App {
     }
 
     /// The arrow that gives a row its value of the style back, `revertible`.
-    fn revert(&mut self, ui: &mut Ui, changed: bool, tip: &str) -> bool {
+    fn revert_button(&mut self, ui: &mut Ui, changed: bool, tip: &str) -> bool {
         if !changed || !ui.is_enabled() {
             ui.allocate_exact_size(Vec2::splat(20.), Sense::hover());
             return false;
@@ -635,7 +635,7 @@ impl App {
                 layout.set_bold(!bold, catalog, &mut tool.font);
                 asked.rebuild = true;
             }
-            if self.revert(ui, changed, "Revert font changes.")
+            if self.revert_button(ui, changed, "Revert font changes.")
                 && let Some(style) = stored
             {
                 let (boldness, skew) = (style.config.properties.boldness, style.config.properties.skew);
@@ -665,7 +665,7 @@ impl App {
                 tool.size = (value * per).clamp(0.1, 1000.);
                 asked.rebuild = true;
             }
-            if self.revert(ui, changed, "Revert text size.")
+            if self.revert_button(ui, changed, "Revert text size.")
                 && let Some(h) = height
             {
                 tool.size = h;
@@ -682,7 +682,7 @@ impl App {
                 tool.depth = f64::from(value * per).clamp(0.01, 1e4);
                 asked.rebuild = true;
             }
-            if self.revert(ui, changed, "Revert embossed depth.")
+            if self.revert_button(ui, changed, "Revert embossed depth.")
                 && let Some(d) = depth
             {
                 tool.depth = d;
@@ -750,7 +750,7 @@ impl App {
                     }
                     asked.rebuild = true;
                 }
-                if self.revert(ui, changed, "Revert using of model surface.")
+                if self.revert_button(ui, changed, "Revert using of model surface.")
                     && let Some(s) = stored
                 {
                     tool.surface = s.surface;
@@ -796,7 +796,7 @@ impl App {
                     asked.rebuild = true;
                 }
             }
-            if self.revert(ui, changed, "Revert alignment.")
+            if self.revert_button(ui, changed, "Revert alignment.")
                 && let Some(a) = def
             {
                 *align = a;
@@ -861,7 +861,7 @@ impl App {
                     if self.icon_button(ui, "edit_button", true, false, &tip) {
                         tool.typing = Some(label);
                     }
-                    if self.revert(ui, changed, undo)
+                    if self.revert_button(ui, changed, undo)
                         && let Some(d) = defaults
                     {
                         values[k] = d[k];
@@ -907,7 +907,7 @@ impl App {
                     tool.distance = (value != 0.).then_some(value * per);
                     asked.rebuild = true;
                 }
-                if self.revert(ui, changed, "Undo translation")
+                if self.revert_button(ui, changed, "Undo translation")
                     && let Some(d) = def
                 {
                     tool.distance = (d != 0.).then_some(d);
@@ -927,7 +927,7 @@ impl App {
                 tool.angle = value;
                 asked.rebuild = true;
             }
-            if self.revert(ui, changed, "Undo rotation")
+            if self.revert_button(ui, changed, "Undo rotation")
                 && let Some(d) = def
             {
                 tool.angle = d;

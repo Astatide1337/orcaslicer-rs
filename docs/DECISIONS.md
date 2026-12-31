@@ -887,3 +887,21 @@ and an entity remaining selected together. Reference plane picking uses
 the closest positive ray intersection. The preview can measure triangle
 extents but does not assign synthetic OCCT face IDs. The upstream tool
 tests run as Rust scenarios with an independent seeded sight-line sampler.
+
+### Changed presets and scripts
+
+"Transfer" on a new project keeps every change, whatever is ticked, as the
+original does. One slip of the original is not kept: a remembered "Save" loses
+the changes there because its list of names is empty. Here they are saved,
+after asking for a name when a preset can't be overwritten.
+
+The original also closes the program after telling that the project could not be
+saved, and drops the work. Here a failed save keeps the project open, and so
+does a failed export that was still running when the window was closed.
+
+Logging out doesn't ask about changed presets, since it leaves the folder of
+the presets as it is.
+
+Post-processing scripts of Bambu printers run after slicing, as in the
+original. Plug-in pipelines still run at the export. A script of an upload with
+a project bundle gets the name of the upload, not the path of a temporary 3MF.

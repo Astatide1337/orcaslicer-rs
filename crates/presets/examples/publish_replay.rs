@@ -51,6 +51,7 @@ fn import(j: &Json) -> Result<Json> {
             filament_id: text(&p["filament_id"]),
             setting_id: text(&p["setting_id"]),
             description: String::new(),
+            version: String::new(),
             config,
             excluded_from: BTreeSet::new(),
         };

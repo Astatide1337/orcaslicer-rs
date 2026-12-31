@@ -577,11 +577,8 @@ impl App {
                     if app.picture(ui, "compare", 16., "Compare presets").clicked() {
                         app.compare_presets();
                     }
-                    let some = !app.editor.scene.model.objects.is_empty();
-                    let table =
-                        ui.add_enabled_ui(some, |ui| app.picture(ui, "table", 16., "View all object's settings"));
-                    if table.inner.clicked() {
-                        app.prepare.parameters.open_table();
+                    if app.picture(ui, "table", 16., "View all object's settings").clicked() {
+                        app.open_object_table();
                     }
                     ui.add_space(4.);
                     app.mode_switch(ui);

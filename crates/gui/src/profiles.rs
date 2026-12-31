@@ -417,7 +417,7 @@ impl App {
             ui.add(Label::new(RichText::new(text).size(small).color(look.text)).wrap());
             ui.add_space(12.);
         });
-        ui.add_space(15.);
+        ui.add_space(5.);
         let words = ["Transfer", "Discard", "Save"].map(|w| self.tr(w));
         let first = usize::from(!transfers);
         let buttons: Vec<_> = words[first..].iter().map(|w| (w.as_str(), true)).collect();
@@ -597,7 +597,7 @@ mod tests {
         next.set("wall_loops", Value::Int(8))?;
         app.settings.sync_edits(&c, &next, Kind::Process)?;
         assert!(app.settings.bundle.as_ref().unwrap().prints.dirty_options().iter().any(|k| k == "wall_loops"));
-        app.settings.save_preset(&crate::save_preset::Form::named(Kind::Process, "Eight walls"))?;
+        app.settings.save_preset(&crate::save_preset::Form::named(Kind::Process, "Eight walls"), true)?;
         let b = app.settings.bundle.as_mut().unwrap();
         assert!(b.prints.dirty_options().is_empty());
         crate::filaments::resize(b, true)?;

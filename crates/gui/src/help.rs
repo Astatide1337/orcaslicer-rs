@@ -87,7 +87,7 @@ impl App {
         self.help.storage = self.data_dir().map_or((0, 0), |dir| data::log_storage(&dir.join("log")));
     }
 
-    fn data_dir(&self) -> Option<&Path> {
+    pub(crate) fn data_dir(&self) -> Option<&Path> {
         self.desktop.path.as_deref().and_then(Path::parent)
     }
 
@@ -265,7 +265,7 @@ impl App {
             ui.set_width(360.);
             match prompt {
                 Prompt::Save(_) => {
-                    crate::controls::title(ui, format!("OrcaSlicer - {}", self.tr("Save")));
+                    crate::controls::title(ui, format!("Orca Slicer - {}", self.tr("Save")));
                     ui.label(self.tr(UNSAVED));
                     ui.label(self.tr(REVIEW));
                     let buttons = [(&*self.tr("Yes"), true), (&*self.tr("No"), true), (&*self.tr("Cancel"), true)];

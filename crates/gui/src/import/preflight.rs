@@ -70,7 +70,7 @@ pub(super) fn non_utf8(path: &Path) -> Result<bool, String> {
 
 pub(super) fn encoding_notice(cat: &Language) -> Notice {
     let mut notice = Notice::info(
-        &format!("OrcaSlicer - {}", cat.tr("Attention!")),
+        &format!("Orca Slicer - {}", cat.tr("Attention!")),
         format!(
             "{}\n\n{}",
             cat.tr("Component name(s) inside STEP file not in UTF-8 format!"),

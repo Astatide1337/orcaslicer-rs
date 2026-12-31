@@ -144,6 +144,7 @@ impl PresetCollection {
             filament_id: filament_id.to_owned(),
             setting_id: String::new(),
             description: String::new(),
+            version: String::new(),
             config,
             excluded_from: BTreeSet::new(),
         };

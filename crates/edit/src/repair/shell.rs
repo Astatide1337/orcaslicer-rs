@@ -65,6 +65,27 @@ pub(super) fn intersects<T: Copy + Into<f64>>(a: Face, b: Face, points: &[[T; 3]
     })
 }
 
+/// `does_self_intersect`
+pub(crate) fn crosses_itself(mesh: &super::Mesh) -> bool {
+    let points = mesh.vertices();
+    let faces = mesh.indices();
+    if faces.iter().any(|&f| plane(f, points).0 == [0.; 3]) {
+        return true;
+    }
+    let mut boxes: Vec<_> = faces
+        .iter()
+        .map(|&f| {
+            let bound = |pick: fn(f32, f32) -> f32| [0, 1, 2].map(|k| f.map(|i| points[i][k]).into_iter().reduce(pick));
+            (bound(f32::min), bound(f32::max), f)
+        })
+        .collect();
+    boxes.sort_unstable_by(|a, b| a.0[0].partial_cmp(&b.0[0]).unwrap_or(std::cmp::Ordering::Equal));
+    boxes.iter().enumerate().any(|(i, &(lo, hi, f))| {
+        let near = boxes[i + 1..].iter().take_while(|b| b.0[0] <= hi[0]);
+        near.filter(|b| (1..3).all(|k| b.0[k] <= hi[k] && lo[k] <= b.1[k])).any(|b| intersects(f, b.2, points))
+    })
+}
+
 // MeshRepair uses the diagonal of the entire input, including other shells.
 pub(super) fn tolerance(mesh: &super::Mesh) -> f64 {
     let (lo, hi) = mesh.bounds();

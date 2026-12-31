@@ -470,6 +470,22 @@ impl View {
             PrepareView { wireframe, axes: show_axes, focus: false },
         )
     }
+    /// The Design canvas: the current plate, when it shows, and the bodies of the recipe.
+    pub(crate) fn design(rs: &egui_wgpu::RenderState, scene: &Scene, bed: bool, faces: &[DesignFace]) -> Self {
+        let mut view = Self::build(rs, scene, 0, true, false, None, false);
+        let mut data = Vec::new();
+        if bed {
+            let plate = &scene.plates.plates[scene.current];
+            plate_vertices(&mut data, plate, &scene.plates.shapes, scene.artwork.as_deref(), true, true);
+        }
+        let plates = data.len() as u32;
+        for &(corners, color, alpha) in faces {
+            data.extend(face(corners, color, alpha));
+        }
+        view.geometry.flat = rs.device.create_buffer_init(&vertices(bytemuck::cast_slice(&data)));
+        view.geometry.counts = [plates, data.len() as u32];
+        view
+    }
     pub(super) fn build_scene(
         rs: &egui_wgpu::RenderState,
         scene: &Scene,
@@ -668,6 +684,8 @@ impl View {
     }
 }
 type Corner = [f32; 9];
+/// A triangle of a body with its colour and opacity.
+pub(crate) type DesignFace = ([Vec3; 3], Vec3, f32);
 
 /// The shading of a triangle, and its opacity for the fragment shader.
 fn face([a, b, c]: [Vec3; 3], color: Vec3, alpha: f32) -> [Corner; 3] {

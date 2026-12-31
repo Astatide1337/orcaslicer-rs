@@ -134,11 +134,16 @@ impl App {
         Ok(())
     }
 
+    fn pick_drawing(&self) -> Result<Option<PathBuf>, String> {
+        let title = self.tr("Choose SVG file for emboss:");
+        dialog::Chooser::new(title).kind(self.tr("SVG files")).pick("*.svg *.SVG")
+    }
+
     /// Asks for the drawing first, as the original does, and then makes it.
     pub(crate) fn choose_svg(&mut self, object: Option<usize>, kind: Kind, at: Option<(glam::DVec3, glam::DVec3)>) {
         let picked = match self.emboss_fonts.chosen_drawing {
             Some(stand_in) => Ok(stand_in()),
-            None => dialog::pick("*.svg *.SVG"),
+            None => self.pick_drawing(),
         };
         match picked {
             Ok(Some(path)) => {
@@ -255,7 +260,7 @@ impl App {
 
     fn svg_files(&mut self, tool: &mut SvgTool, asked: &mut Asked) {
         let from = if asked.change_file {
-            dialog::pick("*.svg *.SVG").unwrap_or_else(|e| {
+            self.pick_drawing().unwrap_or_else(|e| {
                 self.message = e;
                 None
             })

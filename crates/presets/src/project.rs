@@ -124,6 +124,7 @@ impl PresetBundle {
                 for k in invalid {
                     p.config.remove(&k);
                 }
+                p.version.clone_from(&item.version);
                 loaded.insert(item.name.clone(), (item.version.clone(), p));
             }
             for (name, (version, p)) in loaded {

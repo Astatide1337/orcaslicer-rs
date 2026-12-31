@@ -8,6 +8,7 @@ mod preview;
 use crate::controls::{Modal, Tip};
 use crate::{
     App, filaments,
+    questions::Question,
     texture_import::{self, Assignment, Source},
 };
 use eframe::egui::*;
@@ -52,6 +53,22 @@ pub struct Decoded {
     batch: Batch,
     model: Model,
     sources: Vec<Source>,
+}
+
+/// How many times larger than the bed a mesh may be at most.
+const MOST: f64 = 10_000.;
+/// An import with an object that is much larger than the bed.
+pub struct Large {
+    paint: Box<Paint>,
+    apply: bool,
+    next: (usize, usize),
+    ratio: f64,
+}
+impl Large {
+    /// Whether the user is only told.
+    pub fn must_shrink(&self) -> bool {
+        self.ratio > MOST
+    }
 }
 
 pub struct Paint {
@@ -309,6 +326,10 @@ fn read(
     }
     Ok((model, painted))
 }
+/// The models of one file, without the colours of its textures.
+pub fn model(path: &Path) -> io::Result<Model> {
+    read(path, StepOptions::default(), 0, false, 128 << 20).map(|(model, _)| model)
+}
 fn rgba(samples: Vec<[u8; 3]>) -> Vec<[f32; 4]> {
     samples.into_iter().map(|[r, g, b]| [r as f32 / 255., g as f32 / 255., b as f32 / 255., 1.]).collect()
 }
@@ -413,7 +434,60 @@ impl App {
             self.editor.scene.config.strings("filament_colour").unwrap_or_default().to_vec()
         }
     }
-    fn finish_import(&mut self, mut paint: Paint, apply: bool) -> Result<(), String> {
+    fn finish_import(&mut self, paint: Paint, apply: bool) -> Result<(), String> {
+        self.shrink_import(Large { paint: Box::new(paint), apply, next: (0, 0), ratio: 1. }, None)
+    }
+    /// `load_model_objects` asks about each instance that is more than ten times as large as the bed.
+    /// `answer` is the one about the instance `next`.
+    pub(crate) fn shrink_import(&mut self, mut large: Large, answer: Option<bool>) -> Result<(), String> {
+        let center = self.editor.scene.center();
+        let model = &mut large.paint.model;
+        if let Some(yes) = answer {
+            let (i, k) = large.next;
+            let o = &mut model.objects[i];
+            if large.ratio > MOST {
+                // Points this far out would not fit the numbers of the slicer.
+                o.scale_meshes((1. / large.ratio) as f32);
+                o.origin_translation = [0.; 3];
+                o.center_around_origin(true);
+                large.next = (i + 1, 0);
+            } else {
+                if yes {
+                    if o.instances.is_empty() && large.paint.batch.auto {
+                        crate::scene::place_new(o, [center[0], center[1]]);
+                    } else if o.instances.is_empty() {
+                        o.add_instance(Default::default());
+                    }
+                    let inst = &mut o.instances[k].transform;
+                    let old = inst.decompose().map_or([1.; 3], |d| d.scaling_factor());
+                    inst.set_scaling_factor(old.map(|v| v / large.ratio));
+                }
+                large.next = (i, k + 1);
+            }
+        }
+        // The files of one object only become one when they are added.
+        if !large.paint.batch.multipart {
+            let bed = self.editor.scene.bed_size().map(|v| v - 2.);
+            for i in large.next.0..model.objects.len() {
+                let o = &model.objects[i];
+                let from = if i == large.next.0 { large.next.1 } else { 0 };
+                for k in from..o.instances.len().max(1) {
+                    let b = match o.instances.get(k) {
+                        Some(inst) => o.instance_bounding_box(inst, false),
+                        None => o.raw_mesh_bounding_box(),
+                    };
+                    let ratio = ((b.max[0] - b.min[0]) / bed[0]).max((b.max[1] - b.min[1]) / bed[1]);
+                    if ratio > 10. {
+                        (large.next, large.ratio) = ((i, k), ratio);
+                        self.questions.push(Question::TooLarge(large));
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        self.add_import(*large.paint, large.apply)
+    }
+    fn add_import(&mut self, mut paint: Paint, apply: bool) -> Result<(), String> {
         let mut colors = self.import_filaments();
         let original = colors.len();
         let mut map = [0u8; 33];
@@ -475,6 +549,9 @@ impl App {
         }
         for source in &paint.batch.sources {
             self.desktop.remember(source);
+        }
+        if let Some(source) = paint.batch.sources.last() {
+            self.desktop.opened_from(source);
         }
         self.home = false;
         self.preview.leave_file();

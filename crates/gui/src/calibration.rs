@@ -12,6 +12,7 @@ use orca_calibration::{
 use orca_config::DynamicConfig;
 use orca_slicer::print::{Print, grouping::AmsSlots};
 
+#[derive(Clone)]
 struct Notice {
     text: String,
     question: bool,
@@ -20,7 +21,7 @@ struct Notice {
 // MainFrame::run_calibration retains one dialog per menu entry except
 // cornering and the two input-shaping tests. Device wizards are independent.
 #[derive(Default)]
-pub(super) struct Forms(Vec<Dialog>);
+pub(super) struct Forms(Vec<Dialog>, Option<Dialog>);
 
 impl Forms {
     pub(super) fn open(&mut self, mode: Option<Mode>, c: &DynamicConfig) -> Dialog {
@@ -47,6 +48,7 @@ impl Forms {
     }
 
     fn remember(&mut self, mut d: Dialog) {
+        self.1 = Some(d.clone());
         if d.cached {
             d.confirm = None;
             d.error.clear();
@@ -55,6 +57,7 @@ impl Forms {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Dialog {
     /// Just opened: the first field takes the keyboard.
     opened: bool,
@@ -522,6 +525,14 @@ impl App {
             ui.ctx().open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/calibration_guide"));
             ui.close();
         }
+    }
+    /// Makes the calibration that was asked for last once more, with the present settings.
+    pub(crate) fn repeat_calibration(&mut self, project: &mut Project) -> Result<(), String> {
+        let Some(mut d) = self.calibration_forms.1.take() else { return Ok(()) };
+        if let Some(again) = d.project(self, true)? {
+            *project = again;
+        }
+        Ok(())
     }
     pub(super) fn install_calibration(&mut self, mut project: Project) -> Result<(), String> {
         let mut plates = scene::bed(&project.settings);

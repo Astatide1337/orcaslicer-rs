@@ -108,6 +108,8 @@ struct State {
     dropped: bool,
     splits: [bool; 2],
     parts: usize,
+    /// The first part consists of several shells.
+    splittable: bool,
     closed: bool,
     triangles: usize,
     printable: bool,
@@ -375,8 +377,9 @@ impl Menu<'_> {
             m.entry(ui, "To Objects", "", "menu_split_objects", objects, Pick::Tree(Action::Split(true)));
             m.entry(ui, "To Parts", "", "menu_split_parts", parts, Pick::Tree(Action::Split(false)));
             frame::menu_separator(ui);
-            let several = m.state.parts > 1;
-            m.entry(ui, "Mesh boolean", "", "", several, Pick::Run("gizmo_mesh_boolean"));
+            // `can_mesh_boolean`
+            let several = m.state.parts > 1 || m.state.splittable;
+            m.entry(ui, "Mesh boolean", "", "", several, Pick::Run("mesh_boolean"));
             frame::menu_separator(ui);
             let simple = m.state.parts == 1 && m.state.triangles > 4;
             m.entry(ui, "Simplify Model", "", "", simple, Pick::Run("simplify"));
@@ -593,6 +596,7 @@ impl App {
         let o = selected[0];
         state.parts = o.volumes.len();
         let splittable = o.volumes.first().is_some_and(|v| v.mesh.is_splittable());
+        state.splittable = splittable;
         state.splits =
             [true, false].map(|objects| crate::object_rules::split(false, o.volumes.len(), splittable, objects));
         state.closed = o.volumes.iter().all(|v| crate::tree::closed(ui, v));

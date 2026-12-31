@@ -381,8 +381,15 @@ impl App {
         }
     }
     fn export_published(&mut self, selection: &Selection) {
-        let stem = self.project_stem();
-        let path = match dialog::save(&format!("{stem}.published.3mf"), "3mf") {
+        let name = format!("{}.published.3mf", self.project_stem());
+        let project = self.files.project.as_deref().and_then(Path::parent).unwrap_or(Path::new(""));
+        let folders =
+            [project, Path::new(self.desktop.text("last_export_path")), Path::new(self.desktop.last_folder())];
+        let path = match dialog::Chooser::new(self.tr("Publish 3MF file as:"))
+            .at(folders)
+            .kind(self.tr("3MF files"))
+            .save(&name, "3mf")
+        {
             Ok(Some(path)) => path,
             Ok(None) => return,
             Err(e) => return self.message = e,

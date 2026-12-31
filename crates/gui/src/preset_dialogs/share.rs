@@ -95,7 +95,11 @@ const FILTER: &str = "*.json *.zip *.orca_printer *.orca_bundle *.orca_filament"
 
 impl App {
     pub fn import_configs(&mut self) {
-        match dialog::pick_many(FILTER) {
+        match dialog::Chooser::new(self.tr("Select profile to load:"))
+            .at([self.desktop.last_folder()])
+            .kind("Config files")
+            .pick_many(FILTER)
+        {
             Ok(files) if files.is_empty() => {}
             Ok(files) => self.import_presets(files, vec![]),
             Err(e) => self.message = e,
@@ -165,7 +169,7 @@ impl App {
         self.settings.profiles.tools.share = Some(Share::Bundles(Bundles { list, selected: 0 }));
     }
     fn info(&self) -> String {
-        format!("OrcaSlicer - {}", self.tr("Info"))
+        format!("Orca Slicer - {}", self.tr("Info"))
     }
     /// Asks for the folder and writes there.
     fn export_to(&mut self, export: Export) -> Share {
@@ -173,7 +177,7 @@ impl App {
             let text = self.tr("Please select at least one printer or filament.");
             return Share::Notice(self.info(), text, Some(Box::new(Share::Export(export))));
         }
-        let folder = match dialog::folder() {
+        let folder = match dialog::Chooser::new(self.tr("Choose a directory")).folder() {
             Ok(Some(folder)) => folder,
             Ok(None) => return Share::Export(export),
             Err(e) => return Share::Notice(self.info(), e, Some(Box::new(Share::Export(export)))),

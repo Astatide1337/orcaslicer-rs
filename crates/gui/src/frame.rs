@@ -298,6 +298,10 @@ impl App {
         if self.home && matches!(self.pages.selected, None | Some("Home")) {
             return;
         }
+        // `MainFrame::show_option`: the Design tab has no slicing buttons.
+        if self.home && self.pages.selected == Some("Design") {
+            return;
+        }
         let mut right = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
         self.pills(&mut right);
     }

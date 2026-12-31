@@ -62,6 +62,16 @@ impl Parameters {
     }
 }
 impl App {
+    /// `Plater::PopupObjectTable`
+    pub(super) fn open_object_table(&mut self) {
+        if self.editor.scene.config.floats("nozzle_diameter").is_some_and(|d| d.len() > 1) {
+            let text = "Currently, the object configuration form cannot be used with a multiple-extruder printer.";
+            let (title, text) = (self.tr("Not available"), self.tr(text));
+            self.settings.errors.push_back(crate::typed::Message { title, text, logo: "exclamation" });
+        } else {
+            self.prepare.parameters.open_table();
+        }
+    }
     pub(super) fn parameters(&mut self, ui: &mut Ui) {
         let cat = &self.cat;
         let params = &mut self.prepare.parameters;

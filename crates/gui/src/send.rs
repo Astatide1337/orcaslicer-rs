@@ -7,7 +7,7 @@ use tempfile::NamedTempFile;
 
 mod dialog;
 mod queue;
-use dialog::SendFile;
+pub(crate) use dialog::SendFile;
 use queue::{Row, State};
 
 #[derive(Default)]
@@ -91,28 +91,11 @@ impl Printers {
             let _ = tx.send(run());
         });
     }
-    fn enqueue(
-        &mut self,
-        source: &Path,
-        send: &SendFile,
-        action: Action,
-        mut process: impl FnMut(&Path, &Path) -> Result<(), String>,
-    ) -> Result<(), String> {
+    fn enqueue(&mut self, file: NamedTempFile, send: &SendFile, action: Action) -> Result<(), String> {
         let host = hosts::from_config(&self.config, "en", self.data.as_deref()).map_err(|e| e.to_string())?;
         let address = host.host().to_owned();
         if action != Action::None && !host.post_upload_actions().contains(&action) {
             return Err("Unsupported upload action".into());
-        }
-        // Slicing again deletes the previous job directory. The queue owns a private copy.
-        let mut file = NamedTempFile::new().map_err(|e| e.to_string())?;
-        let name = Path::new(&send.name);
-        if send.bundle {
-            // Plater::send_gcode -> export_3mf runs the pipeline on the embedded
-            // toolpaths. The host must receive the finished archive unchanged.
-            job::printer_archive(source, file.as_file_mut(), send.revision.1, Some(&mut |path| process(path, name)))?;
-        } else {
-            std::fs::copy(source, file.path()).map_err(|e| e.to_string())?;
-            process(file.path(), name)?;
         }
         // A plugin may replace the path, so query the final size by name.
         let size = file.path().metadata().map_err(|e| e.to_string())?.len();
@@ -170,18 +153,19 @@ impl App {
             .output
             .as_ref()
             .filter(|((rev, _), out)| current && *rev == self.editor.revision && out.contains(plate));
-        let Some((_, out)) = output else {
+        if output.is_none() {
             return self.connection_error(self.tr("Plate changed. Slice again."));
-        };
-        let config = &self.editor.scene.config;
-        let process = |file: &Path, name: &Path| self.plugins.process(file, name, config);
-        match self.printers.enqueue(&out.path(plate), &send, action, process) {
-            Ok(()) => {
-                let row = self.printers.jobs.last().unwrap();
-                self.notices.upload(row.job.id, row.megabytes(), format!("{} -> {}", row.name, row.host));
-            }
-            Err(error) => self.connection_error(error),
         }
+        match hosts::from_config(&self.printers.config, "en", self.printers.data.as_deref()) {
+            Ok(host) => self.begin_send(send, host.name(), action),
+            Err(error) => self.connection_error(error.to_string()),
+        }
+    }
+    pub(super) fn enqueue_send(&mut self, file: NamedTempFile, send: &SendFile, action: Action) -> Result<(), String> {
+        self.printers.enqueue(file, send, action)?;
+        let row = self.printers.jobs.last().unwrap();
+        self.notices.upload(row.job.id, row.megabytes(), format!("{} -> {}", row.name, row.host));
+        Ok(())
     }
     /// `get_current_printer_type`
     fn elegoo_with_choices(&self) -> bool {
@@ -241,6 +225,7 @@ impl App {
         self.connection.is_none()
             && self.printers.pending.is_none()
             && self.printers.send.is_none()
+            && self.finishing.is_none()
             && self.finished_output().is_some()
     }
 }
@@ -324,21 +309,24 @@ mod tests {
         let original: &[u8] = if process { b"G28\n" } else { expected_bytes };
         source.write_all(original).unwrap();
         let send = SendFile { name: case["name"].as_str().unwrap().into(), ..Default::default() };
+        let mut plugin = DynamicConfig::full_print_config();
+        let names = if process { vec!["Mark".to_owned()] } else { vec![] };
+        plugin.set("slicing_pipeline_plugin", Value::Strings(names)).unwrap();
+        let finisher = crate::finalize::testing(source.path(), plugin);
+        let copy = |send: &SendFile| SendFile { name: send.name.clone(), ..Default::default() };
         if process {
-            let result = p.enqueue(source.path(), &send, Action::StartPrint, |_, _| Err("failed plugin".into()));
-            assert_eq!(result.unwrap_err(), "failed plugin");
-            assert!(p.jobs.is_empty() && p.queue.is_none());
+            let result = finisher.upload(copy(&send), "OctoPrint", &mut |_, _, _| Err("failed plugin".into()));
+            assert_eq!(result.err().as_deref(), Some("failed plugin"));
         }
-        p.enqueue(source.path(), &send, Action::StartPrint, |path, name| {
-            assert_eq!(name, Path::new(&send.name));
+        let mut run = |path: &Path, name: &str, _: &DynamicConfig| {
+            assert_eq!(name, send.name);
             assert_ne!(path, source.path());
             assert_eq!(std::fs::read(path).unwrap(), original);
-            if process {
-                std::fs::write(path, expected_bytes).unwrap();
-            }
+            std::fs::write(path, expected_bytes).unwrap();
             Ok(())
-        })
-        .unwrap();
+        };
+        let (file, sent) = finisher.upload(copy(&send), "OctoPrint", &mut run).unwrap();
+        p.enqueue(file, &sent, Action::StartPrint).unwrap();
         assert_eq!(std::fs::read(source.path()).unwrap(), original);
         assert_eq!(p.jobs[0].size, expected_bytes.len() as u64);
         drop(source);
