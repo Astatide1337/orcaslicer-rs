@@ -50,6 +50,31 @@ jobs:
         env:
           RUSTFLAGS: --cfg orca_cxx="libstdcxx"
 
+  # Hash tables, sorting and random numbers against the C++ library of the system.
+  library:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /O2 /std:c++17 /EHsc oracle\cxx\cxx.cpp /Fe:cxx.exe
+      - if: runner.os == 'Linux'
+        run: g++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
+      - if: runner.os == 'macOS'
+        run: c++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
+      - run: |
+          cargo run --release -p orca-cxx --example cxx_replay > ours.txt
+          ./cxx > theirs.txt
+          wc -l theirs.txt
+          cmp ours.txt theirs.txt || { diff ours.txt theirs.txt | cut -c1-200 | head -50; exit 1; }
+
   build:
     strategy:
       fail-fast: false
@@ -67,21 +92,6 @@ jobs:
             target/release/deps
           key: build-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: cargo build --release -p orca-cli
-      # Hash tables, sorting and random numbers against the C++ library of the system.
-      - if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          cl /nologo /O2 /std:c++17 /EHsc oracle\cxx\cxx.cpp /Fe:cxx.exe
-      - if: runner.os == 'Linux'
-        run: g++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
-      - if: runner.os == 'macOS'
-        run: c++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
-      - run: |
-          cargo run --release -p orca-cxx --example cxx_replay > ours.txt
-          ./cxx > theirs.txt
-          wc -l theirs.txt
-          cmp ours.txt theirs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: orca-slicer-${{ matrix.os }}
