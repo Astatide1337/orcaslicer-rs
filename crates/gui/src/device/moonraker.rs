@@ -1,4 +1,4 @@
-//! Native Device page for a saved Moonraker physical printer.
+//! Native Device page for a printer with Moonraker.
 use super::*;
 use orca_device::MachineStatus;
 use orca_hosts::{Connection, MoonrakerAgent, MoonrakerEvent, MoonrakerJob, MoonrakerStream};
@@ -209,6 +209,8 @@ fn generic_family(material: &str) -> Option<String> {
 impl App {
     pub(super) fn show_moonraker(&mut self, ui: &mut Ui) -> bool {
         let name = self.job_name(self.editor.scene.current);
+        let printer = self.settings.bundle.as_ref().and_then(|b| b.printers.edited.as_ref());
+        let printer = printer.map(|p| p.name.clone()).unwrap_or_default();
         let Some((connection, snapmaker)) = self.printers.moonraker() else {
             self.moonraker = None;
             return false;
@@ -221,7 +223,7 @@ impl App {
         m.read(&ids);
         let cat = &self.cat;
         ui.horizontal(|ui| {
-            ui.heading(if m.name.is_empty() { self.printers.physical_name() } else { &m.name });
+            ui.heading(if m.name.is_empty() { &printer } else { &m.name });
             if m.stream.is_some() && ui.button(cat.tr("Disconnect")).clicked() {
                 m.stream = None;
                 m.status = MachineStatus::default();

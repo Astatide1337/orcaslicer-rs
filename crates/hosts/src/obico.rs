@@ -33,6 +33,9 @@ impl Obico {
 }
 
 impl PrintHost for Obico {
+    fn is_cloud(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Obico"
     }

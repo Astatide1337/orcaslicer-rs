@@ -619,7 +619,8 @@ impl PresetBundle {
             .into_iter()
             .flatten()
             .find(|v| field(v, "machine") == name)
-            .unwrap_or(presets);
+            // `get_printer_setting` knows nothing of a printer without a row.
+            .unwrap_or(&Json::Null);
         let models = app.settings["models"].as_array();
         let printer_visible = |p: &Preset| {
             let Some(vendor) = &p.vendor else { return true };

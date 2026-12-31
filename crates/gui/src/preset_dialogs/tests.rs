@@ -38,19 +38,29 @@ pub(crate) fn test_app(dir: &std::path::Path) -> Result<App> {
 fn create_and_reload() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut app = test_app(temp.path())?;
-    let mut f = Create::new(app.settings.bundle.as_ref().unwrap(), Kind::Filament)?;
-    f.vendor = "Acme".into();
-    f.serial = "Silk".into();
+    app.settings.bundle.as_mut().unwrap().filaments.presets.get_mut("PLA").unwrap().filament_id = "P0000001".into();
+    let mut f = filament::Filament { custom: true, copy: true, ..Default::default() };
+    (f.custom_vendor, f.material, f.serial) = ("Acme".into(), "PLA".into(), "Silk".into());
+    f.rows = filament::Shown::new(app.settings.bundle.as_ref().unwrap(), &app.desktop).rows(true, "PLA", "");
+    assert_eq!(f.rows.iter().map(|r| (&*r.printer, r.presets.len())).collect::<Vec<_>>(), [("Printer", 1)]);
+    assert!(f.save(&mut app).unwrap_err().to_string().starts_with("You have not selected a printer"));
+    f.rows[0].on = true;
     f.save(&mut app)?;
+    let name = "Acme PLA Silk @Printer".to_owned();
     let b = app.settings.bundle.as_ref().unwrap();
-    let name = f.name(b)?;
-    assert_eq!(b.filaments.selected()?.name, name);
-    assert!(b.filaments.selected()?.inherits().is_empty());
-    assert_eq!(b.filaments.selected()?.filament_id.len(), 8);
-    assert_eq!(b.filament_names, std::slice::from_ref(&name));
-    let mut m = Create::new(b, Kind::Machine)?;
+    let made = b.filaments.find(&name).ok_or("missing filament")?;
+    assert!(made.inherits().is_empty());
+    assert_eq!(made.filament_id.len(), 8);
+    assert_eq!(made.config.strings("compatible_printers").unwrap(), ["Printer"]);
+    assert_eq!(made.config.strings("filament_vendor").unwrap(), ["Acme"]);
+    // The original leaves the selection alone, and asks before it uses a name again.
+    assert_eq!(b.filaments.selected()?.name, "PLA");
+    assert!(f.save(&mut app).unwrap_err().to_string().starts_with("The Filament name Acme PLA Silk"));
+    assert!(f.save(&mut app).unwrap_err().to_string().contains("rewrite"));
+    f.save(&mut app)?;
+    let mut m = Create::new(app.settings.bundle.as_ref().unwrap())?;
     m.nozzle = 0.6;
-    let printer = m.name(b)?;
+    let printer = m.name()?;
     m.save(&mut app)?;
     let b = app.settings.bundle.as_ref().unwrap();
     assert_eq!(b.printers.selected()?.name, printer);
@@ -132,14 +142,14 @@ fn compare_transfer_and_discard() -> Result<()> {
     let compare = crate::compare::Compare::ticked(b, kind, "High strength", key);
     app.copy_presets(&compare)?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
-    app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
+    app.choose(Switch { kind, name: "Standard".into(), slot: 0 }, false)?;
     let Some(Dialog::Unsaved(s, k, table)) = app.settings.profiles.modal.take() else {
         panic!("missing unsaved changes")
     };
     assert_eq!(table.keys(true), BTreeSet::from([key.into()]));
     app.answer_profile(Dialog::Unsaved(s, k, table), "Transfer")?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
-    app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
+    app.choose(Switch { kind, name: "Standard".into(), slot: 0 }, false)?;
     let dialog = app.settings.profiles.modal.take().unwrap();
     app.answer_profile(dialog, "Discard")?;
     assert_eq!(app.editor.scene.config.int(key), orig);
@@ -153,7 +163,7 @@ fn selected_changes_only_are_saved() -> Result<()> {
     let old = c.int("top_shell_layers").unwrap();
     c.set("wall_loops", Value::Int(7))?;
     c.set("top_shell_layers", Value::Int(old + 1))?;
-    app.choose(Switch { kind: Kind::Process, name: "High strength".into(), physical: None, slot: 0 }, false)?;
+    app.choose(Switch { kind: Kind::Process, name: "High strength".into(), slot: 0 }, false)?;
     let mut dialog = app.settings.profiles.modal.take().unwrap();
     let Dialog::Unsaved(_, _, table) = &mut dialog else { panic!("missing unsaved changes") };
     assert!(table.untick("top_shell_layers"));
@@ -200,12 +210,12 @@ fn installed_templates() -> Result<()> {
     assert!(app.desktop.start(temp.path(), &[])?);
     app.start_profiles()?;
     app.install_printer("BBL", "Bambu Lab A1", "0.4")?;
-    let mut form = Create::new(app.settings.bundle.as_ref().unwrap(), Kind::Machine)?;
+    let mut form = Create::new(app.settings.bundle.as_ref().unwrap())?;
     form.existing = false;
     form.vendor = "Local".into();
     form.model = "Test".into();
     form.bed = Some([205., 210., 215.]);
-    let name = form.name(app.settings.bundle.as_ref().unwrap())?;
+    let name = form.name()?;
     form.save(&mut app)?;
     drop(app);
     let mut app = App::new(&resources);
@@ -278,7 +288,7 @@ fn create_a_printer_from_the_templates() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut app = test_app(temp.path())?;
     let resources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/resources");
-    let mut form = Create::new(app.settings.bundle.as_ref().unwrap(), Kind::Machine)?;
+    let mut form = Create::new(app.settings.bundle.as_ref().unwrap())?;
     (form.existing, form.from_template) = (false, true);
     (form.vendor, form.model, form.nozzle) = ("Local".into(), "Cube".into(), 0.2);
     form.templates = Some(Box::new(template::Templates::load(&resources)?));

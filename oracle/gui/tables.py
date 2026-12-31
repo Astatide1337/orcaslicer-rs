@@ -176,12 +176,16 @@ if scalar(im, r'handle_radius\s*= ') != scalar(rail, r'HANDLE_RADIUS: f32 = '):
 brand = re.search(r'BRAND_COLOR\s*= IM_COL32\((\d+, \d+, \d+),', im)[1]
 if f'BRAND_COLOR: Color32 = Color32::from_rgb({brand})' not in rail:
     sys.exit('Slider colour differs')
+# The window keeps the pair of canvas colours in its theme; both views have to fill with it.
+colours = []
 for key in ['DEFAULT_BG_LIGHT_COLOR', 'DEFAULT_BG_LIGHT_COLOR_DARK']:
     rgb = re.search(key + r'\s*= \{ ([\d.]+)f, ([\d.]+)f, ([\d.]+)f', canvas).groups()
-    r, g, b = [round(255 * float(v)) for v in rgb]
-    constructor = f'from_gray({r})' if r == g == b else f'from_rgb({r}, {g}, {b})'
-    if constructor not in preview:
-        sys.exit(f'Canvas colour differs: {key}')
+    colours.append('0x' + ''.join(f'{round(255 * float(v)):02X}' for v in rgb))
+if f'canvas: pick({colours[0]}, {colours[1]}),' not in (out / 'look.rs').read_text():
+    sys.exit(f'Canvas colours differ: {colours}')
+for view in [preview, (out / 'viewport.rs').read_text()]:
+    if 'Look::of(ui).canvas' not in view:
+        sys.exit('A view does not fill with the canvas colour')
 if not all(f'set_uniform("{end}_color", bottom_color)' in canvas for end in ['top', 'bottom']):
     sys.exit('Canvas gradient changed')
 cpp_views = re.findall(r'\{ "(\w+)",\s+libvgcode::EViewType::(\w+) \}', viewer)
@@ -219,10 +223,14 @@ if not levels or levels != found:
 for name, seconds in re.findall(r'case NotificationLevel::(\w+)NotificationLevel:\s+return (\d+);', manager):
     if f'Self::{name} => {seconds},' not in notifications:
         sys.exit(f'Notification duration differs: {name}')
+slicing = (gui / 'SlicingProgressNotification.cpp').read_text().split('SlicingProgressNotification::get_duration()')[1]
+ended = set(re.findall(r'SP_(?:CANCELLED|COMPLETED)\)\s+return (\d+);', slicing.split('\n}')[0]))
+if len(ended) != 1 or f'const SLICED_SECONDS: u32 = {ended.pop()};' not in notifications:
+    sys.exit('Finished slice duration differs')
 for label in ['Warning:', 'Serious warning:', 'Error:', 'Jump to', 'Exported successfully', 'Open Folder.']:
     if f'_u8L("{label}")' not in source or label not in notifications:
         sys.exit(f'Notification label differs: {label}')
-if scalar(source, r'FADING_OUT_DURATION = ') != scalar(notifications, r'age - duration as f32\) / '):
+if scalar(source, r'FADING_OUT_DURATION = ') != scalar(notifications, r'age - duration\) / '):
     sys.exit('Notification fade time differs')
 print(len(levels), 'notification levels in order, standard durations, fade and actions matched')
 
@@ -247,7 +255,10 @@ print('Device tabs, actions, initial command number and seven AMS field names ma
 move = (gui / 'Gizmos/GLGizmoMove.cpp').read_text()
 viewport = (out / 'viewport.rs').read_text()
 cpp_margin = float(re.search(r'DefaultCameraZoomToPlateMarginFactor = ([0-9.]+);', canvas)[1])
-rs_margin = float(re.search(r'fit_box\(size, span, ([0-9.]+)\)', viewport)[1])
+camera = (out / 'camera.rs').read_text()
+if 'self.fit_box(size, span, BOX_FIT_MARGIN)' not in camera:
+    sys.exit('The plates are not fitted with the box margin')
+rs_margin = float(re.search(r'const BOX_FIT_MARGIN: f32 = ([0-9.]+);', camera)[1])
 cpp_gap = float(re.search(r'space_size\s*=\s*([0-9.]+)f\s*\*\s*INV_ZOOM', move)[1])
 rs_gap = float(re.search(r'Grip::Move\(k\), .*\+ ([0-9.]+) / zoom\)', (out / 'manipulation/tools.rs').read_text())[1])
 if (cpp_margin, cpp_gap) != (rs_margin, rs_gap):
@@ -266,11 +277,14 @@ for label, cpp in [('SHAPES', shapes), ('KINDS', kinds)]:
     print(label, len(cpp), 'matched')
 widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
 viewer = (gui / 'GCodeViewer.cpp').read_text()
-for kind, name in re.findall(r'Kind::(\w+) => "([^"]+)"', widget):
-    if not re.search(r'EMoveType::' + kind + r':\s+\{ return _u8L\("' + re.escape(name) + r'"\);', viewer):
-        sys.exit(f'Option name differs for {kind}')
-if len(re.findall(r'Kind::(\w+) => "([^"]+)"', widget)) != 9:
-    sys.exit('Expected a label for each of the nine options')
+# The legend names the six view options it draws itself and the three events after the moves.
+legend = Path('crates/gcode-viewer/src/widget/legend.rs').read_text()
+names = re.findall(r'"([^"]+)"', legend.split('const OPTION_NAMES')[1].split('= [', 1)[1].split('];', 1)[0])
+labels = set(re.findall(r'append_option_item_with_type\(type, [^\n]*?_u8L\("([^"]+)"\)', viewer))
+for kind in ('ColorChange', 'PausePrint', 'CustomGCode'):
+    labels.add(re.search(r'EMoveType::' + kind + r':\s+\{ return _u8L\("([^"]+)"\);', viewer)[1])
+if len(labels) != 9 or len(names) != 9 or set(names) != labels:
+    sys.exit(f'Option names differ: {sorted(names)} / {sorted(labels)}')
 for name in ('im_gcode_pause', 'im_gcode_custom', 'im_slider_delete'):
     if f'/{name}.svg' not in im or f'"{name}"' not in preview:
         sys.exit(f'Tick resource differs for {name}')
@@ -289,13 +303,12 @@ rust_columns = re.findall(r'"([^"]+)"', summary)
 if not cpp_columns or cpp_columns != rust_columns:
     sys.exit(f'Parameter table: {cpp_columns} != {rust_columns}')
 print(len(cpp_columns), 'object table data columns matched')
-dialogs = (out / 'preset_dialogs.rs').read_text() + (out / 'profiles.rs').read_text()
+dialogs = ''.join((out / f).read_text() for f in ['preset_dialogs.rs', 'preset_dialogs/filament.rs', 'profiles.rs', 'compare.rs'])
 for unit, labels in {
     'CreatePresetsDialog': ['Create Printer/Nozzle', 'Create Filament', 'Create Printer',
                             'Create Nozzle for Existing Printer', 'Nozzle Diameter', 'Printable Space',
                             'Create Based on Current Filament', 'Create Based on Current Printer',
                             'Vendor', 'Type', 'Serial', 'Filament serial missing; please input serial.'],
-    'MainFrame': ['Import Configs', 'Export Preset Bundle'],
     'FilamentPickerDialog': ['Select Filament', 'Custom Color'],
     'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting'],
     'UnsavedChangesDialog': ['Compare presets', 'Transfer values from left to right', 'Transfer', 'Save'],
@@ -305,6 +318,12 @@ for unit, labels in {
         if f'"{label}"' not in source or f'"{label}"' not in dialogs:
             sys.exit(f'{unit} label differs: {label}')
     print(unit, len(labels), 'preset labels matched')
+menu = (out / 'files.rs').read_text()
+source = (gui / 'MainFrame.cpp').read_text()
+for label in ['Import Configs', 'Export Preset Bundle']:
+    if f'_L("{label}") + dots' not in source or f'"{label}..."' not in menu:
+        sys.exit(f'MainFrame label differs: {label}')
+print('MainFrame 2 preset labels matched')
 archive = (gui / 'ExportPresetBundleDialog.cpp').read_text()
 host_fields = re.findall(r'config.erase\("([^"]+)"\)', archive)
 secure = Path('crates/presets/src/bundle.rs').read_text().split('fn remove_host_settings', 1)[1].split('fn full_config_secure', 1)[0]
@@ -332,7 +351,7 @@ for source, labels in [(materials, ['Confirm', 'Reset', 'Filament', 'Are you sur
             sys.exit(f'AMS label differs: {label}')
 print(len(palette), 'AMS colors, limits, slot size and labels matched')
 
-controls = (out / 'device/controls.rs').read_text()
+controls = (out / 'device/controls.rs').read_text() + (out / 'device/motion.rs').read_text()
 status = (gui / 'StatusPanel.cpp').read_text()
 speeds = re.findall(r'step->AppendItem\(_L(?:_CONTEXT)?\("([^"]+)"', status)
 if not speeds or speeds != re.findall(r'"([^"]+)"', controls.split('const SPEEDS', 1)[1].split('=', 1)[1].split(';', 1)[0]):

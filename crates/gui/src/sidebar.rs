@@ -96,25 +96,22 @@ impl App {
         let scene = &self.editor.scene;
         let selected =
             scene.selected.first().filter(|_| scene.selected.len() == 1).and_then(|&i| scene.model.objects.get(i));
-        let scope = &mut self.settings.scope;
         let objects = self.prepare.object_settings && kind == Kind::Process;
+        if objects && scene.instance_picked() {
+            return;
+        }
+        let scope = &mut self.settings.scope;
         if let Some(obj) = selected.filter(|_| objects) {
             if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_)|Scope::Layer(id,_) if id==obj.id) {
                 *scope = Scope::Object(obj.id);
             }
-            let parts = obj.volumes.len() > 1;
-            if parts || !obj.layer_config_ranges.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space(14.);
-                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).tip(&obj.name);
-                    for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
-                        ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
-                    }
-                    for (i, part) in obj.volumes.iter().enumerate().filter(|_| parts) {
-                        let name = format!("{} {}", self.cat.tr("Part"), i + 1);
-                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).tip(&part.name);
-                    }
-                });
+            // The object list chooses between the object and its parts; follow what is picked there
+            // and in the 3D view.
+            let part = scene.focus().filter(|&id| obj.volumes.len() > 1 && obj.volumes.iter().any(|v| v.id == id));
+            match (part, *scope) {
+                (Some(part), _) => *scope = Scope::Part(obj.id, part),
+                (None, Scope::Part(..)) => *scope = Scope::Object(obj.id),
+                _ => {}
             }
         } else if objects {
             return;
@@ -374,8 +371,9 @@ impl App {
                         ui.small(cat.tr(page));
                     }
                     if group != last && !frequent {
-                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 35.), Sense::hover());
-                        let y = rect.center().y + 2.;
+                        let height = if sidebar { 36. } else { 35. };
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+                        let y = rect.top() + 19.5;
                         if let Some(icon) = pictures.get(group) {
                             let place = Rect::from_center_size(pos2(rect.left() + 14., y), Vec2::splat(18.));
                             icon.clone().paint_at(ui, place);

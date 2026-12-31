@@ -237,7 +237,7 @@ impl App {
             if preset.is_none() {
                 self.message = self.tr("Configuration incompatible");
             }
-            return Some(Switch { kind: Kind::Machine, name: preset?.1.clone(), physical: None, slot: 0 });
+            return Some(Switch { kind: Kind::Machine, name: preset?.1.clone(), slot: 0 });
         }
         own[i] = name.parse().ok()?;
         self.editor.scene.config.insert("nozzle_diameter", Value::Floats(own));

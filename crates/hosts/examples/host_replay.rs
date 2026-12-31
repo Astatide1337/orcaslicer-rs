@@ -57,6 +57,7 @@ fn main() {
                 api: connection.host.clone(),
                 connection: Connection { host: "https://simplyprint.io".into(), ..connection.clone() },
                 tokens: Default::default(),
+                session: None,
             };
             let callback = host.listen_for_login().unwrap();
             println!("{}", callback.authorization_url());
@@ -71,7 +72,7 @@ fn main() {
             })
         }
         "login" => {
-            let host = PrinterOs { connection: connection.clone(), printer_model: "Mock Model".into() };
+            let host = PrinterOs { connection: connection.clone(), printer_model: "Mock Model".into(), session: None };
             let mut events = Vec::new();
             Some(
                 match host.begin_login().and_then(|(token, url)| {
@@ -172,10 +173,11 @@ fn main() {
                     access_token: connection.api_key.clone(),
                     refresh_token: "mock-refresh".into(),
                 }),
+                session: None,
                 connection,
             })
         }
-        "printeros" => Box::new(PrinterOs { connection, printer_model: "Mock Model".into() }),
+        "printeros" => Box::new(PrinterOs { connection, printer_model: "Mock Model".into(), session: None }),
         "octoprint" => Box::new(OctoPrint(connection)),
         "moonraker" => Box::new(Moonraker(connection)),
         "astrobox" => Box::new(AstroBox(connection)),

@@ -4,6 +4,7 @@ use crate::controls::{Modal, Tip};
 use crate::{
     App,
     changes::Table,
+    delete_preset::Ask,
     desktop::Desktop,
     guide::Page,
     look,
@@ -24,6 +25,8 @@ pub struct Profiles {
     pub data: Option<PathBuf>,
     pub user: PathBuf,
     pub modal: Option<Dialog>,
+    /// A preset that is deleted once another one is selected.
+    pub deleted: Option<crate::delete_preset::Deleted>,
     /// What the Compare dialog still has to copy.
     pub copies: std::collections::VecDeque<crate::compare::Copied>,
     pub filament: usize,
@@ -45,7 +48,6 @@ pub struct Profiles {
 pub struct Switch {
     pub kind: Kind,
     pub name: String,
-    pub physical: Option<String>,
     pub slot: usize,
 }
 pub enum AfterChanges {
@@ -64,7 +66,7 @@ pub enum Dialog {
     },
     Temperatures(crate::save_preset::Warning),
     Save(crate::save_preset::Form),
-    Delete(Kind, String),
+    Delete(Kind, String, Ask),
 }
 pub fn kind_name(kind: Kind) -> &'static str {
     match kind {
@@ -86,7 +88,6 @@ impl Settings {
             app.settings["app"]["curr_bed_type"] = v.get_int()?.to_string().into();
         }
         b.export_selections(app)?;
-        app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
         Ok(())
     }
     pub fn persist(&self, desktop: &mut Desktop) -> Result<()> {
@@ -113,36 +114,6 @@ impl Settings {
             }
         }
         Ok(())
-    }
-    pub fn remove_preset(&mut self, desktop: &mut Desktop, kind: Kind, name: &str) -> Result<()> {
-        let b = self.bundle.as_mut().ok_or("No preset selected")?;
-        let coll = b.collection(kind);
-        let selected = coll.selected()?;
-        let replacement = coll
-            .find(selected.inherits())
-            .or_else(|| coll.ordered().find(|p| p.name != name && p.vendor.is_some()))
-            .ok_or("No replacement preset")?
-            .name
-            .clone();
-        let dir = coll.user_folder(&self.profiles.user.join(kind.name()), name);
-        if coll.is_embedded(name) {
-            b.collection_mut(kind).delete_from_project(name)?;
-        } else {
-            b.collection_mut(kind).delete(&dir, name)?;
-        }
-        if kind == Kind::Machine {
-            b.select_printer(&replacement)?;
-        } else {
-            b.collection_mut(kind).select(&replacement, true)?;
-        }
-        if kind == Kind::Filament {
-            for f in &mut b.filament_names {
-                if f == name {
-                    f.clone_from(&replacement);
-                }
-            }
-        }
-        self.persist(desktop)
     }
 }
 impl App {
@@ -258,11 +229,6 @@ impl App {
                 }
                 b.restore_nozzle_volumes(&self.desktop.config)?;
                 b.restore_bed(&self.desktop.config)?;
-                if let Some(full) = switch.physical {
-                    b.physical_printers.select(&full);
-                } else {
-                    b.physical_printers.unselect();
-                }
             }
             Kind::Process => {
                 b.prints.select(&switch.name, true)?;
@@ -271,6 +237,7 @@ impl App {
             Kind::Filament => {
                 b.filaments.select(&switch.name, true)?;
                 *b.filament_names.get_mut(switch.slot).ok_or("Missing filament")? = switch.name;
+                crate::filaments::take_default_colour(b, switch.slot);
                 self.settings.profiles.filament = switch.slot;
             }
         }
@@ -352,6 +319,33 @@ impl App {
     pub fn profile_dialog(&mut self, ctx: &Context) {
         self.wizard(ctx);
         let Some(mut dialog) = self.settings.profiles.modal.take() else { return };
+        if let Dialog::Delete(kind, name, ask) = dialog {
+            match self.delete_dialog(ctx, &ask) {
+                None => self.settings.profiles.modal = Some(Dialog::Delete(kind, name, ask)),
+                Some(true) => match ask {
+                    Ask::Attached(_, Some(parent)) => {
+                        self.settings.profiles.modal = Some(Dialog::Delete(kind, name, Ask::Parent(parent)));
+                    }
+                    _ => {
+                        if let Err(e) = self.delete_preset(kind, name) {
+                            self.message = e.to_string();
+                        }
+                    }
+                },
+                Some(false) => {}
+            }
+            return;
+        }
+        if let Dialog::Note { title, text, then } = dialog {
+            let logo = self.icon(if title == "Copy parameters" { "info" } else { "exclamation" });
+            let ok = self.tr("OK");
+            self.settings.profiles.modal =
+                match crate::release_dialogs::message_box(ctx, "note", (&self.tr(&title), &text), logo, &[&ok]) {
+                    Some(_) => then.map(|d| *d),
+                    None => Some(Dialog::Note { title, text, then }),
+                };
+            return self.after_question(Ok(()));
+        }
         let mut answer = None;
         let modal = Modal::new(Id::new("preset change")).show(ctx, |ui| {
             if !matches!(dialog, Dialog::Unsaved(AfterChanges::Select(_), ..) | Dialog::Copy(_)) {
@@ -368,26 +362,9 @@ impl App {
                     answer = self.unsaved_form(ui, switch, *kind, table);
                 }
                 Dialog::Copy(copy) => answer = copy.show(ui, &self.cat),
-                Dialog::Note { title, text, .. } => {
-                    crate::controls::title(ui, self.tr(title));
-                    ui.label(RichText::new(text.as_str()).size(look::TEXT));
-                    let ok = crate::release_dialogs::dialog_buttons(ui, &[(&self.tr("OK"), true)], 0);
-                    answer = ok.map(|_| "Cancel");
-                }
                 Dialog::Temperatures(w) => answer = self.temperature_form(ui, w),
                 Dialog::Save(form) => answer = self.save_form(ui, form),
-                Dialog::Delete(_, name) => {
-                    crate::controls::title(ui, self.tr("Delete preset"));
-                    ui.label(name.as_str());
-                    crate::controls::answers(ui, |ui| {
-                        if crate::controls::main(ui, true, self.tr("Delete")).clicked() {
-                            answer = Some("Delete");
-                        }
-                        if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
-                            answer = Some("Cancel");
-                        }
-                    });
-                }
+                Dialog::Note { .. } | Dialog::Delete(..) => {}
             }
         });
         if modal.should_close() {
@@ -397,9 +374,13 @@ impl App {
             self.settings.profiles.modal = Some(dialog);
             return;
         };
-        let mut done = self.answer_profile(dialog, answer);
+        let done = self.answer_profile(dialog, answer);
+        self.after_question(done);
+    }
+    /// Goes on with what waited for the questions once the last one is answered.
+    pub(super) fn after_question(&mut self, mut done: Result<()>) {
         if self.settings.profiles.modal.is_none() {
-            done = done.and_then(|()| self.continue_copies());
+            done = done.and_then(|()| self.finish_delete()).and_then(|()| self.continue_copies());
         }
         if let Err(e) = done {
             self.message = e.to_string();
@@ -487,14 +468,6 @@ impl App {
             (Dialog::Copy(copy), "Yes") => copy.apply(self)?,
             (Dialog::Temperatures(w), _) => self.answer_temperatures(w, answer)?,
             (Dialog::Save(form), "OK") => self.finish_save(form)?,
-            (Dialog::Delete(k, name), "Delete") => {
-                let embedded = self.settings.bundle.as_ref().is_some_and(|b| b.collection(k).is_embedded(&name));
-                self.settings.remove_preset(&mut self.desktop, k, &name)?;
-                if embedded {
-                    self.editor.revision += 1;
-                }
-                self.refresh_profiles()?;
-            }
             _ => {}
         }
         Ok(())
@@ -566,7 +539,7 @@ mod tests {
             let mut other = coll.selected()?.clone();
             other.name = "Alternative".into();
             coll.presets.insert(other.name.clone(), other);
-            let switch = |name: &str| Switch { kind, name: name.into(), physical: None, slot: 0 };
+            let switch = |name: &str| Switch { kind, name: name.into(), slot: 0 };
             app.choose(switch("Alternative"), false)?;
             assert!(app.dirty(), "same settings under a new name");
             app.choose(switch(name), false)?;
@@ -629,11 +602,6 @@ mod tests {
         assert!(b.prints.dirty_options().is_empty());
         crate::filaments::resize(b, true)?;
         assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap().len(), 4);
-        let mut printer = orca_presets::PhysicalPrinter::default();
-        printer.preset_names.insert("Local".into());
-        printer.config.set("print_host", Value::String("127.0.0.1".into()))?;
-        b.physical_printers.save(&temp.path().join("physical_printer"), "Desktop", printer, None)?;
-        b.physical_printers.select("Desktop * Local");
         app.settings.persist(&mut app.desktop)?;
         app.desktop.config.settings["app"]["language"] = serde_json::json!("de_DE");
         app.desktop.dirty = true;
@@ -648,13 +616,11 @@ mod tests {
         assert_eq!(restored.desktop.recent(), ["kept.3mf"]);
         assert_eq!(restored.desktop.config.settings["presets"]["machine"], "Local");
         let b = restored.settings.bundle.as_mut().unwrap();
-        assert_eq!(b.physical_printers.selected_full_name(), "Desktop * Local");
-        assert_eq!(b.physical_printers.printers()["Desktop"].config.string("print_host"), Some("127.0.0.1"));
         assert_eq!(b.filament_names.len(), 2);
         assert_eq!(b.prints.selected()?.config.int("wall_loops"), Some(8));
         crate::filaments::resize(b, false)?;
         assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap().len(), 1);
-        restored.settings.remove_preset(&mut restored.desktop, Kind::Process, "Eight walls")?;
+        restored.delete_preset(Kind::Process, "Eight walls".into())?;
         assert!(!restored.settings.profiles.user.join("process/Eight walls.json").exists());
         Ok(())
     }

@@ -100,11 +100,10 @@ impl Orders {
     }
     pub fn draw(&mut self, ui: &mut Ui, cat: &Language, colors: &[String], mixed: bool) {
         let auto_or_customize = |ui: &mut Ui, label: &str, custom: &mut bool| {
-            ui.horizontal(|ui| {
-                ui.add_sized([230., 20.], Label::new(cat.tr(label)));
+            crate::plate_controls::line(ui, cat.tr(label), |ui| {
                 ui.add_enabled_ui(!mixed, |ui| {
                     let name = |custom| cat.tr(if custom { "Customize" } else { "Auto" });
-                    ComboBox::from_id_salt(label).selected_text(name(*custom)).show_ui(ui, |ui| {
+                    ComboBox::from_id_salt(label).width(240.).selected_text(name(*custom)).show_ui(ui, |ui| {
                         for value in [false, true] {
                             crate::controls::row_value(ui, custom, value, name(value));
                         }

@@ -254,92 +254,29 @@ impl App {
         self.settings.profiles.flush_changed = Some((revision, changed));
         changed
     }
-    pub fn flush_dialog(&mut self, ctx: &Context) {
-        if !self.settings.profiles.flush {
-            return;
-        }
-        let Some(b) = self.settings.bundle.as_mut() else { return };
-        let n = b.filament_names.len();
-        if n == 0 {
-            return;
-        }
-        let Some(matrix) = b.project_config.floats("flush_volumes_matrix") else { return };
-        let mut values = ctx
-            .data_mut(|d| d.get_temp::<Vec<f64>>(Id::new("pending flush")))
-            .filter(|v| v.len() == matrix.len())
-            .unwrap_or_else(|| matrix.to_vec());
-        let colors = b.project_config.strings("filament_colour").unwrap_or_default();
-        let multiplier_id = Id::new("flush-multipliers");
-        let mut multipliers = ctx
-            .data_mut(|d| d.get_temp::<Vec<f64>>(multiplier_id))
-            .unwrap_or_else(|| b.project_config.floats("flush_multiplier").unwrap_or_default().to_vec());
-        multipliers.resize(values.len() / (n * n), 1.);
-        let mut answer = None;
-        let modal = Modal::new(Id::new("flush")).show(ctx, |ui| {
-            crate::controls::title(ui, self.cat.tr("Flushing volumes"));
-            if ui.add_enabled(colors.len() == n, Button::new(self.cat.tr("Re-calculate"))).clicked() {
-                recalculate(&self.root, &self.editor.scene.config, colors, &mut values);
-            }
-            ScrollArea::both().max_height(430.).max_width(640.).show(ui, |ui| {
-                for (i, m) in values.chunks_exact_mut(n * n).enumerate() {
-                    ui.label(format!("{} {} (mm³)", self.cat.tr("Extruder"), i + 1));
-                    ui.horizontal(|ui| {
-                        ui.label(self.cat.tr("Multiplier"));
-                        ui.add(DragValue::new(&mut multipliers[i]).speed(0.01).range(0.0..=3.));
-                    });
-                    Grid::new(("matrix", i)).show(ui, |ui| {
-                        ui.label("↘");
-                        for j in 0..n {
-                            ui.label((j + 1).to_string());
-                        }
-                        ui.end_row();
-                        for (from, row) in m.chunks_exact_mut(n).enumerate() {
-                            ui.label((from + 1).to_string());
-                            for (to, v) in row.iter_mut().enumerate() {
-                                ui.add_enabled(from != to, DragValue::new(v).range(0.0..=999.));
-                            }
-                            ui.end_row();
-                        }
-                    });
-                }
-            });
-            crate::controls::answers(ui, |ui| {
-                if crate::controls::main(ui, true, self.cat.tr("OK")).clicked() {
-                    answer = Some(true);
-                }
-                if crate::controls::other(ui, true, self.cat.tr("Cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if modal.should_close() {
-            answer = Some(false)
-        }
-        let id = Id::new("pending flush");
-        if let Some(save) = answer {
-            self.settings.profiles.flush = false;
-            ctx.data_mut(|d| {
-                d.remove::<Vec<f64>>(id);
-                d.remove::<Vec<f64>>(multiplier_id);
-            });
-            if save {
-                b.project_config.insert("flush_multiplier", Value::Floats(multipliers));
-                b.project_config.insert("flush_volumes_matrix", Value::Floats(values));
-                if let Err(e) = self.refresh_profiles() {
-                    self.message = e.to_string();
-                }
-            }
-        } else {
-            ctx.data_mut(|d| {
-                d.insert_temp(id, values);
-                d.insert_temp(multiplier_id, multipliers);
-            });
-        }
+}
+
+/// `PresetComboBox::update_ams_color`: a chosen preset with a default colour paints its filament.
+pub(super) fn take_default_colour(b: &mut PresetBundle, slot: usize) {
+    let preset = b.filaments.edited.as_ref();
+    let colour = preset.and_then(|p| p.config.strings("default_filament_colour")?.first().cloned());
+    let Some(colour) = colour.filter(|c| !c.is_empty()) else { return };
+    for (key, value) in [
+        ("filament_colour", colour.clone()),
+        ("filament_colour_type", String::new()),
+        ("filament_multi_colour", colour),
+    ] {
+        mixed_dialog::put_string(&mut b.project_config, key, slot, value);
     }
 }
 
 /// Sidebar::auto_calc_flushing_volumes_internal. Matrix rows are source filaments.
-fn recalculate(root: &std::path::Path, c: &orca_config::DynamicConfig, colors: &[String], values: &mut [f64]) {
+pub(super) fn recalculate(
+    root: &std::path::Path,
+    c: &orca_config::DynamicConfig,
+    colors: &[String],
+    values: &mut [f64],
+) {
     use orca_config::flush::{FLUSH_VOLUME_TO_SUPPORT, FlushVolumes, MIN_FLUSH_VOLUME_FROM_SUPPORT, parse_color4};
     let n = colors.len();
     if n == 0 {
@@ -661,6 +598,27 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chosen_preset_with_a_default_colour_paints_its_filament() -> orca_presets::Result<()> {
+        use orca_config::{SubstitutionContext, SubstitutionRule};
+        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
+        let mut b = orca_presets::PresetBundle::default();
+        for (name, colour) in [("Red", "#FF0000"), ("Any", "")] {
+            let kind = orca_presets::Kind::Filament;
+            let text = format!(r#"{{"name":"{name}","version":"2.5.5","default_filament_colour":["{colour}"]}}"#);
+            let preset = b.filaments.parse_user(kind, text.as_bytes(), &mut context)?;
+            b.filaments.presets.insert(name.into(), preset);
+        }
+        b.project_config.insert("filament_colour", orca_config::Value::Strings(vec!["#111111".into(); 2]));
+        b.filaments.select("Red", true)?;
+        super::take_default_colour(&mut b, 1);
+        b.filaments.select("Any", true)?;
+        super::take_default_colour(&mut b, 0);
+        assert_eq!(b.project_config.strings("filament_colour").unwrap(), ["#111111", "#FF0000"]);
+        assert_eq!(b.project_config.strings("filament_multi_colour").unwrap(), ["", "#FF0000"]);
+        Ok(())
+    }
+
     use super::*;
     #[test]
     fn height_ranges_and_supports_follow_their_filaments() {

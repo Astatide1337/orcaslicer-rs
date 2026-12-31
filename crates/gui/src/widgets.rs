@@ -17,9 +17,16 @@ use std::{collections::HashMap, rc::Rc};
 pub enum Edit {
     Text(String),
     Code(String),
+    /// A button of a plugin list.
+    Plugin(crate::plugin_fields::Ask),
+    /// The JSON of the plugin configuration of a preset.
+    Configure(String),
     Reset(ConfigOption),
+    /// A value with a message about what was typed.
+    Corrected(ConfigOption, &'static str),
     Bed,
     Ramming(String),
+    Colour(String),
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -106,6 +113,9 @@ impl Field<'_> {
         (preset, sidebar, width): (&str, bool, f32),
     ) -> Option<Edit> {
         fields::text(self.option, self.slot)?;
+        if self.def.gui_type == GuiType::PluginPicker {
+            return crate::plugin_fields::list(ui, self.option, self.cat);
+        }
         if let Some((height, named)) = lines::text_box(self.def) {
             return self.text_box(ui, draft, (height, named, sidebar, width));
         }
@@ -256,12 +266,10 @@ impl Field<'_> {
             if crate::controls::set(ui, ui.is_enabled(), self.cat).clicked() {
                 commit = Some(Edit::Ramming(original));
             }
+        } else if def.gui_type == GuiType::PluginConfig {
+            commit = crate::plugin_fields::configure(ui, &original, self.cat).or(commit);
         } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
-            let mut rgb =
-                Color32::from_hex(&original).map(|c| c.to_array()[..3].try_into().unwrap()).unwrap_or([255; 3]);
-            if ui.color_edit_button_srgb(&mut rgb).changed() {
-                commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
-            }
+            commit = colour_button(ui, &original, self.cat).or(commit);
         } else {
             commit = self.text(ui, draft, original).or(commit);
         }
@@ -276,6 +284,7 @@ impl Field<'_> {
             _ => return None,
         };
         let mut next = now;
+        let mut wrong = None;
         let (fill, ink) = if ui.is_enabled() { (look.panel, look.text) } else { (look.disabled(), look.soft) };
         let whole = ui.max_rect();
         for (axis, icon) in ["inputbox_x", "inputbox_y"].into_iter().enumerate() {
@@ -306,14 +315,20 @@ impl Field<'_> {
             }
             if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
                 *draft = None;
-                if !ui.input(|i| i.key_pressed(Key::Escape))
-                    && let Ok(value) = text.trim().replace(',', ".").parse::<f64>()
-                {
-                    next[axis] = value.clamp(self.def.min.into(), self.def.max.into());
+                if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                    match text.trim().replace(',', ".").parse::<f64>() {
+                        Ok(value) => {
+                            if !self.def.is_value_valid(value) {
+                                wrong = Some("Value is out of range.");
+                            }
+                            next[axis] = value.clamp(self.def.min.into(), self.def.max.into());
+                        }
+                        Err(_) => wrong = Some("Invalid numeric."),
+                    }
                 }
             }
         }
-        if next == now {
+        if next == now && wrong.is_none() {
             return None;
         }
         let mut option = self.option.clone();
@@ -322,7 +337,10 @@ impl Field<'_> {
             Value::Points(v) => *v.get_mut(self.slot)? = next,
             _ => return None,
         }
-        Some(Edit::Reset(option))
+        Some(match wrong {
+            Some(text) => Edit::Corrected(option, text),
+            None => Edit::Reset(option),
+        })
     }
     /// The arrow of a changed value. A click takes the value back, which fails for an unknown element.
     fn reset(&self, ui: &mut Ui, place: Rect) -> Option<Option<Edit>> {
@@ -527,6 +545,29 @@ pub fn name(ui: &mut Ui, room: Rect, text: &str, colour: Color32, wiki: &str, hi
         ui.ctx().open_url(OpenUrl::new_tab(url));
     }
 }
+/// `ColourPicker`: the colour in a grey button, or "Pick ..." without one. A right click clears it.
+fn colour_button(ui: &mut Ui, value: &str, cat: &Language) -> Option<Edit> {
+    let look = Look::of(ui);
+    let (place, _) = ui.allocate_exact_size(vec2(144., 24.), Sense::hover());
+    let rect = Rect::from_center_size(place.center(), vec2(124., 16.));
+    let r = ui.interact(rect, ui.id().with("colour"), Sense::click());
+    let text = format!("{} …", cat.tr("Pick"));
+    r.widget_info(|| {
+        WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), if value.is_empty() { &text } else { value })
+    });
+    let fill = if r.hovered() { look.home_button_hover() } else { look.home_button() };
+    ui.painter().rect_filled(rect, 4., fill);
+    if let Ok(colour) = Color32::from_hex(value) {
+        ui.painter().rect_filled(rect, 0., colour);
+    } else {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(look::TEXT), look.text);
+    }
+    if r.secondary_clicked() {
+        return (!value.is_empty()).then(|| Edit::Text(String::new()));
+    }
+    r.clicked().then(|| Edit::Colour(value.into()))
+}
+
 impl App {
     pub fn extra(&mut self) -> Extra {
         if self.value_icons.is_empty() {
@@ -563,6 +604,11 @@ impl App {
                 self.settings.code = Some((change, editor));
                 return;
             }
+            Edit::Plugin(ask) => return self.ask_plugin(change, ask),
+            Edit::Configure(text) => {
+                self.settings.plugin = Some(crate::plugin_fields::Open::Configure { change, text });
+                return;
+            }
             Edit::Bed => {
                 self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
                 return;
@@ -571,7 +617,18 @@ impl App {
                 self.settings.ramming = Some(crate::ramming::Editor::new(change, &text));
                 return;
             }
+            Edit::Colour(value) => {
+                match crate::colour::Picker::plain(&self.root, &mut self.desktop, &value) {
+                    Ok(picker) => self.settings.colour = Some((change, Box::new(picker))),
+                    Err(e) => self.message = e.to_string(),
+                }
+                return;
+            }
             Edit::Reset(opt) => change.value = opt,
+            Edit::Corrected(opt, text) => {
+                self.settings.errors.push_back(crate::typed::error(&self.cat, self.tr(text)));
+                change.value = opt;
+            }
             Edit::Text(text) if change.key == "imex_mode_gcodes" => {
                 if change.revision != self.editor.revision {
                     self.message = "Project changed while editing settings".into();
@@ -580,17 +637,13 @@ impl App {
                 }
                 return;
             }
-            Edit::Text(text) => match fields::parse(&change.value, change.index, &text) {
-                Ok(v) => {
-                    change.value = v;
-                    self.check_reserved(change.key, &text);
-                }
-                Err(e) => {
-                    self.message = e;
-                    return;
-                }
-            },
+            Edit::Text(text) => return self.apply_typed(change, text, None),
         }
+        self.finish_field(change);
+    }
+    /// Commits a checked text.
+    pub fn finish_edit(&mut self, change: Change, text: &str) {
+        self.check_reserved(change.key, text);
         self.finish_field(change);
     }
     /// `Tab::validate_custom_gcode`
@@ -640,13 +693,16 @@ impl App {
         }
     }
     pub fn settings_dialogs(&mut self, ctx: &Context) {
+        self.typed_dialogs(ctx);
         self.dependency_dialog(ctx);
+        self.plugin_field_dialog(ctx);
         if let Some((change, mut editor)) = self.settings.code.take() {
             let mut result = None;
             for name in crate::gcode_dialog::icon_names() {
                 self.icon(name);
             }
-            let modal = Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
+            let margin = if editor.placeholder_key.is_some() { 10 } else { 20 };
+            let modal = Modal::new(Id::new("gcode editor")).margin(margin).show(ctx, |ui| {
                 if let Some(key) = editor.placeholder_key {
                     crate::controls::title(ui, self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
@@ -673,7 +729,20 @@ impl App {
                 None => self.settings.code = Some((change, editor)),
             }
         }
-        if let Some((mut change, prompt)) = self.settings.pending.take() {
+        if let Some((change, mut picker)) = self.settings.colour.take() {
+            match picker.run(ctx, &self.cat, &mut self.desktop) {
+                Ok(None) => self.settings.colour = Some((change, picker)),
+                Ok(Some(chosen)) => {
+                    if let Some([[r, g, b, _], ..]) = chosen.as_deref() {
+                        self.apply_field(change, Edit::Text(format!("#{r:02X}{g:02X}{b:02X}")));
+                    }
+                }
+                Err(e) => self.message = e.to_string(),
+            }
+        }
+        if self.settings.errors.is_empty()
+            && let Some((mut change, prompt)) = self.settings.pending.take()
+        {
             if let Some(yes) = self.correction_dialog(ctx, &prompt) {
                 change.answers.history.push(yes);
                 self.finish_field(change);
@@ -693,8 +762,17 @@ impl App {
         }
     }
     fn correction_dialog(&mut self, ctx: &Context, prompt: &crate::update::Prompt) -> Option<bool> {
-        use crate::release_dialogs::{dialog_buttons, message_dialog, message_text};
-        let mut message = self.tr(prompt.text);
+        let mut message = if prompt.parts.is_empty() { self.tr(prompt.text) } else { String::new() };
+        for (text, values) in &prompt.parts {
+            let mut text = self.tr(text);
+            for value in values {
+                let place = ["%d", "%s", "%1%"].into_iter().filter_map(|p| Some((text.find(p)?, p.len()))).min();
+                if let Some((at, len)) = place {
+                    text.replace_range(at..at + len, value);
+                }
+            }
+            message += &text;
+        }
         if !prompt.note.is_empty() {
             if prompt.limit.is_some() || matches!(prompt.choice, "Yes" | "Enable") {
                 message.push_str("\n\n");
@@ -715,19 +793,12 @@ impl App {
                 ("Yes", Some("No"))
             }
         };
-        let yes = self.tr(yes);
-        let no = no.map(|no| self.tr(no));
-        let mut buttons = vec![(yes.as_str(), true)];
-        buttons.extend(no.as_deref().map(|no| (no, true)));
-        let logo = self.icon("exclamation");
-        let width = 460_f32.min(ctx.content_rect().width() - 24.);
-        let response = message_dialog(ctx, "configuration warning", width).show(ctx, |ui| {
-            ui.set_width(width);
-            message_text(ui, &self.tr("Warning"), &message, logo);
-            dialog_buttons(ui, &buttons, 0)
-                .map(|answer| answer == 0)
-                .or_else(|| ui.input(|i| i.key_pressed(Key::Enter)).then_some(true))
-        });
-        response.inner.or_else(|| response.should_close().then_some(no.is_none()))
+        let buttons: Vec<_> = std::iter::once(yes).chain(no).map(|b| self.tr(b)).collect();
+        let buttons: Vec<_> = buttons.iter().map(String::as_str).collect();
+        let (title, logo) = (crate::edited::title(prompt.text), self.icon("exclamation"));
+        let title = if title.is_empty() { self.tr("%s info").replace("%s", "Orca Slicer") } else { self.tr(title) };
+        let answer =
+            crate::release_dialogs::message_box(ctx, "configuration warning", (&title, &message), logo, &buttons);
+        answer.map(|i| i == 0)
     }
 }

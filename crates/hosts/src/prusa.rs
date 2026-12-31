@@ -64,9 +64,13 @@ fn flag(value: Option<&Value>) -> Option<bool> {
 }
 
 impl PrintHost for PrusaHost {
+    fn discovers(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         match self.service {
-            PrusaService::Link | PrusaService::Connect => "PrusaLink",
+            PrusaService::Link => "PrusaLink",
+            PrusaService::Connect => "PrusaConnect",
             PrusaService::Sl1 => "SL1Host",
         }
     }

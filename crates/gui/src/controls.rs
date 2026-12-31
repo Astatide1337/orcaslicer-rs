@@ -106,7 +106,7 @@ impl Modal {
         Shown { close, inner: r.inner.0, backdrop_response: r.backdrop_response }
     }
 }
-fn title_bar(ui: &Ui, bar: Rect, name: &str, fixed: bool) -> (bool, Vec2) {
+pub fn title_bar(ui: &Ui, bar: Rect, name: &str, fixed: bool) -> (bool, Vec2) {
     let look = Look::of(ui);
     let id = ui.id().with("title bar");
     let drag = ui.interact(bar, id, Sense::drag());
@@ -181,11 +181,27 @@ pub fn main(ui: &mut Ui, enabled: bool, text: impl AsRef<str>) -> Response {
 pub fn other(ui: &mut Ui, enabled: bool, text: impl AsRef<str>) -> Response {
     answer(ui, enabled, false, text.as_ref())
 }
+/// `ButtonStyle::Alert`: like any other until the pointer is on it.
+pub fn alert(ui: &mut Ui, text: &str) -> Response {
+    let r = answer(ui, true, false, text);
+    if r.hovered() {
+        let label =
+            ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::from_rgb(0xFF, 0xFF, 0xFD));
+        ui.painter().rect_filled(r.rect, 4., Color32::from_rgb(0xE1, 0x47, 0x47));
+        ui.painter().galley(r.rect.center() - label.size() / 2., label, Color32::WHITE);
+    }
+    r
+}
 /// `ButtonType::Choice`.
 pub fn answer(ui: &mut Ui, enabled: bool, first: bool, text: &str) -> Response {
-    let look = Look::of(ui);
     let label = ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::PLACEHOLDER);
     let size = vec2((label.size().x + 24.).max(100.), 32.);
+    button(ui, enabled, first, text, size)
+}
+/// `ButtonStyle::Regular` of the size given, as an expanded button has it.
+pub fn button(ui: &mut Ui, enabled: bool, first: bool, text: &str, size: Vec2) -> Response {
+    let look = Look::of(ui);
+    let label = ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::PLACEHOLDER);
     let enabled = enabled && ui.is_enabled();
     let (rect, r) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));

@@ -19,11 +19,12 @@ pub(super) fn name(mode: Mode) -> &'static str {
     }
 }
 
-pub(super) fn title(mode: Mode) -> &'static str {
+/// What the switch above the settings says about its position.
+pub(super) fn hint(mode: Mode) -> &'static str {
     match mode {
-        Mode::Simple => "Simple",
-        Mode::Advanced => "Advanced",
-        Mode::Expert | Mode::Develop => "Expert",
+        Mode::Simple => "Simple settings",
+        Mode::Advanced => "Advanced settings",
+        Mode::Expert | Mode::Develop => "Expert settings",
     }
 }
 

@@ -70,13 +70,8 @@ impl PrintHost for Esp3d {
         for command in [select.as_str(), "M24"] {
             // For these commands the original reports only the transport error, so HTTP errors
             // leave the message empty.
-            self.get(&agent, command).map_err(|error| {
-                if error.to_string().starts_with("HTTP ") && !error.to_string().starts_with("HTTP transport error:") {
-                    http::error("")
-                } else {
-                    error
-                }
-            })?;
+            self.get(&agent, command)
+                .map_err(|error| if error.to_string().starts_with("HTTP ") { http::error("") } else { error })?;
         }
         Ok(())
     }

@@ -1,8 +1,10 @@
 //! The context menus of `GUI_Factories.cpp`: objects, parts, the plate and the empty space.
 use crate::look::Look;
+use crate::object_ops::{Dialog, Order};
 use crate::{App, frame, tree::Action, tree::Choices};
 use eframe::egui::*;
 use orca_edit::{Alignment, align_instances};
+use orca_model::{ConversionType, ModelVolumeType as Kind};
 
 /// What the right button was pressed on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,6 +32,12 @@ enum Pick {
     /// Everything on the plate, and then a command.
     OnPlate(&'static str),
     FixOnPlate(bool),
+    Order(Order, bool),
+    /// The number of instances the object has now.
+    Copies(usize),
+    Convert(ConversionType),
+    ReplaceAll,
+    ReplaceOnPlate,
 }
 
 const SHAPES: [(&str, &str, &str); 6] = [
@@ -52,8 +60,32 @@ const HANDY: [(&str, &str); 10] = [
     ("Stanford Bunny", "add_handy_stanford_bunny"),
     ("Orca String Hell", "add_handy_orca_string_hell"),
 ];
-const VOLUMES: [(&str, &str, orca_model::ModelVolumeType); 6] = {
-    use orca_model::ModelVolumeType as Kind;
+const ORDERS: [(&str, Order); 4] =
+    [("Name", Order::Name), ("Filament", Order::Filament), ("Height", Order::Height), ("Size", Order::Size)];
+const CONVERSIONS: [(&str, ConversionType); 4] = [
+    ("Convert from Inches", ConversionType::FromInch),
+    ("Restore to Inch", ConversionType::ToInch),
+    ("Convert from Meters", ConversionType::FromMeter),
+    ("Restore to Meter", ConversionType::ToMeter),
+];
+/// `append_menu_item_change_type`
+const TYPES: [(&str, Kind); 6] = [
+    ("Part", Kind::ModelPart),
+    ("Negative Part", Kind::NegativeVolume),
+    ("Modifier", Kind::ParameterModifier),
+    ("Support Blocker", Kind::SupportBlocker),
+    ("Support Enforcer", Kind::SupportEnforcer),
+    ("Precise Seam", Kind::PreciseSeamCenter),
+];
+const SEAMS: [(&str, Kind); 6] = [
+    ("Seam Center", Kind::PreciseSeamCenter),
+    ("Seam Left", Kind::PreciseSeamLeft),
+    ("Seam Right", Kind::PreciseSeamRight),
+    ("Seam Enforced", Kind::PreciseSeamEnforced),
+    ("Seam Blocked", Kind::PreciseSeamBlocked),
+    ("Seam Neutral", Kind::PreciseSeamNeutral),
+];
+const VOLUMES: [(&str, &str, Kind); 6] = {
     [
         ("Add Part", "menu_add_part", Kind::ModelPart),
         ("Add Negative Part", "menu_add_negative", Kind::NegativeVolume),
@@ -86,6 +118,23 @@ struct State {
     copied: bool,
     labels: bool,
     range: [f64; 2],
+    /// The kinds of the chosen parts.
+    kinds: Vec<Kind>,
+    /// The first chosen part.
+    part: Option<orca_model::ObjectId>,
+    /// The object's parts, its chosen part or its instances are selected.
+    level: Level,
+    instances: usize,
+    convert: [bool; 4],
+    /// Text and vector shapes cannot block or enforce anything.
+    shaped: bool,
+}
+#[derive(Default, PartialEq)]
+enum Level {
+    #[default]
+    Object,
+    Part,
+    Instance,
 }
 
 struct Menu<'a> {
@@ -110,13 +159,9 @@ impl Menu<'_> {
         self.entry(ui, label, &key, "", on, Pick::Run(id));
     }
     fn check(&mut self, ui: &mut Ui, label: &str, key: &str, on: bool, pick: Pick) {
-        let icon = if on { "check_on" } else { "check_off" };
         let label = self.app.tr(label);
         let response = self.app.menu_row(ui, &label, key, "", true);
-        if let Some(image) = self.app.icon(icon) {
-            let at = response.rect.left_center() + vec2(12., 0.);
-            image.paint_at(ui, Rect::from_center_size(at, Vec2::splat(15.)));
-        }
+        check_mark(ui, response.rect.left_center() + vec2(12., 0.), on);
         if response.clicked() {
             self.picked = Some(pick);
             ui.close();
@@ -178,6 +223,14 @@ impl Menu<'_> {
         }
         let fit = self.app.enabled("fit_print_volume");
         self.run(ui, "Scale to build volume", "fit_print_volume", fit);
+        if self.state.convert.contains(&true) {
+            frame::menu_separator(ui);
+        }
+        for ((label, conversion), on) in CONVERSIONS.into_iter().zip(self.state.convert) {
+            if on {
+                self.entry(ui, label, "", "", true, Pick::Convert(conversion));
+            }
+        }
     }
     fn align(&mut self, ui: &mut Ui) {
         let many = self.state.count;
@@ -223,16 +276,34 @@ impl Menu<'_> {
             self.entry(ui, "Edit in Parameter Table", "", "", true, Pick::Table);
         }
     }
+    /// `append_menu_item_change_filament`: the presets with their colours. Only a modifier can be
+    /// left to the filament of its object.
     fn change_filament(&mut self, ui: &mut Ui) {
         let count = self.state.filaments;
-        if count < 2 {
+        let kinds = &self.state.kinds;
+        if count < 2 || kinds.len() == 1 && !matches!(kinds[0], Kind::ModelPart | Kind::ParameterModifier) {
             return;
         }
-        self.sub(ui, "Change Filament", "", true, |m, ui| {
-            m.entry(ui, "Default", "", "", true, Pick::Tree(Action::Filament(0)));
+        let many = self.state.count > 1 || self.state.kinds.len() > 1;
+        let title = if many { "Set Filament for selected items" } else { "Change Filament" };
+        self.sub(ui, title, "", true, |m, ui| {
+            if m.state.kinds.contains(&Kind::ParameterModifier) {
+                m.entry(ui, "Default", "", "", true, Pick::Tree(Action::Filament(0)));
+            }
+            let config = &m.app.editor.scene.config;
+            let names = config.strings("filament_settings_id").unwrap_or_default().to_vec();
+            let colours = config.strings("filament_colour").unwrap_or_default().to_vec();
             for n in 1..=count {
-                let label = format!("{} {n}", m.app.tr("Filament"));
-                if m.app.menu_row(ui, &label, "", "", true).clicked() {
+                let label = match names.get(n - 1) {
+                    // A system preset is known by its name without the printer.
+                    Some(name) => name.split(" @").next().unwrap_or(name).to_owned(),
+                    None => m.app.tr("Filament %d").replace("%d", &n.to_string()),
+                };
+                let response = m.app.menu_row(ui, &label, "", "", true);
+                if let Some(colour) = colours.get(n - 1) {
+                    number_mark(ui, response.rect.left_center() + vec2(12., 0.), colour, n);
+                }
+                if response.clicked() {
                     m.picked = Some(Pick::Tree(Action::Filament(n as i32)));
                     ui.close();
                 }
@@ -246,11 +317,13 @@ impl Menu<'_> {
             m.run(ui, "Reload from disk", "reload_from_disk", reload);
             frame::menu_separator(ui);
             if !many {
-                let one = m.state.parts == 1;
+                let one = m.state.parts == 1 || m.state.level == Level::Part;
                 m.entry(ui, "Replace 3D file...", "", "", one, Pick::Tree(Action::Replace));
             }
-            let label = m.words("Replace all with 3D files...");
-            frame::menu_label(ui, &label, "", false);
+            m.entry(ui, "Replace all with 3D files...", "", "", true, Pick::ReplaceAll);
+            if m.state.level == Level::Part {
+                return;
+            }
             frame::menu_separator(ui);
             m.entry(ui, "Export as one STL...", "", "", true, Pick::Command("export_stl"));
             if many {
@@ -268,10 +341,13 @@ impl Menu<'_> {
         self.entry(ui, "Clone", &key, "", true, Pick::Run("clone_selected"));
         self.sub(ui, "Instances", "", true, |m, ui| {
             m.entry(ui, "Add instance", "+", "", true, Pick::Run("add_instance"));
-            m.entry(ui, "Remove instance", "-", "", true, Pick::Run("remove_instance"));
+            let instances = m.state.instances;
+            m.entry(ui, "Remove instance", "-", "", instances > 1, Pick::Run("remove_instance"));
+            m.entry(ui, "Set number of instances...", "", "", true, Pick::Copies(instances));
             m.entry(ui, "Fill bed with instances...", "", "", true, Pick::Run("fill_instances"));
             frame::menu_separator(ui);
-            m.entry(ui, "Set as Individual Objects", "", "", true, Pick::Tree(Action::Separate));
+            let several = instances > 1;
+            m.entry(ui, "Set as Individual Objects", "", "", several, Pick::Tree(Action::Separate));
         });
         frame::menu_separator(ui);
         self.place(ui);
@@ -327,9 +403,93 @@ impl Menu<'_> {
         self.change_filament(ui);
         self.printable(ui);
         frame::menu_separator(ui);
-        self.entry(ui, "Edit Process Settings", "", "", true, Pick::ProcessSettings);
+        self.process(ui, false);
         frame::menu_separator(ui);
         self.more(ui);
+    }
+    /// `MenuFactory::create_bbl_part_menu`
+    fn part(&mut self, ui: &mut Ui) {
+        self.place(ui);
+        self.sub(ui, "Transform", "", true, |m, ui| m.mirror_and_fit(ui, true));
+        self.sub(ui, "Align/Distribute", "", false, |_, _| {});
+        self.sub(ui, "Modify", "", true, |m, ui| {
+            let [objects, parts] = m.state.splits;
+            m.title(ui, "Split");
+            m.entry(ui, "To Objects", "", "menu_split_objects", objects, Pick::Tree(Action::Split(true)));
+            m.entry(ui, "To Parts", "", "menu_split_parts", parts, Pick::Tree(Action::Split(false)));
+            frame::menu_separator(ui);
+            let triangles = m.state.triangles;
+            let simplify = Pick::Tree(Action::Simplify((triangles / 2).max(4)));
+            m.entry(ui, "Simplify Model", "", "", triangles > 4, simplify);
+            let subdivide = Pick::Tree(Action::Subdivide(m.state.part));
+            m.entry(ui, "Subdivision mesh (Lost color)", "", "", m.state.closed, subdivide);
+            frame::menu_separator(ui);
+            m.entry(ui, "Fix Model", "", "", true, Pick::Tree(Action::Repair));
+        });
+        frame::menu_separator(ui);
+        self.entry(ui, "Delete", "Backspace", "", true, Pick::Tree(Action::DeletePart));
+        frame::menu_separator(ui);
+        self.change_type(ui);
+        self.change_filament(ui);
+        frame::menu_separator(ui);
+        self.process(ui, true);
+        frame::menu_separator(ui);
+        self.more(ui);
+    }
+    /// Several parts of one object.
+    fn parts(&mut self, ui: &mut Ui) {
+        self.place(ui);
+        self.sub(ui, "Transform", "", true, |m, ui| m.mirror_and_fit(ui, false));
+        self.sub(ui, "Align/Distribute", "", false, |_, _| {});
+        self.sub(ui, "Modify", "", true, |m, ui| {
+            m.title(ui, "Split");
+            m.entry(ui, "To Objects", "", "menu_split_objects", false, Pick::Tree(Action::Split(true)));
+            m.entry(ui, "To Parts", "", "menu_split_parts", false, Pick::Tree(Action::Split(false)));
+            frame::menu_separator(ui);
+            m.entry(ui, "Fix Model", "", "", true, Pick::Tree(Action::Repair));
+        });
+        frame::menu_separator(ui);
+        self.entry(ui, "Delete", "Backspace", "", true, Pick::Tree(Action::DeletePart));
+        frame::menu_separator(ui);
+        self.change_filament(ui);
+        self.change_type(ui);
+        let auto_drop = self.state.auto_drop;
+        self.check(ui, "Auto Drop", "", auto_drop, Pick::Run("toggle_auto_drop"));
+        frame::menu_separator(ui);
+        self.process(ui, false);
+        frame::menu_separator(ui);
+        self.more(ui);
+    }
+    fn change_type(&mut self, ui: &mut Ui) {
+        self.sub(ui, "Change Type", "", true, |m, ui| {
+            for (label, kind) in TYPES {
+                let seam = kind == Kind::PreciseSeamCenter;
+                let now =
+                    m.state.kinds.iter().any(|&k| {
+                        if seam { k.is_precise_seam_strong() || k.is_precise_seam_weak() } else { k == kind }
+                    });
+                let shape = matches!(kind, Kind::SupportBlocker | Kind::SupportEnforcer) || seam;
+                if m.state.shaped && shape {
+                    let label = m.app.tr(label);
+                    frame::menu_label(ui, &label, "", false);
+                } else {
+                    m.check(ui, label, "", now, Pick::Tree(Action::Type(kind)));
+                }
+            }
+        });
+        if self.state.kinds.iter().all(|k| k.is_precise_seam_strong() || k.is_precise_seam_weak()) {
+            self.sub(ui, "Precise Seam Type", "menu_precise_seam_type", true, |m, ui| {
+                for (label, kind) in SEAMS {
+                    let now = m.state.kinds.contains(&kind);
+                    m.check(ui, label, "", now, Pick::Tree(Action::Type(kind)));
+                }
+            });
+        }
+    }
+    /// `m_instance_menu`
+    fn instance(&mut self, ui: &mut Ui) {
+        let label = "Set as An Individual Object";
+        self.entry(ui, label, "", "", self.state.instances > 1, Pick::Tree(Action::Separate));
     }
     /// `MenuFactory::create_plate_menu`
     fn plate(&mut self, ui: &mut Ui, plate: usize) {
@@ -342,6 +502,19 @@ impl Menu<'_> {
         frame::menu_separator(ui);
         self.entry(ui, "Arrange", "", "", full, Pick::Run("arrange_plate"));
         self.entry(ui, "Auto Rotate", "", "", full, Pick::Run("orient_plate"));
+        self.sub(ui, "Order By", "", objects, |m, ui| {
+            let full = m.state.on_plate;
+            for (label, order) in ORDERS {
+                m.entry(ui, label, "", "", full, Pick::Order(order, false));
+            }
+            frame::menu_separator(ui);
+            let several = m.state.plates > 1;
+            m.sub(ui, "All Plates", "", several, |m, ui| {
+                for (label, order) in ORDERS {
+                    m.entry(ui, label, "", "", true, Pick::Order(order, true));
+                }
+            });
+        });
         self.sub(ui, "Modify", "", objects, |m, ui| {
             let full = m.state.on_plate;
             m.entry(ui, "Fix All", "", "", full, Pick::FixOnPlate(false));
@@ -357,8 +530,7 @@ impl Menu<'_> {
         frame::menu_separator(ui);
         self.entry(ui, "Reload All", "", "", full, Pick::OnPlate("reload_from_disk"));
         frame::menu_separator(ui);
-        let label = self.words("Replace all with 3D files...");
-        frame::menu_label(ui, &label, "", false);
+        self.entry(ui, "Replace all with 3D files...", "", "", full, Pick::ReplaceOnPlate);
     }
     /// `MenuFactory::create_default_menu`
     fn empty(&mut self, ui: &mut Ui) {
@@ -407,7 +579,25 @@ impl App {
         state.splits =
             [true, false].map(|objects| crate::object_rules::split(false, o.volumes.len(), splittable, objects));
         state.closed = o.volumes.iter().all(|v| crate::tree::closed(ui, v));
-        state.triangles = o.volumes.first().map_or(0, |v| v.mesh.indices().len());
+        state.instances = o.instances.len();
+        state.convert = CONVERSIONS.map(|(_, c)| s.can_convert(c));
+        let chosen = s.chosen();
+        let parts: Vec<_> = o.volumes.iter().filter(|v| chosen.contains(&v.id)).collect();
+        if o.volumes.len() > 1 && !parts.is_empty() {
+            state.level = Level::Part;
+            state.kinds = parts.iter().map(|v| v.kind).collect();
+            state.part = Some(parts[0].id);
+            state.shaped = parts.iter().any(|v| v.emboss_shape.is_some());
+        } else if o.instances.len() > 1 && o.instances.iter().any(|v| chosen.contains(&v.id)) {
+            state.level = Level::Instance;
+        }
+        let own = parts.first().copied().filter(|_| state.level == Level::Part);
+        if let Some(v) = own {
+            state.closed = crate::tree::closed(ui, v);
+            state.splits = [true, false]
+                .map(|objects| crate::object_rules::split(true, o.volumes.len(), v.mesh.is_splittable(), objects));
+        }
+        state.triangles = own.or(o.volumes.first()).map_or(0, |v| v.mesh.indices().len());
         let lo = o.layer_config_ranges.iter().last().map_or(0., |r| r.0[1]);
         state.range = [lo, lo + 2.];
         state
@@ -418,6 +608,9 @@ impl App {
         let state = self.menu_state(ui, target);
         let mut menu = Menu { app: self, state, picked: None };
         match target {
+            Target::Objects if menu.state.level == Level::Part && menu.state.kinds.len() > 1 => menu.parts(ui),
+            Target::Objects if menu.state.level == Level::Part => menu.part(ui),
+            Target::Objects if menu.state.level == Level::Instance => menu.instance(ui),
             Target::Objects if menu.state.count > 1 => menu.several(ui),
             Target::Objects if menu.state.count == 1 => menu.object(ui),
             Target::Objects | Target::Empty => menu.empty(ui),
@@ -464,14 +657,25 @@ impl App {
             }),
             Pick::CopySettings => {
                 let s = &self.editor.scene;
-                self.prepare.copied_settings =
-                    s.selected.first().and_then(|&i| s.model.objects.get(i)).map(|o| o.config.clone());
+                let chosen = s.chosen();
+                self.prepare.copied_settings = s.selected.first().and_then(|&i| s.model.objects.get(i)).map(|o| {
+                    let part = o.volumes.iter().find(|v| o.volumes.len() > 1 && chosen.contains(&v.id));
+                    part.map_or(&o.config, |v| &v.config).clone()
+                });
                 Ok(())
             }
             Pick::PasteSettings => match self.prepare.copied_settings.clone() {
                 Some(config) => self.editor.edit(|s| {
+                    let chosen = s.chosen();
                     for &i in &s.selected {
-                        s.model.objects[i].config = config.clone();
+                        let o = &mut s.model.objects[i];
+                        let parts = o.volumes.len() > 1 && o.volumes.iter().any(|v| chosen.contains(&v.id));
+                        if parts {
+                            let chosen = o.volumes.iter_mut().filter(|v| chosen.contains(&v.id));
+                            chosen.for_each(|v| v.config = config.clone());
+                        } else {
+                            o.config = config.clone();
+                        }
                     }
                     Ok(())
                 }),
@@ -486,7 +690,7 @@ impl App {
                 Ok(())
             }
             Pick::PlateName(plate) => {
-                self.prepare.panels.request = Some(plate);
+                self.open_rename(plate);
                 Ok(())
             }
             Pick::Lock(plate) => self.editor.edit(|s| {
@@ -497,6 +701,33 @@ impl App {
             Pick::OnPlate(id) => {
                 self.action("select_all", ctx);
                 self.action(id, ctx);
+                return;
+            }
+            Pick::Order(order, all) => {
+                if self.editor.scene.clone().order_objects(order, all) {
+                    self.editor.edit(|s| {
+                        s.order_objects(order, all);
+                        Ok(())
+                    })
+                } else {
+                    Ok(())
+                }
+            }
+            Pick::Copies(now) => {
+                self.prepare.list_dialog = Some(Dialog::Copies(now as i32));
+                return;
+            }
+            Pick::Convert(conversion) => self.editor.edit(|s| {
+                s.convert_units(conversion);
+                Ok(())
+            }),
+            Pick::ReplaceAll => {
+                self.replace_all();
+                return;
+            }
+            Pick::ReplaceOnPlate => {
+                self.action("select_all", ctx);
+                self.replace_all();
                 return;
             }
             Pick::FixOnPlate(all) => {
@@ -510,6 +741,36 @@ impl App {
         }
         self.view = None;
     }
+}
+
+/// The box of a menu.
+pub(crate) fn menu_frame(ui: &Ui) -> Frame {
+    let look = Look::of(ui);
+    Frame::new()
+        .fill(look.menu_fill())
+        .stroke(Stroke::new(1., look.menu_border()))
+        .inner_margin(Margin::symmetric(0, 3))
+}
+
+/// The mark of a checked entry: a box with a black outline, like the system's.
+fn check_mark(ui: &Ui, at: Pos2, on: bool) {
+    let ink = Look::of(ui).text;
+    let square = Rect::from_center_size(at, Vec2::splat(14.));
+    ui.painter().rect_stroke(square, 3., Stroke::new(1.5, ink), StrokeKind::Inside);
+    if on {
+        let points = [vec2(-4., 0.), vec2(-1.5, 3.), vec2(4., -3.)].map(|v| at + v);
+        ui.painter().add(Shape::line(points.to_vec(), Stroke::new(2., ink)));
+    }
+}
+
+/// A filament's number on its colour.
+pub(crate) fn number_mark(ui: &Ui, at: Pos2, colour: &str, n: usize) {
+    let [r, g, b, _] = orca_config::flush::parse_color4(colour);
+    let light = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 128_000;
+    let square = Rect::from_center_size(at, Vec2::splat(16.));
+    ui.painter().rect_filled(square, 0., Color32::from_rgb(r, g, b));
+    let ink = if light { Color32::BLACK } else { Color32::WHITE };
+    ui.painter().text(at, Align2::CENTER_CENTER, n, FontId::proportional(11.), ink);
 }
 
 #[cfg(test)]

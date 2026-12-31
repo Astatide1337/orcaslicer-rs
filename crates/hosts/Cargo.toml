@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 fastrand = "2"
+if-addrs = "0.14"
 base64 = "0.22"
 getrandom = "0.4"
 md5 = "0.8"

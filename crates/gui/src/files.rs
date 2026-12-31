@@ -1,7 +1,7 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
     App, dialog, job, mesh_export,
-    release_dialogs::{MESSAGE_TEXT_INSET, dialog_footer, message_dialog, message_text},
+    release_dialogs::message_box_with,
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -116,8 +116,9 @@ impl App {
             self.proceed(next, ctx);
         }
     }
-    fn proceed(&mut self, next: Next, ctx: &Context) {
+    pub(super) fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
+            Next::Close if self.printers.keeps_open() => {}
             Next::Close => {
                 self.plugins.event("ProjectClosed", "");
                 self.desktop.finish_close();
@@ -215,6 +216,8 @@ impl App {
             if self.dirty() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.files.pending = Some(Next::Close);
+            } else if self.printers.keeps_open() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             } else {
                 self.desktop.finish_close();
             }
@@ -447,11 +450,6 @@ impl App {
         if self.menu_item(ui, "Export Preset Bundle...", "", "menu_export_config", self.settings.bundle.is_some()) {
             self.export_bundle();
         }
-        if self.menu_item(ui, "Export Config", "", "menu_export_config", self.enabled("export_config"))
-            && let Err(e) = self.save_file("export_config")
-        {
-            self.message = e;
-        }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Some(mut notice) = self.files.notices.pop_front() {
@@ -473,23 +471,10 @@ impl App {
             let logo = self.icon("OrcaSlicer");
             let message = self.tr("The current project has unsaved changes. Would you like to save before continuing?");
             let remember = self.tr("Remember my choice.");
-            let response = message_dialog(ctx, "save changes", 730.).show(ctx, |ui| {
-                let line = ui.painter().layout_no_wrap(
-                    message.clone(),
-                    FontId::proportional(crate::look::TEXT),
-                    ui.visuals().text_color(),
-                );
-                let width = (line.size().x + MESSAGE_TEXT_INSET + 10.).min(ctx.content_rect().width() - 24.);
-                ui.set_width(width);
-                message_text(ui, &title, &message, logo);
-                dialog_footer(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0, |ui| {
-                    ui.add_space(MESSAGE_TEXT_INSET);
-                    crate::controls::tick(ui, &mut self.files.remember_choice, remember);
-                })
-            });
-            let choice = response.inner;
-            let closed = response.should_close();
-            if choice.is_some() || closed {
+            let tick = Some((&mut self.files.remember_choice, remember));
+            let buttons = buttons.each_ref().map(String::as_str);
+            let choice = message_box_with(ctx, "save changes", (&title, &message), logo, &buttons, tick);
+            if choice.is_some() {
                 let remember = std::mem::take(&mut self.files.remember_choice);
                 if remember && let Some(answer @ (0 | 1)) = choice {
                     self.desktop.config.settings["app"]["save_project_choise"] =
@@ -504,7 +489,7 @@ impl App {
                     Err(e) => self.message = e,
                 },
                 Some(1) => self.proceed(next, ctx),
-                None if !closed => self.files.pending = Some(next),
+                None => self.files.pending = Some(next),
                 _ => {}
             }
         } else if let Some(paths) = self.files.multi.take() {
@@ -721,6 +706,10 @@ mod tests {
         app.request(Next::Close, &Context::default());
         assert!(matches!(app.files.pending, Some(Next::Close)));
         app.files.pending = None;
+        // The question about the project comes before the one about the uploads and is not asked again.
+        app.stop_uploads(&Context::default());
+        assert!(app.files.closing && app.files.pending.is_none());
+        app.files.closing = false;
         assert!(app.save_file("save_project")?);
         app.write_file("save_project_as", &b)?;
         app.editor.command("delete_selected")?;

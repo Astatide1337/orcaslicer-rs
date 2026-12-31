@@ -64,6 +64,9 @@ pub(crate) fn upload_after_test(
 }
 
 impl PrintHost for OctoPrint {
+    fn discovers(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "OctoPrint"
     }
@@ -91,6 +94,9 @@ impl PrintHost for OctoPrint {
 
 // Upstream slic3r/Utils/AstroBox.cpp uses the same routes without plateindex.
 impl PrintHost for AstroBox {
+    fn discovers(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "AstroBox"
     }

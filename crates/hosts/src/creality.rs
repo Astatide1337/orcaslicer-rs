@@ -13,6 +13,18 @@ use crate::{Connection, HostError, PostUploadAction, PrintHost, Result, START_PR
 
 pub struct CrealityPrint(pub Connection);
 
+/// What the window for sending a file asks a printer: `CrealityPrintHostSendDialog::start_cfs_query`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CrealityPrinter {
+    pub reachable: bool,
+    /// Whether it may have several filaments.
+    pub multi_color: bool,
+    pub no_cfs: bool,
+    pub model_name: String,
+    /// The answer to `boxsInfo`.
+    pub boxes: String,
+}
+
 impl CrealityPrint {
     fn request(&self, agent: &ureq::Agent, method: &str, route: &str) -> ureq::Request {
         agent
@@ -31,6 +43,15 @@ impl CrealityPrint {
 
     fn socket(&self) -> Result<WebSocket<TcpStream>> {
         crate::websocket::connect(self.host(), 9999, "/", "Boost.Beast/351 websocket-client-coro", true)
+    }
+
+    pub fn read_printer(&self) -> CrealityPrinter {
+        let Ok(model) = self.model() else { return CrealityPrinter::default() };
+        let Some(name) = model_name(&model) else {
+            return CrealityPrinter { reachable: true, ..Default::default() };
+        };
+        let (boxes, no_cfs) = self.query_boxes_info();
+        CrealityPrinter { reachable: true, multi_color: true, no_cfs, model_name: name.into(), boxes }
     }
 
     /// Returns the unchanged boxsInfo reply and whether the printer reported
@@ -154,22 +175,26 @@ fn ws_error(err: tungstenite::Error) -> HostError {
 }
 
 fn multicolor(model: &str) -> bool {
-    matches!(
-        model,
-        "F008"
-            | "F012"
-            | "F016"
-            | "F021"
-            | "F022"
-            | "K1"
-            | "K1 Max"
-            | "K1 Max_CFS-C"
-            | "K1 SE"
-            | "K1 SE_CFS-C"
-            | "K1C"
-            | "K1C_CFS-C"
-            | "K1_CFS-C"
-    )
+    model_name(model).is_some()
+}
+/// What a printer that may have several filaments is called.
+pub(crate) fn model_name(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "F008" => "K2 Plus",
+        "F012" => "K2 Pro",
+        "F016" => "K2 SE",
+        "F021" => "K2",
+        "F022" => "SPARKX i7",
+        "K1" => "K1",
+        "K1 Max" => "K1 Max",
+        "K1 Max_CFS-C" => "K1 Max_CFS-C",
+        "K1 SE" => "K1 SE",
+        "K1 SE_CFS-C" => "K1 SE_CFS-C",
+        "K1C" => "K1C",
+        "K1C_CFS-C" => "K1C_CFS-C",
+        "K1_CFS-C" => "K1_CFS-C",
+        _ => return None,
+    })
 }
 
 fn listed_path(reply: &str, remote: &str) -> Option<String> {
@@ -233,6 +258,9 @@ fn start_commands(multi: bool, path: &str, upload: &Upload) -> Result<Vec<Value>
 }
 
 impl PrintHost for CrealityPrint {
+    fn discovers(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Creality Print"
     }

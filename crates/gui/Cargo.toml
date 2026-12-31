@@ -21,6 +21,7 @@ eframe = { version = "0.33", default-features = false, features = ["wgpu", "x11"
 wgpu = { version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"] }
 glam = "0.30"
 orca-i18n = { path = "../i18n" }
+orca-regex = { path = "../regex" }
 orca-config.workspace = true
 orca-mesh.workspace = true
 orca-model.workspace = true

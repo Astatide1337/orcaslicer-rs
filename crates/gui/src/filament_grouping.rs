@@ -1,5 +1,7 @@
 //! FilamentMapDialog, FilamentMapPanel and DragDropPanel.
 use super::*;
+use crate::look::{self, Look};
+use egui::text::LayoutJob;
 use orca_config::{
     DynamicConfig, Value,
     enums::{ConfigEnum, FilamentMapMode as Mode, NozzleVolumeType as Volume},
@@ -116,85 +118,124 @@ impl Grouping {
         e.edit(apply)
     }
 
-    fn manual(&mut self, ui: &mut Ui, cat: &Language, c: &DynamicConfig) -> bool {
-        ui.label(cat.tr("We will slice according to this grouping method:"));
+    /// `OnSwitchFilament`: the two nozzles exchange their filaments.
+    fn exchange(&mut self, c: &DynamicConfig) {
+        for i in self.visible.clone() {
+            let head = if self.slots[i] == 1 { 1 } else { 0 };
+            self.assign(i, head, nozzle_volume(c, head));
+        }
+    }
+
+    fn manual(&mut self, ui: &mut Ui, cat: &Language, c: &DynamicConfig, arrows: Option<Image<'_>>) -> bool {
+        let look = Look::of(ui);
+        let (font, small) = (FontId::proportional(look::TEXT), FontId::proportional(look::TEXT));
+        let text = |ui: &Ui, at: Pos2, words: &str, ink: Color32| {
+            ui.painter().text(at, Align2::LEFT_CENTER, words, font.clone(), ink);
+        };
+        let (line, _) = ui.allocate_exact_size(vec2(PANELS, 27.), Sense::hover());
+        let words = cat.tr("We will slice according to this grouping method:");
+        text(ui, line.left_center() + vec2(10., 0.), words, look.text);
         let colors = c.strings("filament_colour").unwrap_or_default();
         let types = c.strings("filament_type").unwrap_or_default();
         let counts = crate::nozzles::counts(c);
-        let mut next = None;
-        let mut invalid = None;
-        ScrollArea::vertical().max_height(340.).show(ui, |ui| {
-            ui.columns(2, |columns| {
-                for (head, panel) in columns.iter_mut().enumerate() {
-                    panel.heading(cat.tr(["Left Nozzle", "Right Nozzle"][head]));
+        let (mut next, mut invalid, mut exchange) = (None, None, false);
+        let header = look.pick(0xF0F0F0, 0x3B3B3B);
+        let body = look.pick(0xF8F8F8, 0x333333);
+        ui.add_space(3.);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            for head in 0..2 {
+                if head == 1 {
+                    let (gap, _) = ui.allocate_exact_size(vec2(32., 113.), Sense::hover());
+                    let r = ui.interact(
+                        Rect::from_center_size(gap.center() - vec2(0., 11.), Vec2::splat(24.)),
+                        ui.id().with("exchange"),
+                        Sense::click(),
+                    );
+                    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "⇌"));
+                    if let Some(arrows) = &arrows {
+                        arrows.paint_at(ui, r.rect.shrink(4.));
+                    }
+                    exchange = r.clicked();
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    let (top, _) = ui.allocate_exact_size(vec2(269., 27.), Sense::hover());
+                    ui.painter().rect_filled(top, 0., header);
+                    let name = cat.tr(["Left Nozzle", "Right Nozzle"][head]);
+                    let at = top.left_center() + vec2(5., 0.);
+                    ui.painter().text(at, Align2::LEFT_CENTER, name, look::bold(ui, look::TEXT), look.text);
                     let kind = nozzle_volume(c, head);
-                    let variants =
-                        if kind == Volume::Hybrid { vec![Volume::Standard, Volume::HighFlow] } else { vec![kind] };
+                    let hybrid = kind == Volume::Hybrid;
+                    let variants = if hybrid { vec![Volume::Standard, Volume::HighFlow] } else { vec![kind] };
                     for volume in variants {
                         let count = counts
                             .as_ref()
                             .and_then(|v| v.get(head))
                             .map(|stats| stats.get(&volume).copied().unwrap_or(0));
-                        let (_, dropped) = panel.dnd_drop_zone::<usize, _>(Frame::group(panel.style()), |ui| {
-                            ui.set_min_size(vec2(220., 48.));
-                            let label = cat.tr(get_nozzle_volume_type_string(volume));
-                            ui.label(count.map_or_else(|| label.to_owned(), |n| format!("{label} ({n})")));
-                            for &i in &self.visible {
-                                let own = self.slots[i] == head as i32 + 1
-                                    && (kind != Volume::Hybrid
-                                        || (self.volumes[i] == Volume::HighFlow as i32)
-                                            == (volume == Volume::HighFlow));
-                                if !own {
-                                    continue;
-                                }
-                                if count == Some(0) {
-                                    invalid = Some((head, volume));
-                                }
-                                let text = format!("{} · {}", i + 1, types.get(i).map_or("", String::as_str));
-                                ui.horizontal(|ui| {
-                                    ui.dnd_drag_source(Id::new(("grouping slot", i)), i, |ui| {
-                                        let color = Color32::from_hex(&colors[i]).unwrap_or(Color32::GRAY);
-                                        ui.label(RichText::new("■").color(color));
-                                        ui.label(text);
-                                    });
-                                    ui.menu_button("⋯", |ui| {
-                                        for (target, label) in ["Left Nozzle", "Right Nozzle"].into_iter().enumerate() {
-                                            let kind = nozzle_volume(c, target);
-                                            let kinds: &[Volume] = if kind == Volume::Hybrid {
-                                                &[Volume::Standard, Volume::HighFlow]
-                                            } else {
-                                                std::slice::from_ref(&kind)
-                                            };
-                                            for &kind in kinds {
-                                                if ui
-                                                    .button(format!(
-                                                        "{} · {}",
-                                                        cat.tr(label),
-                                                        cat.tr(get_nozzle_volume_type_string(kind))
-                                                    ))
-                                                    .clicked()
-                                                {
-                                                    next = Some((i, target, kind));
-                                                    ui.close();
-                                                }
-                                            }
-                                        }
-                                    });
-                                });
+                        let size = vec2(269., if hybrid { 66. } else { 86. });
+                        let (area, zone) = ui.allocate_exact_size(size, Sense::hover());
+                        let drop = zone.dnd_hover_payload::<usize>().is_some();
+                        let edge = if drop { Stroke::new(1., look::TEAL) } else { Stroke::NONE };
+                        ui.painter().rect(area, 0., body, edge, StrokeKind::Inside);
+                        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                            if hybrid {
+                                let label = cat.tr(get_nozzle_volume_type_string(volume));
+                                ui.label(count.map_or_else(|| label.to_owned(), |n| format!("{label} ({n})")));
                             }
+                            ui.add_space(10.);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add_space(10.);
+                                ui.spacing_mut().item_spacing.x = 10.;
+                                for &i in &self.visible {
+                                    let own = self.slots[i] == head as i32 + 1
+                                        && (!hybrid
+                                            || (self.volumes[i] == Volume::HighFlow as i32)
+                                                == (volume == Volume::HighFlow));
+                                    if !own {
+                                        continue;
+                                    }
+                                    if count == Some(0) {
+                                        invalid = Some((head, volume));
+                                    }
+                                    let id = Id::new(("grouping slot", i));
+                                    ui.dnd_drag_source(id, i, |ui| {
+                                        let (chip, _) = ui.allocate_exact_size(vec2(25., 45.), Sense::hover());
+                                        let square = Rect::from_min_size(chip.min, Vec2::splat(25.));
+                                        let color = colors.get(i).map_or("#26A69A", String::as_str);
+                                        let [r, g, b, _] = orca_config::flush::parse_color4(color);
+                                        ui.painter().rect_filled(square, 0., Color32::from_rgb(r, g, b));
+                                        let ink = crate::colour::ink([r, g, b]);
+                                        let number = (i + 1).to_string();
+                                        let at = square.center();
+                                        ui.painter().text(at, Align2::CENTER_CENTER, number, small.clone(), ink);
+                                        let at = pos2(square.center().x, chip.bottom() - 8.);
+                                        let kind = types.get(i).map_or("", String::as_str);
+                                        ui.painter().text(at, Align2::CENTER_CENTER, kind, small.clone(), look.text);
+                                    });
+                                }
+                            });
                         });
-                        if let Some(i) = dropped.filter(|i| self.visible.contains(i.as_ref())) {
+                        if let Some(i) =
+                            zone.dnd_release_payload::<usize>().filter(|i| self.visible.contains(i.as_ref()))
+                        {
                             next = Some((*i, head, volume));
                         }
                     }
-                }
-            });
+                });
+            }
         });
         if let Some((i, head, volume)) = next {
             self.assign(i, head, volume);
             ui.ctx().request_repaint();
         }
-        ui.label(cat.tr("Tip: You can drag the filaments to reassign them to different nozzles."));
+        if exchange {
+            self.exchange(c);
+        }
+        ui.add_space(15.);
+        let (line, _) = ui.allocate_exact_size(vec2(PANELS, 27.), Sense::hover());
+        let words = cat.tr("Tip: You can drag the filaments to reassign them to different nozzles.");
+        text(ui, line.left_center() + vec2(10., 0.), words, look.soft);
         if let Some((head, volume)) = invalid {
             let descriptions = [
                 [
@@ -213,6 +254,58 @@ impl Grouping {
         }
         invalid.is_none()
     }
+}
+
+/// The width of the two nozzle panels and the button between them.
+const PANELS: f32 = 570.;
+
+/// `CapsuleButton`
+fn capsule(ui: &mut Ui, rect: Rect, on: bool, text: &str, tag: Option<Image<'_>>) -> bool {
+    let look = Look::of(ui);
+    let r = ui.interact(rect, ui.id().with(text), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, text));
+    let fill = if on { look.pick(0xE5F0EE, 0x3D4E4A) } else { look.panel };
+    let edge = if on || r.hovered() { look::TEAL } else { look.line };
+    ui.painter().rect(rect, 5., fill, Stroke::new(1., edge), StrokeKind::Inside);
+    if let Some(tag) = tag {
+        tag.paint_at(ui, Rect::from_center_size(rect.left_center() + vec2(16., 0.), Vec2::splat(16.)));
+    }
+    let at = rect.left_center() + vec2(33., 0.);
+    ui.painter().text(at, Align2::LEFT_CENTER, text, FontId::proportional(look::TEXT), look.text);
+    r.clicked()
+}
+
+/// `FilamentMapBtnPanel`: the icon, the name and the explanation of an automatic mode.
+fn card(
+    ui: &mut Ui,
+    rect: Rect,
+    (on, enabled): (bool, bool),
+    (name, sync, detail): (&str, &str, &str),
+    icon: Option<Image<'_>>,
+) -> Response {
+    let look = Look::of(ui);
+    let r = ui.interact(rect, ui.id().with(name), if enabled { Sense::click() } else { Sense::hover() });
+    r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, enabled, on, name));
+    let fill = if on { look.pick(0xE5F0EE, 0x3D4E4A) } else { look.panel };
+    let edge = if on || enabled && r.hovered() { look::TEAL } else { look.line };
+    ui.painter().rect(rect, 6., fill, Stroke::new(1., edge), StrokeKind::Inside);
+    if let Some(icon) = icon {
+        icon.paint_at(ui, Rect::from_min_size(rect.min + vec2(12., 16.), Vec2::splat(20.)));
+    }
+    let off = look.pick(0xCECECE, 0x65656A);
+    let (ink, grey) = if enabled { (look.text, look.pick(0x6B6B6B, 0x818183)) } else { (off, off) };
+    let paint = ui.painter();
+    let at = rect.min + vec2(11., 59.);
+    paint.text(at, Align2::LEFT_CENTER, name, look::bold(ui, look::TEXT), ink);
+    let small = FontId::proportional(look::TEXT * 12. / 14.);
+    if !enabled {
+        paint.text(rect.min + vec2(11., 77.), Align2::LEFT_CENTER, sync, small.clone(), grey);
+    }
+    let mut words = LayoutJob::simple(detail.to_owned(), small, grey, rect.width() - 20.);
+    words.sections[0].format.line_height = Some(15.);
+    let words = paint.layout_job(words);
+    paint.galley(rect.min + vec2(11., 90.), words, grey);
+    r
 }
 
 /// The three choices of `FilamentGroupPopup`.
@@ -359,51 +452,89 @@ impl App {
     pub(super) fn filament_grouping_dialog(&mut self, ctx: &Context) {
         let Some(mut g) = self.grouping.take() else { return };
         let (synced, switch) = self.grouping_printer();
+        let tags = ["capsule_tag_off", "capsule_tag_on"].map(|name| self.icon(name));
+        let match_icon = if synced { "match_mode_panel_icon" } else { "match_mode_panel_icon_disabled" };
+        let icons = ["flush_mode_panel_icon", match_icon].map(|name| self.icon(name));
+        let arrows = self.icon("switch_filament_maps");
         let cat = &self.cat;
         let c = &self.editor.scene.config;
+        // The dialog of the original has no choice for "as the slice button says": it shows what that comes to.
+        if g.mode == Mode::Default {
+            let scene = &self.editor.scene;
+            let plate = match g.scope {
+                Scope::Plate(i) => i,
+                Scope::All => scene.current,
+            };
+            g.mode = scene.plates.plates[plate].get_real_filament_map_mode(c).0;
+        }
         if switch && g.mode == Mode::AutoForMatch {
             g.mode = Mode::AutoForFlush;
         }
         let mut save = false;
-        let response = Modal::new(Id::new("filament-map")).show(ctx, |ui| {
-            ui.set_width(530.);
+        let response = Modal::new(Id::new("filament-map")).margin(0).show(ctx, |ui| {
+            ui.set_width(PANELS);
+            ui.spacing_mut().item_spacing.y = 0.;
             crate::controls::title(ui, cat.tr("Filament grouping"));
-            ui.horizontal(|ui| {
-                let auto = matches!(g.mode, Mode::AutoForFlush | Mode::AutoForMatch);
-                if ui.selectable_label(auto, cat.tr(if switch { "File Saving" } else { "Auto" })).clicked() && !auto {
+            ui.add_space(23.);
+            let (row, _) = ui.allocate_exact_size(vec2(PANELS, 37.), Sense::hover());
+            let auto = g.mode != Mode::Manual;
+            let left = Rect::from_min_size(pos2(row.center().x - 140., row.top()), vec2(137., 37.));
+            let right = left.translate(vec2(142., 0.));
+            let auto_name = cat.tr(if switch { "File Saving" } else { "Auto" });
+            if capsule(ui, left, auto, auto_name, tags[usize::from(auto)].clone()) && !auto {
+                g.mode = Mode::AutoForFlush;
+            }
+            if capsule(ui, right, !auto, cat.tr("Custom"), tags[usize::from(!auto)].clone()) {
+                g.mode = Mode::Manual;
+            }
+            ui.add_space(25.);
+            let valid = if g.mode == Mode::Manual {
+                g.manual(ui, cat, c, arrows)
+            } else {
+                let (row, _) = ui.allocate_exact_size(vec2(PANELS, 176.), Sense::hover());
+                let size = vec2(198., 176.);
+                // With a filament switcher there is one automatic mode.
+                let x = if switch { row.center().x - 99. } else { row.center().x - 204. };
+                let first = Rect::from_min_size(pos2(x, row.top()), size);
+                let words = (
+                    cat.tr("Filament-Saving Mode"),
+                    "",
+                    cat.tr("Generates filament grouping for the left and right nozzles based on the most filament-saving principles to minimize waste."),
+                );
+                if card(ui, first, (g.mode == Mode::AutoForFlush, true), words, icons[0].clone()).clicked() {
                     g.mode = Mode::AutoForFlush;
                 }
-                ui.selectable_value(&mut g.mode, Mode::Manual, cat.tr("Custom"));
-                if matches!(g.scope, Scope::Plate(_)) && g.resume.is_none() {
-                    ui.selectable_value(&mut g.mode, Mode::Default, cat.tr("Same as Global"));
-                }
-            });
-            let valid = match g.mode {
-                Mode::Manual => g.manual(ui, cat, c),
-                Mode::Default => {
-                    ui.label(cat.tr("The filament grouping method for current plate is determined by the dropdown option at the slicing plate button."));
-                    true
-                }
-                _ => {
-                    crate::controls::radio_value(ui, &mut g.mode, Mode::AutoForFlush, cat.tr("Filament-Saving Mode"));
-                    ui.label(cat.tr("Generates filament grouping for the left and right nozzles based on the most filament-saving principles to minimize waste."));
-                    if !switch {
-                        if ui.add_enabled(synced, RadioButton::new(g.mode == Mode::AutoForMatch, cat.tr("Convenience Mode")))
-                            .tip_disabled(cat.tr("(Sync with printer)")).clicked() {
-                            g.mode = Mode::AutoForMatch;
-                        }
-                        ui.label(cat.tr("Generates filament grouping for the left and right nozzles based on the printer's actual filament status, reducing the need for manual filament adjustment."));
+                if !switch {
+                    let second = first.translate(vec2(211., 0.));
+                    let words = (
+                        cat.tr("Convenience Mode"),
+                        cat.tr("(Sync with printer)"),
+                        cat.tr("Generates filament grouping for the left and right nozzles based on the printer's actual filament status, reducing the need for manual filament adjustment."),
+                    );
+                    if card(ui, second, (g.mode == Mode::AutoForMatch, synced), words, icons[1].clone()).clicked() {
+                        g.mode = Mode::AutoForMatch;
                     }
-                    true
                 }
+                true
             };
             if switch && g.mode == Mode::AutoForFlush {
                 let default = c.bool("enable_filament_dynamic_map").unwrap_or(false);
-                crate::controls::tick(ui, g.smart.get_or_insert(default), cat.tr("Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings"));
+                ui.add_space(15.);
+                ui.horizontal(|ui| {
+                    ui.add_space(15.);
+                    crate::controls::tick(ui, g.smart.get_or_insert(default), cat.tr("Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings"));
+                });
             }
-            crate::controls::answers(ui, |ui| {
-                save = crate::controls::main(ui, valid, cat.tr("OK")).clicked();
-                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() { ui.close(); }
+            ui.add_space(15.);
+            Frame::new().inner_margin(Margin { left: 10, right: 10, top: 0, bottom: 10 }).show(ui, |ui| {
+                ui.set_width(PANELS - 20.);
+                crate::controls::keep_margin(ui);
+                crate::controls::answers(ui, |ui| {
+                    save = crate::controls::main(ui, valid, cat.tr("OK")).clicked();
+                    if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
+                        ui.close();
+                    }
+                });
             });
         });
         if save {
@@ -457,6 +588,17 @@ fn map_scopes_and_undo() -> Result<(), String> {
     e.command("undo")?;
     assert_eq!(e.scene.plates.plates[0].get_real_filament_map_mode(&e.scene.config), (Mode::Manual, true));
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn exchanging_swaps_the_nozzles() {
+    let mut e = Editor::default();
+    e.scene.config.insert("filament_colour", Value::Strings(vec!["#000000".into(), "#ffffff".into()]));
+    let mut g = Grouping::new(&e, Scope::All, None);
+    g.assign(1, 1, Volume::Standard);
+    g.exchange(&e.scene.config);
+    assert_eq!(g.slots, [2, 1]);
 }
 
 #[test]

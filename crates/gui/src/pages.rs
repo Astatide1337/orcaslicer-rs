@@ -389,18 +389,9 @@ impl App {
             self.fleet_page(ui, self.pages.section);
         }
         if self.pages.section == 0 {
-            if let Some(bundle) = &self.settings.bundle {
-                for (name, printer) in bundle.physical_printers.printers() {
-                    ui.label(format!(
-                        "{}    {}",
-                        name,
-                        printer.preset_names.iter().cloned().collect::<Vec<_>>().join(", ")
-                    ));
-                }
-            }
             self.printer_buttons(ui);
         } else {
-            self.printers.tasks(ui, self.pages.section == 2);
+            self.printers.tasks(ui, self.pages.section == 2, &self.cat);
         }
     }
 }

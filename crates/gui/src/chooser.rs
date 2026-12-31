@@ -194,7 +194,10 @@ pub fn picker(
         };
         if sub {
             ui.push_id((section.title(), first.group, rest.len()), |ui| {
-                ui.menu_button(cat.tr(first.group), show);
+                let text = cat.tr(first.group);
+                let arrow = eframe::egui::RichText::new("›").size(20.);
+                let button = eframe::egui::Button::new(text).right_text(arrow);
+                eframe::egui::containers::menu::SubMenuButton::from_button(button).ui(ui, show);
             });
         } else {
             show(ui);

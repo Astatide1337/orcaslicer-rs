@@ -388,7 +388,7 @@ impl App {
             };
             if !there(self) && !copy.asked {
                 let slot = self.settings.profiles.filament;
-                self.choose(Switch { kind: copy.kind, name: copy.name.clone(), slot, physical: None }, false)?;
+                self.choose(Switch { kind: copy.kind, name: copy.name.clone(), slot }, false)?;
                 if self.settings.profiles.modal.is_some() {
                     copy.asked = true;
                     self.settings.profiles.copies.push_front(copy);

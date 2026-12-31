@@ -1392,6 +1392,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf39cc0423ee66021dc5eccface85580e4a001e0c5288bae8bea7ecb69225e90"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2435,6 +2445,7 @@ dependencies = [
  "orca-plates",
  "orca-presets",
  "orca-project",
+ "orca-regex",
  "orca-slicer",
  "orca-toolorder",
  "orca-wipetower",
@@ -2461,6 +2472,7 @@ dependencies = [
  "chrono",
  "fastrand",
  "getrandom 0.4.4",
+ "if-addrs",
  "md5",
  "nix",
  "orca-config",

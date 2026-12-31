@@ -26,8 +26,9 @@ fn same_saved_machine_value(key: &str, project: &DynamicConfig, base: &DynamicCo
 
 impl PresetBundle {
     /// Preset::load_external_config takes new local machine defaults where a
-    /// project declares which settings it customized.
+    /// project declares which settings it customized. How the printer is reached is never taken from a project.
     pub fn load_project_config(&mut self, config: &mut DynamicConfig, saved: &DynamicConfig) -> Result<()> {
+        Self::remove_host_settings(config);
         if let Some(machine) = saved.string("printer_settings_id").and_then(|name| self.printers.find(name)) {
             let count = saved.floats("filament_diameter").map_or(1, <[f64]>::len);
             let group = |key: &str| saved.strings(key).and_then(|v| v.get(count + 1)).map(String::as_str);
@@ -113,7 +114,10 @@ impl PresetBundle {
                 if !published && coll.find_parent(parent).is_none() {
                     continue;
                 }
-                let mut p = coll.resolve(kind, item.name.clone(), item.config.clone(), String::new())?;
+                // The address in the file would otherwise get the parent's key: the original lets it.
+                let mut own = item.config.clone();
+                Self::remove_host_settings(&mut own);
+                let mut p = coll.resolve(kind, item.name.clone(), own, String::new())?;
                 let keys: BTreeSet<_> = kind.keys().collect();
                 let invalid: Vec<_> =
                     p.config.iter().filter(|(k, _)| !keys.contains(k)).map(|(k, _)| k.to_owned()).collect();
@@ -281,5 +285,40 @@ fn project_machine_uses_installed_defaults_for_unmodified_options() -> Result<()
     bundle.load_project_config(&mut effective, &saved)?;
     assert_eq!(effective.string("machine_start_gcode"), Some("; old profile default"));
     assert!(bundle.printers.current_is_dirty());
+    Ok(())
+}
+
+#[test]
+fn a_project_does_not_say_how_the_printer_is_reached() -> Result<()> {
+    use orca_config::Value;
+    let text = |s: &str| Value::String(s.into());
+    let mut bundle = PresetBundle::default();
+    let mut mine = DynamicConfig::full_print_config();
+    mine.insert("printer_settings_id", text("Mine"));
+    mine.insert("print_host", text("octopi.local"));
+    mine.insert("printhost_apikey", text("secret"));
+    bundle.load_config(&mine)?;
+
+    let mut saved = mine.clone();
+    saved.insert("print_host", text("elsewhere.invalid"));
+    saved.insert("printhost_apikey", text(""));
+    let mut effective = saved.clone();
+    bundle.load_project_config(&mut effective, &saved)?;
+    assert!(!effective.has("print_host"));
+    let kept = |b: &PresetBundle| {
+        let p = &b.printers.selected().unwrap().config;
+        (p.string("print_host").map(str::to_owned), p.string("printhost_apikey").map(str::to_owned))
+    };
+    let own = (Some("octopi.local".to_owned()), Some("secret".to_owned()));
+    assert_eq!(kept(&bundle), own);
+
+    let mut config = DynamicConfig::default();
+    config.insert("inherits", text("Mine"));
+    config.insert("print_host", text("elsewhere.invalid"));
+    let name = "Packed".to_owned();
+    let item = EmbeddedPreset { name: name.clone(), kind: PresetKind::Machine, version: "2.5.5".into(), config };
+    bundle.load_project_embedded_presets(&[item])?;
+    bundle.printers.select(&name, true)?;
+    assert_eq!(kept(&bundle), own);
     Ok(())
 }

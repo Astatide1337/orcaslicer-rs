@@ -9,10 +9,16 @@ pub(super) mod hints;
 mod live;
 mod object_info;
 mod progress;
+mod upload;
+pub(super) use upload::{Sent, Upload};
 
+/// `SlicingProgressNotification::get_duration`
+const SLICED_SECONDS: u32 = 3;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     ProgressBar,
+    /// Of the same level as the slicing progress, but with a time of its own.
+    Upload,
     #[expect(dead_code, reason = "the original switches this notification off")]
     Hint,
     Regular,
@@ -26,7 +32,8 @@ enum Level {
 impl Level {
     fn seconds(self) -> u32 {
         match self {
-            Self::ProgressBar => 3,
+            Self::ProgressBar => 2,
+            Self::Upload => 10,
             Self::Hint => 300,
             Self::Regular => 10,
             Self::PrintInfo => 10,
@@ -53,6 +60,7 @@ enum Action {
     /// About the selection: the errors of its mesh and whether it can be repaired.
     Object(String, bool),
     VendorUpdate,
+    Upload(Upload),
     Flush,
     Regroup,
     RegroupSlice,
@@ -106,9 +114,11 @@ const FRAME: Duration = Duration::from_millis(32);
 impl Notice {
     /// How long it stays, or `None` until it is closed.
     fn lifetime(&self) -> Option<f32> {
-        let duration = self.level.seconds();
+        // The only progress cards are those of a slice that finished or was cancelled.
+        let duration = if self.level == Level::ProgressBar { SLICED_SECONDS } else { self.level.seconds() };
         let stays = duration == 0
-            || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..) | Action::VendorUpdate);
+            || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..) | Action::VendorUpdate)
+            || matches!(&self.action, Action::Upload(u) if u.stays());
         (!stays).then_some(duration as f32)
     }
     /// `PopNotification::init`: up to six lines are all shown at first.
@@ -529,6 +539,15 @@ impl App {
                                 hovered.extend(event.hovered.then_some(i));
                                 return;
                             }
+                            if let Action::Upload(upload) = &n.action {
+                                let event = upload::card(ui, cat, &n.text, upload, &pictures);
+                                if event.cancel {
+                                    action = n.action.clone();
+                                }
+                                close = close.or(event.close.then_some(i));
+                                hovered.extend(event.hovered.then_some(i));
+                                return;
+                            }
                             if n.level == Level::ProgressBar {
                                 let state = progress::State::Done(&n.text);
                                 let event = progress::card(ui, cat, state, &pictures, &mut manager.tips, unfolded);
@@ -577,7 +596,7 @@ impl App {
                                             }
                                         }
                                         match &n.action {
-                                            Action::None => {}
+                                            Action::None | Action::Upload(_) => {}
                                             Action::Object(errors, repair) => {
                                                 for line in errors.lines() {
                                                     ui.colored_label(ERROR, line);
@@ -686,6 +705,7 @@ impl App {
         match action {
             Action::Jump(j) => self.jump(j),
             Action::VendorUpdate => self.vendor_updates.dialog = true,
+            Action::Upload(upload) => self.printers.cancel(upload.id),
             Action::Flush => self.settings.profiles.flush = true,
             Action::Regroup => self.open_plate_grouping(),
             Action::RegroupSlice => self.regroup_sliced_plate(),

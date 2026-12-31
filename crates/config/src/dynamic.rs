@@ -113,7 +113,12 @@ impl DynamicConfig {
 
     /// `set_key_value`: stores an option without looking at its definition.
     pub fn insert(&mut self, key: &str, option: impl Into<ConfigOption>) {
-        self.options.insert(key.into(), Arc::new(option.into()));
+        let mut option = option.into();
+        // Without the names of its values an enumeration could not be written to a file.
+        if option.enum_map.is_none() && matches!(option.value, Value::Enum(_) | Value::Enums(_)) {
+            option.enum_map = self.def.get(key).and_then(|def| def.default_option().enum_map);
+        }
+        self.options.insert(key.into(), Arc::new(option));
     }
 
     pub fn remove(&mut self, key: &str) -> Option<ConfigOption> {
@@ -437,4 +442,11 @@ impl DynamicConfig {
             _ => Err(bad()),
         }
     }
+}
+
+#[test]
+fn inserted_enumerations_keep_the_names_of_their_values() {
+    let mut config = DynamicConfig::default();
+    config.insert("host_type", Value::Enum(2));
+    assert_eq!(config.get("host_type").unwrap().serialize().unwrap(), "octoprint");
 }

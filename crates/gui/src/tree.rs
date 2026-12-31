@@ -38,7 +38,6 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
 }
 #[derive(Clone, Copy)]
 pub(super) enum Action {
-    Command(&'static str),
     Move(Row, Row),
     Printable(usize, Option<usize>, bool),
     Rename(Option<ObjectId>),
@@ -56,7 +55,6 @@ pub(super) enum Action {
     RemoveRange(usize),
     Replace,
     Import(Kind),
-    ResizeRange(usize, [f64; 2]),
     SetRange(ObjectId, usize, [f64; 2]),
     RangeAfter(usize),
     InvalidRange,
@@ -144,6 +142,11 @@ impl Scene {
     }
     pub(super) fn picks(&self, id: ObjectId) -> bool {
         self.focus() == Some(id) || self.focus().is_some() && self.also.0 == self.focus && self.also.1.contains(&id)
+    }
+    /// Whether the picked line is one copy of several, which has no settings of its own.
+    pub(super) fn instance_picked(&self) -> bool {
+        let among = |o: &ModelObject, id| o.instances.len() > 1 && o.instances.iter().any(|v| v.id == id);
+        self.focus().is_some_and(|id| self.model.objects.iter().any(|o| among(o, id)))
     }
     /// Selects a part or copy of an object. With `add` it joins the others of its kind, or leaves them.
     pub(super) fn choose(&mut self, object: usize, id: ObjectId, add: bool) {
@@ -333,18 +336,8 @@ impl Scene {
                 let cfg = range_config(o, &self.config)?;
                 o.layer_config_ranges.insert([lo, hi], cfg);
             }
-            Action::ResizeRange(n, [lo, hi]) | Action::SetRange(_, n, [lo, hi]) => {
-                if !lo.is_finite()
-                    || !hi.is_finite()
-                    || lo < 0.
-                    || hi < lo
-                    || matches!(a, Action::ResizeRange(..))
-                        && (lo == hi
-                            || o.layer_config_ranges
-                                .iter()
-                                .enumerate()
-                                .any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a))
-                {
+            Action::SetRange(_, n, [lo, hi]) => {
+                if !lo.is_finite() || !hi.is_finite() || lo < 0. || hi < lo {
                     return Err("Invalid numeric.".into());
                 }
                 let old = std::mem::take(&mut o.layer_config_ranges);
@@ -414,7 +407,11 @@ impl Scene {
             _ => unreachable!(),
         }
         if !self.model.objects[i].volumes.iter().any(|v| v.is_model_part()) {
-            return Err("The last solid part cannot be removed".into());
+            return Err(match a {
+                Action::Type(_) => "The type of the last solid object part cannot be changed.",
+                _ => "The last solid part cannot be removed",
+            }
+            .into());
         }
         Ok(())
     }
@@ -425,6 +422,9 @@ struct ShapeForm {
     uniform: bool,
     save: bool,
     hide: bool,
+    /// What is written in the fields.
+    texts: [String; 3],
+    focused: bool,
 }
 /// How many of the three dimensions a shape uses.
 fn shape_labels(name: &str) -> &'static [&'static str] {
@@ -442,6 +442,58 @@ fn apply_saved(size: &mut [f64], saved: &str) {
         size.copy_from_slice(&values);
     }
 }
+/// `PrimitiveSizeDialog`'s fields. Returns whether Enter was pressed in one.
+fn shape_fields(ui: &mut Ui, cat: &Language, labels: &[&str], size: &mut [f64; 3], form: &mut ShapeForm) -> bool {
+    let mut entered = false;
+    let before = *size;
+    let wide = labels.iter().any(|l| l.len() > 1);
+    for (i, label) in labels.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                vec2(if wide { 110. } else { 16. }, 27.),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(cat.tr(label));
+                },
+            );
+            let r = crate::controls::field(ui, &mut form.texts[i], 120.);
+            let unit = FontId::proportional(crate::look::TEXT - 2.);
+            let soft = crate::look::Look::of(ui).soft;
+            ui.painter().text(r.rect.right_center() - vec2(8., 0.), Align2::RIGHT_CENTER, "mm", unit, soft);
+            if !ui.is_sizing_pass() && !std::mem::replace(&mut form.focused, true) {
+                crate::controls::select_all(ui, &r, &form.texts[i]);
+            }
+            if r.changed()
+                && let Ok(value) = form.texts[i].trim().parse::<f64>()
+                && value > 0.
+                && value <= 10000.
+            {
+                size[i] = value;
+            }
+            entered |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        });
+    }
+    if labels.len() > 1 {
+        crate::controls::tick(ui, &mut form.uniform, cat.tr("Uniform scale"))
+            .tip(cat.tr("Changing one dimension changes the others in proportion."));
+    }
+    if form.uniform
+        && let Some(k) = (0..labels.len()).find(|&k| size[k] != before[k])
+    {
+        for i in (0..labels.len()).filter(|&i| i != k) {
+            size[i] = before[i] * size[k] / before[k];
+            form.texts[i] = ((size[i] * 1000.).round() / 1000.).to_string();
+        }
+    }
+    crate::controls::tick(ui, &mut form.save, cat.tr("Save these settings as default")).tip(
+        cat.tr("If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown."),
+    );
+    crate::controls::tick(ui, &mut form.hide, cat.tr("Don't show again")).tip(cat.tr(
+        "If enabled, shapes are added at their default size without asking. The dialog can be turned back on in Preferences.",
+    ));
+    entered
+}
 #[derive(Default)]
 pub(super) struct Tree {
     /// What the object list asked for in this frame.
@@ -449,8 +501,42 @@ pub(super) struct Tree {
     pending: Option<(Action, u64)>,
     name: String,
     shape: Option<ShapeForm>,
+    /// The line whose name is being written, and what it says.
+    editing: Option<(Row, String)>,
 }
 impl Tree {
+    /// Writes a name in its line. Returns whether this line is being written.
+    pub fn edit_name(&mut self, ui: &mut Ui, line: &Response, left: f32, row: Row, choice: &mut Choices) -> bool {
+        let Some((edited, text)) = &mut self.editing else { return false };
+        if *edited != row {
+            return false;
+        }
+        let right = line.rect.right() - PRINT - 16.;
+        let place = Rect::from_min_max(line.rect.left_top() + vec2(left, 0.), pos2(right, line.rect.bottom()));
+        let id = Id::new("name in place");
+        let font = FontId::proportional(40. / 3.);
+        let field = TextEdit::singleline(text).id(id).font(font).vertical_align(Align::Center);
+        let r = ui.put(place, field);
+        if ui.data_mut(|d| d.remove_temp::<bool>(id)).is_some() {
+            crate::controls::select_all(ui, &r, text);
+        } else if r.lost_focus() {
+            if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                let part = match row {
+                    Row::Part(_, part) => Some(part),
+                    Row::Object(_) => None,
+                };
+                self.name.clone_from(text);
+                choice.0 = Some(Action::Rename(part));
+            }
+            self.editing = None;
+        }
+        true
+    }
+    /// A click on the name of a line that is already selected starts writing it.
+    pub fn start_name(&mut self, ui: &Ui, row: Row, name: &str) {
+        self.editing = Some((row, name.to_owned()));
+        ui.data_mut(|d| d.insert_temp(Id::new("name in place"), true));
+    }
     /// Whether the selected object or part can come apart.
     pub fn can_split(scene: &crate::scene::Scene, objects: bool) -> bool {
         let Some(o) = scene.selected.first().and_then(|&i| scene.model.objects.get(i)) else { return false };
@@ -474,8 +560,8 @@ impl Tree {
 /// The height of a line of `ObjectList`.
 pub(super) const ROW: f32 = 28.;
 /// The middles of the columns, counted from the right.
-pub(super) const PRINT: f32 = 55.;
-pub(super) const FILAMENT: f32 = 95.;
+pub(super) const PRINT: f32 = 115.;
+pub(super) const FILAMENT: f32 = 67.;
 /// A line of the list: the whole width takes the colour of the selection.
 pub(super) fn line(ui: &mut Ui, left: f32, text: &str, chosen: bool) -> Response {
     let size = vec2(ui.available_width(), ROW);
@@ -488,7 +574,7 @@ pub(super) fn line(ui: &mut Ui, left: f32, text: &str, chosen: bool) -> Response
     }
     let font = FontId::proportional(40. / 3.);
     let mut job = text::LayoutJob::simple_singleline(text.into(), font, ink);
-    job.wrap = text::TextWrapping::truncate_at_width((rect.width() - left - FILAMENT - 14.).max(20.));
+    job.wrap = text::TextWrapping::truncate_at_width((rect.width() - left - PRINT - 14.).max(20.));
     let text_ = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(pos2(rect.left() + left, rect.center().y - text_.size().y / 2.), text_, ink);
     r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, chosen, text));
@@ -517,7 +603,15 @@ pub(super) fn fold(ui: &mut Ui, line: Rect, left: f32, id: Id) -> bool {
     !folded
 }
 #[derive(Default)]
-pub(super) struct Choices(Option<Action>, Option<[Image<'static>; 2]>, [Option<Image<'static>>; 5]);
+pub(super) struct Choices(
+    Option<Action>,
+    Option<[Image<'static>; 2]>,
+    [Option<Image<'static>>; 5],
+    /// The lines that have a menu on the right button.
+    Vec<Response>,
+    /// The pictures of the height ranges.
+    [Option<Image<'static>>; 2],
+);
 impl Choices {
     pub fn new(app: &mut App) -> Self {
         let icons = app.icon("check_off_focused").zip(app.icon("check_on")).map(|(off, on)| [off, on]);
@@ -528,11 +622,15 @@ impl Choices {
             "menu_support_blocker",
             "menu_support_enforcer",
         ];
-        Self(None, icons, kinds.map(|name| app.icon(name)))
+        let ranges = ["height_range_modifier", "height_range_layer"].map(|name| app.icon(name));
+        Self(None, icons, kinds.map(|name| app.icon(name)), vec![], ranges)
     }
     /// What another menu has picked.
     pub fn of(action: Action) -> Self {
-        Self(Some(action), None, Default::default())
+        Self(Some(action), None, Default::default(), vec![], Default::default())
+    }
+    pub fn take_rows(&mut self) -> Vec<Response> {
+        std::mem::take(&mut self.3)
     }
     pub fn printable(&mut self, ui: &mut Ui, cat: &Language, i: usize, k: Option<usize>, value: bool) {
         let response = if let Some(icons) = &self.1 {
@@ -552,49 +650,6 @@ impl Choices {
             ui.close();
         }
     }
-    fn part(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, o: &ModelObject, j: usize, part: bool) {
-        let v = &o.volumes[j];
-        let leaves = |p: &&orca_model::ModelVolume| p.is_model_part() && !(part && s.picks(p.id));
-        let can_remove = o.volumes.iter().any(|p| leaves(&p));
-        let several = part && s.chosen().len() > 1;
-        if part {
-            self.item(ui, cat.tr("Rename").into(), !several, Action::Rename(Some(v.id)));
-            ui.menu_button(cat.tr("Change Type"), |ui| {
-                for (name, k) in KINDS {
-                    self.item(ui, cat.tr(&name[4..]).into(), v.kind != k && can_remove, Action::Type(k));
-                }
-            });
-            self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
-        }
-        if several {
-            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
-            return;
-        }
-        ui.menu_button(cat.tr("Split"), |ui| {
-            let split = v.mesh.is_splittable();
-            self.item(
-                ui,
-                cat.tr("To Objects").into(),
-                object_rules::split(part, o.volumes.len(), split, true),
-                Action::Split(true),
-            );
-            self.item(
-                ui,
-                cat.tr("To Parts").into(),
-                object_rules::split(part, o.volumes.len(), split, false),
-                Action::Split(false),
-            );
-        });
-        let single = part || o.volumes.len() == 1;
-        self.item(ui, cat.tr("Replace 3D file").into(), single, Action::Replace);
-        self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
-        let len = v.mesh.indices().len();
-        let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
-        self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
-        let closed = o.volumes.iter().all(|v| closed(ui, v));
-        let label = cat.tr("Subdivision mesh (Lost color)").into();
-        self.item(ui, label, closed, Action::Subdivide(part.then_some(v.id)));
-    }
     pub fn children(
         &mut self,
         ui: &mut Ui,
@@ -602,38 +657,10 @@ impl Choices {
         plate: usize,
         i: usize,
         s: &Scene,
-        scope: &mut fields::Scope,
+        (scope, tree): (&mut fields::Scope, &mut Tree),
     ) -> Option<Option<ObjectId>> {
         let o = &s.model.objects[i];
         let mut focus = None;
-        if o.instances.len() > 1 {
-            for (k, inst) in o.instances.iter().enumerate() {
-                if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
-                    continue;
-                }
-                let name = cat.tr("Instance %d").replace("%d", &(k + 1).to_string());
-                let r = line(ui, 57., &name, s.picks(inst.id));
-                self.printable(&mut cell(ui, r.rect, PRINT), cat, i, Some(k), inst.printable);
-                if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
-                    *scope = fields::Scope::Object(o.id);
-                    focus = Some(Some(inst.id))
-                }
-                r.context_menu(|ui| {
-                    self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate);
-                    for (id, label, key) in shortcuts().filter(|(id, _, _)| {
-                        matches!(
-                            *id,
-                            "copy" | "cut" | "clone_selected" | "toggle_printable" | "add_instance" | "delete_selected"
-                        )
-                    }) {
-                        if ui.add(Button::new(cat.tr(label)).shortcut_text(key)).clicked() {
-                            self.0 = Some(Action::Command(id));
-                            ui.close();
-                        }
-                    }
-                });
-            }
-        }
         if o.volumes.len() > 1 {
             for (j, v) in o.volumes.iter().enumerate() {
                 if !rows::visible(o, j) {
@@ -646,83 +673,103 @@ impl Choices {
                     icon.clone().paint_at(ui, place);
                 }
                 let r = r.tip(cat.tr(kind.map_or("Part", |k| &KINDS[k].0[4..])));
-                if s.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
-                    let slot = v.config.int("extruder").unwrap_or(0);
+                // Only what prints or modifies has a filament. A part without one has its object's.
+                let printing = matches!(v.kind, Kind::ModelPart | Kind::ParameterModifier);
+                if printing && s.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
+                    let own = v.config.int("extruder").unwrap_or(0);
+                    let inherited = own == 0 && v.kind == Kind::ModelPart;
+                    let slot = if inherited { o.config.int("extruder").unwrap_or(1).max(1) } else { own };
                     self.slot(&mut cell(ui, r.rect, FILAMENT), cat, s, slot, |_| {
                         focus = Some(Some(v.id));
                     });
                 }
                 self.drag_row(ui, &r, Row::Part(o.id, v.id), s);
+                let row = Row::Part(o.id, v.id);
+                if tree.edit_name(ui, &r, 77., row, self) {
+                } else if r.clicked() && s.chosen() == [v.id] && !ui.input(|i| i.modifiers.any()) {
+                    tree.start_name(ui, row, &v.name);
+                }
                 if r.clicked() || r.secondary_clicked() && !s.picks(v.id) {
                     *scope = fields::Scope::Part(o.id, v.id);
                     focus = Some(Some(v.id))
                 }
-                r.context_menu(|ui| {
-                    self.part(ui, cat, s, o, j, true);
-                    self.filament(ui, cat, s);
-                });
+                self.3.push(r);
             }
         }
-        for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate() {
-            let target = fields::Scope::Layer(o.id, n);
-            ui.horizontal(|ui| {
-                ui.set_min_height(ROW);
-                ui.add_space(57.);
-                let r = ui.selectable_label(*scope == target, cat.tr("Range"));
-                if r.clicked() || r.secondary_clicked() {
-                    *scope = target;
-                    focus = Some(None);
-                }
-                r.context_menu(|ui| {
-                    self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
-                    self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
-                });
-                for (index, value) in [*lo, *hi].into_iter().enumerate() {
-                    if index != 0 {
-                        ui.label("-");
-                    }
-                    let id = ui.id().with(("range", o.id, n, index));
-                    let mut draft = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.to_string());
-                    let response = ui.add(TextEdit::singleline(&mut draft).id(id).desired_width(46.));
-                    if response.has_focus() {
-                        ui.data_mut(|d| d.insert_temp(id, draft.clone()));
-                    }
-                    if response.lost_focus() {
-                        ui.data_mut(|d| d.remove::<String>(id));
-                        if ui.input(|i| !i.key_pressed(Key::Escape)) {
-                            match parse_range_bound(&draft) {
-                                None => self.0 = Some(Action::InvalidRange),
-                                Some(next) if (next - value).abs() >= 1e-6 => {
-                                    let before = [*lo, *hi];
-                                    let range = new_bound(before, index, next);
-                                    if range != before {
-                                        self.0 = Some(Action::SetRange(o.id, n, range));
-                                    }
-                                }
-                                Some(_) => {}
-                            }
-                        }
-                    }
-                }
-                ui.label(cat.tr("mm"));
-                if ui.small_button("-").tip(cat.tr("Remove height range")).clicked() {
-                    self.0 = Some(Action::RemoveRange(n));
-                }
-                if ui
-                    .add_enabled(range_after(o, &s.config, n).is_some(), Button::new("+").small())
-                    .tip(cat.tr("Add height range"))
-                    .clicked()
-                {
-                    self.0 = Some(Action::RangeAfter(n));
-                }
-            });
+        if o.layer_config_ranges.is_empty() {
+            return self.instances(ui, cat, plate, i, s, scope).or(focus);
+        }
+        // The "Layers" line and the ranges below it, like `ObjectDataViewModel`.
+        let unfocused = s.focus().is_none();
+        let root = line(ui, 75., cat.tr("Layers"), false);
+        let open = fold(ui, root.rect, 47., Id::new(("fold layers", o.id)));
+        if let Some(icon) = &self.4[0] {
+            let place = Rect::from_center_size(root.rect.left_center() + vec2(66., 0.), Vec2::splat(16.));
+            icon.clone().paint_at(ui, place);
+        }
+        if root.clicked() {
+            *scope = fields::Scope::Layer(o.id, 0);
+            focus = Some(None);
+        }
+        for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate().filter(|_| open) {
+            let label = format!("{} {lo:.2}-{hi:.2} ({})", cat.tr("Range"), cat.tr("mm"));
+            let r = line(ui, 95., &label, unfocused && *scope == fields::Scope::Layer(o.id, n));
+            if let Some(icon) = &self.4[1] {
+                let place = Rect::from_center_size(r.rect.left_center() + vec2(83., 0.), Vec2::splat(16.));
+                icon.clone().paint_at(ui, place);
+            }
+            if s.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
+                let config = o.layer_config_ranges.iter().nth(n).map(|(_, c)| c);
+                let slot = config.and_then(|c| c.int("extruder")).unwrap_or(0);
+                self.slot(&mut cell(ui, r.rect, FILAMENT), cat, s, slot, |_| {});
+            }
+            if r.clicked() || r.secondary_clicked() {
+                *scope = fields::Scope::Layer(o.id, n);
+                focus = Some(None);
+            }
+        }
+        self.instances(ui, cat, plate, i, s, scope).or(focus)
+    }
+    /// The "Instances" line, which the original keeps below the parts and layers.
+    fn instances(
+        &mut self,
+        ui: &mut Ui,
+        cat: &Language,
+        plate: usize,
+        i: usize,
+        s: &Scene,
+        scope: &mut fields::Scope,
+    ) -> Option<Option<ObjectId>> {
+        let o = &s.model.objects[i];
+        if o.instances.len() < 2 {
+            return None;
+        }
+        let mut focus = None;
+        let root = line(ui, 57., cat.tr("Instances"), false);
+        let open = fold(ui, root.rect, 47., Id::new(("fold instances", o.id)));
+        if root.clicked() {
+            *scope = fields::Scope::Object(o.id);
+            focus = Some(None);
+        }
+        for (k, inst) in o.instances.iter().enumerate().filter(|_| open) {
+            if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
+                continue;
+            }
+            let name = cat.tr("Instance %d").replace("%d", &(k + 1).to_string());
+            let r = line(ui, 75., &name, s.picks(inst.id));
+            self.printable(&mut cell(ui, r.rect, PRINT), cat, i, Some(k), inst.printable);
+            if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
+                *scope = fields::Scope::Object(o.id);
+                focus = Some(Some(inst.id))
+            }
+            self.3.push(r);
         }
         focus
     }
     /// The number of the filament in its colour, with the list of filaments below it.
     pub fn slot(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, slot: i32, pressed: impl FnOnce(&mut Ui)) {
         let colors = s.config.strings("filament_colour").unwrap_or_default();
-        let (rect, r) = ui.allocate_exact_size(vec2(24., 20.), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(53., 24.), Sense::click());
         if let Some(color) = usize::try_from(slot - 1).ok().and_then(|i| colors.get(i)) {
             let [red, green, blue, _] = orca_config::flush::parse_color4(color);
             let light = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) > 128_000;
@@ -730,6 +777,8 @@ impl Choices {
             ui.painter().rect_filled(rect, 0., Color32::from_rgb(red, green, blue));
             let font = FontId::proportional(crate::look::TEXT);
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, slot, font, ink);
+        } else {
+            ui.painter().rect_filled(rect, 0., Color32::BLACK);
         }
         r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, slot.to_string()));
         if r.clicked() {
@@ -738,21 +787,93 @@ impl Choices {
         crate::controls::list(&r, |ui| self.filaments(ui, cat, s));
     }
     fn filaments(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
-        self.item(ui, cat.tr("Default").into(), true, Action::Filament(0));
-        for (n, color) in s.config.strings("filament_colour").unwrap_or_default().iter().enumerate() {
-            self.item(ui, format!("{}  {color}", n + 1), true, Action::Filament(n as i32 + 1));
+        let part = s.focus().and_then(|id| {
+            let o = s.model.objects.get(*s.selected.first()?)?;
+            o.volumes.iter().find(|v| v.id == id)
+        });
+        if part.is_some_and(|v| v.kind == Kind::ParameterModifier) {
+            self.item(ui, cat.tr("Default").into(), true, Action::Filament(0));
         }
-    }
-    pub fn filament(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
-        ui.menu_button(cat.tr("Change Filament"), |ui| self.filaments(ui, cat, s));
+        let colors = s.config.strings("filament_colour").unwrap_or_default();
+        for (n, color) in colors.iter().enumerate() {
+            let r = crate::controls::row(ui, false, format!("{}", n + 1));
+            crate::menus::number_mark(ui, r.rect.left_center() + vec2(12., 0.), color, n + 1);
+            if r.clicked() {
+                self.0 = Some(Action::Filament(n as i32 + 1));
+                ui.close();
+            }
+        }
     }
 }
 impl App {
-    pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
-        if let Some(Action::Command(id)) = choice.0 {
-            self.action(id, ctx);
-            return;
+    /// `ObjectLayers`: the bounds of the chosen height range, at the foot of the sidebar.
+    pub(super) fn range_editor(&mut self, ui: &mut Ui) {
+        let fields::Scope::Layer(id, n) = self.settings.scope else { return };
+        let scene = &self.editor.scene;
+        let Some(o) = scene.model.objects.iter().find(|o| o.id == id) else { return };
+        let Some(&[lo, hi]) = o.layer_config_ranges.iter().nth(n).map(|(range, _)| range) else { return };
+        let more = range_after(o, &scene.config, n).is_some();
+        let icons = ["height_range_layer", "delete", "add"].map(|name| self.icon(name));
+        let mut action = None;
+        let look = crate::look::Look::of(ui);
+        let frame =
+            Frame::new().fill(look.panel).stroke(Stroke::new(1., look.line)).inner_margin(Margin::symmetric(4, 6));
+        TopBottomPanel::bottom("height range").frame(frame).show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.;
+                if let Some(icon) = &icons[0] {
+                    ui.add(icon.clone().fit_to_exact_size(Vec2::splat(16.)));
+                }
+                ui.label(self.cat.tr("Range"));
+                for (index, value) in [lo, hi].into_iter().enumerate() {
+                    if index != 0 {
+                        ui.label("-");
+                    }
+                    let key = Id::new(("range", id, n, index));
+                    let mut draft = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_else(|| value.to_string());
+                    let r = crate::controls::field(ui, &mut draft, 137.);
+                    let unit = FontId::proportional(crate::look::TEXT - 2.);
+                    let soft = crate::look::Look::of(ui).soft;
+                    let at = r.rect.right_center() - vec2(8., 0.);
+                    ui.painter().text(at, Align2::RIGHT_CENTER, self.cat.tr("mm"), unit, soft);
+                    if r.has_focus() {
+                        ui.data_mut(|d| d.insert_temp(key, draft.clone()));
+                    }
+                    if r.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(key));
+                        if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                            match parse_range_bound(&draft) {
+                                None => action = Some(Action::InvalidRange),
+                                Some(next) if (next - value).abs() >= 1e-6 => {
+                                    let range = new_bound([lo, hi], index, next);
+                                    if range != [lo, hi] {
+                                        action = Some(Action::SetRange(id, n, range));
+                                    }
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                    }
+                }
+                ui.add_space(10.);
+                let buttons = [
+                    (true, "Remove height range", Action::RemoveRange(n)),
+                    (more, "Add height range", Action::RangeAfter(n)),
+                ];
+                for ((on, tip, what), icon) in buttons.into_iter().zip(&icons[1..]) {
+                    let Some(icon) = icon else { continue };
+                    let button = Button::image(icon.clone().fit_to_exact_size(Vec2::splat(16.))).frame(false);
+                    if ui.add_enabled(on, button).tip(self.cat.tr(tip)).clicked() {
+                        action = Some(what);
+                    }
+                }
+            });
+        });
+        if let Some(action) = action {
+            self.tree_dialog(ui.ctx(), Choices::of(action));
         }
+    }
+    pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
         if let Some(Action::Repair) = choice.0 {
             if self.prepare.pending.is_none() {
                 match crate::edit_worker::Pending::repair(&self.editor, ctx, self.desktop.flag("keep_painting")) {
@@ -763,12 +884,6 @@ impl App {
             return;
         }
         if let Some(action) = choice.0 {
-            if let Action::Rename(part) = action {
-                let s = &self.editor.scene;
-                let Some(obj) = s.selected.first().and_then(|&i| s.model.objects.get(i)) else { return };
-                let name = obj.volumes.iter().find(|v| Some(v.id) == part).map_or(&obj.name, |v| &v.name);
-                self.prepare.tree.name.clone_from(name);
-            }
             self.prepare.tree.pending = Some((action, self.editor.revision));
         }
         let Some((mut a, rev)) = self.prepare.tree.pending.take() else { return };
@@ -786,7 +901,12 @@ impl App {
             let saved = self.desktop.config.settings["primitive_size"][*name].as_str().unwrap_or_default();
             apply_saved(&mut size[..shape_labels(name).len()], saved);
             ask = self.desktop.flag("enable_primitive_size_dialog");
-            self.prepare.tree.shape = ask.then_some(ShapeForm { uniform: false, save: false, hide: false });
+            let mut texts: [String; 3] = Default::default();
+            for (text, value) in texts.iter_mut().zip(size.iter()) {
+                *text = value.to_string();
+            }
+            let form = ShapeForm { uniform: false, save: false, hide: false, texts, focused: false };
+            self.prepare.tree.shape = ask.then_some(form);
         }
         // The warning for more than a million triangles names what is subdivided.
         let mut large = None;
@@ -805,10 +925,8 @@ impl App {
         let title = match a {
             _ if !ask => None,
             Action::Subdivide(_) => large.is_some().then_some("Warning"),
-            Action::Rename(_) => Some("Renaming"),
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
-            Action::Range(_) | Action::ResizeRange(..) => Some("Height Range Modifier"),
             _ => None,
         };
         if let Some(title) = title {
@@ -816,46 +934,9 @@ impl App {
             let response = Modal::new(Id::new("tree-edit")).show(ctx, |ui| {
                 crate::controls::title(ui, self.tr(title));
                 match &mut a {
-                    Action::Rename(_) => {
-                        ui.label(format!("{}:", self.tr("Enter new name")));
-                        let r = ui.text_edit_singleline(&mut self.prepare.tree.name);
-                        ok = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                        if !r.lost_focus() {
-                            r.request_focus();
-                        }
-                    }
                     Action::Shape(_, name, size) => {
-                        let labels = shape_labels(name);
-                        let form = self.prepare.tree.shape.as_mut().unwrap();
-                        let cat = &self.cat;
-                        let before = *size;
-                        for (i, label) in labels.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                ui.label(cat.tr(label));
-                                ui.add(DragValue::new(&mut size[i]).speed(0.1).range(0.001..=10000.).suffix(" mm"));
-                            });
-                        }
-                        if labels.len() > 1 {
-                            crate::controls::tick(ui, &mut form.uniform, cat.tr("Uniform scale"))
-                                .tip(cat.tr("Changing one dimension changes the others in proportion."));
-                        }
-                        if form.uniform
-                            && let Some(k) = (0..labels.len()).find(|&k| size[k] != before[k])
-                        {
-                            for i in (0..labels.len()).filter(|&i| i != k) {
-                                size[i] = before[i] * size[k] / before[k];
-                            }
-                        }
-                        crate::controls::tick(ui, &mut form.save, cat.tr("Save these settings as default")).tip(
-                            cat.tr("If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown."),
-                        );
-                        crate::controls::tick(ui, &mut form.hide, cat.tr("Don't show again")).tip(
-                            cat.tr("If enabled, shapes are added at their default size without asking. The dialog can be turned back on in Preferences."),
-                        );
-                    }
-                    Action::Range(range) | Action::ResizeRange(_, range) => {
-                        for v in range {
-                            ui.add(DragValue::new(v).speed(0.1).range(0.0..=10000.).suffix(" mm"));
+                        if let Some(form) = self.prepare.tree.shape.as_mut() {
+                            ok = shape_fields(ui, &self.cat, shape_labels(name), size, form);
                         }
                     }
                     Action::Simplify(n) => {
@@ -869,9 +950,9 @@ impl App {
                     }
                 }
                 let [yes, no] = if large.is_some() { ["Yes", "No"] } else { ["OK", "Cancel"] };
-                ui.horizontal(|ui| {
-                    ok |= ui.button(self.tr(yes)).clicked();
-                    if ui.button(self.tr(no)).clicked() {
+                crate::controls::answers(ui, |ui| {
+                    ok |= crate::controls::main(ui, true, self.tr(yes)).clicked();
+                    if crate::controls::other(ui, true, self.tr(no)).clicked() {
                         ui.close();
                     }
                 });
@@ -927,10 +1008,15 @@ impl App {
             None
         };
         let keep_paint = self.desktop.flag("keep_painting");
+        let modifier =
+            matches!(a, Action::Shape(Some(Kind::ParameterModifier), ..) | Action::Import(Kind::ParameterModifier));
         if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref(), keep_paint)) {
             self.message = self.tr(&e);
         } else {
             self.view = None;
+            if modifier {
+                self.modifier_added();
+            }
             if let Action::SetRange(id, _, range) = a
                 && let Some(object) =
                     self.editor.scene.selected.first().and_then(|i| self.editor.scene.model.objects.get(*i))
@@ -944,7 +1030,7 @@ impl App {
                 let oid = s.model.objects[*s.selected.first().unwrap()].id;
                 self.settings.scope = s.focus().map_or(fields::Scope::Object(oid), |v| fields::Scope::Part(oid, v));
             }
-            if matches!(a, Action::RemoveRange(_) | Action::ResizeRange(..)) {
+            if matches!(a, Action::RemoveRange(_)) {
                 self.settings.scope = fields::Scope::Global;
             }
         }
@@ -1069,9 +1155,7 @@ mod tests {
             app.editor.scene.model.objects[0].volumes.iter().map(|v| v.mesh.indices().len()).collect::<Vec<_>>()
         };
         let apply = |app: &mut App| {
-            let _ = ctx.run(Default::default(), |ctx| {
-                app.tree_dialog(ctx, Choices(Some(Action::Repair), None, Default::default()))
-            });
+            let _ = ctx.run(Default::default(), |ctx| app.tree_dialog(ctx, Choices::of(Action::Repair)));
             let start = std::time::Instant::now();
             while app.prepare.pending.is_some() {
                 let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));
@@ -1216,7 +1300,8 @@ mod tests {
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
         e.edit(|s| s.tree_action(Action::Range([1., 2.]), None, false))?;
-        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None, false))?;
+        let id = e.scene.model.objects[0].id;
+        e.edit(|s| s.tree_action(Action::SetRange(id, 0, [3., 4.]), None, false))?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);

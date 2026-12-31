@@ -24,8 +24,65 @@ pub(super) fn message_text(ui: &mut Ui, title: &str, text: &str, logo: Option<Im
     });
 }
 
+/// `MsgDialog`: a message with its picture at the left, as wide as its longest line up to 68 em. A closed box answers
+/// with the last button.
+pub(super) fn message_box(
+    ctx: &Context,
+    id: &str,
+    (title, text): (&str, &str),
+    logo: Option<Image<'_>>,
+    buttons: &[&str],
+) -> Option<usize> {
+    message_box_with(ctx, id, (title, text), logo, buttons, None)
+}
+
+/// `RichMessageDialog`: a message with a box to tick below its text.
+pub(super) fn message_box_with(
+    ctx: &Context,
+    id: &str,
+    (title, text): (&str, &str),
+    logo: Option<Image<'_>>,
+    buttons: &[&str],
+    tick: Option<(&mut bool, String)>,
+) -> Option<usize> {
+    let line = ctx
+        .fonts_mut(|f| f.layout_no_wrap(text.into(), FontId::proportional(look::TEXT), Color32::PLACEHOLDER).size().x);
+    let labels: Vec<_> = buttons.iter().map(|b| (*b, true)).collect();
+    let room = ctx.content_rect().width() - 24. - MESSAGE_TEXT_INSET;
+    // The key press that opened the message doesn't answer it.
+    let (seen, frame) = (egui::Id::new((id, title, text)), ctx.cumulative_frame_nr());
+    let open = ctx.data_mut(|d| {
+        let last = d.get_temp::<u64>(seen);
+        d.insert_temp(seen, frame);
+        last.is_some_and(|last| last + 1 >= frame)
+    });
+    let response = message_dialog(ctx, id, 0.).show(ctx, |ui| {
+        // The buttons stay to the right of the logo.
+        let mut answers: f32 = buttons.iter().map(|b| button_width(ui, b) + 10.).sum();
+        if let Some((_, name)) = &tick {
+            answers += button_width(ui, name);
+        }
+        ui.set_width(MESSAGE_TEXT_INSET + (18. + line).min(824.).min(room + 8.).max(answers + 10.));
+        message_text(ui, title, text, logo);
+        let left = |ui: &mut Ui| {
+            if let Some((on, name)) = tick {
+                ui.add_space(MESSAGE_TEXT_INSET);
+                crate::controls::tick(ui, on, name);
+            }
+        };
+        dialog_footer(ui, &labels, 0, left)
+            .or_else(|| (open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))).then_some(0))
+    });
+    response.inner.or_else(|| response.should_close().then_some(buttons.len() - 1))
+}
+
 pub(super) fn dialog_buttons(ui: &mut Ui, buttons: &[(&str, bool)], primary: usize) -> Option<usize> {
     dialog_footer(ui, buttons, primary, |_| {})
+}
+
+fn button_width(ui: &Ui, text: &str) -> f32 {
+    let galley = ui.painter().layout_no_wrap(text.into(), FontId::proportional(look::TEXT), Color32::PLACEHOLDER);
+    (galley.size().x + 24.).max(100.)
 }
 
 /// Right-aligned Choice buttons in source order, with an optional control at the left.
@@ -36,11 +93,8 @@ pub(super) fn dialog_footer(
     left: impl FnOnce(&mut Ui),
 ) -> Option<usize> {
     const GAP: f32 = 10.;
-    let label = |ui: &Ui, text: &str| {
-        let galley = ui.painter().layout_no_wrap(text.into(), FontId::proportional(look::TEXT), Color32::PLACEHOLDER);
-        (galley.size().x + 24.).max(100.)
-    };
-    let total = buttons.iter().map(|(text, _)| label(ui, text)).sum::<f32>() + GAP * (buttons.len().max(1) - 1) as f32;
+    let total =
+        buttons.iter().map(|(text, _)| button_width(ui, text)).sum::<f32>() + GAP * (buttons.len().max(1) - 1) as f32;
     controls::footer(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 0.;
         left(ui);
@@ -119,14 +173,10 @@ impl App {
         let logo = self.icon("exclamation");
         let title = self.tr("Warning");
         let message = self.tr(NEW_PROJECT).replace("%s", &filename);
-        let response = message_dialog(ctx, "close-gcode-preview", 440.).show(ctx, |ui| {
-            ui.set_width(420.);
-            message_text(ui, &title, &message, logo);
-            confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No"))
-        });
-        match response.inner {
-            Some(true) => self.request(files::Next::New, ctx),
-            None if !response.should_close() => self.help.close_preview = Some(filename),
+        let (yes, no) = (self.tr("Yes"), self.tr("No"));
+        match message_box(ctx, "close-gcode-preview", (&title, &message), logo, &[&yes, &no]) {
+            Some(0) => self.request(files::Next::New, ctx),
+            None => self.help.close_preview = Some(filename),
             _ => (),
         }
     }
@@ -181,12 +231,8 @@ impl App {
             other => {
                 let text = if other.is_ok() { CURRENT } else { "Application version check failed" };
                 let logo = self.icon("info");
-                let response = message_dialog(ctx, "release-status", 360.).show(ctx, |ui| {
-                    ui.set_width(340.);
-                    message_text(ui, &self.tr("Info"), &self.tr(text), logo);
-                    dismiss = dialog_buttons(ui, &[(&self.tr("OK"), true)], 0).is_some();
-                });
-                dismiss |= response.should_close();
+                let texts = (&*self.tr("Info"), &*self.tr(text));
+                dismiss = message_box(ctx, "release-status", texts, logo, &[&self.tr("OK")]).is_some();
             }
         }
         if !dismiss {
@@ -244,4 +290,24 @@ fn enter_does_not_stop_a_print() {
         assert_eq!(open, frame < 2);
     }
     assert!(command.is_none());
+}
+
+/// The Enter that ends an edit opens a message without answering it; the next one answers.
+#[test]
+fn enter_answers_an_open_message_once() {
+    let ctx = Context::default();
+    let mut answers = Vec::new();
+    for pressed in [true, false, true] {
+        let events = [pressed, false].map(|pressed| egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        });
+        let input = RawInput { events: events.to_vec(), ..Default::default() };
+        let _ = ctx.run(input, |ctx| answers.push(message_box(ctx, "test", ("Title", "Text"), None, &["Yes", "No"])));
+    }
+    answers.dedup();
+    assert_eq!(answers, [None, Some(0)]);
 }

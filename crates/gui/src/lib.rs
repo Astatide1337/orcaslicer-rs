@@ -1,4 +1,5 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod about;
 mod arranging;
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
@@ -16,6 +17,7 @@ mod controls;
 mod device;
 mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
+mod delete_preset;
 mod dependencies;
 mod design;
 mod desktop;
@@ -30,6 +32,7 @@ mod filament_order;
 mod filaments;
 mod files;
 mod fit;
+mod flush_dialog;
 mod frame;
 mod gcode_dialog;
 mod gizmo;
@@ -38,6 +41,7 @@ mod help;
 mod hints;
 mod import;
 mod job;
+mod keys_dialog;
 mod layers;
 mod lines;
 mod links;
@@ -58,8 +62,10 @@ mod notifications;
 mod nozzle_cards;
 mod nozzle_warning;
 mod nozzles;
+mod object_ops;
 mod pages;
 mod plate_controls;
+mod plugin_fields;
 mod purge_mode;
 mod ramming;
 mod texture_import;
@@ -70,6 +76,7 @@ mod chooser;
 mod clearance;
 mod clone;
 mod compare;
+mod connection;
 mod imex_picker;
 mod object_rules;
 mod operations;
@@ -97,6 +104,7 @@ mod settings;
 mod sidebar;
 mod tool_switch;
 mod tree;
+mod typed;
 mod update;
 mod vendor_updates;
 mod viewport;
@@ -264,6 +272,7 @@ struct App {
     calibration_forms: calibration::Forms,
     cloning: Option<clone::Form>,
     printers: send::Printers,
+    connection: Option<connection::Window>,
     preview: preview::Tab,
     home: bool,
     monitor: Option<device::Monitor>,
@@ -337,6 +346,7 @@ impl App {
             calibration_forms: Default::default(),
             cloning: None,
             printers: Default::default(),
+            connection: None,
             preview: Default::default(),
             home: false,
             monitor: None,
@@ -865,15 +875,14 @@ impl App {
         if self.menu_item(ui, "Check for Updates", "", "", true) {
             self.update_check();
         }
-        if self.menu_item(ui, "About OrcaSlicer", "", "", true) {
+        let about = self.tr("&About %s").replace('&', "").replace("%s", "Orca Slicer");
+        if self.menu_row(ui, &about, "", "", true).clicked() {
+            ui.close();
             self.desktop.about = true;
         }
         #[cfg(target_os = "linux")]
         if self.menu_item(ui, "Desktop Integration", "", "", true) {
             self.desktop.integration = true;
-        }
-        if self.menu_item(ui, "System Info", "", "", true) {
-            self.desktop.info = true;
         }
     }
     fn view_items(&mut self, ui: &mut Ui) {
@@ -1129,6 +1138,8 @@ impl App {
             && self.settings.preset_load.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
+            && self.settings.plugin.is_none()
+            && self.settings.colour.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
             && ctx.memory(|m| m.top_modal_layer().is_none())
@@ -1184,6 +1195,7 @@ impl App {
         self.poll_fleet(ctx);
         self.keep_results();
         self.poll_job();
+        self.connection_window(ctx);
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
         self.clone_dialog(ctx);
@@ -1218,6 +1230,7 @@ impl App {
         let choice = std::mem::take(&mut self.prepare.tree.choice);
         if !self.home && !self.preview.active {
             self.tree_dialog(ctx, choice);
+            self.list_dialog(ctx);
         }
         self.arrange_notices();
         self.tower_notices();
@@ -1238,17 +1251,7 @@ impl App {
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);
-        let mut open = self.keys;
-        Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
-            Grid::new("keys").striped(true).show(ui, |ui| {
-                for (id, name, key) in shortcuts().filter(|r| r.0 != "deselect_all") {
-                    ui.add_enabled(self.enabled(id), Label::new(self.tr(name)));
-                    ui.monospace(key);
-                    ui.end_row();
-                }
-            });
-        });
-        self.keys = open;
+        self.shortcuts_dialog(ctx);
         self.file_dialogs(ctx, rs);
         self.operation_dialog(ctx);
         self.poll_edit(ctx);

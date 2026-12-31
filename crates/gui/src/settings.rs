@@ -32,7 +32,10 @@ pub struct Settings {
     pub bed: Option<crate::bed_shape::Dialog>,
     pub nozzle_count: Option<crate::nozzle_cards::CountDialog>,
     pub ramming: Option<crate::ramming::Editor>,
+    /// The colour picker of a filament setting.
+    pub colour: Option<(crate::fields::Change, Box<crate::colour::Picker>)>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
+    pub plugin: Option<crate::plugin_fields::Open>,
     /// Former and new names of print modes since the program started.
     pub renamed_modes: Vec<[String; 2]>,
     pub question: Option<crate::modes_editor::Question>,
@@ -45,6 +48,10 @@ pub struct Settings {
     pub locked: Vec<&'static str>,
     pub preset_load: Option<(crate::update::PresetLoad, crate::update::Prompt)>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
+    /// A typed text with a question about it.
+    pub typed: Option<crate::typed::Pending>,
+    /// Messages about typed texts.
+    pub errors: std::collections::VecDeque<crate::typed::Message>,
     pub wrapping_models: std::collections::BTreeSet<String>,
     /// `tool_head_display_names` of the models that have them: the left nozzle and the right one.
     pub tool_heads: std::collections::BTreeMap<String, [String; 2]>,
@@ -91,13 +98,17 @@ impl Settings {
             bed: None,
             nozzle_count: None,
             ramming: None,
+            colour: None,
             code: None,
+            plugin: None,
             string_hell: None,
             choice: None,
             unlisted: None,
             locked: Vec::new(),
             preset_load: None,
             pending: None,
+            typed: None,
+            errors: Default::default(),
             wrapping_models,
             tool_heads,
         }
@@ -137,7 +148,6 @@ impl Settings {
         if let Err(e) = b.save_completed() {
             warnings.push(e.to_string());
         }
-        warnings.extend(b.physical_printers.load(&data.join("physical_printer"), &mut context)?);
         // The setup wizard replaces the installed profiles while a project is open.
         // Carry live project presets across before selecting them by name.
         if let Some(current) = &self.bundle {

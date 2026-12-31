@@ -1,5 +1,6 @@
 //! `BedShapeDialog.cpp` and `2DBed.cpp`: the size, origin and artwork of the plate.
 use super::*;
+use crate::look::Look;
 use orca_config::Value;
 use orca_geometry::Scale;
 use orca_plates::{BuildVolume, BuildVolumeType};
@@ -125,10 +126,10 @@ impl Dialog {
             Page::Custom => self.shape = self.loaded.clone(),
         }
     }
-    fn draw(&self, ui: &mut Ui, grid: &str) {
-        let (area, _) = ui.allocate_exact_size(vec2(330., 330.), Sense::hover());
+    /// `Bed_2D`, which fills `area`.
+    fn draw(&self, ui: &Ui, area: Rect, grid: &str) {
         let dark = ui.visuals().dark_mode;
-        let paint = ui.painter_at(area);
+        let paint = ui.painter();
         if self.shape.is_empty() {
             return;
         }
@@ -136,7 +137,7 @@ impl Dialog {
         for p in &self.shape {
             b.extend_with(pos2(p[0] as f32, p[1] as f32));
         }
-        let room = area.shrink(16.);
+        let room = area;
         let scale = (room.width() / b.width()).min(room.height() / b.height());
         let pixel = |x: f64, y: f64| {
             let v = (pos2(x as f32, y as f32) - b.center()) * scale;
@@ -151,8 +152,8 @@ impl Dialog {
         for row in room.top() as i32..=room.bottom() as i32 {
             let y = f64::from(b.center().y - (row as f32 + 0.5 - room.center().y) / scale);
             for [from, to] in inside(&self.shape, 1, y) {
-                let line = [pixel(from, y), pixel(to, y)];
-                paint.line_segment(line, Stroke::new(1.5, fill));
+                let x = Rangef::new(pixel(from, y).x, pixel(to, y).x);
+                paint.rect_filled(Rect::from_x_y_ranges(x, Rangef::new(row as f32, row as f32 + 1.)), 0., fill);
             }
         }
         let step = grid_step(&self.shape);
@@ -175,15 +176,67 @@ impl Dialog {
         paint.line_segment([zero, zero + vec2(50., 0.)], Stroke::new(2., Color32::from_rgb(192, 0, 0)));
         paint.line_segment([zero, zero - vec2(0., 50.)], Stroke::new(2., Color32::from_rgb(0, 192, 0)));
         paint.circle_filled(zero, 3., Color32::from_rgb(0, 0, 192));
-        let font = FontId::proportional(11.);
+        let font = FontId::proportional(look::TEXT);
         let text = paint.layout_no_wrap("(0,0)".into(), font.clone(), Color32::WHITE);
         let place = zero + vec2(3., -text.size().y - 3.);
         paint.rect_filled(Rect::from_min_size(place, text.size()), 0., fill);
         paint.galley(place, text, Color32::WHITE);
-        let corner = pixel(b.min.x.into(), b.min.y.into()) + vec2(0., 2.);
+        let corner = pixel(b.min.x.into(), b.min.y.into()) + vec2(0., 6.);
         let label = grid.replacen("%d", &step.to_string(), 1);
         paint.text(corner, Align2::LEFT_TOP, label, font, ui.visuals().text_color());
     }
+}
+
+/// A `wxStaticBoxSizer`: a frame whose top edge runs through its title.
+fn group(ui: &Ui, frame: Rect, title: &str) {
+    let look = Look::of(ui);
+    ui.painter().rect_stroke(frame, 0., Stroke::new(1., look.line), StrokeKind::Inside);
+    let text = ui.painter().layout_no_wrap(title.into(), FontId::proportional(look::TEXT), look.text);
+    let at = frame.left_top() - vec2(0., text.size().y / 2.);
+    ui.painter().rect_filled(Rect::from_min_size(at, text.size() + vec2(4., 0.)), 0., look.panel);
+    ui.painter().galley(at, text, look.text);
+}
+/// An expanded button at its own place.
+fn wide(ui: &mut Ui, place: Rect, enabled: bool, text: &str) -> Response {
+    let mut child = ui.new_child(UiBuilder::new().max_rect(place));
+    crate::controls::button(&mut child, enabled, false, text, place.size())
+}
+/// A field of `BedShapeDialog` with its axis before and its unit behind the number.
+/// A number counts when the field is left.
+fn number(
+    ui: &mut Ui,
+    place: Rect,
+    id: Id,
+    (axis, unit): (&str, &str),
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> bool {
+    let look = Look::of(ui);
+    let active = ui.memory(|m| m.has_focus(id)) || ui.rect_contains_pointer(place);
+    let line = if active { look::TEAL } else { look.line };
+    ui.painter().rect_stroke(place, 0., Stroke::new(1., line), StrokeKind::Inside);
+    let font = FontId::proportional(12.);
+    let middle = place.left_center() + vec2(8., 0.);
+    ui.painter().text(middle, Align2::LEFT_CENTER, axis, font.clone(), look.soft);
+    let corner = place.right_bottom() - vec2(9., 5.);
+    let unit = ui.painter().text(corner, Align2::RIGHT_BOTTOM, unit, font, look.soft);
+    let entry = Rect::from_min_max(place.min + vec2(21., 0.), pos2(unit.left() - 2., place.max.y));
+    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.to_string());
+    let input = TextEdit::singleline(&mut text).id(id).frame(false).font(FontId::proportional(look::TEXT));
+    let response = ui.put(entry, input.vertical_align(Align::Center).margin(Margin::ZERO));
+    if response.changed() {
+        ui.data_mut(|d| d.insert_temp(id, text.clone()));
+    }
+    if !response.lost_focus() {
+        return false;
+    }
+    let typed = ui.data_mut(|d| d.remove_temp::<String>(id));
+    let Some(typed) = typed.filter(|_| !ui.input(|i| i.key_pressed(Key::Escape))) else { return false };
+    let Ok(typed) = typed.trim().replace(',', ".").parse::<f64>() else { return false };
+    let typed = typed.clamp(*range.start(), *range.end());
+    let changed = typed != *value;
+    *value = typed;
+    changed
 }
 
 impl App {
@@ -201,102 +254,107 @@ impl App {
         }
         None
     }
-    /// The file name of a texture or model with buttons to load or remove it.
-    fn bed_file(&self, ui: &mut Ui, title: &str, path: &str) -> (bool, bool) {
-        ui.separator();
-        ui.strong(self.tr(title));
-        ui.horizontal(|ui| {
-            let name = Path::new(path).file_name().map_or(self.tr("None"), |n| n.to_string_lossy().into_owned());
-            let missing = !path.is_empty() && !Path::new(path).exists();
-            let color = if missing { ui.visuals().error_fg_color } else { ui.visuals().text_color() };
-            let label = ui.add_sized([150., 20.], Label::new(RichText::new(name).color(color)).truncate());
-            if !path.is_empty() {
-                label.tip(if missing { format!("{} {path}", self.tr("Not found:")) } else { path.into() });
-            }
-            let load = ui.button(self.tr("Load...")).clicked();
-            (load, ui.add_enabled(!path.is_empty(), Button::new(self.tr("Remove"))).clicked())
-        })
-        .inner
+    /// The box with the file name of a texture or model and the buttons to load or remove it.
+    fn bed_file(&self, ui: &mut Ui, at: Pos2, title: &str, path: &str) -> (bool, bool) {
+        let place = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(at + vec2(x, y), vec2(w, h));
+        group(ui, place(0., 0., 373., 142.), &self.tr(title));
+        let name = Path::new(path).file_name().map_or(self.tr("None"), |n| n.to_string_lossy().into_owned());
+        let missing = !path.is_empty() && !Path::new(path).exists();
+        let color = if missing { ui.visuals().error_fg_color } else { Look::of(ui).text };
+        let label = ui.put(place(16., 24., 342., 20.), |ui: &mut Ui| {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(RichText::new(name).color(color)).truncate())
+            })
+            .inner
+        });
+        if !path.is_empty() {
+            label.tip(if missing { format!("{} {path}", self.tr("Not found:")) } else { path.into() });
+        }
+        let load = wide(ui, place(16., 59., 342., 34.), true, &self.tr("Load...")).clicked();
+        let remove = wide(ui, place(16., 95., 342., 32.), !path.is_empty(), &self.tr("Remove")).clicked();
+        (load, remove)
     }
     pub fn bed_shape(&mut self, ctx: &Context) {
         let Some(mut d) = self.settings.bed.take() else { return };
         let mut answer = None;
-        let modal = Modal::new(Id::new("bed shape")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("bed shape")).margin(10).show(ctx, |ui| {
             crate::controls::title(ui, self.tr("Bed Shape"));
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(270.);
-                    ui.strong(self.tr("Shape"));
-                    let before = d.page;
-                    let name = PAGES.iter().find(|p| p.0 == d.page).unwrap().1;
-                    ComboBox::from_id_salt("shape").width(200.).selected_text(self.tr(name)).show_ui(ui, |ui| {
-                        for (page, name) in PAGES {
-                            crate::controls::row_value(ui, &mut d.page, page, self.tr(name));
-                        }
-                    });
-                    let mut changed = d.page != before;
-                    let mut pair = |ui: &mut Ui, label: &str, tip: &str, values: &mut [f64], range| {
-                        let two = values.len() == 2;
-                        ui.horizontal(|ui| {
-                            ui.add_sized([70., 20.], Label::new(self.tr(label))).tip(self.tr(tip));
-                            for (i, v) in values.iter_mut().enumerate() {
-                                if two {
-                                    ui.label(["x", "y"][i]);
-                                }
-                                let drag = DragValue::new(v).range(std::ops::RangeInclusive::clone(&range));
-                                changed |= ui.add(drag.max_decimals(3).update_while_editing(false)).changed();
-                            }
-                            ui.small(self.tr("mm"));
-                        });
-                    };
-                    match d.page {
-                        Page::Rectangle => {
-                            let tip = "Size in X and Y of the rectangular plate.";
-                            pair(ui, "Size", tip, &mut d.size, 0. ..=214700.);
-                            let tip =
-                                "Distance of the 0,0 G-code coordinate from the front left corner of the rectangle.";
-                            pair(ui, "Origin", tip, &mut d.origin, -107350. ..=107350.);
-                        }
-                        Page::Circle => {
-                            let tip =
-                                "Diameter of the print bed. It is assumed that origin (0,0) is located in the center.";
-                            pair(ui, "Diameter", tip, std::slice::from_mut(&mut d.diameter), 0. ..=214700.);
-                        }
-                        Page::Custom => {
-                            if ui.button(self.tr("Load shape from STL...")).clicked()
-                                && let Some(path) = self.choose_file(&mut d, "*.stl *.STL", &["stl"])
-                            {
-                                match projection(&path) {
-                                    Ok(shape) => (d.loaded, changed) = (shape, true),
-                                    Err(e) => d.error = self.tr(e),
-                                }
-                            }
-                        }
-                    }
-                    if changed {
-                        d.error.clear();
-                        d.update();
-                    }
-                    let (load, remove) = self.bed_file(ui, "Texture", &d.texture);
-                    if load && let Some(path) = self.choose_file(&mut d, "*.png *.svg *.PNG *.SVG", &["png", "svg"]) {
-                        d.texture = path.to_string_lossy().into_owned();
-                    }
-                    if remove {
-                        d.texture.clear();
-                    }
-                    let (load, remove) = self.bed_file(ui, "Model", &d.model);
-                    if load && let Some(path) = self.choose_file(&mut d, "*.stl *.STL", &["stl"]) {
-                        d.model = path.to_string_lossy().into_owned();
-                    }
-                    if remove {
-                        d.model.clear();
-                    }
-                    if !d.error.is_empty() {
-                        ui.colored_label(ui.visuals().error_fg_color, &d.error);
+            ui.spacing_mut().item_spacing.y = 0.;
+            let (all, _) = ui.allocate_exact_size(vec2(768., 466.), Sense::hover());
+            let place = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(all.min + vec2(x, y), vec2(w, h));
+            group(ui, place(0., 9., 373., 43.), &self.tr("Shape"));
+            let before = d.page;
+            let name = PAGES.iter().find(|p| p.0 == d.page).unwrap().1;
+            ui.scope_builder(UiBuilder::new().max_rect(place(4., 22., 365., 27.)), |ui| {
+                ComboBox::from_id_salt("shape").width(365.).selected_text(self.tr(name)).show_ui(ui, |ui| {
+                    for (page, name) in PAGES {
+                        crate::controls::row_value(ui, &mut d.page, page, self.tr(name));
                     }
                 });
-                d.draw(ui, &self.tr("1x1 Grid: %d mm"));
             });
+            let mut changed = d.page != before;
+            group(ui, place(0., 60., 373., 91.), &self.tr("Settings"));
+            let mut row = |ui: &mut Ui, y: f32, label: &str, tip: &str, values: &mut [f64], low: f64| {
+                let text = format!("{}:", self.tr(label));
+                let at = place(7., y, 120., 26.);
+                let font = FontId::proportional(look::TEXT);
+                let shown = ui.painter().text(at.left_center(), Align2::LEFT_CENTER, text, font, Look::of(ui).text);
+                ui.interact(shown, ui.id().with(label), Sense::hover()).tip(self.tr(tip));
+                let two = values.len() == 2;
+                for (i, v) in values.iter_mut().enumerate() {
+                    let at = place(127. + 120. * i as f32, y, if two { 119. } else { 239. }, 26.);
+                    let axis = if two { ["X", "Y"][i] } else { "" };
+                    let id = ui.id().with((label, i));
+                    changed |= number(ui, at, id, (axis, &self.tr("mm")), v, low..=214700.);
+                }
+            };
+            match d.page {
+                Page::Rectangle => {
+                    let tip = "Size in X and Y of the rectangular plate.";
+                    row(ui, 76., "Size", tip, &mut d.size, 0.);
+                    let tip = "Distance of the 0,0 G-code coordinate from the front left corner of the rectangle.";
+                    row(ui, 104., "Origin", tip, &mut d.origin, -107350.);
+                }
+                Page::Circle => {
+                    let tip = "Diameter of the print bed. It is assumed that origin (0,0) is located in the center.";
+                    row(ui, 76., "Diameter", tip, std::slice::from_mut(&mut d.diameter), 0.);
+                }
+                Page::Custom => {
+                    let button = place(16., 76., 342., 34.);
+                    if wide(ui, button, true, &self.tr("Load shape from STL...")).clicked()
+                        && let Some(path) = self.choose_file(&mut d, "*.stl *.STL", &["stl"])
+                    {
+                        match projection(&path) {
+                            Ok(shape) => (d.loaded, changed) = (shape, true),
+                            Err(e) => d.error = self.tr(e),
+                        }
+                    }
+                }
+            }
+            if changed {
+                d.error.clear();
+                d.update();
+            }
+            let (load, remove) = self.bed_file(ui, all.min + vec2(0., 161.), "Texture", &d.texture);
+            if load && let Some(path) = self.choose_file(&mut d, "*.png *.svg *.PNG *.SVG", &["png", "svg"]) {
+                d.texture = path.to_string_lossy().into_owned();
+            }
+            if remove {
+                d.texture.clear();
+            }
+            let (load, remove) = self.bed_file(ui, all.min + vec2(0., 313.), "Model", &d.model);
+            if load && let Some(path) = self.choose_file(&mut d, "*.stl *.STL", &["stl"]) {
+                d.model = path.to_string_lossy().into_owned();
+            }
+            if remove {
+                d.model.clear();
+            }
+            d.draw(ui, place(394., 46., 365., 364.), &self.tr("1x1 Grid: %d mm"));
+            // The controls put above took the cursor back.
+            ui.advance_cursor_after_rect(all);
+            if !d.error.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &d.error);
+            }
             crate::controls::answers(ui, |ui| {
                 for (label, yes) in [("OK", true), ("Cancel", false)] {
                     let r = if yes {
@@ -390,6 +448,32 @@ mod tests {
         c.set("printable_area", Value::Points(rectangle([220., 250.], [10., 0.]))).unwrap();
         let d = Dialog::new(&c);
         assert_eq!((d.size, d.origin), ([220., 250.], [10., 0.]));
+    }
+    #[test]
+    fn a_typed_size_counts_when_the_field_is_left() {
+        let ctx = Context::default();
+        let id = Id::new("size");
+        let mut value = 220.;
+        let mut frame = |events: Vec<Event>, focus: Option<bool>| {
+            let mut changed = false;
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    match focus {
+                        Some(true) => ui.memory_mut(|m| m.request_focus(id)),
+                        Some(false) => ui.memory_mut(|m| m.surrender_focus(id)),
+                        None => {}
+                    }
+                    let place = Rect::from_min_size(pos2(10., 10.), vec2(120., 26.));
+                    changed = number(ui, place, id, ("X", "mm"), &mut value, 0. ..=1000.);
+                });
+            });
+            (changed, value)
+        };
+        frame(vec![], Some(true));
+        let all =
+            Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+        assert_eq!(frame(vec![all, Event::Text("2500".into())], None), (false, 220.));
+        assert_eq!(frame(vec![], Some(false)), (true, 1000.), "kept in range");
     }
     #[test]
     fn lines_stop_at_the_outline() {

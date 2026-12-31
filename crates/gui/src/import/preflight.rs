@@ -209,50 +209,37 @@ impl App {
     }
 
     pub(super) fn import_multiple(&mut self, ctx: &Context, mut decoded: Decoded) {
-        use crate::release_dialogs::{MESSAGE_TEXT_INSET, dialog_footer, message_dialog, message_text};
         let logo = self.icon("question");
-        let width = 580_f32.min(ctx.content_rect().width() - 24.);
-        let response = message_dialog(ctx, "multiple parts", width).show(ctx, |ui| {
-            ui.set_width(width);
-            message_text(
-                ui,
-                &self.tr("An object with multiple parts was detected"),
-                &self.tr("Load these files as a single object with multiple parts?\n"),
-                logo,
-            );
-            dialog_footer(ui, &[(&self.tr("Yes"), true), (&self.tr("No"), true)], 0, |ui| {
-                ui.add_space(MESSAGE_TEXT_INSET);
-                crate::controls::tick(ui, &mut decoded.batch.auto, self.tr("Auto-Drop"));
-            })
-        });
-        if let Some(answer) = response.inner {
-            decoded.batch.multipart = answer == 0;
-            if let Err(error) = self.check_open_meshes(decoded, 0) {
-                self.message = error;
+        let title = self.tr("An object with multiple parts was detected");
+        let text = self.tr("Load these files as a single object with multiple parts?\n");
+        let (yes, no) = (self.tr("Yes"), self.tr("No"));
+        let tick = Some((&mut decoded.batch.auto, self.tr("Auto-Drop")));
+        let texts = (&*title, &*text);
+        match crate::release_dialogs::message_box_with(ctx, "multiple parts", texts, logo, &[&yes, &no], tick) {
+            Some(answer) => {
+                decoded.batch.multipart = answer == 0;
+                if let Err(error) = self.check_open_meshes(decoded, 0) {
+                    self.message = error;
+                }
             }
-        } else if !response.should_close() {
-            self.files.import = Some(Prompt::Multiple(Box::new(decoded)));
+            None => self.files.import = Some(Prompt::Multiple(Box::new(decoded))),
         }
     }
 
     pub(super) fn import_check(&mut self, ctx: &Context, mut pending: Pending) {
-        use crate::release_dialogs::{confirmation_buttons, message_dialog, message_text};
         let (title, message, icon) = match pending.check {
             Check::Small(_) => ("Object too small", self.tr(SMALL).replace("%s", &pending.file.name), "question"),
             Check::Parts => ("Multi-part object detected", self.tr(PARTS), "exclamation"),
         };
         let logo = self.icon(icon);
-        let width = 620_f32.min(ctx.content_rect().width() - 24.);
-        let response = message_dialog(ctx, "model load check", width).show(ctx, |ui| {
-            ui.set_width(width);
-            message_text(ui, &self.tr(title), &message, logo);
-            confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No"))
-        });
-        let answer = response.inner.or_else(|| response.should_close().then_some(false));
-        let Some(yes) = answer else {
+        let (title, yes, no) = (self.tr(title), self.tr("Yes"), self.tr("No"));
+        let texts = (&*title, &*message);
+        let answer = crate::release_dialogs::message_box(ctx, "model load check", texts, logo, &[&yes, &no]);
+        let Some(answer) = answer else {
             self.files.import = Some(Prompt::Check(Box::new(pending)));
             return;
         };
+        let yes = answer == 0;
         match pending.check {
             Check::Small(conversion) => {
                 if yes {

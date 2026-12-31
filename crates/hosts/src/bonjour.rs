@@ -59,6 +59,10 @@ impl Bonjour {
         }
     }
 
+    pub(crate) fn target_v4() -> SocketAddr {
+        SocketAddr::from((IPV4_GROUP, PORT))
+    }
+
     pub fn interface_v4(address: Ipv4Addr) -> io::Result<(UdpSocket, SocketAddr)> {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         socket.set_reuse_address(true)?;
@@ -257,6 +261,35 @@ impl Message {
         }
         Some(result)
     }
+}
+
+/// The question which services there are.
+pub(crate) fn service_query() -> Vec<u8> {
+    request(&["_services", "_dns-sd", "_udp", "local"], PTR)
+}
+
+/// The names of the services in an answer to `service_query`.
+pub(crate) fn answers_to_services(packet: &[u8]) -> Option<Vec<String>> {
+    let (questions, answers) = (u16_at(packet, 4)?, u16_at(packet, 6)?);
+    let ours = |name: &str| name.eq_ignore_ascii_case("_services._dns-sd._udp.local");
+    let mut offset = 12;
+    for _ in 0..questions {
+        if !ours(&name(packet, &mut offset, 0)?) {
+            return None;
+        }
+        offset += 4;
+    }
+    let mut found = Vec::new();
+    for _ in 0..answers {
+        let own = ours(&name(packet, &mut offset, 0)?);
+        let (kind, length) = (u16_at(packet, offset)?, u16_at(packet, offset + 8)?);
+        offset += 10;
+        if own && kind == PTR {
+            found.push(name(packet, &mut offset.clone(), 0)?);
+        }
+        offset += usize::from(length);
+    }
+    Some(found)
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
