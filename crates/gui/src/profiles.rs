@@ -29,7 +29,7 @@ pub struct Profiles {
     pub picker: Option<crate::colour::Picker>,
     pub mix: Option<crate::mixed_dialog::Mixed>,
     pub decompose: Option<crate::colour::decompose_dialog::Decompose>,
-    pub remove_mix: Option<usize>,
+    pub remove_all_mixes: bool,
     /// Filament presets whose temperature warning is off until the program ends.
     pub silenced: BTreeSet<String>,
 }

@@ -1,7 +1,7 @@
 //! Multi-material rows and flushing volumes. The matrix is nozzle-major,
 //! then source and destination material, as in PresetBundle::resize_flush.
 use crate::App;
-use crate::mixed_dialog::{self, MAX_SLOTS, Mixed, SLOT_KEYS};
+use crate::mixed_dialog::{self, MAX_SLOTS, SLOT_KEYS};
 use eframe::egui::*;
 use orca_config::Value;
 use orca_model::custom_gcode::{Item, Type};
@@ -108,30 +108,8 @@ impl App {
         if i >= b.filament_names.len() {
             return;
         }
-        let mixed = b.is_mixed_filament(i);
-        let caption = if mixed { "Edit Mixed Filament" } else { "Filament" };
         let swatch = crate::colour::numbered(ui, &b.project_config, i);
-        let swatch = swatch.on_hover_text(format!("{} {}", self.cat.tr(caption), i + 1));
-        swatch.context_menu(|ui| {
-            if mixed {
-                if ui.button("Edit Mixed Filament").clicked() {
-                    self.settings.profiles.mix = Some(Mixed::new(Some(i), b));
-                    ui.close();
-                }
-                if ui.button("Delete mixed filament").clicked() {
-                    self.settings.profiles.remove_mix = Some(i);
-                    ui.close();
-                }
-            }
-            if ui.button("Decompose Color").clicked() {
-                self.settings.profiles.decompose =
-                    Some(crate::colour::decompose_dialog::Decompose::new(i, b, &self.root));
-                ui.close();
-            }
-        });
-        if swatch.clicked() && mixed {
-            self.settings.profiles.mix = Some(Mixed::new(Some(i), b));
-        } else if swatch.clicked() {
+        if swatch.on_hover_text(format!("{} {}", self.cat.tr("Filament"), i + 1)).clicked() {
             let revision = self.editor.revision;
             match crate::colour::Picker::open(&self.root, &mut self.desktop, &b.project_config, i, revision) {
                 Ok(picker) => self.settings.profiles.picker = Some(picker),
@@ -147,7 +125,7 @@ impl App {
             return;
         }
         if !add && b.is_mixed_filament(n - 1) {
-            self.settings.profiles.remove_mix = Some(n - 1);
+            self.delete_mix(n - 1, None);
             return;
         }
         let result = if add && (0..n).any(|i| b.is_mixed_filament(i)) {
@@ -172,26 +150,8 @@ impl App {
             self.message = e.to_string();
         }
     }
-    /// Mixed filaments and what applies to several filaments.
     pub fn filament_controls(&mut self, ui: &mut Ui) {
-        let Some(b) = self.settings.bundle.as_ref() else { return };
-        let n = b.filament_names.len();
-        let mixed: Vec<_> = (0..n).filter(|&i| b.is_mixed_filament(i)).collect();
-        for i in mixed {
-            ui.push_id(i, |ui| self.swatch(ui, i));
-            ui.add_space(4.);
-        }
         let Some(b) = self.settings.bundle.as_mut() else { return };
-        if mixed_dialog::materials(b).len() >= 2 && n < MAX_SLOTS && ui.button("Add Mixed Filament").clicked() {
-            self.settings.profiles.mix = Some(Mixed::new(None, b));
-        }
-        if b.purge_modes().contains(&true) && ui.button(self.cat.tr("Purge mode")).clicked() {
-            self.settings.profiles.purge_mode = Some(
-                b.project_config
-                    .enumeration("prime_volume_mode")
-                    .unwrap_or(orca_config::enums::PrimeVolumeMode::Default),
-            );
-        }
         let mut changed = false;
         if let Some(mut picker) = self.settings.profiles.picker.take() {
             match picker.show(ui.ctx(), &self.cat, &mut self.desktop, &mut b.project_config, self.editor.revision) {
@@ -371,7 +331,12 @@ pub(super) fn move_tool_changes(
 
 impl App {
     /// Commit the project config and any moved assignments in one scene edit.
-    fn change_mix(&mut self, edit: impl FnOnce(&mut PresetBundle) -> Result<()>, deleted: Option<usize>) -> Result<()> {
+    fn change_mix(
+        &mut self,
+        edit: impl FnOnce(&mut PresetBundle) -> Result<()>,
+        deletion: Option<(usize, Option<usize>)>,
+    ) -> Result<()> {
+        let deleted = deletion.map(|(slot, _)| slot);
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         let previous = b.project_config.clone();
         let edited = b.filaments.edited.clone();
@@ -386,9 +351,10 @@ impl App {
             let next = b.full_config_secure()?;
             let artwork = crate::settings::artwork(&self.root, b, &next);
             let mut moves = std::collections::BTreeMap::new();
+            let replacement = deletion.and_then(|(slot, target)| target.map(|to| to - usize::from(to > slot)));
             if let Some(slot) = deleted {
                 let first = (0..names.len() - 1).find(|&i| !b.is_mixed_filament(i)).unwrap_or(0);
-                moves.insert(slot, first);
+                moves.insert(slot, replacement.unwrap_or(first));
                 moves.extend((slot + 1..names.len()).map(|i| (i, i - 1)));
             } else {
                 let added = mixed_dialog::materials(b).len().saturating_sub(physical);
@@ -415,7 +381,7 @@ impl App {
                                     &volume.mesh,
                                     count,
                                     (slot + 1) as u8,
-                                    0,
+                                    replacement.map_or(0, |i| i as u8 + 1),
                                 );
                             }
                         }
@@ -423,7 +389,7 @@ impl App {
                 } else {
                     orca_presets::publish::remap_filaments(&mut scene.model, &moves);
                 }
-                move_tool_changes(&mut scene.model, deleted, &moves);
+                move_tool_changes(&mut scene.model, deleted.filter(|_| replacement.is_none()), &moves);
                 let count = b.filament_names.len();
                 for plate in &mut scene.plates.plates {
                     match deleted {
@@ -449,10 +415,35 @@ impl App {
         self.settings.persist(&mut self.desktop)
     }
 
+    pub(super) fn delete_mix(&mut self, slot: usize, target: Option<usize>) {
+        if let Err(e) = self.change_mix(|b| remove_slot(b, slot), Some((slot, target))) {
+            self.message = e.to_string();
+        }
+    }
+
     pub fn filament_dialogs(&mut self, ctx: &Context) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
         if let Some(mut mix) = self.settings.profiles.mix.take() {
-            let action = Modal::new(Id::new("mixed filament")).show(ctx, |ui| mix.show(ui, b)).inner;
+            let id = Id::new("mixed filament");
+            let look = crate::look::Look::new(self.dark);
+            let frame = Frame::new().fill(look.panel).inner_margin(20.);
+            let area = Modal::default_area(id);
+            let area = if let Some(sidebar) = containers::panel::PanelState::load(ctx, Id::new("sidebar")) {
+                area.anchor(Align2::LEFT_CENTER, vec2((sidebar.rect.width() - 6. - mix.width()).max(0.) / 2., 47.))
+            } else {
+                area
+            };
+            let modal = Modal::new(id)
+                .area(area)
+                .frame(frame)
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| mix.show(ui, b, &self.cat));
+            let action = modal.inner.or_else(|| {
+                (modal.is_top_modal
+                    && !modal.any_popup_open
+                    && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
+                .then_some(mixed_dialog::Action::Cancel)
+            });
             match action {
                 None => self.settings.profiles.mix = Some(mix),
                 Some(mixed_dialog::Action::Save) => {
@@ -460,7 +451,6 @@ impl App {
                         self.message = e.to_string();
                     }
                 }
-                Some(mixed_dialog::Action::Delete(slot)) => self.settings.profiles.remove_mix = Some(slot),
                 Some(mixed_dialog::Action::Cancel) => {}
             }
         } else if let Some(mut dialog) = self.settings.profiles.decompose.take() {
@@ -474,27 +464,37 @@ impl App {
                 }
                 Some(false) => {}
             }
-        } else if let Some(slot) = self.settings.profiles.remove_mix {
-            let result = Modal::new(Id::new("remove mixed filament"))
-                .show(ctx, |ui| {
-                    ui.heading("Mixed Filament");
-                    ui.label(format!("Remove mixed filament {}?", slot + 1));
-                    ui.horizontal(|ui| {
-                        if ui.button("Delete").clicked() {
-                            Some(true)
-                        } else if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                            Some(false)
-                        } else {
-                            None
-                        }
-                    })
-                    .inner
-                })
-                .inner;
-            if let Some(remove) = result {
-                self.settings.profiles.remove_mix = None;
-                if remove && let Err(e) = self.change_mix(|b| remove_slot(b, slot), Some(slot)) {
-                    self.message = e.to_string();
+        } else if self.settings.profiles.remove_all_mixes {
+            let slots: Vec<_> = (0..b.filament_names.len()).filter(|&slot| b.is_mixed_filament(slot)).collect();
+            let label = self
+                .cat
+                .plural("Remove %1% mixed filament?", "Remove all %1% mixed filaments?", slots.len() as u32)
+                .replace("%1%", &slots.len().to_string());
+            use crate::release_dialogs::{confirmation_buttons, message_dialog, message_text};
+            let id = "remove all mixed filaments";
+            let width = 320.;
+            let mut dialog = message_dialog(ctx, id, width);
+            if let Some(sidebar) = containers::panel::PanelState::load(ctx, Id::new("sidebar")) {
+                let left = (sidebar.rect.width() - width - 26.).max(0.) / 2.;
+                let area = Modal::default_area(Id::new(id)).anchor(Align2::LEFT_CENTER, vec2(left, 47.));
+                dialog = dialog.area(area.default_size(vec2(width, 0.)));
+            }
+            let logo = self.icon("question");
+            let dialog = dialog.show(ctx, |ui| {
+                ui.set_width(width);
+                message_text(ui, self.cat.tr("Mixed Filament"), &label, logo);
+                if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+                    Some(false)
+                } else {
+                    confirmation_buttons(ui, self.cat.tr("Yes"), self.cat.tr("No"))
+                }
+            });
+            if let Some(remove) = dialog.inner.or_else(|| dialog.should_close().then_some(false)) {
+                self.settings.profiles.remove_all_mixes = false;
+                if remove {
+                    for slot in slots.into_iter().rev() {
+                        self.delete_mix(slot, None);
+                    }
                 }
             }
         }

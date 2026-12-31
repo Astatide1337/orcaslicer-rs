@@ -1,5 +1,5 @@
 //! MixedFilamentDialog.cpp and the project-slot writes in Plater.cpp.
-use crate::publish::{chip, choices, mixed_visual, rgb};
+use crate::publish::{choices, ramp, rgb};
 use eframe::egui::*;
 use orca_config::{DynamicConfig, Value, mixer};
 use orca_presets::{PresetBundle, Result};
@@ -115,7 +115,8 @@ impl Mixed {
         Self { slot: None, components, ratios, gradient: false, reverse: false, per_part: false, curve: Vec::new() }
     }
 
-    fn warning(&self, materials: &[Material<'_>]) -> Option<String> {
+    fn warning(&self, materials: &[Material<'_>], cat: Option<&orca_i18n::Language>) -> Option<String> {
+        let tr = |s: &'static str| cat.map_or(s, |cat| cat.tr(s));
         let mut groups: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         let mut unselected = false;
         for id in &self.components {
@@ -128,14 +129,15 @@ impl Mixed {
         if groups.len() > 1 {
             let slots = groups
                 .iter()
-                .map(|(kind, slots)| format!("Slot {} ({kind})", slots.join(", ")))
+                .map(|(kind, slots)| tr("Slot %s (%s)").replacen("%s", &slots.join(", "), 1).replacen("%s", kind, 1))
                 .collect::<Vec<_>>()
                 .join("; ");
-            return Some(format!(
-                "Different filament types cannot be mixed: {slots}. Please select the same filament type."
-            ));
+            return Some(
+                tr("Different filament types cannot be mixed: %s. Please select the same filament type.")
+                    .replace("%s", &slots),
+            );
         }
-        unselected.then(|| "Please select a filament for all components".into())
+        unselected.then(|| tr("Please select a filament for all components").into())
     }
 
     fn set_ratio(&mut self, i: usize, value: i32) {
@@ -224,7 +226,7 @@ impl Mixed {
 
     pub fn save(&self, b: &mut PresetBundle) -> Result<()> {
         let available = materials(b);
-        if let Some(warning) = self.warning(&available) {
+        if let Some(warning) = self.warning(&available, None) {
             return Err(warning.into());
         }
         let slot = if let Some(slot) = self.slot {
@@ -246,171 +248,514 @@ impl Mixed {
         Ok(())
     }
 
-    pub fn show(&mut self, ui: &mut Ui, b: &PresetBundle) -> Option<Action> {
-        ui.set_width(450.);
-        ui.heading(if self.slot.is_some() { "Edit Mixed Filament" } else { "Add Mixed Filament" });
+    pub(super) fn width(&self) -> f32 {
+        if self.gradient && self.components.len() == 2 { 470. } else { 439. }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, b: &PresetBundle, cat: &orca_i18n::Language) -> Option<Action> {
+        use crate::look::Look;
+        use crate::mixed_sidebar::{Recipe, paint_ramp};
+        let width = self.width() - 40.;
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing = vec2(0., 0.);
+        let look = Look::of(ui);
         let available = materials(b);
+        let color = |id| available.iter().find(|m| m.id == id).map(|m| rgb(m.color));
         let mut preview = b.project_config.clone();
         let slot = b.filament_names.len();
         self.write(&mut preview, slot);
-        ui.horizontal(|ui| {
-            ui.label("Effect Preview");
-            chip(ui, rgb(choices::color(&preview, slot)), "");
-            ui.monospace(choices::color(&preview, slot));
-        });
-        mixed_visual(ui, &preview, slot);
-        ui.separator();
-        ui.label("Select Mixed Materials");
-        for i in 0..self.components.len() {
-            ui.horizontal(|ui| {
-                ui.label(format!("Filament {}", i + 1));
-                let id = self.components[i];
-                let current = available.iter().find(|m| m.id == id);
-                chip(ui, rgb(current.map_or("", |m| m.color)), &id.to_string());
-                ComboBox::from_id_salt(i)
-                    .width(220.)
-                    .selected_text(current.map_or("-- Select --", |m| m.name))
-                    .show_ui(ui, |ui| {
-                        for m in &available {
-                            if self.components.iter().enumerate().any(|(j, id)| j != i && *id == m.id) {
-                                continue;
-                            }
-                            if ui.selectable_label(id == m.id, format!("{} · {} ({})", m.id, m.name, m.kind)).clicked()
-                            {
-                                self.components[i] = m.id;
-                            }
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(129., 0.), Layout::top_down(Align::Center), |ui| {
+                let (canvas, _) = ui.allocate_exact_size(Vec2::splat(129.), Sense::hover());
+                let rect = Rect::from_center_size(canvas.center(), Vec2::splat(80.));
+                if self.gradient && self.components.len() == 2 {
+                    let colors = ramp(&preview, slot, 80);
+                    paint_ramp(ui.painter(), rect, &colors);
+                    ui.painter().rect_stroke(rect.expand(6.), 12., Stroke::new(6., look.panel), StrokeKind::Inside);
+                } else {
+                    ui.painter().rect_filled(rect, 6., rgb(choices::color(&preview, slot)));
+                }
+                ui.add_space(4.);
+                ui.label(RichText::new(cat.tr("Effect Preview")).size(13.).color(look.soft));
+            });
+            ui.add_space(20.);
+            ui.allocate_ui_with_layout(vec2(width - 149., 0.), Layout::top_down(Align::Min), |ui| {
+                let (summary, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::hover());
+                ui.painter().rect_filled(summary, 0., ui.visuals().faint_bg_color);
+                let mut components: Vec<_> = self.components.iter().copied().zip(self.ratios.iter().copied()).collect();
+                if self.gradient && self.reverse {
+                    components.reverse();
+                }
+                let recipe = Recipe { components, gradient: self.gradient };
+                recipe.paint(ui, summary.shrink2(vec2(9., 0.)), color);
+                ui.add_space(6.);
+                ui.label(RichText::new(cat.tr("Select Mixed Materials")).size(12.).color(look.soft));
+                for i in 0..self.components.len() {
+                    ui.add_space(8.);
+                    ui.push_id(i, |ui| self.material_row(ui, &available, i, cat));
+                }
+                ui.add_space(9.);
+                let unused = available.iter().find(|m| !self.components.contains(&m.id));
+                let can_add = self.components.len() == 2 && unused.is_some();
+                ui.horizontal(|ui| {
+                    let more = self.components.len() > 2;
+                    let full = ui.available_width();
+                    let width = if more { (full - 6.) / 2. } else { full - 6. };
+                    let tip = if more {
+                        cat.tr("Maximum 3 materials for mixing")
+                    } else {
+                        cat.tr("Maximum number of components reached")
+                    };
+                    let add = ui
+                        .add_enabled_ui(can_add, |ui| {
+                            ui.add_sized(vec2(width, 24.), Button::new(cat.tr("+ Add Material")))
+                        })
+                        .inner;
+                    if add.on_disabled_hover_text(tip).clicked()
+                        && let Some(m) = unused
+                    {
+                        self.components.push(m.id);
+                        self.ratios = vec![33, 33, 34];
+                        self.gradient = false;
+                        self.per_part = false;
+                    }
+                    if more {
+                        ui.add_space(6.);
+                        if ui
+                            .add_sized(vec2(width, 24.), Button::new(cat.tr("- Delete Material")))
+                            .on_hover_text(cat.tr("Remove the third material"))
+                            .clicked()
+                        {
+                            self.components.truncate(2);
+                            self.ratios = vec![50, 50];
+                        }
+                    }
+                });
+                ui.add_space(7.);
+                if self.components.len() == 2 {
+                    ui.horizontal(|ui| {
+                        if check(ui, &mut self.gradient, cat.tr("Gradient Effect")) && !self.gradient {
+                            self.per_part = false;
+                        }
+                        if self.gradient {
+                            ui.add_space(8.);
+                            self.direction(ui, color);
                         }
                     });
-                if !self.gradient || self.components.len() != 2 {
-                    let mut ratio = self.ratios[i];
-                    if ui.add(DragValue::new(&mut ratio).suffix("%")).on_hover_text("Click to edit ratio").changed() {
-                        self.set_ratio(i, ratio);
+                    if self.gradient {
+                        ui.add_space(6.);
+                        let colors = [self.components[0], self.components[1]].map(|id| color(id).unwrap_or(look.soft));
+                        self.gradient_editor(ui, colors, cat);
+                        ui.add_space(10.);
+                        ui.horizontal(|ui| check(ui, &mut self.per_part, cat.tr("Enable per-part gradient effect")));
                     }
+                } else if self.components.len() == 3 {
+                    ui.add_space(7.);
+                    self.triangle_ratio(ui, color, cat);
                 }
             });
-        }
-        let unused = available.iter().find(|m| !self.components.contains(&m.id));
-        ui.horizontal(|ui| {
-            if self.components.len() == 2 {
-                if ui.add_enabled(unused.is_some(), Button::new("+ Add Material")).clicked()
-                    && let Some(m) = unused
-                {
-                    self.components.push(m.id);
-                    self.ratios = vec![33, 33, 34];
-                }
-            } else if ui.button("- Delete Material").clicked() {
-                self.components.truncate(2);
-                self.ratios = vec![50, 50];
+        });
+        ui.add_space(if self.gradient { 23. } else { 29. });
+        Frame::new().inner_margin(Margin::symmetric(5, 0)).show(ui, |ui| {
+            if !self.gradient && self.components.len() == 2 {
+                self.ratio_bar(ui, color, cat);
+                ui.add_space(27.);
+            }
+            self.recommendations(ui, &available, cat);
+            if let Some(warning) =
+                self.warning(&available, Some(cat)).filter(|_| self.components.iter().all(|&id| color(id).is_some()))
+            {
+                ui.add_space(12.);
+                Frame::new().stroke(Stroke::new(1., ui.visuals().error_fg_color)).inner_margin(8.).show(ui, |ui| {
+                    ui.colored_label(ui.visuals().error_fg_color, warning);
+                });
             }
         });
-        if ui.checkbox(&mut self.gradient, "Gradient Effect").changed() && !self.gradient {
-            self.per_part = false;
+        ui.add_space(10.);
+        let warning = self.warning(&available, Some(cat));
+        let result = crate::release_dialogs::dialog_buttons(
+            ui,
+            &[(cat.tr("Cancel"), true), (cat.tr("OK"), warning.is_none())],
+            1,
+        );
+        match result {
+            Some(0) => Some(Action::Cancel),
+            Some(1) => Some(Action::Save),
+            _ => None,
         }
-        if self.gradient {
-            if self.components.len() == 2 {
-                self.gradient_editor(ui);
-            }
-            ui.checkbox(&mut self.per_part, "Enable per-part gradient effect");
-        }
-        let warning = self.warning(&available);
-        if let Some(warning) = &warning {
-            ui.colored_label(ui.visuals().warn_fg_color, warning);
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.add_enabled(warning.is_none(), Button::new("OK")).clicked() {
-                Some(Action::Save)
-            } else if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                Some(Action::Cancel)
-            } else if let Some(slot) = self.slot
-                && ui.button("Delete mixed filament").clicked()
-            {
-                Some(Action::Delete(slot))
-            } else {
-                None
-            }
-        })
-        .inner
     }
 
-    fn gradient_editor(&mut self, ui: &mut Ui) {
-        if ui.checkbox(&mut self.reverse, "Reverse gradient").changed() {
+    fn material_row(&mut self, ui: &mut Ui, available: &[Material<'_>], i: usize, cat: &orca_i18n::Language) {
+        use crate::look::{self, Look};
+        use crate::mixed_sidebar::number_chip;
+        use crate::publish::rgb;
+        ui.horizontal(|ui| {
+            let title = cat.tr("Filament %d").replace("%d", &(i + 1).to_string());
+            ui.add_sized(vec2(67., 27.), Label::new(RichText::new(title).size(12.)).halign(Align::Min));
+            let id = self.components[i];
+            let current = available.iter().find(|m| m.id == id);
+            let name = current.map_or(cat.tr("-- Select --"), |m| m.name);
+            let width = ui.available_width();
+            let r = look::choice(ui, vec2(width, 27.), 0, "", None);
+            let mut origin = r.rect.left() + 33.;
+            if let Some(m) = current {
+                let rect = Rect::from_min_size(pos2(origin, r.rect.center().y - 10.), Vec2::splat(20.));
+                number_chip(ui, rect, Some(rgb(m.color)), m.id);
+                origin += 26.;
+            }
+            let mut job = eframe::egui::text::LayoutJob::simple_singleline(
+                name.into(),
+                FontId::proportional(14.),
+                Look::of(ui).text,
+            );
+            job.wrap.max_width = (r.rect.right() - origin - 5.).max(1.);
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            let text = ui.painter().layout_job(job);
+            ui.painter().galley(pos2(origin, r.rect.center().y - text.size().y / 2.), text, Look::of(ui).text);
+            look::list(&r.on_hover_text(name), |ui| {
+                for m in available
+                    .iter()
+                    .filter(|m| !self.components.iter().enumerate().any(|(j, id)| j != i && *id == m.id))
+                    .collect::<Vec<_>>()
+                {
+                    let mismatch = available
+                        .iter()
+                        .any(|other| other.id != id && self.components.contains(&other.id) && m.kind != other.kind);
+                    ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.), Sense::hover());
+                        number_chip(ui, rect, Some(rgb(m.color)), m.id);
+                        let label = RichText::new(m.name);
+                        let label = if mismatch { label.color(Look::of(ui).home_disabled()) } else { label };
+                        if ui.selectable_label(id == m.id, label).clicked() {
+                            self.components[i] = m.id;
+                            ui.close();
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    fn direction(&mut self, ui: &mut Ui, color: impl Fn(u32) -> Option<Color32> + Copy) {
+        use crate::look;
+        use crate::mixed_sidebar::Recipe;
+        let paint = |ui: &Ui, rect: Rect, reverse: bool| {
+            let mut components = vec![(self.components[0], 0), (self.components[1], 0)];
+            if reverse {
+                components.reverse();
+            }
+            Recipe { components, gradient: true }.paint(ui, rect, color);
+        };
+        let r = look::choice(ui, vec2(ui.available_width().min(152.), 27.), 0, "", None);
+        let summary = Rect::from_min_max(r.rect.min + vec2(34., 0.), r.rect.max);
+        paint(ui, summary, self.reverse);
+        let mut next = self.reverse;
+        look::list(&r, |ui| {
+            for reverse in [false, true] {
+                let (rect, r) = ui.allocate_exact_size(vec2(134., 24.), Sense::click());
+                paint(ui, rect, reverse);
+                if r.clicked() {
+                    next = reverse;
+                    ui.close();
+                }
+            }
+        });
+        if next != self.reverse {
+            self.reverse = next;
             for point in &mut self.curve {
                 point.y = 1. - point.y;
                 point.m_in = -point.m_in;
                 point.m_out = -point.m_out;
             }
         }
+    }
+
+    fn ratio_bar(&mut self, ui: &mut Ui, color: impl Fn(u32) -> Option<Color32>, cat: &orca_i18n::Language) {
+        let look = crate::look::Look::of(ui);
+        ui.label(RichText::new(cat.tr("Ratio")).size(12.).color(look.soft));
+        ui.add_space(3.);
+        let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), 27.), Sense::click_and_drag());
+        let colors = [self.components[0], self.components[1]].map(|id| color(id).unwrap_or(look.soft));
+        let [a, b] = colors.map(|c| [c.r(), c.g(), c.b()]);
+        for i in 0..=100 {
+            let t = i as f32 / 101.;
+            let x = r.left() + t * r.width();
+            let strip = Rect::from_min_size(pos2(x, r.top()), vec2(r.width() / 101., r.height()));
+            let [r, g, b] = mixer::filament_mixer_lerp(a, b, i as f32 / 100.);
+            ui.painter().rect_filled(strip, 0., Color32::from_rgb(r, g, b));
+        }
+        for f in [0.1, 0.9] {
+            let x = r.left() + f * r.width();
+            for y in (0..27).step_by(2) {
+                ui.painter().vline(
+                    x,
+                    r.top() + y as f32..=r.top() + y as f32 + 1.,
+                    Stroke::new(1., Color32::from_white_alpha(160)),
+                );
+            }
+        }
+        let split = r.left() + self.ratios[0] as f32 / 100. * r.width();
+        ui.painter().vline(split, r.y_range(), Stroke::new(2., Color32::WHITE));
+        let response = response.on_hover_cursor(CursorIcon::ResizeHorizontal);
+        if let Some(pos) = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged()) {
+            self.set_ratio(0, (100. * (pos.x - r.left()) / r.width()).round() as i32);
+        }
+        ui.horizontal(|ui| {
+            self.ratio_value(ui, 0, cat);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.ratio_value(ui, 1, cat));
+        });
+    }
+
+    fn ratio_value(&mut self, ui: &mut Ui, i: usize, cat: &orca_i18n::Language) {
+        let mut ratio = self.ratios[i];
+        let response = ui
+            .scope(|ui| {
+                let style = ui.style_mut();
+                style.spacing.interact_size = vec2(0., 19.);
+                style.text_styles.insert(TextStyle::Button, FontId::proportional(10.));
+                style.visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                style.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+                ui.add(DragValue::new(&mut ratio).suffix("%").range(10..=90).speed(0.2))
+            })
+            .inner;
+        if response.on_hover_text(cat.tr("Click to edit ratio")).changed() {
+            self.set_ratio(i, ratio);
+        }
+    }
+
+    fn triangle_ratio(&mut self, ui: &mut Ui, color: impl Fn(u32) -> Option<Color32>, cat: &orca_i18n::Language) {
+        use eframe::egui::epaint::{Mesh, Vertex, WHITE_UV};
+        let look = crate::look::Look::of(ui);
+        ui.label(RichText::new(cat.tr("Ratio")).size(12.).color(look.soft));
+        let (r, response) = ui.allocate_exact_size(vec2(160., 135.), Sense::click_and_drag());
+        let top = r.center_top() + vec2(0., 5.);
+        let left = r.left_bottom() + vec2(10., -5.);
+        let right = r.right_bottom() + vec2(-10., -5.);
+        let vertices = [top, left, right];
+        let colors = std::array::from_fn::<_, 3, _>(|i| color(self.components[i]).unwrap_or(look.soft));
+        ui.painter().add(Shape::mesh(Mesh {
+            indices: vec![0, 1, 2],
+            vertices: vertices
+                .into_iter()
+                .zip(colors)
+                .map(|(pos, color)| Vertex { pos, uv: WHITE_UV, color })
+                .collect(),
+            ..Default::default()
+        }));
+        if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged()) {
+            let a = ((left.y - at.y) / (left.y - top.y)).clamp(0.1, 0.8);
+            let c = ((at.x - left.x - a * (top.x - left.x)) / (right.x - left.x)).clamp(0.1, 0.9 - a);
+            self.ratios[0] = (a * 100.).round() as i32;
+            self.ratios[2] = (c * 100.).round() as i32;
+            self.ratios[1] = 100 - self.ratios[0] - self.ratios[2];
+        }
+        let pos = vertices.iter().zip(&self.ratios).fold(Vec2::ZERO, |p, (v, &r)| p + v.to_vec2() * (r as f32 / 100.));
+        ui.painter().circle_stroke(pos.to_pos2(), 5., Stroke::new(2., Color32::WHITE));
+        ui.horizontal(|ui| {
+            for i in 0..3 {
+                self.ratio_value(ui, i, cat);
+            }
+        });
+    }
+
+    fn recommendations(&mut self, ui: &mut Ui, available: &[Material<'_>], cat: &orca_i18n::Language) {
+        let look = crate::look::Look::of(ui);
+        let mut groups: BTreeMap<&str, Vec<&Material<'_>>> = BTreeMap::new();
+        for m in available.iter().filter(|m| !m.kind.ends_with("-S")) {
+            groups.entry(m.kind).or_default().push(m);
+        }
+        let mut recommendations = Vec::new();
+        let triple = self.components.len() == 3;
+        'groups: for group in groups.values() {
+            for (i, &a) in group.iter().enumerate() {
+                for (j, &b) in group.iter().enumerate().skip(i + 1) {
+                    if triple {
+                        for &c in &group[j + 1..] {
+                            for items in [[b, c, a], [c, a, b], [a, b, c]] {
+                                recommendations.push(Vec::from(items));
+                                if recommendations.len() == 100 {
+                                    break 'groups;
+                                }
+                            }
+                        }
+                    } else {
+                        recommendations.push(vec![a, b]);
+                        if recommendations.len() == 100 {
+                            break 'groups;
+                        }
+                    }
+                }
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(cat.tr("Mixing Recommendations")).size(10.).color(look.home_disabled()));
+            ui.add_space(5.);
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.), Sense::hover());
+            ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1., look.line));
+        });
+        ui.add_space(8.);
+        let max_height = if self.gradient {
+            149.
+        } else if triple {
+            188.
+        } else {
+            156.
+        };
+        Frame::new().fill(ui.visuals().faint_bg_color).inner_margin(8.).show(ui, |ui| {
+            ScrollArea::vertical().max_height(max_height - 16.).show(ui, |ui| {
+                ui.set_min_size(vec2(ui.available_width(), max_height - 16.));
+                ui.spacing_mut().item_spacing = Vec2::splat(6.);
+                ui.horizontal_wrapped(|ui| {
+                    for items in recommendations {
+                        let ratios = if triple { vec![25, 25, 50] } else { vec![50, 50] };
+                        let colors = items.iter().map(|m| m.color.into()).collect::<Vec<_>>();
+                        let result = mixer::blend_color_multi(&colors, &ratios);
+                        let tip = items.iter().map(|m| m.name).collect::<Vec<_>>().join(" + ");
+                        let (rect, r) = ui.allocate_exact_size(Vec2::splat(20.), Sense::click());
+                        ui.painter().rect_filled(rect, 0., rgb(&result));
+                        if r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+                            self.components = items.iter().map(|m| m.id).collect();
+                            self.ratios = ratios;
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    fn gradient_editor(&mut self, ui: &mut Ui, colors: [Color32; 2], cat: &orca_i18n::Language) {
         if self.curve.is_empty() {
             self.curve = self.linear();
         }
-        let (rect, response) = ui.allocate_exact_size(vec2(420., 100.), Sense::click_and_drag());
-        let mut active = response.ctx.data_mut(|d| d.get_temp::<usize>(response.id));
+        let look = crate::look::Look::of(ui);
+        let (canvas, response) = ui.allocate_exact_size(vec2(ui.available_width(), 199.), Sense::click_and_drag());
+        let rect = Rect::from_min_size(canvas.min + vec2(9., 35.), Vec2::splat(138.));
+        let p = ui.painter();
+        for i in 0..=10 {
+            let f = i as f32 / 10.;
+            p.vline(rect.left() + f * rect.width(), rect.y_range(), Stroke::new(1., look.line));
+            p.hline(rect.x_range(), rect.top() + f * rect.height(), Stroke::new(1., look.line));
+        }
+        let origin = rect.left_bottom();
+        let top = origin + vec2(0., -169.);
+        let right = origin + vec2(159., 0.);
+        let axis = Stroke::new(1.5, look.soft);
+        p.line_segment([origin, top + vec2(0., 10.)], axis);
+        p.line_segment([origin, right - vec2(10., 0.)], axis);
+        p.add(Shape::convex_polygon(vec![top, top + vec2(6., 11.), top + vec2(-6., 11.)], look.soft, Stroke::NONE));
+        p.add(Shape::convex_polygon(
+            vec![right, right + vec2(-11., 6.), right + vec2(-11., -6.)],
+            look.soft,
+            Stroke::NONE,
+        ));
+        let font = FontId::proportional(13.);
+        p.text(
+            rect.left_top() + vec2(9., -21.),
+            Align2::LEFT_CENTER,
+            cat.tr("Material Ratio"),
+            font.clone(),
+            look.soft,
+        );
+        p.text(
+            rect.right_bottom() + vec2(23., 0.),
+            Align2::LEFT_CENTER,
+            cat.tr("Model Height"),
+            font.clone(),
+            look.soft,
+        );
+        p.text(rect.left_top() + vec2(9., -5.), Align2::LEFT_CENTER, "100%", crate::look::bold(ui, 13.), look.text);
+        p.text(rect.right_bottom() + vec2(0., 9.), Align2::RIGHT_CENTER, "100%", crate::look::bold(ui, 13.), look.text);
+        let flip = |index: usize, y| if index == 0 { y } else { 1. - y };
         let to_screen =
             |x: f64, y: f64| pos2(rect.left() + rect.width() * x as f32, rect.bottom() - rect.height() * y as f32);
-        let from_screen = |pos: Pos2| {
-            let x = f64::from((pos.x - rect.left()) / rect.width()).clamp(0., 1.);
-            let y = f64::from((rect.bottom() - pos.y) / rect.height()).clamp(0.1, 0.9);
-            (x, y)
-        };
-        ui.painter().rect_filled(rect, 4., ui.visuals().faint_bg_color);
-        let stroke = Stroke::new(2., ui.visuals().selection.bg_fill);
-        let samples = (0..=100).map(|i| {
-            let x = f64::from(i) / 100.;
-            to_screen(x, mixer::sample_gradient_curve(&self.curve, x))
-        });
-        ui.painter().add(Shape::line(samples.collect(), stroke));
+        let selected_key = response.id.with("curve");
+        let drag_key = response.id.with("anchor");
+        let mut selected = response.ctx.data_mut(|d| d.get_temp::<usize>(selected_key)).unwrap_or(0);
+        let mut active = response.ctx.data_mut(|d| d.get_temp::<usize>(drag_key));
         if let Some(pos) = response.interact_pointer_pos() {
-            let hit = self.curve.iter().position(|p| to_screen(p.x, p.y).distance(pos) <= 10.);
-            if response.drag_started() {
-                active = hit;
-                response.ctx.data_mut(|d| {
-                    d.remove::<usize>(response.id);
-                    if let Some(i) = active {
-                        d.insert_temp(response.id, i);
-                    }
-                });
-            }
-            let last = self.curve.len() - 1;
-            let (x, y) = from_screen(pos);
-            if response.double_clicked() && hit.is_none() && x > 0.01 && x < 0.99 && self.curve.len() < 16 {
-                let point = mixer::GradientAnchor { x, y, m_in: f64::NAN, m_out: f64::NAN };
-                let i = self.curve.partition_point(|p| p.x < x);
-                if i > 0 && i <= last && x - self.curve[i - 1].x > 0.004 && self.curve[i].x - x > 0.004 {
-                    self.curve.insert(i, point);
+            let x = f64::from((pos.x - rect.left()) / rect.width()).clamp(0., 1.);
+            let y = f64::from((rect.bottom() - pos.y) / rect.height());
+            let curve_y = mixer::sample_gradient_curve(&self.curve, x);
+            let hit = self.curve.iter().position(|p| to_screen(p.x, flip(selected, p.y)).distance(pos) <= 6.);
+            let curve_hit = (0..2)
+                .filter(|&i| (to_screen(x, flip(i, curve_y)).y - pos.y).abs() <= 5.)
+                .min_by_key(|&i| i != selected);
+            if response.secondary_clicked() {
+                if let Some(i) = hit.filter(|&i| i > 0 && i + 1 < self.curve.len()) {
+                    self.curve.remove(i);
+                } else if let Some(i) = curve_hit {
+                    selected = i;
                 }
-            } else if response.secondary_clicked()
-                && let Some(i) = hit.filter(|&i| i > 0 && i < last)
+            }
+            if response.clicked() || response.drag_started_by(PointerButton::Primary) {
+                let start = pos - response.drag_delta();
+                let at = f64::from((start.x - rect.left()) / rect.width()).clamp(0., 1.);
+                let y_start = mixer::sample_gradient_curve(&self.curve, at);
+                let start_hit =
+                    self.curve.iter().position(|p| to_screen(p.x, flip(selected, p.y)).distance(start) <= 6.);
+                if let Some(i) = start_hit {
+                    self.curve[i].m_in = f64::NAN;
+                    self.curve[i].m_out = f64::NAN;
+                    active = Some(i);
+                } else if (to_screen(at, flip(selected, y_start)).y - start.y).abs() <= 5. {
+                    let i = self.curve.partition_point(|p| p.x < at);
+                    if i > 0 && i < self.curve.len() && at - self.curve[i - 1].x > 1e-4 && self.curve[i].x - at > 1e-4 {
+                        self.curve
+                            .insert(i, mixer::GradientAnchor { x: at, y: y_start, m_in: f64::NAN, m_out: f64::NAN });
+                        active = Some(i);
+                    }
+                } else if (to_screen(at, flip(1 - selected, y_start)).y - start.y).abs() <= 5. {
+                    selected = 1 - selected;
+                }
+            }
+            if response.dragged_by(PointerButton::Primary)
+                && let Some(i) = active.filter(|&i| i < self.curve.len())
             {
-                self.curve.remove(i);
-            } else if response.dragged()
-                && let Some(i) = active.filter(|&i| i <= last)
-            {
-                if i > 0 && i < last {
-                    let lo = self.curve[i - 1].x + 0.002;
-                    let hi = self.curve[i + 1].x - 0.002;
+                if i > 0 && i + 1 < self.curve.len() {
+                    let lo = self.curve[i - 1].x + 1e-4;
+                    let hi = self.curve[i + 1].x - 1e-4;
                     if lo <= hi {
                         self.curve[i].x = x.clamp(lo, hi);
                     }
                 }
-                self.curve[i].y = y;
+                self.curve[i].y = flip(selected, y).clamp(0.1, 0.9);
             }
         }
-        for point in &self.curve {
-            ui.painter().circle_filled(to_screen(point.x, point.y), 4., stroke.color);
-        }
-        ui.horizontal(|ui| {
-            ui.small("Double-click to add a point · Right-click to remove");
-            if ui.small_button("Reset curve").clicked() {
-                self.curve = self.linear();
+        response.ctx.data_mut(|d| {
+            d.insert_temp(selected_key, selected);
+            d.remove::<usize>(drag_key);
+            if let Some(i) = active.filter(|_| response.dragged_by(PointerButton::Primary)) {
+                d.insert_temp(drag_key, i);
             }
         });
+        for i in [1 - selected, selected] {
+            let samples = (0..=138).map(|step| {
+                let x = f64::from(step) / 138.;
+                to_screen(x, flip(i, mixer::sample_gradient_curve(&self.curve, x)))
+            });
+            p.add(Shape::line(samples.collect(), Stroke::new(if i == selected { 4. } else { 2. }, colors[i])));
+        }
+        for point in &self.curve {
+            let pos = to_screen(point.x, flip(selected, point.y));
+            p.circle(pos, 4., look.panel, Stroke::new(1., look.soft));
+        }
+    }
+}
+
+fn check(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
+    let toggle = crate::look::check(ui, on);
+    ui.add_space(8.);
+    if ui.add(Label::new(RichText::new(label).size(13.)).sense(Sense::click())).clicked() {
+        *on = !*on;
+        true
+    } else {
+        toggle.changed()
     }
 }
 
 pub enum Action {
     Save,
-    Delete(usize),
     Cancel,
 }
 
