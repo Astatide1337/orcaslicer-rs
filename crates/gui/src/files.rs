@@ -32,6 +32,8 @@ pub struct Files {
     saved_config: Option<orca_config::DynamicConfig>,
     pending: Option<Next>,
     pub import: Option<crate::import::Prompt>,
+    /// Files that wait until the questions about others are answered.
+    pub next_imports: std::collections::VecDeque<(Vec<PathBuf>, bool, bool)>,
     pub colors: crate::import::Queue,
     pub notices: std::collections::VecDeque<crate::project_load::Notice>,
     pub start_pending: Vec<String>,

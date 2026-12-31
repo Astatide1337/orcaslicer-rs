@@ -503,11 +503,13 @@ impl PresetCollection {
         preferred: &[&str],
         visible: impl Fn(&Preset) -> bool,
     ) -> Option<&Preset> {
-        let compatible =
-            |p: &Preset| visible(p) && p.compatible_with(printer) && process.is_none_or(|s| p.compatible_with(s));
+        let compatible = |p: &Preset| p.compatible_with(printer) && process.is_none_or(|s| p.compatible_with(s));
+        // The selected preset stays, also when the user has hidden it.
         let old = self.edited.as_ref();
-        old.filter(|p| compatible(p)).or_else(|| {
-            self.ordered().filter(|p| compatible(p)).min_by_key(|p| -Self::match_quality(old, p, preferred, true))
+        old.filter(|p| compatible(p) && p.name != DEFAULT_FILAMENT).or_else(|| {
+            self.ordered()
+                .filter(|p| visible(p) && compatible(p))
+                .min_by_key(|p| -Self::match_quality(old, p, preferred, true))
         })
     }
 

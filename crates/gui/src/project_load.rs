@@ -136,8 +136,9 @@ fn code_warning(config: &DynamicConfig, bundle: Option<&PresetBundle>) -> Option
         return Some(CodeWarning::Customized(customized));
     }
     let mut keys = Vec::new();
-    // The native format records differences by preset, with the process at index 0.
-    for group in config.strings("different_settings_to_system").unwrap_or_default().iter().skip(1).take(count + 1) {
+    // The process is at index 0. `validate_presets` leaves out the last filament and the printer.
+    let groups = config.strings("different_settings_to_system").unwrap_or_default();
+    for group in groups.iter().take(count).skip(1) {
         unescape_strings(group, &mut keys);
     }
     let modified: BTreeSet<_> = keys.into_iter().filter(|k| GCODE_KEYS.contains(&k.as_str())).collect();
@@ -378,10 +379,14 @@ mod tests {
         );
         assert_eq!(code_warning(&config, Some(&bundle)), Some(CodeWarning::Customized(["Custom".into()].into())));
         config.insert("inherits_group", Value::Strings(vec!["".into(), "PLA".into()]));
+        // `for (index = 1; index < filament_count; …)` of the original skips the last filament and the printer.
         assert_eq!(
             code_warning(&config, Some(&bundle)),
-            Some(CodeWarning::Modified(["filament_start_gcode".into(), "machine_start_gcode".into()].into()))
+            Some(CodeWarning::Modified(["filament_start_gcode".into()].into()))
         );
+        config.insert("filament_diameter", Value::Floats(vec![1.75]));
+        config.insert("filament_settings_id", Value::Strings(vec!["PLA".into()]));
+        assert_eq!(code_warning(&config, Some(&bundle)), None);
     }
 
     #[test]

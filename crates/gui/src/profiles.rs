@@ -176,8 +176,11 @@ impl App {
         }
         let selected = switch.name.clone();
         let mut changes = Vec::new();
+        // Another process also takes the changes of a filament that does not fit it.
+        let misfit = switch.kind == Kind::Process
+            && b.prints.find(&switch.name).zip(b.filaments.edited.as_ref()).is_some_and(|(p, f)| !f.compatible_with(p));
         for kind in Kind::ALL {
-            if switch.kind != Kind::Machine && switch.kind != kind {
+            if switch.kind != Kind::Machine && switch.kind != kind && !(misfit && kind == Kind::Filament) {
                 continue;
             }
             let coll = b.collection(kind);
