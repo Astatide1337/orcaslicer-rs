@@ -65,9 +65,11 @@ impl Camera {
             "view_front" => (0., 90.),
             "view_rear" => (180., 90.),
             "view_plate" => (0., 45.),
+            // The Design tab's own iso view: a true isometric from the front-right corner.
+            "view_cad_iso" => (-45., 54.73561),
             _ => (45., 45.),
         };
-        self.auto_type(self.zenith == 45., desktop);
+        self.auto_type(self.zenith == 45. || name == "view_cad_iso", desktop);
     }
     /// Looks from one of the 26 pieces of the navigator's cube, after `step_turn` has moved the camera there.
     pub(crate) fn turn_to(&mut self, piece: Vec3, desktop: &mut Desktop) {

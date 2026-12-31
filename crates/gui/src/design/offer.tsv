@@ -1,0 +1,93 @@
+"sketch"	Sketch	0	Shift+S	1027	0	0	0		Select a flat face or a reference plane to sketch on	Sketch on the selected flat face or plane, or click one next
+"extrude"	Extrude	1	Shift+E	16386	0	0	0		Create a sketch, or pick a solid face, first	Extrude a sketch profile, or push/pull a picked face
+"revolve"	Revolve	1	Shift+R	16384	0	0	0		Create a sketch profile to revolve first	Revolve a profile about an axis
+"sweep"	Sweep	1	Shift+W	16384	0	2	0		Create a profile sketch to sweep first	Sweep a profile along a path
+"loft"	Loft	1	Shift+L	16384	0	2	0		Create at least two profile sketches to loft	Loft (skin) between two or more profiles
+"thicken"	Thicken	1		10	1	0	0		Thicken needs a solid body — add or import one first	Offset a solid face into a thin plate (new body)
+"rib"	Rib	1	R	65536	1	0	0		Rib needs a solid body — add or import one first	Grow a thin wall from an open sketch line, fused to a body
+"boolean"	Join	1	Shift+B	512	2	0	0		Boolean needs two bodies — add or import a second one	Fuse the tool body into the target — one solid, no seam
+"bool_subtract"	Subtract	1		512	2	0	0		Boolean needs two bodies — add or import a second one	Cut the tool body out of the target
+"bool_intersect"	Intersect	1		512	2	0	0		Boolean needs two bodies — add or import a second one	Keep only where the two bodies overlap
+"surf_extrude"	Surface Extrude	1	Shift+G	16384	0	0	0		Create a sketch first	Extrude a sketch into a sheet body (no end caps)
+"surf_revolve"	Surface Revolve	1		16384	0	0	0		Create a sketch profile to revolve first	Revolve a sketch profile into a sheet body
+"surf_loft"	Surface Loft	1		16384	0	2	0		Create at least two profile sketches to loft	Loft (skin) between 2+ profiles, open (no end caps)
+"surf_fill"	Surface Fill	1		16384	0	0	0		Create a closed sketch first	Fill a sketch boundary with a smooth face
+"thicken_surf"	Thicken Surface	1		256	0	0	0		Thicken Surface needs a surface body — make one with a Surface tool first	Thicken a sheet body into a solid
+"hole"	Hole	2	Shift+H	1026	1	0	0		Pick a face or a plane to drill into	Drill a hole, centered on a picked face or placed on a plane
+"thread"	Thread	2	Shift+T	36	1	0	0		Pick a cylindrical surface (bore / outer) or a circular edge for a thread	Thread a cylindrical surface (inner bore / outer) or a circular edge
+"shell"	Shell	2	Shift+K	130	1	0	0		Shell needs a solid body — add or import one first	Hollow the body to a wall thickness, opening a picked face
+"cut"	Cut	2	Shift+X	1278	1	0	0		Cut needs a solid body — add or import one first	Trim the body with a plane — drag the offset arrow; keep one half or both
+"split"	Split	2		254	1	0	0		Split needs a solid body — add or import one first	Split the body along a picked face into two solids
+"fillet"	Fillet	3	Shift+F	178	1	0	0		Pick an edge to round	Pick an edge, then drag the radius arrow or type it
+"chamfer"	Chamfer	3		178	1	0	0		Pick an edge to bevel	Pick an edge, then drag the distance arrow or type it
+"draft"	Draft	3	Shift+D	10	1	0	0		Pick a face to taper	Tilt a picked face by a draft angle
+"surf_offset"	Surface Offset	3		256	0	0	0		Surface Offset needs a surface body — make one with a Surface tool first	Offset a sheet body's shell by a signed distance
+"pattern"	Linear pattern	4	Shift+N	24706	1	0	0		Pattern needs a solid body — add or import one first	Repeat the body along a direction — drag the spacing, set the count
+"pattern_circular"	Circular pattern	4		24706	1	0	0		Pattern needs a solid body — add or import one first	Repeat the body around an axis — set the count and sweep
+"mirror"	Mirror	4	Shift+Z	1278	1	0	0		Mirror needs a body — add or import one first	Reflect a body about a plane
+"pat_curve"	Pattern on Curve	4		144	1	0	0		Pattern on Curve needs a body and a curve	Repeat the body along a picked curve
+"transform"	Move	5	Shift+Y	8702	1	0	0		Transform needs a body — add or import one first	Move and/or rotate an existing body
+"mate"	Mate	5		4610	2	0	0		Mate needs two coordinate systems — create them first	Assembly: align two coordinate systems (fastened, planar, revolute, slider, cylindrical)
+"align"	Align to	5		2	1	0	0		Align needs a body — add or import one first	Align the body to a picked face or plane
+"plane"	Plane	6	Shift+P	1107	0	0	0			Reference plane (offset / tilt / midplane / tangent / two edges / coincident)
+"axis"	Axis	6	Shift+A	87	0	0	0			Datum axis (two points, face normal, cylinder centerline, two planes, along edge)
+"coordsys_v"	Coordinate system	6	Shift+C	67	0	0	0			Datum coordinate system (world point, or face + direction edge)
+"helix"	Helix	6		1029	0	0	0			Helical curve (spring path) — use as a sweep path for coils / springs / augers
+"project"	Project	6		1154	1	0	0		Project needs a body — add or import one first	Project body edges onto a plane as sketch entities
+"measure"	Measure	6		721918	0	0	0			Measure between the picked points, edges or faces
+"mass_props"	Volume and area	6		254	1	0	0			Report the volume and surface area of the selected body
+"interference"	Interference	6		640	2	0	0		Interference needs at least two bodies	Check whether two bodies overlap — reports, changes nothing
+"edit_feature"	Edit	7		32142	0	0	0			Reopen the selected feature to change what it was made from
+"rename"	Rename…	8	F2	16512	0	0	0		Select a feature, or a body, to rename it	Give this feature a name you will recognise in the tree (a body takes its name from the feature that makes it)
+"delete_face"	Delete Face	7		14	1	0	0		Delete Face needs a body — add or import one first	Remove faces from a body and heal the solid
+"colour"	Color	8		510	1	0	0			Set the selected body's display color
+"zoom_to"	Zoom to selection	8		16894	0	0	0			Frame the selection in the view, keeping the view direction
+"delete"	Delete	7	Del	1014784	0	0	0			Delete what is selected
+"delete_body"	Delete Body	7		510	1	0	0			Delete this whole body — removes the feature it was made from
+"sk_line_t"	Line	0	L	1015808	0	0	1	Line		Line — click start, then end
+"sk_polyline"	Polyline	0		1015808	0	0	1	Line		Click points; click the first point to close the loop, right-click to end it open
+"sk_rect"	Corner rectangle	0	R	1015808	0	0	1	Rectangle		Rectangle — click two opposite corners
+"sk_rect_center"	Center rectangle	0		1015808	0	0	1	Rectangle		Click center, then a corner
+"sk_rect_oblique"	Oblique rectangle	0		1015808	0	0	1	Rectangle		Click two corners of one edge, then a point for the width
+"sk_rect_rounded"	Rounded rectangle	0		1015808	0	0	1	Rectangle		Click two opposite corners, then a point for the corner radius
+"sk_circle"	Center circle	0	C	1015808	0	0	1	Circle		Circle — click center, then radius
+"sk_circle_2pt"	2-point circle	0		1015808	0	0	1	Circle		Click two ends of the diameter
+"sk_circle_3pt"	3-point circle	0		1015808	0	0	1	Circle		Click three points on the circle
+"sk_arc_t"	3-point arc	0	A	1015808	0	0	1	Arc		Arc — click start, end, then a point
+"sk_arc_tangent"	Tangent arc	0		1015808	0	0	1	Arc		Click start (on the last entity) then end
+"sk_arc_center"	Center-point arc	0		1015808	0	0	1	Arc		Click center, then start, then a point for the end angle
+"sk_slot"	Slot	0	S	1015808	0	0	1	Slot		Slot — two centerline ends, then the width
+"sk_slot_arc"	Arc slot	0		1015808	0	0	1	Slot		Click center, start, end, then a point for the width
+"sk_ellipse"	Ellipse	0	E	1015808	0	0	1	Ellipse		Ellipse — center, major end, minor point
+"sk_ellipse_arc"	Elliptical arc	0		1015808	0	0	1	Ellipse		Click center, major-axis end, minor point, then arc start and end
+"sk_spline"	Spline	0	B	1015808	0	0	1			Spline — click control points
+"sk_poly_3"	Triangle	0		1015808	0	0	1	Polygon		Triangle — click center, then a vertex
+"sk_poly_4"	Square	0		1015808	0	0	1	Polygon		Square — click center, then a vertex
+"sk_poly_5"	Pentagon	0		1015808	0	0	1	Polygon		Pentagon — click center, then a vertex
+"sk_polygon"	Hexagon	0	G	1015808	0	0	1	Polygon		Hexagon — click center, then a vertex
+"sk_poly_8"	Octagon	0		1015808	0	0	1	Polygon		Octagon — click center, then a vertex
+"sk_poly_12"	Dodecagon	0		1015808	0	0	1	Polygon		Dodecagon — click center, then a vertex
+"sk_poly_inscribed"	Inscribed	0		1015808	0	0	1	Polygon		Measure the polygon to its corners (inscribed)
+"sk_poly_circumscribed"	Circumscribed	0		1015808	0	0	1	Polygon		Measure the polygon to its flats (circumscribed)
+"sk_point_t"	Point	0	P	1015808	0	0	1			Point — click to place
+"sk_text"	Text	0		1015808	0	0	1			Type text; it becomes a Text feature on this sketch's plane, editable later
+"sk_svg"	SVG	0		1015808	0	0	1			Import an SVG outline into this sketch as editable lines
+"sk_offset"	Offset	1	O	720896	0	0	1			Offset — pick an entity, drag the distance
+"sk_trim"	Trim	2	T	720896	0	0	1			Trim — click a segment to trim it
+"sk_fillet"	Fillet	3	F	589824	0	0	1			Fillet — pick two lines, set the radius
+"sk_chamfer"	Chamfer	3	H	589824	0	0	1			Chamfer — pick two lines, set the distance
+"sk_array"	Linear array	4		720896	0	0	1	Array		Pick entities, drag the spacing handle, click the count; click empty to apply
+"sk_array_polar"	Polar array	4		720896	0	0	1	Array		Pick entities, drag the sweep handle, click the count; click empty to apply
+"sk_mirror"	Mirror	4	M	720896	0	0	1			Mirror — pick axis, then entities
+"sk_move"	Move	5		983040	0	0	1	Move		Pick entities, then drag the handle or click the distance; click empty to apply
+"sk_rotate"	Rotate	5		983040	0	0	1	Move		Pick entities, then drag around the pivot or click the angle; click empty to apply
+"sk_scale"	Scale	5		983040	0	0	1	Move		Pick entities, then drag the handle or click the factor; click empty to apply
+"sk_dimension"	Dimension	6	D	1015808	0	0	1			Dimension — click 2 points or an entity
+"sk_constrain"	Constrain	6	K	983040	0	0	1			Constrain the selected sketch entities to each other
+"constrain"	Constrain sketch	6		16384	0	1	0		Select a sketch to constrain it	Add dimensions and relations (coincident, tangent, parallel...) to the selected sketch
+"sk_construct"	Construction	6	Q	753664	0	0	1			Toggle construction: geometry that guides but is never built
+"sk_extend"	Extend	7	X	720896	0	0	1			Extend — click a line/arc to extend it
+"sk_delete"	Delete	7	Del	983040	0	0	1			Delete the selected sketch entities
+"sk_length"	Length…	7	V	65536	0	0	1			Type the length of this line
+"sk_radius"	Radius / diameter…	7	V	131072	0	0	1			Type the radius of this arc, or the diameter of this circle
+"sk_angdist"	Angle / distance…	7	V	524288	0	0	1			Type the angle between two lines, or the distance between the two picks

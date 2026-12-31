@@ -1,20 +1,19 @@
 //! Planar sketch interaction. Persistent geometry always belongs to the recipe.
 use super::*;
-use glam::{DVec2 as V, DVec3 as W};
-use orca_cad::{
-    SketchConstraintType as Constraint, SketchEntityConstraintDef as Relation, SketchPointRole, import, inference,
-};
-use std::f64::consts::{PI, TAU};
+use glam::DVec2 as V;
+#[cfg(test)]
+use glam::DVec3 as W;
+#[cfg(test)]
+use orca_cad::SketchConstraintType as Constraint;
+#[cfg(test)]
+use orca_cad::import;
+use orca_cad::inference;
+#[cfg(test)]
+use std::f64::consts::PI;
+use std::f64::consts::TAU;
 #[derive(Default)]
 pub(super) struct Tools {
-    pub construction: bool,
-    pub base: usize,
-    pub fit: bool,
-    pub pan: Vec2,
     pub selection: Selection,
-    pub inline: String,
-    text: Option<String>,
-    height: Option<f32>,
 }
 #[derive(Default, Debug, PartialEq)]
 pub(super) enum Selection {
@@ -27,7 +26,7 @@ impl Selection {
     pub fn clear(&mut self) {
         *self = Self::None;
     }
-    fn remove(&mut self, f: &mut Feature, i: usize) {
+    pub(super) fn remove(&mut self, f: &mut Feature, i: usize) {
         if i >= f.entity_constraints.len() {
             return;
         }
@@ -40,7 +39,7 @@ impl Selection {
             }
         }
     }
-    fn pick(&mut self, f: &Feature, at: [f64; 2], unit: f64) -> Option<usize> {
+    pub(super) fn pick(&mut self, f: &Feature, at: [f64; 2], unit: f64) -> Option<usize> {
         let query = V::from(at);
         if let Some((i, _)) = badges(f, unit)
             .filter_map(|(i, p)| {
@@ -57,7 +56,7 @@ impl Selection {
         None
     }
 }
-fn badges(f: &Feature, unit: f64) -> impl Iterator<Item = (usize, V)> + '_ {
+pub(super) fn badges(f: &Feature, unit: f64) -> impl Iterator<Item = (usize, V)> + '_ {
     let mut stacked = vec![0; f.entities.len()];
     f.entity_constraints.iter().enumerate().filter_map(move |(i, k)| {
         let index = k.ea as usize;
@@ -71,7 +70,7 @@ fn badges(f: &Feature, unit: f64) -> impl Iterator<Item = (usize, V)> + '_ {
         Some((i, a + V::Y * (1.5 * (11. * unit).max(1e-4) * stacked[index] as f64)))
     })
 }
-fn parse(text: &str) -> Option<f64> {
+pub(super) fn parse(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
 }
 pub(super) fn curve(e: &SketchEntity) -> Vec<[f64; 2]> {
@@ -85,6 +84,7 @@ pub(super) fn curve(e: &SketchEntity) -> Vec<[f64; 2]> {
         })
         .collect()
 }
+#[cfg(test)]
 fn points(f: &Feature) -> Vec<[f64; 2]> {
     if !f.imported_regions.is_empty() {
         return import::transform(&f.imported_regions, f.import_offset, [f.import_scale_x, f.import_scale_y])
@@ -118,6 +118,7 @@ fn points(f: &Feature) -> Vec<[f64; 2]> {
     }
     result
 }
+#[cfg(test)]
 fn bounds<'a>(features: impl Iterator<Item = &'a Feature>, pad: bool) -> Option<[W; 2]> {
     let (mut lo, mut hi) = (W::splat(f64::INFINITY), W::splat(f64::NEG_INFINITY));
     for f in features.filter(|f| f.kind == Kind::Sketch && f.enabled) {
@@ -133,103 +134,18 @@ fn bounds<'a>(features: impl Iterator<Item = &'a Feature>, pad: bool) -> Option<
     let grow = if pad { (W::splat(10.) - (hi - lo)).max(W::ZERO) * 0.5 } else { W::ZERO };
     Some([lo - grow, hi + grow])
 }
-pub(super) fn fit(d: &Document, index: Option<usize>, draft: Option<&Feature>, rect: Rect) -> Option<(f32, Vec2)> {
-    let [a, b] = if let Some(f) = index.and_then(|i| d.recipe.features.get(i)) {
-        let local = Feature { plane: Default::default(), ..f.clone() };
-        bounds([&local].into_iter(), true)?
-    } else {
-        bounds(
-            d.recipe
-                .features
-                .iter()
-                .enumerate()
-                .filter_map(|(i, f)| index.is_none_or(|j| i == j).then_some(f))
-                .chain(draft),
-            true,
-        )?
-    };
-    let scale = (0.85 * (rect.width() / (b.x - a.x) as f32).min(rect.height() / (b.y - a.y) as f32)).clamp(0.01, 40.);
-    Some((scale, vec2(-(a.x + b.x) as f32, (a.y + b.y) as f32) * 0.5 * scale))
-}
-pub(super) fn extra(mode: usize, a: [f64; 2], b: [f64; 2]) -> Option<Feature> {
-    let mut f = Feature { name: "Sketch".into(), ..Default::default() };
-    let delta = V::from(b) - V::from(a);
-    let r = delta.length();
-    if r == 0. {
-        return None;
-    }
-    match mode {
-        3 => {
-            let t = delta.to_angle();
-            f.entities.push(SketchEntity {
-                kind: EntityType::Arc,
-                center: a,
-                radius: r,
-                p0: b,
-                p1: (V::from(a) + delta.perp()).to_array(),
-                start_angle: t,
-                end_angle: t + PI / 2.,
-                ..Default::default()
-            })
-        }
-        4 => {
-            if delta.x == 0. || delta.y == 0. {
-                return None;
-            }
-            f.entities.push(SketchEntity {
-                kind: EntityType::Ellipse,
-                center: a,
-                radius: delta.x.abs(),
-                rminor: delta.y.abs(),
-                ..Default::default()
-            });
-        }
-        5 => {
-            f.profile.closed = true;
-            f.profile.points =
-                (0..6).map(|i| (V::from(a) + V::from_angle(i as f64 * PI / 3.).rotate(delta)).to_array()).collect();
-        }
-        6 => {
-            if delta.y == 0. || delta.x == 0. {
-                return None;
-            }
-            let radius = delta.y.abs();
-            let mut c = [a[0], b[0]];
-            c.sort_by(f64::total_cmp);
-            for (x, u, sign) in [(c[0], c[1], 1.), (c[1], c[0], -1.)] {
-                let p = [u, a[1] + sign * radius];
-                f.entities.push(SketchEntity { p0: [x, p[1]], p1: p, ..Default::default() });
-                f.entities.push(SketchEntity {
-                    kind: EntityType::Arc,
-                    p0: p,
-                    p1: [u, a[1] - sign * radius],
-                    center: [u, a[1]],
-                    radius,
-                    start_angle: sign * PI / 2.,
-                    end_angle: sign * PI / 2. - PI,
-                    ..Default::default()
-                });
-            }
-        }
-        _ => return None,
-    }
-    Some(f)
-}
 impl Design {
-    pub(super) fn tool(&mut self, mode: usize) {
-        if self.mode != mode {
+    pub(super) fn tool(&mut self, mode: session::Mode) {
+        if self.session.mode != mode {
             self.tools.selection.clear();
-            self.start = None;
-            self.mode = mode;
+            self.session.points.clear();
+            self.session.mode = mode;
         }
     }
-    pub(super) fn history(&mut self, editor: &mut Editor, id: &str) -> Result<(), String> {
-        editor.command(id)?;
-        self.tools.selection.clear();
-        self.start = None;
-        Ok(())
-    }
 }
+#[cfg(test)]
+use orca_cad::{SketchEntityConstraintDef as Relation, SketchPointRole};
+#[cfg(test)]
 fn constrain_loop(f: &mut Feature) {
     let points = std::mem::take(&mut f.profile.points);
     f.profile.closed = false;
@@ -254,184 +170,6 @@ fn constrain_loop(f: &mut Feature) {
         }
     }
 }
-impl Tools {
-    pub fn constrain(&mut self, f: &mut Feature, kind: Constraint) -> Result<(), String> {
-        let Selection::Entity(i) = self.selection else { return Err("Pick a line first".into()) };
-        if !f.entities.get(i).is_some_and(|e| e.kind == EntityType::Line) {
-            return Err("Pick a line first".into());
-        }
-        let value = if kind == Constraint::Distance {
-            parse(&self.inline).filter(|v| *v > 0.).ok_or("Enter a positive length")?
-        } else {
-            0.
-        };
-        f.entity_constraints.push(Relation {
-            kind,
-            ea: i as i32,
-            eb: i as i32,
-            rb: SketchPointRole::P1,
-            value,
-            ..Default::default()
-        });
-        f.solve_sketch()?;
-        self.selection = Selection::Badge(f.entity_constraints.len() - 1);
-        Ok(())
-    }
-    pub fn interact(
-        &mut self,
-        ui: &Ui,
-        response: &Response,
-        p: &Painter,
-        f: &mut Feature,
-        origin: Pos2,
-        scale: f32,
-    ) -> bool {
-        let unit = 1. / scale as f64;
-        if response.clicked()
-            && let Some(pt) = response.interact_pointer_pos()
-        {
-            let v = (pt - origin) / scale;
-            self.selection.pick(f, [v.x as f64, -v.y as f64], unit);
-        }
-        let pos = |v: V| origin + vec2(v.x as f32, -v.y as f32) * scale;
-        if let Selection::Entity(i) = self.selection
-            && let Some(e) = f.entities.get(i)
-            && e.kind == EntityType::Line
-        {
-            p.line_segment([pos(e.p0.into()), pos(e.p1.into())], Stroke::new(3., Color32::ORANGE));
-        }
-        for (i, v) in badges(f, unit) {
-            let center = pos(v);
-            p.circle_filled(
-                center,
-                7.,
-                if self.selection == Selection::Badge(i) { Color32::ORANGE } else { Color32::DARK_GRAY },
-            );
-            let glyph = match f.entity_constraints[i].kind {
-                Constraint::Horizontal => "H",
-                Constraint::Vertical => "V",
-                Constraint::Distance => "↔",
-                Constraint::Perpendicular => "⊥",
-                Constraint::Parallel => "∥",
-                _ => "•",
-            };
-            p.text(center, Align2::CENTER_CENTER, glyph, FontId::proportional(11.), Color32::WHITE);
-        }
-        if !ui.ctx().wants_keyboard_input()
-            && ui.input(|i| i.key_pressed(Key::Delete))
-            && let Selection::Badge(i) = self.selection
-        {
-            self.selection.remove(f, i);
-            return true;
-        }
-        false
-    }
-}
-impl App {
-    pub(super) fn sketch_bar(&mut self, ui: &mut Ui, d: &mut Document, index: Option<usize>) -> Result<bool, String> {
-        let mut changed = false;
-        ui.horizontal_wrapped(|ui| -> Result<(), String> {
-            planes::choose(ui, &mut self.design.tools.base);
-            for (i, name) in ["Arc", "Ellipse", "Polygon", "Slot"].into_iter().enumerate() {
-                let label = self.tr(name);
-                if ui.selectable_label(self.design.mode == i + 3, label).clicked() {
-                    self.design.tool(i + 3);
-                }
-            }
-            let label = self.tr("Construction");
-            crate::controls::tick(ui, &mut self.design.tools.construction, label);
-            if ui.button(self.tr("Fit")).clicked() {
-                self.design.tools.fit = true
-            }
-            if ui.button(self.tr("Text")).clicked() {
-                self.design.tools.text = Some(String::new())
-            }
-            if ui.button(self.tr("SVG")).clicked()
-                && let Some(path) = dialog::pick("*.svg")?
-            {
-                let data = std::fs::read(path).map_err(|e| e.to_string())?;
-                let imported_regions = import::svg(&data, 1.)?;
-                self.design.tools.selection.clear();
-                self.design.selected = Some(d.recipe.features.len());
-                d.recipe.features.push(Feature {
-                    name: "SVG".into(),
-                    plane: planes::plane(self.design.tools.base),
-                    imported_regions,
-                    ..Default::default()
-                });
-                self.design.tools.fit = true;
-                changed = true;
-            }
-            if let Some(f) = index.and_then(|i| d.recipe.features.get_mut(i)) {
-                if f.profile.closed
-                    && f.profile.points.len() >= 3
-                    && f.entities.is_empty()
-                    && f.constraints.is_empty()
-                    && ui.button(self.tr("Constrain")).clicked()
-                {
-                    constrain_loop(f);
-                    self.design.tools.selection.clear();
-                    changed = true;
-                }
-                if matches!(self.design.tools.selection, Selection::Entity(_)) {
-                    for (kind, name) in [(Constraint::Horizontal, "Horizontal"), (Constraint::Vertical, "Vertical")] {
-                        if ui.button(self.tr(name)).clicked() {
-                            self.design.tools.constrain(f, kind)?;
-                            changed = true;
-                        }
-                    }
-                    let response = ui.add(TextEdit::singleline(&mut self.design.tools.inline).desired_width(70.));
-                    if ui.button(self.tr("Length")).clicked()
-                        || (response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
-                    {
-                        self.design.tools.constrain(f, Constraint::Distance)?;
-                        changed = true;
-                    }
-                } else if let Selection::Badge(i) = self.design.tools.selection
-                    && ui.button(self.tr("Delete constraint")).clicked()
-                {
-                    self.design.tools.selection.remove(f, i);
-                    changed = true;
-                }
-            }
-            Ok(())
-        })
-        .inner?;
-        if let Some(mut content) = self.design.tools.text.take() {
-            let mut open = true;
-            let mut apply = false;
-            Window::new(self.tr("Sketch text")).open(&mut open).collapsible(false).show(ui.ctx(), |ui| {
-                ui.text_edit_singleline(&mut content);
-                ui.label(self.tr("Height"));
-                ui.add(DragValue::new(self.design.tools.height.get_or_insert(10.)).range(0.1..=500.).suffix(" mm"));
-                apply = ui.add_enabled(!content.trim().is_empty(), Button::new(self.tr("OK"))).clicked();
-            });
-            if apply {
-                let name = "HarmonyOS_Sans_SC_Regular.ttf";
-                let bytes = std::fs::read(self.root.join("fonts").join(name)).map_err(|e| e.to_string())?;
-                let height = self.design.tools.height.unwrap_or(10.);
-                let imported_regions = import::text(&bytes, &content, height)?;
-                self.design.tools.selection.clear();
-                self.design.selected = Some(d.recipe.features.len());
-                d.recipe.features.push(Feature {
-                    name: "Text".into(),
-                    text_string: content,
-                    plane: planes::plane(self.design.tools.base),
-                    text_height: height as f64,
-                    text_font: name.into(),
-                    imported_regions,
-                    ..Default::default()
-                });
-                self.design.tools.fit = true;
-                changed = true;
-            } else if open {
-                self.design.tools.text = Some(content)
-            }
-        }
-        Ok(changed)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,7 +270,7 @@ mod tests {
                             assert!(editor.design_doc().unwrap().recipe.features.is_empty());
                         }
                         29 => {
-                            design.tool(2);
+                            design.tool(session::Mode::Line);
                             assert_eq!(design.tools.selection, Selection::None);
                         }
                         24 | 25 | 30 | 31 => {

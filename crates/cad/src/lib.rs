@@ -4,6 +4,11 @@ pub type Variables = BTreeMap<String, String>;
 pub type Result<T> = std::result::Result<T, &'static str>;
 mod expr;
 mod offset;
+mod plan;
+pub use plan::{Plan, Reject, plan_constraint};
+/// Stand-ins for the sketch axes where a constraint names an entity.
+pub const AXIS_X: i32 = -3;
+pub const AXIS_Y: i32 = -4;
 mod reflect;
 pub use offset::offset_entities;
 mod solver;

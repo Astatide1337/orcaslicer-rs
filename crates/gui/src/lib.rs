@@ -1209,14 +1209,19 @@ impl App {
             self.side(ctx);
         }
         let homepage = self.home && matches!(self.pages.selected, None | Some("Home"));
-        let frame = if self.home && !homepage { Frame::central_panel(&ctx.style()) } else { Frame::NONE };
+        // The Design tab, like the home page, goes to the edges of the window.
+        let frame = if self.home && !homepage && self.pages.selected != Some("Design") {
+            Frame::central_panel(&ctx.style())
+        } else {
+            Frame::NONE
+        };
         CentralPanel::default().frame(frame).show(ctx, |ui| {
             if self.home {
                 match self.pages.selected {
                     Some("Device") => self.device_page(ui),
                     Some("Calibration") => self.wizard_page(ui),
                     Some("Project") => self.project_page(ui),
-                    Some("Design") => self.design_page(ui),
+                    Some("Design") => self.design_page(ui, rs),
                     Some("Multi-device") => self.multiple(ui),
                     _ => self.homepage(ui),
                 }
