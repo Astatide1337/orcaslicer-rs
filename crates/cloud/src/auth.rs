@@ -28,6 +28,18 @@ pub trait SessionStore {
     fn clear(&self) -> io::Result<()>;
 }
 
+impl<T: SessionStore + ?Sized> SessionStore for Box<T> {
+    fn load(&self) -> io::Result<Vec<u8>> {
+        (**self).load()
+    }
+    fn save(&self, session: &[u8]) -> io::Result<()> {
+        (**self).save(session)
+    }
+    fn clear(&self) -> io::Result<()> {
+        (**self).clear()
+    }
+}
+
 impl SessionStore for TokenFile {
     fn load(&self) -> io::Result<Vec<u8>> {
         TokenFile::load(self)
@@ -126,6 +138,11 @@ fn jwt_expiry(token: &str) -> Option<SystemTime> {
     UNIX_EPOCH.checked_add(Duration::from_secs(claim["exp"].as_u64()?))
 }
 
+pub const LOGIN_COMPLETE: [&str; 2] =
+    ["Authentication complete", "You can return to OrcaSlicer. This window will close automatically."];
+pub const LOGIN_FAILED: [&str; 2] =
+    ["Authentication failed", "Something went wrong. Please return to OrcaSlicer and try again."];
+
 /// Browser authorization with a listener bound before the URL is shown.
 pub struct BrowserLogin {
     pub authorization_url: url::Url,
@@ -141,20 +158,35 @@ impl BrowserLogin {
         timeout: Duration,
         cancelled: impl FnMut() -> bool,
     ) -> Result<Session, CloudError> {
+        self.finish_translated(oauth, timeout, cancelled, str::to_owned)
+    }
+
+    pub fn finish_translated<S: SessionStore>(
+        self,
+        oauth: &mut OAuth<S>,
+        timeout: Duration,
+        cancelled: impl FnMut() -> bool,
+        translate: impl Fn(&str) -> String,
+    ) -> Result<Session, CloudError> {
         let (mut browser, target) =
             self.listener.wait("/callback", timeout, cancelled).map_err(|_| CloudError::Callback)?;
         let query =
             |key| target.query_pairs().find_map(|(name, value)| (name == key).then_some(value)).unwrap_or_default();
         let result = oauth.exchange_code(&query("code"), &self.verifier, &self.state, &query("state"));
-        let (status, message) = if result.is_ok() {
-            ("200 OK", "Signed in. Return to OrcaSlicer.")
-        } else {
-            ("400 Bad Request", "Sign-in failed. Return to OrcaSlicer.")
-        };
+        let (status, [title, message]) =
+            if result.is_ok() { ("200 OK", LOGIN_COMPLETE) } else { ("400 Bad Request", LOGIN_FAILED) };
+        let escape = |text| translate(text).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let html = format!(
+            "<!doctype html><meta charset=\"utf-8\"><title>{}</title><h2>{}</h2><p>{}</p>\
+             <script>setTimeout(function(){{window.close();}},1500);</script>",
+            escape(title),
+            escape(title),
+            escape(message),
+        );
         let _ = write!(
             browser,
-            "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{message}",
-            message.len()
+            "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            html.len()
         );
         result
     }
@@ -283,6 +315,13 @@ impl<S: SessionStore> OAuth<S> {
         }
         let _lock = self.lock_session()?;
         self.exchange("pkce", json!({"auth_code":code,"code_verifier":verifier}))
+    }
+
+    pub fn stored_user(&self) -> Option<(String, String)> {
+        let saved = self.store.load().ok()?;
+        let session: RefreshSession = serde_json::from_slice(&saved).ok()?;
+        let name = if session.nickname.is_empty() { session.username } else { session.nickname };
+        Some((session.user_id, name))
     }
 
     pub fn refresh(&mut self) -> Result<Session, CloudError> {

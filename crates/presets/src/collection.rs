@@ -327,6 +327,13 @@ impl PresetCollection {
         // Keep existing sync metadata intact when editing a local copy.
         if !info.try_exists()? {
             write_atomic(&info, metadata.as_bytes())?;
+        } else if !p.setting_id.is_empty() {
+            let previous = fs::read_to_string(&info)?;
+            if previous.lines().any(|line| {
+                line.split_once('=').is_some_and(|(key, value)| key.trim() == "user_id" && !value.trim().is_empty())
+            }) {
+                set_info(&info, &previous, "sync_info", "update")?;
+            }
         }
         self.presets.insert(name.into(), p.clone());
         self.edited = Some(p);

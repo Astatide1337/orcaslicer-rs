@@ -51,6 +51,7 @@ enum Action {
     Jump(Jump),
     /// About the selection: the errors of its mesh and whether it can be repaired.
     Object(String, bool),
+    VendorUpdate,
 }
 /// `m_ErrorColor` and `m_WarnColor`
 const ERROR: Color32 = Color32::from_rgb(0xE1, 0x47, 0x47);
@@ -70,7 +71,8 @@ impl Notice {
     /// How long it stays, or `None` until it is closed.
     fn lifetime(&self) -> Option<f32> {
         let duration = self.level.seconds();
-        let stays = duration == 0 || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..));
+        let stays = duration == 0
+            || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..) | Action::VendorUpdate);
         (!stays).then_some(duration as f32)
     }
     fn opacity(&self) -> f32 {
@@ -139,6 +141,12 @@ impl Manager {
     }
     pub fn short_info(&mut self, text: String) {
         self.push(Level::PrintInfoShort, text, Action::None, None);
+    }
+    pub fn vendor_update(&mut self) {
+        self.push(Level::Important, "A new configuration is available. Update now?".into(), Action::VendorUpdate, None);
+    }
+    pub fn clear_vendor_update(&mut self) {
+        self.items.retain(|notice| notice.action != Action::VendorUpdate);
     }
     pub fn regular(&mut self, text: String) {
         self.push(Level::Regular, text, Action::None, None);
@@ -364,6 +372,11 @@ impl App {
                                                     action = n.action.clone();
                                                 }
                                             }
+                                            Action::VendorUpdate => {
+                                                if ui.link(cat.tr("More")).clicked() {
+                                                    action = n.action.clone();
+                                                }
+                                            }
                                             Action::Jump(_) => {
                                                 if ui.link(cat.tr("Jump to")).clicked() {
                                                     action = n.action.clone();
@@ -444,6 +457,7 @@ impl App {
         }
         match action {
             Action::Jump(j) => self.jump(j),
+            Action::VendorUpdate => self.vendor_updates.dialog = true,
             Action::Export(path, _) => {
                 if let Some(dir) = path.parent()
                     && let Err(e) = pages::open_path(dir)

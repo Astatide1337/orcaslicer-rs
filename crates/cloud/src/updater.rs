@@ -3,7 +3,7 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::Duration,
 };
 
@@ -19,6 +19,38 @@ pub struct VendorOffer {
     #[serde(default)]
     pub changelog: String,
     pub sha256: Option<String>,
+}
+
+pub struct StagedVendor {
+    stage: tempfile::TempDir,
+    vendor: String,
+    version: String,
+    pub description: String,
+    pub forced: bool,
+    opc: bool,
+}
+
+impl StagedVendor {
+    pub fn install(self, root: &Path, ctx: &mut SubstitutionContext) -> orca_presets::Result<()> {
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.join(".orca-vendor-update.lock"))?;
+        lock.lock()?;
+        if let Some(installed) = active_version(root, &self.vendor, ctx)?
+            && version_key(&self.version)? <= version_key(&installed)?
+        {
+            return Err("Vendor update is no longer newer".into());
+        }
+        let index = format!("{}.json", self.vendor);
+        let opc = format!("{}.opc", self.vendor);
+        let json_paths = [index.as_str(), self.vendor.as_str()];
+        let opc_paths = [opc.as_str()];
+        let replacement = if self.opc { &opc_paths[..] } else { &json_paths[..] };
+        replace_vendor(root, &self.stage.path().join("data"), [&index, &opc, &self.vendor], replacement)
+    }
 }
 
 pub struct VendorUpdater {
@@ -49,8 +81,16 @@ impl VendorUpdater {
         let mut url = self.endpoint.clone();
         url.query_pairs_mut().append_pair("vendor", vendor).append_pair("orca_version", slicer_version);
         let response = self.agent.get(url.as_str()).call().map_err(|_| "Vendor update check failed")?;
-        let reader = response.into_reader().take(1_048_576);
-        let value: serde_json::Value = serde_json::from_reader(reader)?;
+        if response.status() != 200 {
+            return Err("Unexpected vendor check HTTP status".into());
+        }
+        const OFFER_LIMIT: usize = 1_048_576;
+        let mut body = Vec::new();
+        response.into_reader().take(OFFER_LIMIT as u64 + 1).read_to_end(&mut body)?;
+        if body.len() > OFFER_LIMIT {
+            return Err("Vendor update offer exceeds size limit".into());
+        }
+        let value: serde_json::Value = serde_json::from_slice(&body)?;
         if value.get("vendor_version").is_none() || value.get("download_url").is_none() {
             return Ok(None);
         }
@@ -69,6 +109,16 @@ impl VendorUpdater {
         offer: &VendorOffer,
         ctx: &mut SubstitutionContext,
     ) -> orca_presets::Result<()> {
+        self.stage(root, vendor, offer, ctx)?.install(root, ctx)
+    }
+
+    pub fn stage(
+        &self,
+        root: &Path,
+        vendor: &str,
+        offer: &VendorOffer,
+        ctx: &mut SubstitutionContext,
+    ) -> orca_presets::Result<StagedVendor> {
         validate_vendor(vendor)?;
         let url = update_url(&offer.download_url)?;
         let checksum = offer.sha256.as_deref().ok_or("Missing vendor update checksum")?;
@@ -76,17 +126,13 @@ impl VendorUpdater {
             return Err("Invalid vendor update checksum".into());
         }
         fs::create_dir_all(root)?;
-        let lock = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(root.join(".orca-vendor-update.lock"))?;
-        lock.lock()?;
         let stage = tempfile::tempdir_in(root)?;
         let mut package = tempfile::tempfile_in(stage.path())?;
         self.download(&url, checksum, &mut package)?;
         let mut archive = zip::ZipArchive::new(package)?;
+        if archive.len() > 32_768 {
+            return Err("Too many vendor archive entries".into());
+        }
         let data = stage.path().join("data");
         fs::create_dir(&data)?;
         let index = format!("{vendor}.json");
@@ -95,7 +141,10 @@ impl VendorUpdater {
         for i in 0..archive.len() {
             let entry = archive.by_index(i)?;
             let Some(entry_path) = entry.enclosed_name() else { return Err("Unsafe vendor archive path".into()) };
-            if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000)
+            if entry_path.components().any(|part| !matches!(part, Component::Normal(_)))
+                || entry.name()?.contains(['\\', ':'])
+                || entry_path.components().count() > 32
+                || entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000)
                 || !(entry_path == Path::new(&index) || entry_path == Path::new(&opc) || entry_path.starts_with(vendor))
             {
                 return Err("Unexpected entry in vendor archive".into());
@@ -114,26 +163,24 @@ impl VendorUpdater {
                 file.sync_all()?;
             }
         }
-        let mut replacement = vec![index.as_str(), vendor];
-        let version = if data.join(&opc).is_file() {
-            replacement = vec![opc.as_str()];
-            orca_presets::validate_vendor_cache(&data.join(&opc), vendor)?
+        let is_opc = data.join(&opc).is_file();
+        let (version, description, forced) = if is_opc {
+            (orca_presets::validate_vendor_cache(&data.join(&opc), vendor)?, String::new(), false)
         } else {
             if fs::read_dir(data.join(vendor))?.next().transpose()?.is_none() {
                 return Err("Missing vendor preset files".into());
             }
+            let bytes = fs::read(data.join(&index))?;
+            let manifest: serde_json::Value =
+                serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
             let bundle = PresetBundle::load_source_vendor(&data, vendor, false, ctx)?;
-            bundle.vendors.get(vendor).ok_or("Invalid vendor manifest")?.version.clone()
+            let version = bundle.vendors.get(vendor).ok_or("Invalid vendor manifest")?.version.clone();
+            (version, manifest["description"].as_str().unwrap_or_default().into(), manifest["force_update"] == "1")
         };
         if version_key(&version)? != version_key(&offer.vendor_version)? {
             return Err("Vendor download version does not match the offer".into());
         }
-        if let Some(installed) = active_version(root, vendor, ctx)?
-            && version_key(&version)? <= version_key(&installed)?
-        {
-            return Err("Vendor update is no longer newer".into());
-        }
-        replace_vendor(root, &data, [&index, &opc, vendor], &replacement)
+        Ok(StagedVendor { stage, vendor: vendor.into(), version, description, forced, opc: is_opc })
     }
 
     fn download(&self, url: &url::Url, checksum: &str, file: &mut fs::File) -> orca_presets::Result<()> {
@@ -141,6 +188,10 @@ impl VendorUpdater {
         let response = self.agent.get(url.as_str()).call().map_err(|_| "Vendor archive download failed")?;
         if response.status() != 200 {
             return Err("Unexpected vendor archive HTTP status".into());
+        }
+        let content_length = response.header("Content-Length").and_then(|value| value.parse::<u64>().ok());
+        if content_length.is_some_and(|length| length > LIMIT) {
+            return Err("Vendor archive exceeds size limit".into());
         }
         let mut input = response.into_reader().take(LIMIT + 1);
         let mut hash = digest::Context::new(&digest::SHA256);
@@ -154,7 +205,10 @@ impl VendorUpdater {
             file.write_all(&buffer[..n])?;
         }
         let actual: String = hash.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-        if input.limit() == 0 || !actual.eq_ignore_ascii_case(checksum) {
+        if input.limit() == 0
+            || content_length.is_some_and(|length| length != LIMIT + 1 - input.limit())
+            || !actual.eq_ignore_ascii_case(checksum)
+        {
             return Err("Vendor archive checksum or size mismatch".into());
         }
         file.sync_all()?;
@@ -234,13 +288,16 @@ pub(crate) fn update_url(endpoint: &str) -> orca_presets::Result<url::Url> {
     Ok(url)
 }
 
-fn version_key(version: &str) -> orca_presets::Result<[u32; 4]> {
-    let Some(version) = orca_presets::profile_version(version) else { return Err("Invalid vendor version".into()) };
-    let mut result = [0; 4];
-    for (part, parsed) in result.iter_mut().zip(version.split('.')) {
-        *part = parsed.parse()?;
-    }
-    Ok(result)
+fn version_key(version: &str) -> orca_presets::Result<[u32; 3]> {
+    // The pinned semver parser packs the last two components into one patch.
+    let normalized = orca_presets::profile_version(version).ok_or("Invalid vendor version")?;
+    let mut parts = normalized.split('.').map(str::parse::<u32>);
+    let major = parts.next().ok_or("Missing vendor major version")??;
+    let minor = parts.next().ok_or("Missing vendor minor version")??;
+    let prefix = parts.next().ok_or("Missing vendor patch version")??;
+    let suffix = parts.next().ok_or("Missing vendor build version")??;
+    let patch = prefix.checked_mul(100).and_then(|value| value.checked_add(suffix)).ok_or("Vendor patch overflow")?;
+    Ok([major, minor, patch])
 }
 
 fn validate_vendor(vendor: &str) -> orca_presets::Result<()> {
@@ -259,6 +316,99 @@ fn validate_vendor(vendor: &str) -> orca_presets::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn response(status: &str, length: usize, body: Vec<u8>) -> (String, std::thread::JoinHandle<()>) {
+        use std::{io::BufRead, net::TcpListener};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("http://{}/vendor", listener.local_addr().unwrap());
+        let header = format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+        let server = std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            let mut reader = io::BufReader::new(&mut peer);
+            loop {
+                request.clear();
+                reader.read_line(&mut request).unwrap();
+                if request == "\r\n" || request.is_empty() {
+                    break;
+                }
+            }
+            peer.write_all(header.as_bytes()).unwrap();
+            peer.write_all(&body).unwrap();
+        });
+        (url, server)
+    }
+
+    #[test]
+    fn vendor_order_uses_original_packed_patch() {
+        assert_eq!(version_key("2.5.500").unwrap(), version_key("02.05.05.00").unwrap());
+        assert!(version_key("2.5.3.105").unwrap() > version_key("2.5.4.01").unwrap());
+        assert!(version_key("2.6.0.0").unwrap() > version_key("2.5.99.99").unwrap());
+    }
+
+    #[test]
+    fn checks_version_and_handles_offline_and_unauthorized() {
+        let body = br#"{"vendor_version":"02.05.501","download_url":"https://example.test/vendor.zip"}"#;
+        let (url, server) = response("200 OK", body.len(), body.to_vec());
+        let updater = VendorUpdater::new(&url).unwrap();
+        assert!(updater.check("Demo", "2.5.5", "02.05.05.00").unwrap().is_some());
+        server.join().unwrap();
+        assert!(updater.check("Demo", "2.5.5", "02.05.05.00").is_err());
+        let (url, server) = response("401 Unauthorized", 0, vec![]);
+        assert!(VendorUpdater::new(&url).unwrap().check("Demo", "2.5.5", "02.05.05.00").is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn checks_archive_before_replacing_vendor() -> orca_presets::Result<()> {
+        fn bytes(second_file: &str) -> orca_presets::Result<Vec<u8>> {
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("Demo.json", options)?;
+            zip.write_all(br#"{"name":"Demo","version":"02.05.05.01","force_update":"1"}"#)?;
+            zip.start_file(second_file, options)?;
+            zip.write_all(b"asset")?;
+            Ok(zip.finish()?.into_inner())
+        }
+        let root = tempfile::tempdir()?;
+        let manifest = root.path().join("Demo.json");
+        let old = br#"{"name":"Demo","version":"02.05.05.00"}"#;
+        fs::write(&manifest, old)?;
+        let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Disable);
+        for (file, truncated, bad_hash, expected) in [
+            ("Demo/asset", true, false, false),
+            ("Demo/asset", false, true, false),
+            ("Demo/../outside", false, false, false),
+            ("Demo/asset", false, false, true),
+        ] {
+            let body = bytes(file)?;
+            let mut sha256 =
+                digest::digest(&digest::SHA256, &body).as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>();
+            if bad_hash {
+                sha256 = "0".repeat(64);
+            }
+            let (url, server) = response("200 OK", body.len() + usize::from(truncated), body);
+            let updater = VendorUpdater::new(&url)?;
+            let offer = VendorOffer {
+                vendor_version: "02.05.05.01".into(),
+                download_url: url,
+                changelog: String::new(),
+                sha256: Some(sha256),
+            };
+            let staged = updater.stage(root.path(), "Demo", &offer, &mut ctx);
+            server.join().unwrap();
+            assert_eq!(fs::read(&manifest)?, old);
+            assert_eq!(staged.is_ok(), expected, "{file} truncated={truncated} bad_hash={bad_hash}");
+            if let Ok(staged) = staged {
+                assert!(staged.forced);
+                staged.install(root.path(), &mut ctx)?;
+                assert_eq!(fs::read(root.path().join("Demo/asset"))?, b"asset");
+                assert_ne!(fs::read(&manifest)?, old);
+            }
+        }
+        assert!(!root.path().join("outside").exists());
+        Ok(())
+    }
 
     #[test]
     fn restores_previous_vendor_when_second_rename_fails() -> orca_presets::Result<()> {
