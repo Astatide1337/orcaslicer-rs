@@ -171,7 +171,8 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge:
+        nozzle = os.environ.get('ORCA_GUI_NOZZLE')
+        if grouping or migrate or bundles or purge or nozzle:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -188,6 +189,12 @@ def drive():
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
             } if bundles else {
+                'app': {'version': '2.5.5'},
+                # A filament that nozzle_incompatibles.json lists for this nozzle.
+                'presets': {'machine': 'Bambu Lab X1 Carbon 0.6 nozzle',
+                            'process': '0.30mm Standard @BBL X1C 0.6 nozzle',
+                            'filament': 'Bambu PLA Silk @BBL X1C'},
+            } if nozzle else {
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
                             'filament': 'Bambu PLA Basic @BBL A2L'},
@@ -345,6 +352,18 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if nozzle:
+                flush(3)
+                capture('nozzle')
+                # The notification, enlarged so that its small text is read.
+                subprocess.run(['convert', str(output / 'nozzle.png'), '-crop', '320x90+870+670', '-resize', '300%',
+                                str(output / 'notice.png')], check=True)
+                shown = subprocess.check_output(['tesseract', str(output / 'notice.png'), 'stdout'],
+                                                text=True, stderr=subprocess.DEVNULL)
+                if 'not recommended to print the following filament' not in ' '.join(shown.split()):
+                    raise RuntimeError(shown)
+                print('The window warns of PLA Silk in a 0.6 mm nozzle')
+                return
             if migrate:
                 def seen(name):
                     capture(name)

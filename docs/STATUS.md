@@ -631,3 +631,8 @@ measurement, mass properties, import and remaining actions are unavailable.
 Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
 in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
 the resulting project recipe.
+
+The window warns of filaments that resources/info/nozzle_incompatibles.json lists for the chosen
+nozzle, in the words of `PartPlate::check_compatible_of_nozzle_and_filament`. The command line says
+nothing, as the original's does. A closed warning returns after the next change to the project. Run
+`ORCA_GUI_NOZZLE=1 python3 oracle/gui/flow.py OUTPUT`.

@@ -41,6 +41,7 @@ mod mixed_dialog;
 mod mode;
 mod modes_editor;
 mod notifications;
+mod nozzle_warning;
 mod nozzles;
 mod pages;
 mod plate_controls;
@@ -223,6 +224,8 @@ struct App {
     publish: publish::Publish,
     message: String,
     notices: notifications::Manager,
+    /// resources/info/nozzle_incompatibles.json, read once.
+    nozzle_table: Option<serde_json::Value>,
 }
 impl App {
     fn new(root: &Path) -> Self {
@@ -269,6 +272,7 @@ impl App {
             publish: Default::default(),
             message: String::new(),
             notices: Default::default(),
+            nozzle_table: None,
         }
     }
     fn tr(&self, msg: &str) -> String {
@@ -1094,6 +1098,7 @@ impl App {
         });
         self.arrange_notices();
         self.tower_notices();
+        self.nozzle_notice();
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);

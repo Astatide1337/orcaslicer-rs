@@ -70,6 +70,7 @@ pub(super) struct Manager {
     items: Vec<Notice>,
     checked: Option<(Instant, Vec<Drive>)>,
     pub tips: hints::Tips,
+    standing: Option<(u64, String)>,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
@@ -123,6 +124,20 @@ impl Manager {
     }
     pub fn warn(&mut self, text: String) {
         self.push(Level::Warning, text, Action::None, None);
+    }
+    /// A warning that stays while its cause does. A closed one comes back after the next change.
+    pub fn standing(&mut self, revision: u64, text: Option<String>) {
+        let next = text.map(|text| (revision, text));
+        if next == self.standing {
+            return;
+        }
+        if let Some((_, old)) = self.standing.take() {
+            self.items.retain(|n| n.text != old);
+        }
+        if let Some((_, text)) = &next {
+            self.warn(text.clone());
+        }
+        self.standing = next;
     }
     pub fn cancelled(&mut self, revision: u64) {
         self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
