@@ -8,6 +8,22 @@ const KINDS: [(Kind, PresetKind); 3] = [
     (Kind::Machine, PresetKind::Machine),
 ];
 
+// A project serializes machine limit vectors at the export precision and
+// formats the thumbnail list for display. Neither is a preset edit.
+fn same_saved_machine_value(key: &str, project: &DynamicConfig, base: &DynamicConfig) -> bool {
+    match key {
+        "machine_max_junction_deviation" => project
+            .get(key)
+            .zip(base.get(key))
+            .is_some_and(|(a, b)| a.serialize().ok().zip(b.serialize().ok()).is_some_and(|(a, b)| a == b)),
+        "thumbnails" => project.string(key).zip(base.string(key)).is_some_and(|(a, b)| {
+            use orca_config::thumbnails::parse_list;
+            parse_list(a, "PNG") == parse_list(b, "PNG")
+        }),
+        _ => false,
+    }
+}
+
 impl PresetBundle {
     /// Preset::load_external_config takes new local machine defaults where a
     /// project declares which settings it customized.
@@ -49,7 +65,7 @@ impl PresetBundle {
                     )?;
                 }
                 for (key, value) in base.config.iter() {
-                    if !saved.has(key)
+                    if (!saved.has(key) || same_saved_machine_value(key, config, &base.config))
                         && key != "inherits"
                         && !key.starts_with("printhost_")
                         && !matches!(key, "print_host" | "print_host_webui")
@@ -211,6 +227,29 @@ fn project_round_trip_and_reset() -> Result<()> {
     assert_eq!(child.config.float("layer_height"), Some(0.25));
     b.reset_project_embedded_presets();
     assert_eq!(b.prints.selected()?.name, "Base");
+    Ok(())
+}
+
+#[test]
+fn project_round_trip_does_not_dirty_x1_carbon_machine() -> Result<()> {
+    use orca_config::Value;
+    let mut bundle = PresetBundle::default();
+    let mut installed = DynamicConfig::full_print_config();
+    installed.insert("printer_settings_id", Value::String("Bambu Lab X1 Carbon 0.4 nozzle".into()));
+    installed.insert("machine_max_junction_deviation", Value::Floats(vec![0.01_f32.into(); 4]));
+    installed.insert("thumbnails", Value::String("48x48/PNG,300x300/PNG".into()));
+    bundle.load_config(&installed)?;
+    bundle.printers.presets.get_mut("Bambu Lab X1 Carbon 0.4 nozzle").unwrap().vendor = Some("BBL".into());
+    let mut saved = installed;
+    saved.insert("machine_max_junction_deviation", Value::Floats(vec![0.01; 4]));
+    saved.insert("thumbnails", Value::String("48x48/PNG, 300x300/PNG".into()));
+    let mut effective = saved.clone();
+    bundle.load_project_config(&mut effective, &saved)?;
+    assert!(!bundle.printers.current_is_dirty());
+    saved.insert("thumbnails", Value::String("64x64/PNG, 300x300/PNG".into()));
+    let mut effective = saved.clone();
+    bundle.load_project_config(&mut effective, &saved)?;
+    assert_eq!(bundle.printers.dirty_options(), ["thumbnails"]);
     Ok(())
 }
 

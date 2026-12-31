@@ -69,8 +69,11 @@ impl App {
         // `Sidebar::layout_printer` hides the plate where the printer has only one kind of it.
         let bambu = self.printer_kind(config).0;
         let beds = bambu || config.bool("support_multi_bed_types") == Some(true);
-        let (flow, _count) = config.support_different_extruders();
+        let (flow, count) = config.support_different_extruders();
         let nozzles = config.floats("nozzle_diameter").unwrap_or_default().to_vec();
+        let dual = bambu && count == 2;
+        let mixed_diameter = !bambu && count > 1 && nozzles.windows(2).any(|pair| pair[0] != pair[1]);
+        let nozzle_rows = dual || flow || mixed_diameter;
         let mut flows = config.enums("nozzle_volume_type").unwrap_or_default().to_vec();
         flows.resize(nozzles.len(), Volume::Standard as i32);
         let flow_options: Vec<_> = nozzles
@@ -160,7 +163,7 @@ impl App {
                 self.tools_menu(ui);
             });
 
-            if !bambu {
+            if !dual {
                 let (rect, r) = card(ui, 70.);
                 let at = |x: f32, y: f32| rect.min + vec2(x, y);
                 let word = self.tr("Variant");
@@ -211,15 +214,16 @@ impl App {
                 }
             });
         });
-        if bambu && !nozzles.is_empty() {
+        if nozzle_rows && !nozzles.is_empty() {
+            let rows = if dual || !bambu { nozzles.len() } else { 1 };
             ui.horizontal(|ui| {
                 ui.add_space(13.);
-                let width = ((ui.available_width() - 13.) / nozzles.len() as f32).max(110.);
-                for (index, (&diameter, current)) in nozzles.iter().zip(&mut flows).enumerate() {
+                let width = ((ui.available_width() - 13.) / rows as f32).max(110.);
+                for (index, (&diameter, current)) in nozzles.iter().zip(&mut flows).take(rows).enumerate() {
                     ui.push_id(("printer nozzle", index), |ui| {
-                        let title = match (nozzles.len(), index) {
-                            (2, 0) => "Left Nozzle",
-                            (2, 1) => "Right Nozzle",
+                        let title = match (dual, index) {
+                            (true, 0) => "Left Nozzle",
+                            (true, 1) => "Right Nozzle",
                             _ => "Nozzle",
                         };
                         let label = nozzle_diameter_label(diameter, &variant, &others);
@@ -228,38 +232,50 @@ impl App {
                             ui.set_max_width(width);
                             ui.label(self.tr(title));
                             ui.horizontal(|ui| {
-                                ComboBox::from_id_salt("diameter").width(86.).selected_text(&label).show_ui(ui, |ui| {
-                                    for (nozzle, preset) in &others {
-                                        if ui.selectable_label(*nozzle == label, nozzle).clicked() {
-                                            action = Some(Switch {
-                                                kind: Kind::Machine,
-                                                name: preset.clone(),
-                                                slot: 0,
-                                                physical: None,
-                                            });
-                                        }
-                                    }
-                                });
+                                if !dual {
+                                    ui.label(&label);
+                                } else {
+                                    ComboBox::from_id_salt("diameter").width(86.).selected_text(&label).show_ui(
+                                        ui,
+                                        |ui| {
+                                            for (nozzle, preset) in &others {
+                                                if ui.selectable_label(*nozzle == label, nozzle).clicked() {
+                                                    action = Some(Switch {
+                                                        kind: Kind::Machine,
+                                                        name: preset.clone(),
+                                                        slot: 0,
+                                                        physical: None,
+                                                    });
+                                                }
+                                            }
+                                        },
+                                    );
+                                }
                                 if flow && !volumes.is_empty() {
                                     let selected = Volume::from_i32(*current).filter(|v| volumes.contains(v));
                                     let selected = selected.or_else(|| volumes.last().copied()).unwrap();
-                                    ComboBox::from_id_salt("flow")
-                                        .width(95.)
-                                        .selected_text(self.tr(get_nozzle_volume_type_string(selected)))
-                                        .show_ui(ui, |ui| {
-                                            for &volume in volumes {
-                                                if ui
-                                                    .selectable_label(
-                                                        volume == selected,
-                                                        self.tr(get_nozzle_volume_type_string(volume)),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    *current = volume as i32;
-                                                    flow_changed = true;
-                                                }
+                                    let text = self.tr(get_nozzle_volume_type_string(selected));
+                                    let button = look::choice(
+                                        ui,
+                                        vec2(ui.available_width().min(width - 38.), 22.),
+                                        1,
+                                        &text,
+                                        None,
+                                    );
+                                    look::list(&button, |ui| {
+                                        for &volume in volumes {
+                                            if ui
+                                                .selectable_label(
+                                                    volume == selected,
+                                                    self.tr(get_nozzle_volume_type_string(volume)),
+                                                )
+                                                .clicked()
+                                            {
+                                                *current = volume as i32;
+                                                flow_changed = true;
                                             }
-                                        });
+                                        }
+                                    });
                                 }
                             });
                         });

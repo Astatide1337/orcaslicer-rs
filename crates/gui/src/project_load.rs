@@ -48,9 +48,31 @@ impl Notice {
         let response = message_dialog(ctx, "load message", width).show(ctx, |ui| {
             ui.set_width(width);
             ScrollArea::vertical().max_height((ctx.content_rect().height() - 110.).max(80.)).show(ui, |ui| {
-                message_text(ui, &self.title, &self.message, logo);
                 if self.wide {
+                    let (intro, changes) = self.message.split_once("\n\n").unwrap_or((&self.message, ""));
+                    message_text(ui, &self.title, intro, logo);
+                    ui.add_space(14.);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(MESSAGE_TEXT_INSET);
+                        ui.vertical(|ui| {
+                            for line in changes.lines() {
+                                if let Some((option, change)) = line.split_once(" : ") {
+                                    let first = ui.available_width() * 0.6;
+                                    ui.horizontal_top(|ui| {
+                                        ui.allocate_ui(vec2(first, 0.), |ui| {
+                                            ui.add(Label::new(RichText::new(option).strong()).wrap());
+                                        });
+                                        ui.add(Label::new(format!(": {change}")).wrap());
+                                    });
+                                } else {
+                                    ui.strong(line);
+                                }
+                            }
+                        });
+                    });
                     ui.add_space(54.);
+                } else {
+                    message_text(ui, &self.title, &self.message, logo);
                 }
             });
             dialog_footer(ui, &[(&ok, true)], 0, |ui| {
@@ -70,6 +92,9 @@ impl Notice {
         {
             app.desktop.config.settings["app"][key] = "true".into();
             app.desktop.dirty = true;
+            if let Err(error) = app.desktop.save() {
+                app.message = error.to_string();
+            }
         }
         true
     }
@@ -143,7 +168,9 @@ fn code_notice(warning: CodeWarning, cat: &Language) -> Notice {
 
 fn substitution_line(cat: &Language, sub: &Substitution) -> String {
     let new = sub.new_value.serialize().unwrap_or_default();
-    let replacement = if sub.def.enum_map.is_some() {
+    let replacement = if let orca_config::Value::Bool(value) = sub.new_value.value {
+        value.to_string()
+    } else if sub.def.enum_map.is_some() {
         let label = sub.def.enum_values.iter().position(|value| *value == new).and_then(|i| sub.def.enum_labels.get(i));
         label.map_or_else(|| format!("\"{new}\""), |label| format!("\"{new}\" ({})", cat.tr(label)))
     } else {
