@@ -215,5 +215,13 @@ fn vendors_in_use_are_renewed_at_start() -> Result<()> {
     fs::write(system.join("Mine.json"), index("1.0.0.0"))?;
     settings.renew_vendors(temp.path(), &app)?;
     assert_eq!((installed(), system.join("Mine.json").exists()), (None, true), "only vendors of the program go");
+    // A vendor that cannot be renewed does not hold up the ones after it.
+    fs::write(shipped.join("Broken.json"), "{")?;
+    app.settings["models"] = serde_json::json!([
+        {"vendor": "Broken", "model": "One", "nozzle_diameter": "0.4"},
+        {"vendor": "Demo", "model": "One", "nozzle_diameter": "0.4"},
+    ]);
+    assert!(settings.renew_vendors(temp.path(), &app).is_err());
+    assert_eq!(installed().as_ref(), Some(&current));
     Ok(())
 }

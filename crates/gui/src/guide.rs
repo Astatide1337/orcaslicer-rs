@@ -379,17 +379,26 @@ impl Settings {
         let folder = self.profiles.data.as_ref().ok_or("Missing data directory")?.join("system");
         let (shipped, models) = (root.join("profiles"), installed(app));
         fs::create_dir_all(&folder)?;
-        for id in vendor_names(&shipped)? {
-            if ![CUSTOM, LIBRARY].contains(&id.as_str()) && !models.contains_key(&id) {
+        let renew = |id: &str| -> Result<()> {
+            if ![CUSTOM, LIBRARY].contains(&id) && !models.contains_key(id) {
                 for ext in ["json", "opc"] {
                     gone(fs::remove_file(folder.join(format!("{id}.{ext}"))))?;
                 }
-                gone(fs::remove_dir_all(folder.join(&id)))?;
-            } else if vendor_version(&folder, &id) < vendor_version(&shipped, &id) {
-                install_vendor(&shipped, &folder, &id)?;
+                gone(fs::remove_dir_all(folder.join(id)))?;
+            } else {
+                let have = vendor_version(&folder, id);
+                if have.is_none() || have < vendor_version(&shipped, id) {
+                    install_vendor(&shipped, &folder, id)?;
+                }
             }
+            Ok(())
+        };
+        // One vendor that fails does not keep the others from being renewed.
+        let mut result = Ok(());
+        for id in vendor_names(&shipped)? {
+            result = result.and(renew(&id));
         }
-        Ok(())
+        result
     }
 }
 impl App {
