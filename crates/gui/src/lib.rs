@@ -252,10 +252,19 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     // `GLCanvas3D::on_char` has this one outside the table.
     table.chain([("deselect_all", "Deselect All", "ESC")])
 }
+/// Works on every tab.
+fn global(id: &str) -> bool {
+    include_str!("shortcuts.tsv").lines().any(|line| {
+        let mut fields = line.split('\t');
+        fields.next() == Some(id) && fields.nth(1) == Some("GLOBAL")
+    })
+}
 struct App {
     plugins: plugins::Plugins,
     desktop: desktop::Desktop,
     design: design::Design,
+    /// What the slicing buttons take of the tab bar.
+    pills_width: f32,
     #[cfg(unix)]
     control: Option<mcp::Server>,
     requests: links::Requests,
@@ -332,6 +341,7 @@ impl App {
             plugins: Default::default(),
             desktop: Default::default(),
             design: Default::default(),
+            pills_width: 353.,
             #[cfg(unix)]
             control: None,
             requests: Default::default(),
@@ -526,6 +536,12 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if matches!(id, "undo" | "redo") && self.design_shown() {
+            return self.can_step_design(id == "redo");
+        }
+        if id == "search" {
+            return !self.home;
+        }
         if !self.files.notices.is_empty() || self.settings.preset_load.is_some() {
             return false;
         }
@@ -653,7 +669,6 @@ impl App {
             id,
             "reload_device_page"
                 | "preferences"
-                | "search"
                 | "open_project"
                 | "import_model"
                 | "import_zip"
@@ -724,6 +739,7 @@ impl App {
             self.view = None;
         }
         match id {
+            "undo" | "redo" if self.design_shown() => self.step_design(id == "redo"),
             "mesh_boolean" => self.join_parts(),
             "gizmo_measure" | "simplify" => self.begin_operation(id),
             "gizmo_displacement"
@@ -750,20 +766,24 @@ impl App {
                 self.preview.active = false;
                 self.pages.selected = Some("Design");
             }
-            "go_to_home" | "go_to_prepare" | "go_to_preview" | "tab_next" | "tab_previous" => {
-                let tab = if self.home {
-                    0
-                } else if self.preview.active {
-                    2
-                } else {
-                    1
-                };
+            "tab_next" | "tab_previous" => {
+                let from = self.tab();
+                let mut tabs = self.tabs();
+                // A tab that would ask something or open a browser is skipped.
+                tabs.retain(|t| match t.0 {
+                    "Device" => from == "Device" || self.has_device_page(),
+                    "Prepare" => !self.preview.external(),
+                    _ => true,
+                });
+                let at = tabs.iter().position(|t| t.0 == from).unwrap_or_default();
+                let step = if id == "tab_next" { 1 } else { tabs.len() - 1 };
+                self.open_tab(tabs[(at + step) % tabs.len()].0, ctx);
+            }
+            "go_to_home" | "go_to_prepare" | "go_to_preview" => {
                 let next = match id {
                     "go_to_home" => 0,
                     "go_to_prepare" => 1,
-                    "go_to_preview" => 2,
-                    "tab_next" => (tab + 1) % 3,
-                    _ => (tab + 2) % 3,
+                    _ => 2,
                 };
                 self.pages.selected = None;
                 self.home = next == 0;
@@ -997,6 +1017,16 @@ impl App {
         }
         paint_menu_mark(ui, if set { "✓" } else { "" });
     }
+    /// The name of the tab on show.
+    fn tab(&self) -> &'static str {
+        if self.home {
+            self.pages.selected.unwrap_or("Home")
+        } else if self.preview.active {
+            "Preview"
+        } else {
+            "Prepare"
+        }
+    }
     /// The tabs in their order, with their pictures.
     fn tabs(&self) -> Vec<(&'static str, &'static str)> {
         let multi = self.pages.multi || !self.fleet.others.is_empty();
@@ -1186,6 +1216,7 @@ impl App {
             && self.settings.colour.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
+            && !panel::typing(ctx)
             && ctx.memory(|m| m.top_modal_layer().is_none())
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()
@@ -1196,6 +1227,10 @@ impl App {
             && !self.publish.open()
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+                // `MainFrame::handle_global_shortcut`: the other keys belong to the canvas and the list of objects.
+                if self.home && !global(id) && id != "reload_device_page" {
+                    continue;
+                }
                 if id == "speed_dial" && !self.desktop.flag("enable_speed_dial") {
                     continue;
                 }

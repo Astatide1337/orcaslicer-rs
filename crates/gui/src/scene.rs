@@ -85,6 +85,8 @@ pub struct Editor {
     pub revision: u64,
     /// Revisions accounted for by the undo stack or the saved configuration.
     tracked: u64,
+    /// The steps of the Design tab, which are apart from those of the plate.
+    pub recipes: crate::design::Recipes,
     dragging: bool,
     pub placement: crate::arranging::Placement,
     /// What the last arranging has to say.
@@ -178,7 +180,7 @@ impl Editor {
     }
     /// The undo position and revisions outside both history and field edits.
     pub fn saved_state(&self) -> (u64, u64) {
-        (self.scene.state, self.revision - self.tracked)
+        (self.scene.state, self.revision - self.tracked + self.recipes.revision)
     }
     /// `Plater::priv::undo_redo_to`: the settings stay as they are, and the towers get their places back.
     fn step(&mut self, undo: bool) -> Result<(), String> {
@@ -192,6 +194,7 @@ impl Editor {
         }
         let changed = !next.config.diff(&config).is_empty();
         next.artwork.clone_from(&self.scene.artwork);
+        next.cad.clone_from(&self.scene.cad);
         next.config = config;
         if changed {
             next.real_towers.clear();
@@ -223,6 +226,9 @@ impl Editor {
             != self.scene.original.as_ref().map(std::sync::Arc::as_ptr);
         if next.plates.plates.len() > count && !opened {
             next.default_towers(count, true)?;
+        }
+        if next.cad.as_ref().map(std::sync::Arc::as_ptr) != self.scene.cad.as_ref().map(std::sync::Arc::as_ptr) {
+            self.recipes.forget();
         }
         self.past.push(std::mem::replace(&mut self.scene, next));
         self.settle(false);

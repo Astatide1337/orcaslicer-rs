@@ -87,6 +87,8 @@ pub struct Design {
 impl Design {
     pub(super) fn reset_body_view(&mut self) {
         self.placed.clear();
+        self.built = None;
+        self.preview = None;
         self.section = None;
         self.body_visible.clear();
         self.body_row = None;
@@ -152,15 +154,69 @@ impl Design {
         self.status = text.into();
         self.failed = true;
     }
-    fn history(&mut self, editor: &mut Editor, id: &str) -> Result<(), String> {
-        editor.command(id)?;
+    /// `DesignPanel::menu_can_undo_redo`
+    fn can_step(&self, editor: &Editor, redo: bool) -> bool {
+        match &self.draft {
+            Some(_) => self.can_step_sketch(redo),
+            None => self.card.is_none() && !self.session.choosing && editor.recipes.steps(redo) > 0,
+        }
+    }
+    /// `DesignPanel::do_undo_redo`: a step of the open sketch or else of the recipe. Returns what there is to say.
+    fn history(&mut self, editor: &mut Editor, redo: bool, cat: &Language) -> Option<String> {
+        let nothing = if redo { "Nothing to redo" } else { "Nothing to undo" };
+        if self.draft.is_some() {
+            return (!self.step_sketch(redo)).then(|| cat.tr(nothing).to_owned());
+        }
+        if self.card.is_some() || self.session.choosing {
+            return Some(cat.tr("Finish or cancel the current tool first (Esc)").to_owned());
+        }
+        if !editor.step_design(redo) {
+            return Some(cat.tr(nothing).to_owned());
+        }
         self.tools.selection.clear();
         self.selection.clear();
+        self.solid = Default::default();
+        self.hover = Default::default();
         self.row = None;
-        Ok(())
+        self.view.stamp += 1;
+        let steps = editor.recipes.steps(redo);
+        let [one, many] = if redo {
+            ["Redo  (%zu more step)", "Redo  (%zu more steps)"]
+        } else {
+            ["Undo  (%zu more step)", "Undo  (%zu more steps)"]
+        };
+        Some(cat.plural(one, many, steps as u32).replace("%zu", &steps.to_string()))
+    }
+}
+/// The undo steps of the recipe, like those of `CadDocument`.
+#[derive(Default)]
+pub struct Recipes {
+    past: Vec<Option<Arc<Vec<u8>>>>,
+    future: Vec<Option<Arc<Vec<u8>>>>,
+    /// Goes up with each change of the recipe, also with a step back.
+    pub revision: u64,
+}
+impl Recipes {
+    /// Another project was opened.
+    pub fn forget(&mut self) {
+        self.past.clear();
+        self.future.clear();
+        self.revision += 1;
+    }
+    fn steps(&self, redo: bool) -> usize {
+        if redo { self.future.len() } else { self.past.len() }
     }
 }
 impl Editor {
+    /// Takes one step of the recipe back, or does it again. False if there is none.
+    fn step_design(&mut self, redo: bool) -> bool {
+        let Recipes { past, future, revision } = &mut self.recipes;
+        let (from, to) = if redo { (future, past) } else { (past, future) };
+        let Some(next) = from.pop() else { return false };
+        to.push(std::mem::replace(&mut self.scene.cad, next));
+        *revision += 1;
+        true
+    }
     pub fn design_doc(&self) -> Result<Document, String> {
         self.scene.cad.as_ref().map_or_else(|| Ok(Document::default()), |v| Document::decode(v).map_err(String::from))
     }
@@ -172,10 +228,16 @@ impl Editor {
     fn keep_design(&mut self, d: &Document) -> Result<(), String> {
         let mut evaluated = d.clone();
         evaluated.recipe.features = d.recipe.evaluated()?;
-        self.edit(|s| {
-            s.cad = Some(Arc::new(evaluated.encode()));
-            Ok(())
-        })
+        let before = self.scene.cad.replace(Arc::new(evaluated.encode()));
+        let Recipes { past, future, revision } = &mut self.recipes;
+        past.push(before);
+        // `CadDocument::k_undo_cap`
+        if past.len() > 200 {
+            past.remove(0);
+        }
+        future.clear();
+        *revision += 1;
+        Ok(())
     }
     fn send_bodies(&mut self, bodies: &[(&Body, String)], assembly: Option<String>) -> Result<(), String> {
         self.edit(|s| {
@@ -259,6 +321,18 @@ impl App {
         Ok(())
     }
 
+    pub fn design_shown(&self) -> bool {
+        self.home && self.pages.selected == Some("Design")
+    }
+    pub fn can_step_design(&self, redo: bool) -> bool {
+        self.design.can_step(&self.editor, redo)
+    }
+    pub fn step_design(&mut self, redo: bool) {
+        if let Some(text) = self.design.history(&mut self.editor, redo, &self.cat) {
+            self.design.say(text);
+        }
+    }
+
     pub fn design_page(&mut self, ui: &mut Ui, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Err(e) = self.design_ui(ui, rs) {
             let text = self.tr(&e);
@@ -275,7 +349,7 @@ impl App {
             }
         };
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        let bodies = self.design.bodies(self.editor.revision, &d).laid;
+        let bodies = self.design.bodies(self.editor.recipes.revision, &d).laid;
         self.design_keys(ui.ctx(), &d, &bodies)?;
         self.design_bar(ui, &d, &bodies)?;
         self.design_panel(ui, &d, &bodies)?;
@@ -381,9 +455,9 @@ mod tests {
             ..Default::default()
         });
         e.commit_design(&d)?;
-        e.command("undo")?;
+        assert!(e.step_design(false));
         assert_eq!(e.design_doc()?.recipe.features.len(), 1);
-        e.command("redo")?;
+        assert!(e.step_design(true) && !e.step_design(true));
         e.send_bodies(&[(&d.recompute()?[0], "Design Body".into())], None)?;
         let path = temp.path().join("design.3mf");
         std::fs::write(&path, e.scene.project()?).unwrap();
@@ -393,6 +467,77 @@ mod tests {
         assert_eq!(fresh.design_doc()?.encode(), d.encode());
         assert_eq!(fresh.design_doc()?.recompute()?[0].volume, 2000.);
         Ok(())
+    }
+    #[test]
+    fn the_steps_of_the_design_tab_are_its_own() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        app.design.enabled = true;
+        (app.home, app.pages.selected) = (true, Some("Design"));
+        app.editor.send_bodies(&[(&two_boxes().recompute().unwrap()[0], "Box".into())], None).unwrap();
+        app.editor.scene.selected = [0].into();
+        app.editor.recipes.forget();
+        app.mark_saved();
+        let revision = app.editor.revision;
+        let mut d = Document::default();
+        d.recipe.features.push(sketch(0, [-10., -10.], [10., 10.]).unwrap());
+        app.editor.commit_design(&d).unwrap();
+        assert!(app.dirty());
+        let ctx = Context::default();
+        let key = |app: &mut App, key, modifiers| {
+            let event = Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+            let input = RawInput { events: vec![event], modifiers, ..Default::default() };
+            let _ = ctx.run(input, |ctx| app.draw(ctx, None));
+        };
+        let steps = |app: &App| app.editor.design_doc().unwrap().recipe.features.len();
+        let both = Modifiers::COMMAND | Modifiers::SHIFT;
+        for (chord, left) in [
+            ((Key::Z, Modifiers::COMMAND), 0),
+            ((Key::Y, Modifiers::COMMAND), 1),
+            ((Key::Z, Modifiers::COMMAND), 0),
+            ((Key::Z, both), 1),
+        ] {
+            key(&mut app, chord.0, chord.1);
+            assert_eq!((steps(&app), app.tab()), (left, "Design"), "{chord:?} {}", app.design.status);
+        }
+        // The keys of the plate leave it alone from here, and the sliced plate stays good.
+        for (press, modifiers) in
+            [(Key::Delete, Modifiers::NONE), (Key::D, Modifiers::COMMAND), (Key::K, Modifiers::COMMAND)]
+        {
+            key(&mut app, press, modifiers);
+        }
+        assert_eq!((app.editor.scene.model.objects.len(), app.editor.revision), (1, revision));
+        // A step of the plate keeps the design.
+        app.editor.command("delete_selected").unwrap();
+        app.editor.command("undo").unwrap();
+        assert_eq!((app.editor.scene.model.objects.len(), steps(&app)), (1, 1));
+        // In a sketch the shape drawn last goes, with what was done to it since.
+        let f = d.recipe.features[0].clone();
+        app.design.open_sketch(f.clone(), Some(0));
+        let mut two = f.clone();
+        two.entities.push(SketchEntity { kind: EntityType::Circle, radius: 3., ..Default::default() });
+        app.design.draft = Some(two);
+        let last = f.entities.len();
+        app.design.draft.as_mut().unwrap().entities[last].radius = 4.;
+        for (redo, count) in [(false, last), (true, last + 1)] {
+            app.step_design(redo);
+            assert_eq!(app.design.draft.as_ref().unwrap().entities.len(), count);
+        }
+        assert_eq!(app.design.draft.as_ref().unwrap().entities[last].radius, 4.);
+        assert!(!app.can_step_design(true));
+        // The tabs are walked in their order.
+        app.design.draft = None;
+        key(&mut app, Key::Tab, Modifiers::COMMAND);
+        assert_eq!(app.tab(), "Prepare");
+        key(&mut app, Key::Tab, both);
+        assert_eq!(app.tab(), "Design");
+        // A printer without an address has no page: its tab is passed, and nothing is asked.
+        let tabs = app.tabs().len() - 1;
+        for _ in 0..tabs {
+            key(&mut app, Key::Tab, Modifiers::COMMAND);
+            assert!(app.tab() != "Device" && app.connection.is_none());
+        }
+        assert_eq!(app.tab(), "Design");
     }
     #[test]
     fn commit_to_plate_preserves_all_design_bodies() -> Result<(), String> {
@@ -518,8 +663,23 @@ mod tests {
         assert_eq!(frames(&mut app, 1, "a step that fails"), 2);
         app.design.card = None;
         assert_eq!(frames(&mut app, 0, "the card closes"), 2);
-        app.editor.command("undo")?;
+        app.step_design(false);
         assert_eq!(frames(&mut app, 1, "undo"), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn another_project_shows_its_own_bodies() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let mut one = two_boxes();
+        one.recipe.features.truncate(2);
+        for (d, count) in [(two_boxes(), 2), (one, 1)] {
+            assert!(app.reset_project());
+            app.editor.commit_design(&d)?;
+            frame(&mut app);
+            assert_eq!(app.design.shapes.as_ref().unwrap().len(), count);
+        }
         Ok(())
     }
 
@@ -591,7 +751,7 @@ mod tests {
         let face = old_top.unwrap();
         app.design.solid = pick::Solid::Face(0, face);
         let d = app.editor.design_doc()?;
-        let built = app.design.bodies(app.editor.revision, &d);
+        let built = app.design.bodies(app.editor.recipes.revision, &d);
         app.open_card(&d, &built.laid, Kind::Extrude);
         app.design.card.as_mut().unwrap().feature.distance = 2.;
         app.confirm_card(&d)?;
@@ -605,7 +765,7 @@ mod tests {
         let picked = app.design.shapes.as_ref().unwrap()[0].1.edges[edge].points.clone();
         app.design.solid = pick::Solid::Edge(0, vec![edge]);
         let d = app.editor.design_doc()?;
-        let built = app.design.bodies(app.editor.revision, &d);
+        let built = app.design.bodies(app.editor.recipes.revision, &d);
         app.open_card(&d, &built.laid, Kind::Fillet);
         app.confirm_card(&d)?;
         frame(&mut app);

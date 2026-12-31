@@ -442,14 +442,14 @@ pub fn group_icon(group: &str) -> Option<&'static str> {
 }
 
 impl App {
+    /// The icon, or the one for the dark theme if there is one.
+    pub fn themed(&mut self, name: &str) -> Option<Image<'static>> {
+        let dark = if self.dark { self.icon(&format!("{name}_dark")) } else { None };
+        dark.or_else(|| self.icon(name))
+    }
     /// A picture that works as a button, like `ScalableButton`.
     pub fn picture(&mut self, ui: &mut Ui, name: &str, size: f32, tip: &str) -> Response {
-        let name = if self.dark && self.icon(&format!("{name}_dark")).is_some() {
-            format!("{name}_dark")
-        } else {
-            name.to_owned()
-        };
-        let image = self.icon(&name);
+        let image = self.themed(name);
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size + 8.), Sense::click());
         if let Some(image) = image {
             let tint = if ui.is_enabled() { Color32::WHITE } else { Color32::from_white_alpha(90) };

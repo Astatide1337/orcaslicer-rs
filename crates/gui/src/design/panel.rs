@@ -56,7 +56,7 @@ impl App {
         if on && r.hovered() {
             ui.painter().rect_filled(rect, 4., look::Look::of(ui).hover);
         }
-        if let Some(image) = self.icon(icon) {
+        if let Some(image) = self.themed(icon) {
             let image = image.fit_to_exact_size(Vec2::splat(picture));
             let image = if on { image } else { image.tint(Color32::from_white_alpha(90)) };
             image.paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(picture)));
@@ -154,14 +154,9 @@ impl App {
             return Ok(());
         }
         let pressed = |key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, key));
-        if pressed(Key::Z, Modifiers::COMMAND) || pressed(Key::Y, Modifiers::COMMAND) {
-            let redo = ctx.input(|i| i.key_down(Key::Y));
-            if self.design.draft.is_some() && !redo {
-                self.design.undo_sketch();
-            } else {
-                self.design.history(&mut self.editor, if redo { "redo" } else { "undo" })?;
-                self.design.view.stamp += 1;
-            }
+        let redo = pressed(Key::Y, Modifiers::COMMAND) || pressed(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+        if redo || pressed(Key::Z, Modifiers::COMMAND) {
+            self.step_design(redo);
             return Ok(());
         }
         if pressed(Key::P, Modifiers::COMMAND | Modifiers::SHIFT) {

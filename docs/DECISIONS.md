@@ -791,8 +791,10 @@ solid operations. Keep new evaluation in cad. Unsupported operations must fail
 before returning geometry. Never substitute a legacy rectangle for an entity
 sketch that failed to form a wire.
 
-Store the committed recipe in the same immutable scene snapshots used by
-Prepare, shared across edits. Keep unrecognised recipes intact when opening
+The recipe has undo steps of its own (`design::Recipes`, 200 of them), as in
+`CadDocument`: a step on the plate leaves the design alone, and a change of the
+design leaves a sliced plate valid. In an open sketch undo removes the shape
+drawn last, with its sizes, and not the last edit, as the original does. Keep unrecognised recipes intact when opening
 and saving a project. Read the legacy SnapOrca member only when the current
 one is absent. A sketch without printable objects can be saved as a raw
 recipe. A body sent to Prepare becomes a new object so reevaluating Design
@@ -802,8 +804,7 @@ McpControl uses a private Unix socket and nonblocking reads on the GUI
 thread. Publish with a hard link after setting mode 0600 and refuse any
 existing destination (including stale sockets). This avoids unlinking
 another instance's endpoint. One client is served at a time, with a 60 s
-idle limit. The editor revision guards edits conservatively, including
-changes outside Design. Regenerate the supported descriptors with
+idle limit. The revision of the recipe guards its edits. Regenerate the supported descriptors with
 `python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
 Variable and expression recursion is limited to 64 levels. Invalid expressions
 reject the edit and preserve the prior document.
@@ -840,8 +841,7 @@ McpControl uses a private Unix socket and nonblocking reads on the GUI
 thread. Publish with a hard link after setting mode 0600 and refuse any
 existing destination (including stale sockets). This avoids unlinking
 another instance's endpoint. One client is served at a time, with a 60 s
-idle limit. The editor revision guards edits conservatively, including
-changes outside Design. Regenerate the supported descriptors with
+idle limit. The revision of the recipe guards its edits. Regenerate the supported descriptors with
 `python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
 Variable and expression recursion is limited to 64 levels. Invalid expressions
 reject the edit and preserve the prior document.

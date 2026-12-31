@@ -281,15 +281,14 @@ impl Design {
                     f.entities.iter().enumerate().filter(|&(k, _)| k != i).map(|(_, e)| e.clone()).collect();
                 let mut e = f.entities[i].clone();
                 let cut = if mode == Mode::Trim { orca_cad::trim_entity } else { orca_cad::extend_entity };
-                if cut(&mut e, &others, at) {
-                    self.keep();
-                    if let Some(f) = &mut self.draft {
-                        f.entities[i] = e;
-                        // Its moved end no longer holds what was said about it.
-                        let i = i as i32;
-                        f.entity_constraints.retain(|c| c.ea != i && c.eb != i && c.ec != i);
-                        self.session.quotes.clear();
-                    }
+                if cut(&mut e, &others, at)
+                    && let Some(f) = &mut self.draft
+                {
+                    f.entities[i] = e;
+                    // Its moved end no longer holds what was said about it.
+                    let i = i as i32;
+                    f.entity_constraints.retain(|c| c.ea != i && c.eb != i && c.ec != i);
+                    self.session.quotes.clear();
                 }
                 return Ok(());
             }
@@ -372,7 +371,6 @@ impl Design {
                 _ => "Offset: an ellipse or a spline has no parallel of its own kind — pick lines, arcs or circles",
             });
         }
-        self.keep();
         self.selection.clear();
         self.session.quotes.clear();
         let Some(f) = &mut self.draft else { return Ok(()) };
@@ -633,8 +631,9 @@ mod tests {
         click(&mut d, 8., 0.);
         assert!(near(entities(&d)[0].p1, [6., 0.]));
         d.tool(Mode::Extend).unwrap();
-        d.undo_sketch();
-        assert!(near(entities(&d)[0].p1, [10., 0.]));
+        // `undo_last_entity` knows shapes and not cuts: the last line goes, and the cut stays.
+        assert!(d.step_sketch(false));
+        assert_eq!((entities(&d).len(), entities(&d)[0].p1), (1, [6., 0.]));
         let mut d = open(Mode::Extend, vec![line([0., 0.], [4., 0.]), line([6., -5.], [6., 5.])]);
         click(&mut d, 3., 0.);
         assert!(near(entities(&d)[0].p1, [6., 0.]));
@@ -737,7 +736,8 @@ mod tests {
         };
         for mode in [Mode::Fillet, Mode::Chamfer, Mode::Offset, Mode::Mirror, Mode::Move, Mode::Array, Mode::Dimension]
         {
-            for take in [Design::undo_sketch, Design::delete_picked] {
+            let undo = |d: &mut Design| assert!(d.step_sketch(false));
+            for take in [undo as fn(&mut Design), Design::delete_picked] {
                 let mut d = armed(mode);
                 if mode == Mode::Dimension {
                     d.cancel_entry();

@@ -442,8 +442,9 @@ impl App {
             }
         }
         let d = &mut self.desktop;
-        if d.revision != self.editor.revision {
-            d.revision = self.editor.revision;
+        let revision = self.editor.revision + self.editor.recipes.revision;
+        if d.revision != revision {
+            d.revision = revision;
             d.changed = Some(Instant::now());
             d.reslice = d.flag("auto_slice_after_change").then(Instant::now);
         }

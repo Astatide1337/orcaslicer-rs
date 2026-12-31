@@ -214,7 +214,8 @@ impl App {
                 )));
             }
             if let Some(view) = &self.view {
-                let free = !ears && self.prepare.window().is_none() && self.prepare.brush.is_none();
+                let free =
+                    !ears && self.tool.is_none() && self.prepare.window().is_none() && self.prepare.brush.is_none();
                 let lines = if free { selection_box(scene) } else { vec![] };
                 view.paint(rs, ui.painter(), rect, m, render::Extra { section, shown, lines: &lines });
             }

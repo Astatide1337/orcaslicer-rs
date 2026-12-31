@@ -333,7 +333,8 @@ impl App {
         let faces = surfaces(&shapes, &self.design.body_visible, alpha, &picked);
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         if let Some(rs) = rs {
-            let key = (self.editor.revision, self.design.view.stamp, !self.design.bed_hidden);
+            let key =
+                (self.editor.revision + self.editor.recipes.revision, self.design.view.stamp, !self.design.bed_hidden);
             let state = &mut self.design.view;
             let which = std::sync::Arc::as_ptr(&shapes) as usize;
             if state.drawn.is_none() || state.of != key || state.bodies != which {

@@ -137,7 +137,7 @@ fn dispatch(app: &mut App, line: &[u8]) -> Json {
     }
     if let Some(g) = p.get("generation") {
         let Some(g) = g.as_u64() else { return error(-32602, "generation must be an unsigned integer") };
-        if g != app.editor.revision {
+        if g != app.editor.recipes.revision {
             return error(-32010, "stale face/edge ids: re-read describe_scene");
         }
     }
@@ -504,7 +504,7 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
     match method {
         "transform" | "mirror" | "pattern" => return body_operation(app, method, p),
         "describe_tools" => return Ok(serde_json::from_str(include_str!("cad-tools.json")).expect("CAD schema")),
-        "describe_scene" => return describe(&app.editor.design_doc()?, app.editor.revision),
+        "describe_scene" => return describe(&app.editor.design_doc()?, app.editor.recipes.revision),
         "extrude" | "revolve" => return operation(app, method, p),
         "set_variable" | "set_feature_expr" => {
             let mut d = app.editor.design_doc()?;
