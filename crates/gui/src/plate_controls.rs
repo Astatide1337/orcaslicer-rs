@@ -424,4 +424,16 @@ mod tests {
         assert_eq!(e.scene.plates.plates[0].name, "");
         Ok(())
     }
+    #[test]
+    fn renaming_a_plate_is_one_undo_step() -> Result<(), String> {
+        let mut app = App::new(Path::new("../.."));
+        app.open_rename(0);
+        assert_eq!(app.prepare.panels.rename, Some((0, String::new(), true)));
+        app.rename_plate(0, "Upper".to_owned());
+        app.rename_plate(0, "Upper".to_owned());
+        assert_eq!(app.editor.scene.plates.plates[0].name, "Upper");
+        app.editor.command("undo")?;
+        assert_eq!(app.editor.scene.plates.plates[0].name, "");
+        Ok(())
+    }
 }
