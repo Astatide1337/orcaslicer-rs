@@ -777,17 +777,17 @@ impl App {
                 self.pages.selected = Some("Design");
             }
             "tab_next" | "tab_previous" => {
-                let tabs = self.tabs();
                 let from = self.tab();
+                let mut tabs = self.tabs();
+                // A tab that would ask something or open a browser is skipped.
+                tabs.retain(|t| match t.0 {
+                    "Device" => from == "Device" || self.has_device_page(),
+                    "Prepare" => !self.preview.external(),
+                    _ => true,
+                });
                 let at = tabs.iter().position(|t| t.0 == from).unwrap_or_default();
-                // A tab that can not be shown is skipped.
-                for i in 1..tabs.len() {
-                    let step = if id == "tab_next" { i } else { tabs.len() - i };
-                    self.open_tab(tabs[(at + step) % tabs.len()].0, ctx);
-                    if self.tab() != from {
-                        break;
-                    }
-                }
+                let step = if id == "tab_next" { 1 } else { tabs.len() - 1 };
+                self.open_tab(tabs[(at + step) % tabs.len()].0, ctx);
             }
             "go_to_home" | "go_to_prepare" | "go_to_preview" => {
                 let next = match id {
@@ -1226,6 +1226,7 @@ impl App {
             && self.settings.colour.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
+            && !panel::typing(ctx)
             && ctx.memory(|m| m.top_modal_layer().is_none())
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()

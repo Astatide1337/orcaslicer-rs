@@ -281,15 +281,14 @@ impl Design {
                     f.entities.iter().enumerate().filter(|&(k, _)| k != i).map(|(_, e)| e.clone()).collect();
                 let mut e = f.entities[i].clone();
                 let cut = if mode == Mode::Trim { orca_cad::trim_entity } else { orca_cad::extend_entity };
-                if cut(&mut e, &others, at) {
-                    self.keep();
-                    if let Some(f) = &mut self.draft {
-                        f.entities[i] = e;
-                        // Its moved end no longer holds what was said about it.
-                        let i = i as i32;
-                        f.entity_constraints.retain(|c| c.ea != i && c.eb != i && c.ec != i);
-                        self.session.quotes.clear();
-                    }
+                if cut(&mut e, &others, at)
+                    && let Some(f) = &mut self.draft
+                {
+                    f.entities[i] = e;
+                    // Its moved end no longer holds what was said about it.
+                    let i = i as i32;
+                    f.entity_constraints.retain(|c| c.ea != i && c.eb != i && c.ec != i);
+                    self.session.quotes.clear();
                 }
                 return Ok(());
             }
@@ -372,7 +371,6 @@ impl Design {
                 _ => "Offset: an ellipse or a spline has no parallel of its own kind — pick lines, arcs or circles",
             });
         }
-        self.keep();
         self.selection.clear();
         self.session.quotes.clear();
         let Some(f) = &mut self.draft else { return Ok(()) };

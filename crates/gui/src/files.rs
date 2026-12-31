@@ -204,8 +204,10 @@ impl App {
             }
         }
         let revision = self.editor.revision + 1;
+        let recipes = self.editor.recipes.revision + 1;
         self.desktop.clear_backup();
         self.editor = Editor::default();
+        self.editor.recipes.revision = recipes;
         self.design.reset_body_view();
         self.editor.scene = scene;
         self.editor.revision = revision;
