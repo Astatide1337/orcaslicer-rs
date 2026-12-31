@@ -314,6 +314,10 @@ fn rgba(samples: Vec<[u8; 3]>) -> Vec<[f32; 4]> {
 
 impl App {
     pub fn begin_import(&mut self, paths: Vec<PathBuf>, multipart: bool, auto: bool) {
+        if self.files.import.is_some() {
+            self.files.next_imports.push_back((paths, multipart, auto));
+            return;
+        }
         self.begin_batch(Batch::new(paths, multipart, auto));
     }
     pub(super) fn begin_multiple_import(&mut self, paths: Vec<PathBuf>) {
@@ -473,6 +477,11 @@ impl App {
         Ok(())
     }
     pub fn import_dialog(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
+        if self.files.import.is_none()
+            && let Some((paths, multipart, auto)) = self.files.next_imports.pop_front()
+        {
+            self.begin_import(paths, multipart, auto);
+        }
         let mut prompt = match self.files.import.take() {
             None => return,
             Some(Prompt::Colors(paint)) if paint.confirmed => {
@@ -683,6 +692,19 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_model_waits_for_the_question_about_another_file() {
+        let mut app = App::new(Path::new("../.."));
+        let cube = PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.files.import = Some(Prompt::Archive(Batch::new(vec![cube.clone()], false, true).unwrap()));
+        app.begin_import(vec![cube], false, true);
+        assert!(matches!(app.files.import, Some(Prompt::Archive(_))), "the first question remains");
+        assert!(app.editor.scene.model.objects.is_empty());
+        app.files.import = None;
+        app.import_dialog(&Context::default(), None);
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
+        assert!(app.files.next_imports.is_empty());
+    }
     #[test]
     fn open_colored_mesh_asks_before_changing_the_scene() {
         let root = tempfile::tempdir().unwrap();

@@ -129,12 +129,12 @@ impl PresetBundle {
         } else {
             for (i, name) in self.filament_names.iter_mut().enumerate() {
                 let old = self.filaments.find(name);
-                let compatible = |p: &Preset| visible(p) && p.compatible_with(printer) && p.compatible_with(process);
+                let compatible = |p: &Preset| p.compatible_with(printer) && p.compatible_with(process);
                 let preference = preferred.get(i).or(preferred.first()).copied().unwrap_or_default();
-                let next = old.filter(|p| compatible(p)).or_else(|| {
+                let next = old.filter(|p| compatible(p) && p.name != DEFAULT_FILAMENT).or_else(|| {
                     self.filaments
                         .ordered()
-                        .filter(|p| compatible(p))
+                        .filter(|p| visible(p) && compatible(p))
                         .min_by_key(|p| -PresetCollection::match_quality(old, p, &[preference], false))
                 });
                 *name = next.map_or_else(|| filament.clone(), |p| p.name.clone());
@@ -714,5 +714,10 @@ fn preset_selection_uses_hidden_default_if_no_installed_filament_fits() -> Resul
 
     bundle.update_compatible_filaments(|_| true)?;
     assert_eq!(bundle.filament_names, ["Uninstalled PLA"]);
+    bundle.update_compatible_filaments(|p| p.name == "Installed PLA")?;
+    assert_eq!(bundle.filament_names, ["Uninstalled PLA"], "a selected filament stays while it fits");
+    bundle.filament_names.push("Uninstalled PLA".into());
+    bundle.update_compatible_filaments(|p| p.name == "Installed PLA")?;
+    assert_eq!(bundle.filament_names, ["Uninstalled PLA"; 2]);
     Ok(())
 }
