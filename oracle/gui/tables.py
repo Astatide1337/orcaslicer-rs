@@ -303,7 +303,7 @@ rust_columns = re.findall(r'"([^"]+)"', summary)
 if not cpp_columns or cpp_columns != rust_columns:
     sys.exit(f'Parameter table: {cpp_columns} != {rust_columns}')
 print(len(cpp_columns), 'object table data columns matched')
-dialogs = ''.join((out / f).read_text() for f in ['preset_dialogs.rs', 'profiles.rs', 'compare.rs'])
+dialogs = ''.join((out / f).read_text() for f in ['preset_dialogs.rs', 'preset_dialogs/filament.rs', 'profiles.rs', 'compare.rs'])
 for unit, labels in {
     'CreatePresetsDialog': ['Create Printer/Nozzle', 'Create Filament', 'Create Printer',
                             'Create Nozzle for Existing Printer', 'Nozzle Diameter', 'Printable Space',

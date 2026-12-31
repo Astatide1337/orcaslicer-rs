@@ -14,6 +14,7 @@ use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
+mod filament;
 mod share;
 
 #[derive(Default)]
@@ -26,6 +27,7 @@ pub struct Tools {
 }
 enum Page {
     Create(Create),
+    Filament(Box<filament::Filament>),
     Pick { slot: usize, query: String, selected: String, color: [u8; 3] },
     Sync { slots: Vec<Slot>, mapping: bool },
 }
@@ -39,11 +41,9 @@ struct Slot {
     enabled: bool,
 }
 struct Create {
-    kind: Kind,
     base: String,
     vendor: String,
     model: String,
-    serial: String,
     nozzle: f64,
     existing: bool,
     bed: Option<[f64; 3]>,
@@ -52,54 +52,33 @@ struct Create {
     templates: Option<Box<template::Templates>>,
 }
 impl Create {
-    fn new(b: &PresetBundle, kind: Kind) -> Result<Self> {
-        let source = b.collection(kind).selected()?;
+    fn new(b: &PresetBundle) -> Result<Self> {
+        let source = b.printers.selected()?;
         let c = &source.config;
-        let machine = kind == Kind::Machine;
-        let model = if machine {
-            c.string("printer_model")
-        } else {
-            c.strings("filament_type").and_then(|v| v.first()).map(String::as_str)
-        };
         Ok(Self {
-            kind,
             base: source.name.clone(),
             vendor: String::new(),
-            model: model.unwrap_or_default().to_owned(),
-            serial: String::new(),
+            model: c.string("printer_model").unwrap_or_default().to_owned(),
             nozzle: c.floats("nozzle_diameter").and_then(|v| v.first()).copied().unwrap_or(0.4),
-            existing: machine,
+            existing: true,
             bed: None,
             from_template: false,
             templates: None,
         })
     }
-    fn name(&self, b: &PresetBundle) -> Result<String> {
+    fn name(&self) -> Result<String> {
         let vendor = self.vendor.trim();
         let model = self.model.trim();
         if model.is_empty() || (!self.existing && vendor.is_empty()) {
             return Err("Enter a vendor and model or material type".into());
         }
-        if self.kind == Kind::Machine {
-            let model = if self.existing { model.to_owned() } else { format!("{vendor} {model}") };
-            Ok(format!("{model} {} nozzle", self.nozzle))
-        } else {
-            if ["Bambu", "Generic"].iter().any(|s| vendor.eq_ignore_ascii_case(s)) {
-                return Err("\"Bambu\" or \"Generic\" cannot be used as a Vendor for custom filaments.".into());
-            }
-            if self.serial.trim().is_empty() {
-                return Err("Filament serial missing; please input serial.".into());
-            }
-            let model = if model == "PLA-AERO" { "PLA Aero" } else { model };
-            let prefix = format!("{vendor} {model} {}", self.serial.trim());
-            Ok(format!("{} @{}", prefix.trim_end(), b.printers.selected()?.name))
-        }
+        let model = if self.existing { model.to_owned() } else { format!("{vendor} {model}") };
+        Ok(format!("{model} {} nozzle", self.nozzle))
     }
     fn save(&self, app: &mut App) -> Result<()> {
         let b = app.settings.bundle.as_mut().ok_or("No preset selected")?;
-        let name = self.name(b)?;
-        let printer = b.printers.selected()?.name.clone();
-        let coll = b.collection_mut(self.kind);
+        let name = self.name()?;
+        let coll = &mut b.printers;
         if coll.find(&name).is_some() {
             return Err("A preset with this name already exists.".into());
         }
@@ -108,30 +87,24 @@ impl Create {
         }
         let mut p = coll.find(&self.base).ok_or("No preset selected")?.clone();
         let c = &mut p.config;
-        if self.kind == Kind::Machine {
-            let mut diameters = c.floats("nozzle_diameter").unwrap_or(&[0.4]).to_vec();
-            diameters.fill(self.nozzle);
-            c.set("nozzle_diameter", Value::Floats(diameters))?;
-            c.set("printer_variant", Value::String(self.nozzle.to_string()))?;
-            if !self.existing {
-                c.set("printer_model", Value::String(format!("{} {}", self.vendor.trim(), self.model.trim())))?;
-            }
-            if let Some([x, y, z]) = self.bed.filter(|_| !self.existing) {
-                c.set("printable_area", Value::Points(vec![[0., 0.], [x, 0.], [x, y], [0., y]]))?;
-                c.set("printable_height", Value::Float(z))?;
-                c.set("bed_exclude_area", Value::Points(vec![]))?;
-            }
-        } else {
-            c.set("filament_vendor", Value::Strings(vec![self.vendor.trim().into()]))?;
-            c.set("filament_type", Value::Strings(vec![self.model.trim().into()]))?;
-            c.set("compatible_printers", Value::Strings(vec![printer]))?;
+        let mut diameters = c.floats("nozzle_diameter").unwrap_or(&[0.4]).to_vec();
+        diameters.fill(self.nozzle);
+        c.set("nozzle_diameter", Value::Floats(diameters))?;
+        c.set("printer_variant", Value::String(self.nozzle.to_string()))?;
+        if !self.existing {
+            c.set("printer_model", Value::String(format!("{} {}", self.vendor.trim(), self.model.trim())))?;
+        }
+        if let Some([x, y, z]) = self.bed.filter(|_| !self.existing) {
+            c.set("printable_area", Value::Points(vec![[0., 0.], [x, 0.], [x, y], [0., y]]))?;
+            c.set("printable_height", Value::Float(z))?;
+            c.set("bed_exclude_area", Value::Points(vec![]))?;
         }
         // A detached printer needs process and filament templates of its own
         // when the selected profiles only support the original machine.
         let mut pending = vec![];
         if let Some(templates) = self.templates.as_ref().filter(|_| self.from_template) {
             pending = templates.presets(&name, self.nozzle)?;
-        } else if self.kind == Kind::Machine {
+        } else {
             let mut target = p.clone();
             target.vendor = None;
             target.name = name.clone();
@@ -177,7 +150,7 @@ impl Create {
             }
             written.push((kind, label));
         }
-        app.choose(Switch { kind: self.kind, name, slot: app.settings.profiles.filament, physical: None }, false)
+        app.choose(Switch { kind: Kind::Machine, name, slot: app.settings.profiles.filament, physical: None }, false)
     }
 }
 #[cfg(test)]
@@ -310,11 +283,13 @@ impl App {
     }
     pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
-        let form = Create::new(b, kind).and_then(|mut form| {
-            if kind == Kind::Machine {
-                form.templates = Some(Box::new(template::Templates::load(&self.root)?));
-                form.from_template = true;
-            }
+        if kind == Kind::Filament {
+            self.settings.profiles.tools.open(Page::Filament(Box::default()));
+            return;
+        }
+        let form = Create::new(b).and_then(|mut form| {
+            form.templates = Some(Box::new(template::Templates::load(&self.root)?));
+            form.from_template = true;
             Ok(form)
         });
         match form {
@@ -378,6 +353,10 @@ impl Tools {
         self.page = Some(page);
         self.error.clear();
     }
+    /// A message with the one button that closes it.
+    fn notice(&mut self, title: String, text: String) {
+        self.share = Some(share::Share::Notice(title, text, None));
+    }
     pub fn active(&self) -> bool {
         self.page.is_some() || self.compare.is_some() || self.share.is_some() || self.sync_warning.is_some()
     }
@@ -385,33 +364,34 @@ impl Tools {
 impl Page {
     fn title(&self) -> &'static str {
         match self {
-            Self::Create(f) if f.kind == Kind::Machine => "Create Printer/Nozzle",
-            Self::Create(_) => "Create Filament",
+            Self::Create(_) => "Create Printer/Nozzle",
+            Self::Filament(_) => "Create Filament",
             Self::Pick { .. } => "Select Filament",
             Self::Sync { .. } => "Synchronize AMS Filament Information",
         }
     }
-    fn draw(&mut self, ui: &mut Ui, b: &PresetBundle, cat: &orca_i18n::Language) -> Result<(&'static str, bool)> {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        b: &PresetBundle,
+        desktop: &crate::desktop::Desktop,
+        cat: &orca_i18n::Language,
+    ) -> Result<(&'static str, bool)> {
         let tr = |s: &str| cat.tr(s).to_owned();
         match self {
+            Self::Filament(f) => {
+                f.draw(ui, &filament::Shown::new(b, desktop), cat);
+                Ok(("Create", true))
+            }
             Self::Create(f) => {
-                let machine = f.kind == Kind::Machine;
-                ui.label(tr(if machine {
-                    "Create Based on Current Printer"
-                } else {
-                    "Create Based on Current Filament"
-                }));
-                if selector(ui, b, f.kind, "source", &mut f.base, false) {
-                    let source = &b.collection(f.kind).find(&f.base).ok_or("Unknown preset")?.config;
-                    if machine {
-                        f.model = source.string("printer_model").unwrap_or_default().to_owned();
-                        f.nozzle = source.floats("nozzle_diameter").and_then(|v| v.first()).copied().unwrap_or(0.4);
-                    } else {
-                        f.model = source.strings("filament_type").and_then(|v| v.first()).cloned().unwrap_or_default();
-                    }
+                ui.label(tr("Create Based on Current Printer"));
+                if selector(ui, b, Kind::Machine, "source", &mut f.base, false) {
+                    let source = &b.printers.find(&f.base).ok_or("Unknown preset")?.config;
+                    f.model = source.string("printer_model").unwrap_or_default().to_owned();
+                    f.nozzle = source.floats("nozzle_diameter").and_then(|v| v.first()).copied().unwrap_or(0.4);
                     f.bed = None;
                 }
-                if machine {
+                {
                     ui.horizontal(|ui| {
                         crate::controls::radio_value(ui, &mut f.existing, false, tr("Create Printer"));
                         if crate::controls::radio_value(
@@ -437,37 +417,31 @@ impl Page {
                         ui.text_edit_singleline(&mut f.vendor);
                         ui.end_row();
                     }
-                    ui.label(tr(if machine { "Printer" } else { "Type" }));
+                    ui.label(tr("Printer"));
                     ui.add_enabled(!f.existing, TextEdit::singleline(&mut f.model));
                     ui.end_row();
-                    if machine {
-                        ui.label(tr("Nozzle Diameter"));
-                        ui.add(DragValue::new(&mut f.nozzle).speed(0.05).range(0.01..=10.).suffix(" mm"));
-                        ui.end_row();
-                        if !f.existing {
-                            let mut custom = f.bed.is_some();
-                            if crate::controls::tick(ui, &mut custom, tr("Printable Space")).changed() {
-                                let c = &b.printers.find(&f.base).unwrap().config;
-                                let mut size = [0., 0., c.float("printable_height").unwrap_or(0.)];
-                                for p in c.points("printable_area") {
-                                    for i in 0..2 {
-                                        size[i] = size[i].max(p[i]);
-                                    }
+                    ui.label(tr("Nozzle Diameter"));
+                    ui.add(DragValue::new(&mut f.nozzle).speed(0.05).range(0.01..=10.).suffix(" mm"));
+                    ui.end_row();
+                    if !f.existing {
+                        let mut custom = f.bed.is_some();
+                        if crate::controls::tick(ui, &mut custom, tr("Printable Space")).changed() {
+                            let c = &b.printers.find(&f.base).unwrap().config;
+                            let mut size = [0., 0., c.float("printable_height").unwrap_or(0.)];
+                            for p in c.points("printable_area") {
+                                for i in 0..2 {
+                                    size[i] = size[i].max(p[i]);
                                 }
-                                f.bed = custom.then_some(size);
                             }
-                            if let Some(size) = &mut f.bed {
-                                ui.horizontal(|ui| {
-                                    for (v, k) in size.iter_mut().zip(["X", "Y", "Z"]) {
-                                        ui.add(DragValue::new(v).prefix(k).range(1.0..=1e5).suffix(" mm"));
-                                    }
-                                });
-                            }
-                            ui.end_row();
+                            f.bed = custom.then_some(size);
                         }
-                    } else {
-                        ui.label(tr("Serial"));
-                        ui.add(TextEdit::singleline(&mut f.serial).hint_text(tr("e.g. Basic, Matte, Silk, Marble")));
+                        if let Some(size) = &mut f.bed {
+                            ui.horizontal(|ui| {
+                                for (v, k) in size.iter_mut().zip(["X", "Y", "Z"]) {
+                                    ui.add(DragValue::new(v).prefix(k).range(1.0..=1e5).suffix(" mm"));
+                                }
+                            });
+                        }
                         ui.end_row();
                     }
                 });
@@ -486,13 +460,13 @@ impl Page {
                         templates.draw(ui, cat);
                     }
                 }
-                let name = f.name(b);
+                let name = f.name();
                 if let Ok(n) = &name {
                     ui.strong(n);
                 } else if !f.vendor.is_empty() {
                     ui.colored_label(ui.visuals().error_fg_color, tr(&name.as_ref().unwrap_err().to_string()));
                 }
-                let available = name.as_ref().is_ok_and(|n| b.collection(f.kind).find(n).is_none());
+                let available = name.as_ref().is_ok_and(|n| b.printers.find(n).is_none());
                 if name.is_ok() && !available {
                     ui.label(tr("A preset with this name already exists."));
                 }
@@ -598,6 +572,7 @@ impl Page {
     fn apply(&self, app: &mut App) -> Result<bool> {
         match self {
             Self::Create(f) => f.save(app)?,
+            Self::Filament(f) => f.save(app)?,
             Self::Pick { slot, selected, color, .. } => {
                 let b = app.settings.bundle.as_mut().ok_or("No preset selected")?;
                 if b.filaments.current_is_dirty() && b.filaments.selected()?.name != *selected {
@@ -684,7 +659,7 @@ impl App {
                 close = true;
                 return;
             };
-            let result = page.draw(ui, b, &self.cat);
+            let result = page.draw(ui, b, &self.desktop, &self.cat);
             if let Err(e) = &result {
                 self.settings.profiles.tools.error = e.to_string();
             }
