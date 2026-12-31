@@ -207,3 +207,33 @@ fn speed_dial_ams_sync_uses_the_selected_printer_report() {
     assert!(app.settings.profiles.tools.active(), "missing AMS dialog");
     assert!(app.settings.profiles.tools.sync_warning.is_none());
 }
+
+#[test]
+fn motion_buttons_publish_upstream_commands() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let mut server = BufReader::new(listener.accept().unwrap().0);
+    server.get_ref().set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+    let discovery = json!({"dev_name":"x","dev_ip":"127.0.0.1","dev_id":"test","dev_type":"N2S",
+        "dev_signal":"","connect_type":"lan","bind_state":"free","sec_link":"","ssdp_version":"",
+        "connection_name":""});
+    let (tx, rx) = mpsc::channel();
+    let link = LanSession::new(Discovery::parse(&discovery.to_string()).unwrap(), rx, Mock(client, "test".into()));
+    let mut monitor = Monitor::new(link.unwrap(), Path::new("../../resources"));
+    tx.send(json!({"print":{"command":"push_status","gcode_state":"IDLE"}}).to_string()).unwrap();
+    monitor.poll().unwrap();
+    let mut sent = |monitor: &mut Monitor, motion| {
+        monitor.run_motion(motion, false).unwrap();
+        let row = receive(&mut server);
+        serde_json::from_str::<Value>(row[0].as_str().unwrap()).unwrap()["print"].clone()
+    };
+    assert_eq!(sent(&mut monitor, motion::Motion::Home)["param"], "G28 \n");
+    // A bed-slinger turns Y and Z round.
+    assert_eq!(
+        sent(&mut monitor, motion::Motion::Move("Y", 10.))["param"],
+        "M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 Y-10.0 F3000\nM1002 pop_ref_mode\nM211 R\n"
+    );
+    assert_eq!(sent(&mut monitor, motion::Motion::Move("E", -10.))["param"], "M83 \nG0 E-10.0 F900\n");
+    let extrude = sent(&mut monitor, motion::Motion::Extrude { index: 1, length: 10 });
+    assert_eq!((&extrude["command"], &extrude["extruder_index"]), (&json!("set_extrusion_length"), &json!(1)));
+}

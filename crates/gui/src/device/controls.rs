@@ -4,7 +4,6 @@ use orca_device::{LightEffect, MachineStatus, PrinterConfig};
 use serde_json::Value;
 
 const SPEEDS: [&str; 4] = ["Silent", "Standard", "Sport", "Ludicrous"];
-const MIN_EXTRUDE: f32 = 170.;
 #[derive(Default, PartialEq, Eq)]
 pub(super) enum Page {
     #[default]
@@ -156,7 +155,6 @@ impl Controls {
         ui: &mut Ui,
         cat: &Language,
         s: &MachineStatus,
-        idle: bool,
         cmd: &mut Option<Command>,
         bed: bool,
     ) -> Option<i32> {
@@ -209,20 +207,6 @@ impl Controls {
                 }
             });
             self.fans.show(ui, cat, s, caps, cmd);
-            ui.horizontal(|ui| {
-                ui.label(cat.tr("Extruder"));
-                for length in [-10, 10] {
-                    if ui
-                        .add_enabled(idle && s.nozzle[0] >= MIN_EXTRUDE, Button::new(format!("{length:+} mm")))
-                        .on_disabled_hover_text(
-                            cat.tr("Please heat the nozzle to above 170℃ before loading or unloading filament."),
-                        )
-                        .clicked()
-                    {
-                        *cmd = Some(Command::Extrude { index: 0, length });
-                    }
-                }
-            });
         });
         bed_target
     }

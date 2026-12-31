@@ -161,6 +161,11 @@ impl MachineStatus {
         })
     }
 
+    /// `GetCurrentExtder`, the extruder the printer uses now.
+    pub fn current_extruder(&self) -> i32 {
+        int(&self.extruders["state"]).map_or(0, |bits| (bits >> 4) & 15)
+    }
+
     pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
         self.decoder.configure(config.settings_for_firmware(firmware));
     }

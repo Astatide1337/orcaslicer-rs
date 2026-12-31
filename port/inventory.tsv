@@ -1261,8 +1261,8 @@ src/slic3r/GUI/PurgeModeDialog.cpp	272	ported	crates/gui/src/purge_mode.rs	a_mod
 src/slic3r/GUI/PurgeModeDialog.hpp	72	ported	crates/gui/src/purge_mode.rs	a_mode_needs_its_printer; ORCA_GUI_PURGE flow
 src/slic3r/GUI/RammingChart.cpp	346	verified	crates/gui/src/ramming/chart.rs	oracle/gui/ramming.py; ORCA_GUI_PURGE flow
 src/slic3r/GUI/RammingChart.hpp	127	verified	crates/gui/src/ramming/chart.rs	oracle/gui/ramming.py; ORCA_GUI_PURGE flow
-src/slic3r/GUI/RecenterDialog.cpp	178	todo		
-src/slic3r/GUI/RecenterDialog.hpp	46	todo		
+src/slic3r/GUI/RecenterDialog.cpp	178	partial	crates/gui/src/device/motion.rs	Texts and buttons; the drawn home icon is a character
+src/slic3r/GUI/RecenterDialog.hpp	46	partial	crates/gui/src/device/motion.rs	Texts and buttons; the drawn home icon is a character
 src/slic3r/GUI/ReleaseNote.cpp	2313	partial	crates/gui/src/release_dialogs.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; application update notes, external Preview and print-stop confirmations. Firmware notes and networking plug-in OTA require vendor backends. PrintErrorDialog na: no constructor call outside its definition.
 src/slic3r/GUI/ReleaseNote.hpp	394	partial	crates/gui/src/release_dialogs.rs	ReleaseNote.cpp coverage; PrintErrorDialog na: no constructor call. InputIpAddressDialog has upstream callers and is outside the Help port.
 src/slic3r/GUI/RemovableDriveManager.cpp	567	partial	crates/gui/src/drives.rs	unit tests; Linux and macOS only
