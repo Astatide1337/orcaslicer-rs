@@ -1,4 +1,5 @@
 //! The row above the settings that chooses whose values are shown: Tab.cpp `m_extruder_switch`, `m_variant_combo`.
+use crate::controls::Tip;
 use crate::{
     App,
     changes::{self, Table},
@@ -143,7 +144,7 @@ pub fn show(
         let tint = if copies { Color32::WHITE } else { Color32::from_white_alpha(90) };
         copy.tint(tint).paint_at(ui, place);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, copies, hint));
-        if r.on_hover_text(hint).clicked() {
+        if r.tip(hint).clicked() {
             clicked = Some(Click::Copy);
         }
     }
@@ -225,7 +226,7 @@ pub struct Copy {
 }
 impl Copy {
     pub fn show(&mut self, ui: &mut Ui, cat: &Language) -> Option<&'static str> {
-        ui.heading(&self.title);
+        crate::controls::title(ui, &self.title);
         ui.add_space(10.);
         let question = RichText::new(&self.question).size(look::TEXT * 13. / 14.).color(Look::of(ui).text);
         self.table.show(ui, cat, None, |ui| {

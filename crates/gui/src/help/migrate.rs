@@ -76,9 +76,9 @@ impl App {
     pub fn migrate_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.help.migrate.take() else { return };
         let mut answer = None;
-        Modal::new(Id::new("migrate filaments")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("migrate filaments")).show(ctx, |ui| {
             ui.set_max_width(560.);
-            ui.heading(self.tr(TITLE));
+            crate::controls::title(ui, self.tr(TITLE));
             match &mut dialog {
                 Migrate::Tell(text) => {
                     ui.label(&*text);
@@ -88,11 +88,16 @@ impl App {
                     ui.label(self.tr(QUESTION));
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| ui.label(&*text));
                     if !*by_user {
-                        ui.checkbox(silence, self.tr("Don't remind me again"));
+                        crate::controls::tick(ui, silence, self.tr("Don't remind me again"));
                     }
-                    ui.horizontal(|ui| {
+                    crate::controls::answers(ui, |ui| {
                         for (label, yes) in [("Yes", true), ("No", false)] {
-                            if ui.button(self.tr(label)).clicked() {
+                            let r = if yes {
+                                crate::controls::main(ui, true, self.tr(label))
+                            } else {
+                                crate::controls::other(ui, true, self.tr(label))
+                            };
+                            if r.clicked() {
                                 answer = Some(yes);
                             }
                         }
@@ -100,6 +105,9 @@ impl App {
                 }
             }
         });
+        if modal.should_close() {
+            answer = answer.or(Some(false));
+        }
         let Some(yes) = answer else {
             self.help.migrate = Some(dialog);
             return;

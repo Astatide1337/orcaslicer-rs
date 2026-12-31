@@ -82,20 +82,20 @@ impl Svg {
         message: &mut String,
         cat: &Language,
     ) -> bool {
-        ui.heading(cat.tr("SVG"));
+        crate::controls::title(ui, cat.tr("SVG"));
         if let Some(o) = object {
             let mut target = self.target;
             ComboBox::from_id_salt("svg target")
                 .selected_text(target.map_or(cat.tr("New SVG"), |i| o.volumes[i].name.as_str()))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut target, None, cat.tr("New SVG"));
+                    crate::controls::row_value(ui, &mut target, None, cat.tr("New SVG"));
                     for (i, v) in o.volumes.iter().enumerate() {
                         if v.emboss_shape
                             .as_ref()
                             .and_then(|e| e.svg_file.as_ref())
                             .is_some_and(|f| f.file_data.is_some())
                         {
-                            ui.selectable_value(&mut target, Some(i), &v.name);
+                            crate::controls::row_value(ui, &mut target, Some(i), &v.name);
                         }
                     }
                 });
@@ -126,7 +126,7 @@ impl Svg {
         if object.is_some() {
             ComboBox::from_id_salt("svg side").selected_text(self.side.label()).show_ui(ui, |ui| {
                 for side in Side::ALL {
-                    ui.selectable_value(&mut self.side, side, side.label());
+                    crate::controls::row_value(ui, &mut self.side, side, side.label());
                 }
             });
         }
@@ -135,8 +135,8 @@ impl Svg {
             DragValue::new(&mut self.distance).speed(0.1).prefix(format!("{} ", cat.tr("From surface"))).suffix(" mm"),
         );
         ui.add(DragValue::new(&mut self.angle).prefix(format!("{} ", cat.tr("Rotation"))).suffix("°"));
-        ui.checkbox(&mut self.mirror[0], cat.tr("Mirror vertically"));
-        ui.checkbox(&mut self.mirror[1], cat.tr("Mirror horizontally"));
+        crate::controls::tick(ui, &mut self.mirror[0], cat.tr("Mirror vertically"));
+        crate::controls::tick(ui, &mut self.mirror[1], cat.tr("Mirror horizontally"));
         ui.add_enabled(has_base, Checkbox::new(&mut self.negative, cat.tr("Engrave")));
         ui.add_enabled(self.data.is_some() || self.file.is_file(), Button::new(cat.tr("Apply"))).clicked()
     }

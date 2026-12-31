@@ -1,6 +1,7 @@
 //! The pages of the guide as the user sees them.
 use super::{CUSTOM, Guide, Model, Page, browser::Column};
 use crate::App;
+use crate::controls::{Checkbox, Modal, Tip};
 use eframe::egui::*;
 use orca_presets::Kind;
 use std::{collections::BTreeSet, path::Path, time::Instant};
@@ -208,7 +209,7 @@ impl Guide {
                             _ => rect.left_center() + vec2(left, -4. - text.size().y / 2.),
                         };
                         paint.galley(at, text, ui.visuals().text_color());
-                        card.on_hover_text(format!("{}\n{}", tr("Nozzle"), m.nozzles.join(" · ")));
+                        card.tip(format!("{}\n{}", tr("Nozzle"), m.nozzles.join(" · ")));
                     }
                 }
                 ui.add_space(8.);
@@ -270,7 +271,7 @@ impl Guide {
                     |ui, range| {
                         for i in &shown[range] {
                             let item = &mut b.items[*i];
-                            ui.checkbox(&mut item.on, &item.name);
+                            crate::controls::tick(ui, &mut item.on, &item.name);
                         }
                     },
                 );
@@ -287,12 +288,12 @@ fn check_rows(ui: &mut Ui, column: &mut Column, tr: &dyn Fn(&str) -> String) -> 
     }
     let mut changed = false;
     let mut all = column.all();
-    if ui.checkbox(&mut all, tr("All")).changed() {
+    if crate::controls::tick(ui, &mut all, tr("All")).changed() {
         column.rows.iter_mut().for_each(|r| r.on = all);
         changed = true;
     }
     for (row, _) in column.rows.iter_mut().zip(shown).filter(|(_, shown)| *shown) {
-        changed |= ui.checkbox(&mut row.on, &row.label).changed();
+        changed |= crate::controls::tick(ui, &mut row.on, &row.label).changed();
     }
     changed
 }
@@ -307,26 +308,26 @@ impl App {
         let dummy = self.root.join("web/guide/img/printer-dummy.png");
         let logo = self.root.join("web/image/logo.png");
         let tr = |text: &str| self.cat.tr(text).to_owned();
-        Modal::new(Id::new("setup")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("setup")).show(ctx, |ui| {
             ui.set_width(820.);
             ui.set_height(540.);
             let loading = g.wait(&self.desktop.config);
             if g.unsaved {
-                ui.heading(tr("Configuration package changed"));
+                crate::controls::title(ui, tr("Configuration package changed"));
                 ui.label(tr("The configuration package is changed in previous Config Guide"));
                 for kind in self.unsaved_kinds() {
                     let coll = self.settings.bundle.as_ref().unwrap().collection(kind);
                     let name = coll.edited.as_ref().map_or("", |p| &p.name);
                     ui.label(format!("{}: {name} ({})", tr(crate::profiles::kind_name(kind)), coll.dirty_options().join(", ")));
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Transfer")).clicked() {
+                crate::controls::answers(ui, |ui| {
+                    if crate::controls::main(ui, true, tr("Transfer")).clicked() {
                         action = Some((Action::Finish, true));
                     }
-                    if ui.button(tr("Discard")).clicked() {
+                    if crate::controls::other(ui, true, tr("Discard")).clicked() {
                         action = Some((Action::Finish, false));
                     }
-                    if ui.button(tr("Cancel")).clicked() {
+                    if crate::controls::other(ui, true, tr("Cancel")).clicked() {
                         g.unsaved = false;
                     }
                 });
@@ -341,20 +342,26 @@ impl App {
                 Page::Plugins => "Proprietary Plugins",
             };
             let bare = g.only && g.page == Page::Filaments;
+            crate::controls::title(ui, if g.only { String::new() } else { tr("Setup Wizard") });
+            let head = |ui: &mut Ui, text: String, size: f32| {
+                let text = RichText::new(text).size(size).color(crate::look::TEAL);
+                ui.vertical_centered(|ui| ui.label(text));
+            };
             if !title.is_empty() && !bare {
-                ui.heading(tr(title));
+                head(ui, tr(title), 28.);
+                ui.add_space(12.);
             }
             if g.notice {
                 ui.colored_label(ui.visuals().error_fg_color, tr("Error"));
                 if g.page == Page::Filaments {
                     ui.label(tr("At least one filament must be selected."));
                     ui.label(tr("Do you want to use the default filament?"));
-                    ui.horizontal(|ui| {
-                        if ui.button(tr("Yes")).clicked() {
+                    crate::controls::answers(ui, |ui| {
+                        if crate::controls::main(ui, true, tr("Yes")).clicked() {
                             g.browser.choose_usual();
                             g.notice = false;
                         }
-                        if ui.button(tr("No")).clicked() {
+                        if crate::controls::other(ui, true, tr("No")).clicked() {
                             g.notice = false;
                         }
                     });
@@ -377,15 +384,21 @@ impl App {
                 match g.page {
                     Page::Welcome => {
                         ui.vertical_centered(|ui| {
-                            ui.add_space(110.);
+                            ui.add_space(76.);
                             if !g.covers.contains_key(&logo) {
                                 g.covers.insert(logo.clone(), picture(ctx, &logo));
                             }
                             if let Some(Some(image)) = g.covers.get(&logo) {
-                                ui.add(Image::new(image).max_width(150.));
+                                ui.add(Image::new(image).max_width(125.));
                             }
-                            ui.heading(tr("Welcome to Orca Slicer"));
+                            ui.add_space(40.);
+                            head(ui, tr("Welcome to Orca Slicer"), 23.);
+                            ui.add_space(20.);
                             ui.label(tr("Orca Slicer will be set up in several steps. Let's start!"));
+                            ui.add_space(72.);
+                            if crate::controls::main(ui, true, tr("Get Started")).clicked() {
+                                action = Some((Action::Open(following(g.page)), true));
+                            }
                         });
                     }
                     Page::Region => {
@@ -423,7 +436,7 @@ impl App {
                         ui.label(tr("This disables all cloud features, including Orca Cloud profile syncing. Users who prefer to work entirely offline can enable this option."));
                         ui.label(tr("Note: When Stealth Mode is enabled, your user profiles will not be backed up to Orca Cloud."));
                         ui.add_space(12.);
-                        ui.checkbox(&mut g.stealth, tr("Enable Stealth Mode."));
+                        crate::controls::tick(ui, &mut g.stealth, tr("Enable Stealth Mode."));
                     }
                     Page::Plugins => {
                         ui.add_space(30.);
@@ -439,28 +452,17 @@ impl App {
             if !g.error.is_empty() {
                 ui.colored_label(ui.visuals().error_fg_color, &g.error);
             }
-            ui.with_layout(eframe::egui::Layout::right_to_left(Align::Center), |ui| {
+            if g.page == Page::Welcome {
+                return;
+            }
+            crate::controls::answers(ui, |ui| {
                 let ready = !loading || !matches!(g.page, Page::Printers | Page::Filaments);
                 let last = g.only || g.page == Page::Plugins;
                 let label = match g.page {
                     _ if g.only => "Confirm",
-                    Page::Welcome => "Get Started",
                     Page::Plugins => "Finish",
                     _ => "Next",
                 };
-                if (g.only || may_close || has_printer) && ui.button(tr("Cancel")).clicked() {
-                    action = Some((Action::Cancel, false));
-                }
-                if ui.add_enabled(ready, Button::new(tr(label)).min_size(vec2(90., 28.))).clicked() {
-                    let accepted = match g.page {
-                        Page::Printers => g.take_printers(),
-                        Page::Filaments => g.take_filaments(),
-                        _ => true,
-                    };
-                    if accepted {
-                        action = Some((if last { Action::Finish } else { Action::Open(following(g.page)) }, true));
-                    }
-                }
                 let back = match g.page {
                     Page::Printers => Some(Page::Welcome),
                     Page::Filaments if g.catalogue.models.len() == 1 => Some(Page::Welcome),
@@ -470,15 +472,31 @@ impl App {
                     _ => None,
                 };
                 if let Some(back) = back.filter(|_| !g.only)
-                    && ui.add_enabled(ready, Button::new(tr("Back")).min_size(vec2(90., 28.))).clicked()
+                    && crate::controls::other(ui, ready, tr("Back")).clicked()
                 {
                     action = Some((Action::Open(back), false));
                 }
-                if g.only && g.page == Page::Printers && ui.button(tr("Create")).clicked() {
+                if g.only && g.page == Page::Printers && crate::controls::other(ui, true, tr("Create")).clicked() {
                     action = Some((Action::Create(Kind::Machine), false));
+                }
+                if crate::controls::main(ui, ready, tr(label)).clicked() {
+                    let accepted = match g.page {
+                        Page::Printers => g.take_printers(),
+                        Page::Filaments => g.take_filaments(),
+                        _ => true,
+                    };
+                    if accepted {
+                        action = Some((if last { Action::Finish } else { Action::Open(following(g.page)) }, true));
+                    }
+                }
+                if (g.only || may_close || has_printer) && crate::controls::other(ui, true, tr("Cancel")).clicked() {
+                    action = Some((Action::Cancel, false));
                 }
             });
         });
+        if modal.should_close() {
+            action = action.or(Some((Action::Cancel, false)));
+        }
         let Some((action, keep)) = action else {
             self.settings.profiles.wizard = Some(g);
             return;

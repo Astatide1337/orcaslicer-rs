@@ -170,7 +170,7 @@ impl App {
         let (mut go, mut fill) = (false, false);
         let answer = Modal::new(Id::new("clone")).show(ctx, |ui| {
             ui.set_width(330.);
-            ui.heading(self.tr("Clone"));
+            crate::controls::title(ui, self.tr("Clone"));
             Grid::new("clone options").num_columns(2).spacing([20., 8.]).show(ui, |ui| {
                 ui.label(self.tr("Number of copies:"));
                 let field = ui.add(DragValue::new(&mut form.count).range(1..=1000).speed(0.1));
@@ -180,16 +180,15 @@ impl App {
                 go = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.end_row();
                 ui.label(format!("{}:", self.tr("Auto arrange plate after cloning")));
-                ui.checkbox(&mut form.arrange, "");
+                crate::controls::tick(ui, &mut form.arrange, "");
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
-                let button = ui.add_enabled(self.editor.enabled("fill_instances"), Button::new(self.tr("Fill")));
-                fill = button.on_hover_text(self.tr("Fill bed with instances")).clicked();
-                go |= ui.button(self.tr("OK")).clicked();
-                ui.button(self.tr("Cancel")).clicked()
+            crate::controls::answers(ui, |ui| {
+                let button = crate::controls::main(ui, self.editor.enabled("fill_instances"), self.tr("Fill"));
+                fill = button.tip(self.tr("Fill bed with instances")).clicked();
+                go |= crate::controls::other(ui, true, self.tr("OK")).clicked();
+                crate::controls::other(ui, true, self.tr("Cancel")).clicked()
             })
-            .inner
         });
         if fill {
             self.action("fill_instances", ctx);

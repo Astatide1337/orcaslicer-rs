@@ -535,9 +535,9 @@ impl Choices {
             ui.add(icons[usize::from(value)].clone().fit_to_exact_size(Vec2::splat(15.)).sense(Sense::click()))
         } else {
             let mut checked = value;
-            ui.checkbox(&mut checked, "")
+            crate::controls::tick(ui, &mut checked, "")
         };
-        if response.on_hover_text(cat.tr("Printable")).clicked() {
+        if response.tip(cat.tr("Printable")).clicked() {
             self.0 = Some(Action::Printable(i, k, !value));
         }
     }
@@ -674,7 +674,7 @@ impl Choices {
                     let place = Rect::from_center_size(r.rect.left_center() + vec2(66., 0.), Vec2::splat(16.));
                     icon.clone().paint_at(ui, place);
                 }
-                let r = r.on_hover_text(cat.tr(kind.map_or("Part", |k| &KINDS[k].0[4..])));
+                let r = r.tip(cat.tr(kind.map_or("Part", |k| &KINDS[k].0[4..])));
                 if s.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
                     let slot = v.config.int("extruder").unwrap_or(0);
                     self.slot(&mut cell(ui, r.rect, FILAMENT), cat, s, slot, |_| {
@@ -734,12 +734,12 @@ impl Choices {
                     }
                 }
                 ui.label(cat.tr("mm"));
-                if ui.small_button("-").on_hover_text(cat.tr("Remove height range")).clicked() {
+                if ui.small_button("-").tip(cat.tr("Remove height range")).clicked() {
                     self.0 = Some(Action::RemoveRange(n));
                 }
                 if ui
                     .add_enabled(range_after(o, &s.config, n).is_some(), Button::new("+").small())
-                    .on_hover_text(cat.tr("Add height range"))
+                    .tip(cat.tr("Add height range"))
                     .clicked()
                 {
                     self.0 = Some(Action::RangeAfter(n));
@@ -764,7 +764,7 @@ impl Choices {
         if r.clicked() {
             pressed(ui);
         }
-        crate::look::list(&r, |ui| self.filaments(ui, cat, s));
+        crate::controls::list(&r, |ui| self.filaments(ui, cat, s));
     }
     fn filaments(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
         self.item(ui, cat.tr("Default").into(), true, Action::Filament(0));
@@ -843,7 +843,7 @@ impl App {
         if let Some(title) = title {
             let mut ok = false;
             let response = Modal::new(Id::new("tree-edit")).show(ctx, |ui| {
-                ui.heading(self.tr(title));
+                crate::controls::title(ui, self.tr(title));
                 match &mut a {
                     Action::Rename(_) => {
                         ui.label(format!("{}:", self.tr("Enter new name")));
@@ -865,8 +865,8 @@ impl App {
                             });
                         }
                         if labels.len() > 1 {
-                            ui.checkbox(&mut form.uniform, cat.tr("Uniform scale"))
-                                .on_hover_text(cat.tr("Changing one dimension changes the others in proportion."));
+                            crate::controls::tick(ui, &mut form.uniform, cat.tr("Uniform scale"))
+                                .tip(cat.tr("Changing one dimension changes the others in proportion."));
                         }
                         if form.uniform
                             && let Some(k) = (0..labels.len()).find(|&k| size[k] != before[k])
@@ -875,10 +875,10 @@ impl App {
                                 size[i] = before[i] * size[k] / before[k];
                             }
                         }
-                        ui.checkbox(&mut form.save, cat.tr("Save these settings as default")).on_hover_text(
+                        crate::controls::tick(ui, &mut form.save, cat.tr("Save these settings as default")).tip(
                             cat.tr("If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown."),
                         );
-                        ui.checkbox(&mut form.hide, cat.tr("Don't show again")).on_hover_text(
+                        crate::controls::tick(ui, &mut form.hide, cat.tr("Don't show again")).tip(
                             cat.tr("If enabled, shapes are added at their default size without asking. The dialog can be turned back on in Preferences."),
                         );
                     }

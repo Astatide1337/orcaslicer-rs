@@ -185,12 +185,12 @@ impl App {
                         b.printers.edited.as_ref().is_some_and(|printer| p.compatible_with(printer))
                             && filament(t, p, w.bed, diameter).is_some()
                     }) {
-                        ui.selectable_value(&mut w.preset, p.name.clone(), &p.name);
+                        crate::controls::row_value(ui, &mut w.preset, p.name.clone(), &p.name);
                     }
                 });
                 ComboBox::from_label(cat.tr("Plate Type")).selected_text(cat.tr(BEDS[w.bed].0)).show_ui(ui, |ui| {
                     for (i, (name, _)) in BEDS.iter().enumerate() {
-                        ui.selectable_value(&mut w.bed, i, cat.tr(name));
+                        crate::controls::row_value(ui, &mut w.bed, i, cat.tr(name));
                     }
                 });
                 if let Some(p) = b.filaments.find(&w.preset)

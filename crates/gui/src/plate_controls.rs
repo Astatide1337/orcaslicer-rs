@@ -88,12 +88,12 @@ impl App {
         let mut save = false;
         let cat = &self.cat;
         let r = Modal::new(Id::new("plate-settings")).show(ctx, |ui| {
-            ui.heading(cat.tr("Plate Settings"));
+            crate::controls::title(ui, cat.tr("Plate Settings"));
             ui.horizontal(|ui| {
                 ui.label(cat.tr("Plate name"));
                 ui.text_edit_singleline(&mut p.name);
             });
-            ui.checkbox(&mut p.locked, cat.tr("Lock"));
+            crate::controls::tick(ui, &mut p.locked, cat.tr("Lock"));
             for (key, label, inherit) in [
                 ("curr_bed_type", "Bed type", "Same as Global Plate Type"),
                 ("print_sequence", "Print sequence", "Same as Global Print Sequence"),
@@ -117,11 +117,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_sized([130., 20.], Label::new(cat.tr(label)));
                     ComboBox::from_id_salt(key).width(240.).selected_text(cat.tr(current)).show_ui(ui, |ui| {
-                        if ui.selectable_label(current == inherit, cat.tr(inherit)).clicked() {
+                        if crate::controls::row(ui, current == inherit, cat.tr(inherit)).clicked() {
                             p.config.remove(key);
                         }
                         for (v, name) in options {
-                            if ui.selectable_label(Some(v) == value.as_deref(), cat.tr(name)).clicked() {
+                            if crate::controls::row(ui, Some(v) == value.as_deref(), cat.tr(name)).clicked() {
                                 match fields::parse(base, 0, v) {
                                     Ok(option) => {
                                         p.config.insert(key, option);
@@ -142,7 +142,7 @@ impl App {
                     ui.add_sized([130., 20.], Label::new(cat.tr("IDEX/IQEX mode")));
                     ComboBox::from_id_salt("imex").width(240.).selected_text(label(&current)).show_ui(ui, |ui| {
                         for mode in imex::choices(&self.editor.scene.config) {
-                            if ui.selectable_label(mode == current, label(&mode)).clicked() {
+                            if crate::controls::row(ui, mode == current, label(&mode)).clicked() {
                                 if mode == imex::PRIMARY {
                                     p.config.remove("imex_parallel_mode");
                                 } else {
@@ -190,9 +190,9 @@ impl App {
                 let mixed = c.bools("filament_is_mixed").is_some_and(orca_config::mixer::has_any_mixed_filament);
                 p.orders.draw(ui, cat, colors, mixed);
             });
-            ui.horizontal(|ui| {
-                save = ui.button(cat.tr("OK")).clicked();
-                if ui.button(cat.tr("Cancel")).clicked() {
+            crate::controls::answers(ui, |ui| {
+                save = crate::controls::main(ui, true, cat.tr("OK")).clicked();
+                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
                     ui.close();
                 }
             });
@@ -216,8 +216,8 @@ impl App {
         let cat = &self.cat;
         let options = &mut self.editor.placement.orient;
         ui.add(Slider::new(&mut options.overhang_angle, 0.0..=90.).text(cat.tr("Overhang angle")).suffix("°"));
-        ui.checkbox(&mut options.min_volume, cat.tr("Minimize support volume"));
-        ui.checkbox(&mut options.use_low_angle_face, cat.tr("Consider low angle faces"));
+        crate::controls::tick(ui, &mut options.min_volume, cat.tr("Minimize support volume"));
+        crate::controls::tick(ui, &mut options.use_low_angle_face, cat.tr("Consider low angle faces"));
     }
     pub(super) fn start_layers(&mut self) {
         match layers::Layers::start(&self.editor.scene) {

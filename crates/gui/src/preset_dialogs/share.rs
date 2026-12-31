@@ -197,7 +197,7 @@ impl App {
             ui.add_sized([90., 20.], Label::new(self.tr("Presets")));
             ui.vertical(|ui| {
                 for choice in [PrinterBundle, FilamentBundle, Printers, Filaments, Processes] {
-                    if ui.radio(e.choice == Some(choice), self.tr(choice.text())).clicked() {
+                    if crate::controls::radio(ui, e.choice == Some(choice), self.tr(choice.text())).clicked() {
                         e.choice = Some(choice);
                         e.names.clear();
                     }
@@ -222,7 +222,7 @@ impl App {
             Grid::new("export names").num_columns(3).show(ui, |ui| {
                 for (i, name) in offered.iter().enumerate() {
                     let mut on = e.names.contains(name);
-                    if ui.checkbox(&mut on, name).changed() {
+                    if crate::controls::tick(ui, &mut on, name).changed() {
                         if on {
                             e.names.insert(name.clone());
                         } else {
@@ -252,7 +252,7 @@ impl App {
                     }
                     ui.end_row();
                     for (i, bundle) in w.list.iter().enumerate() {
-                        let row = ui.selectable_label(w.selected == i, &bundle.name).on_hover_text(&bundle.name);
+                        let row = ui.selectable_label(w.selected == i, &bundle.name).tip(&bundle.name);
                         if row.clicked() || row.secondary_clicked() {
                             w.selected = i;
                         }
@@ -304,38 +304,38 @@ impl App {
         let modal = Modal::new(Id::new("preset sharing")).show(ctx, |ui| match &mut share {
             Share::Export(e) => {
                 ui.set_width(600.);
-                ui.heading(self.tr("Export Preset Bundle"));
+                crate::controls::title(ui, self.tr("Export Preset Bundle"));
                 ui.separator();
                 answer = self.export_form(ui, e).map(usize::from);
             }
             Share::Rebuild(_, file) => {
                 ui.set_width(480.);
-                ui.heading(self.info());
+                crate::controls::title(ui, self.info());
                 let name = file.file_name().unwrap_or_default().to_string_lossy();
                 ui.label(self.tr(REBUILD).replace("%s", &name));
                 answer = self.buttons(ui, &["Yes", "No"]);
             }
             Share::Import(_, _, name) => {
                 ui.set_width(480.);
-                ui.heading(self.tr("Overwrite config"));
+                crate::controls::title(ui, self.tr("Overwrite config"));
                 let question = "A config exists with the same name: %s. Do you want to overwrite it?";
                 ui.label(self.tr(question).replace("%s", name));
                 answer = self.buttons(ui, &["Yes", "No", "Yes to All", "No to All"]);
             }
             Share::Bundles(w) => {
                 ui.set_width(640.);
-                ui.heading(self.tr("Preset Bundle"));
+                crate::controls::title(ui, self.tr("Preset Bundle"));
                 ui.separator();
                 action = self.bundle_form(ui, w);
             }
             Share::Delete(_) => {
-                ui.heading(self.tr("Delete Bundle"));
+                crate::controls::title(ui, self.tr("Delete Bundle"));
                 ui.label(self.tr("Delete selected bundle from folder and all presets loaded from it?"));
                 answer = self.buttons(ui, &["Yes", "No"]);
             }
             Share::Notice(title, text, _) => {
                 ui.set_width(420.);
-                ui.heading(title.as_str());
+                crate::controls::title(ui, title.as_str());
                 ui.label(text.as_str());
                 answer = self.buttons(ui, &["OK"]);
             }

@@ -269,7 +269,7 @@ impl App {
                             name += &self.tr("(Sync with printer)");
                         }
                         let text = RichText::new(name).size(look::TEXT).color(ink);
-                        let r = ui.radio(checked, if checked { text.strong() } else { text });
+                        let r = crate::controls::radio(ui, checked, if checked { text.strong() } else { text });
                         ui.horizontal(|ui| {
                             ui.add_space(20.);
                             let grey = if on { look.pick(0x6B6B6B, 0x818183) } else { ink };
@@ -286,7 +286,7 @@ impl App {
                 if switch {
                     let text =
                         "Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings";
-                    ui.checkbox(&mut smart, self.tr(text));
+                    crate::controls::tick(ui, &mut smart, self.tr(text));
                     ui.add_space(12.);
                 }
                 ui.horizontal(|ui| {
@@ -367,7 +367,7 @@ impl App {
         let mut save = false;
         let response = Modal::new(Id::new("filament-map")).show(ctx, |ui| {
             ui.set_width(530.);
-            ui.heading(cat.tr("Filament grouping"));
+            crate::controls::title(ui, cat.tr("Filament grouping"));
             ui.horizontal(|ui| {
                 let auto = matches!(g.mode, Mode::AutoForFlush | Mode::AutoForMatch);
                 if ui.selectable_label(auto, cat.tr(if switch { "File Saving" } else { "Auto" })).clicked() && !auto {
@@ -385,11 +385,11 @@ impl App {
                     true
                 }
                 _ => {
-                    ui.radio_value(&mut g.mode, Mode::AutoForFlush, cat.tr("Filament-Saving Mode"));
+                    crate::controls::radio_value(ui, &mut g.mode, Mode::AutoForFlush, cat.tr("Filament-Saving Mode"));
                     ui.label(cat.tr("Generates filament grouping for the left and right nozzles based on the most filament-saving principles to minimize waste."));
                     if !switch {
                         if ui.add_enabled(synced, RadioButton::new(g.mode == Mode::AutoForMatch, cat.tr("Convenience Mode")))
-                            .on_disabled_hover_text(cat.tr("(Sync with printer)")).clicked() {
+                            .tip_disabled(cat.tr("(Sync with printer)")).clicked() {
                             g.mode = Mode::AutoForMatch;
                         }
                         ui.label(cat.tr("Generates filament grouping for the left and right nozzles based on the printer's actual filament status, reducing the need for manual filament adjustment."));
@@ -399,11 +399,11 @@ impl App {
             };
             if switch && g.mode == Mode::AutoForFlush {
                 let default = c.bool("enable_filament_dynamic_map").unwrap_or(false);
-                ui.checkbox(g.smart.get_or_insert(default), cat.tr("Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings"));
+                crate::controls::tick(ui, g.smart.get_or_insert(default), cat.tr("Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings"));
             }
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(valid, Button::new(cat.tr("OK"))).clicked();
-                if ui.button(cat.tr("Cancel")).clicked() { ui.close(); }
+            crate::controls::answers(ui, |ui| {
+                save = crate::controls::main(ui, valid, cat.tr("OK")).clicked();
+                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() { ui.close(); }
             });
         });
         if save {

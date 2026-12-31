@@ -1,6 +1,7 @@
 //! Prepare's ColorDecomposeDialog.cpp, using the project materials and the
 //! calibrated recipes shipped in the installed resources.
 use super::decompose::{self, Component, Filament, Recipe, Standard};
+use crate::controls::ComboBox;
 use crate::mixed_dialog::{MAX_SLOTS, Material, Mixed, materials};
 use crate::publish::{chip, choices, rgb};
 use eframe::egui::*;
@@ -212,7 +213,7 @@ impl Decompose {
         can_stage: Option<&dyn Fn(&Recipe) -> bool>,
     ) -> Option<bool> {
         ui.set_width(440.);
-        ui.heading("Decompose Color");
+        crate::controls::title(ui, "Decompose Color");
         if self.confirm {
             ui.label("Add the missing base filaments and create the mixed filament?");
             if let Some(recipe) = self.recipes[self.mode].as_ref() {
@@ -245,11 +246,11 @@ impl Decompose {
                 let mut seen = std::collections::BTreeSet::new();
                 for m in &materials(b) {
                     if seen.insert(kind(m)) {
-                        ui.selectable_value(&mut self.material, kind(m).into(), m.name);
+                        crate::controls::row_value(ui, &mut self.material, kind(m).into(), m.name);
                     }
                 }
                 ui.separator();
-                ui.selectable_value(&mut self.material, BASIC.into(), "Bambu PLA Basic");
+                crate::controls::row_value(ui, &mut self.material, BASIC.into(), "Bambu PLA Basic");
             });
             if previous != self.material {
                 self.search(b);

@@ -100,7 +100,7 @@ impl App {
                     if key == "License" {
                         ComboBox::from_id_salt("License").selected_text(&text).show_ui(ui, |ui| {
                             for value in LICENSES {
-                                ui.selectable_value(&mut text, value.to_owned(), value);
+                                crate::controls::row_value(ui, &mut text, value.to_owned(), value);
                             }
                         });
                     } else {

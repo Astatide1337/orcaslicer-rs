@@ -1,4 +1,5 @@
 //! Placeholder browser from EditGCodeDialog.cpp and the PrintConfig.cpp definitions.
+use crate::controls::Tip;
 use eframe::egui::{self, *};
 use egui::collapsing_header::CollapsingState;
 use egui::text::{CCursor, CCursorRange, LayoutJob};
@@ -304,7 +305,7 @@ impl CodeEditor {
                 let button = Button::new(cat.tr("Add"));
                 add |= ui
                     .add_enabled(self.selected.is_some(), button)
-                    .on_hover_text(cat.tr("Add selected placeholder to G-code"))
+                    .tip(cat.tr("Add selected placeholder to G-code"))
                     .clicked();
             });
             ui.vertical(|ui| {

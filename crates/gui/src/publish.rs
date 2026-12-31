@@ -210,13 +210,13 @@ impl Dialog {
                     "Publish this filament slot in the 3MF file"
                 };
                 let mixed = page.mixed;
-                if ui.checkbox(&mut page.enabled, cat.tr("Enable")).on_hover_text(cat.tr(tip)).changed() && mixed {
+                if crate::controls::tick(ui, &mut page.enabled, cat.tr("Enable")).tip(cat.tr(tip)).changed() && mixed {
                     self.choices.enabled(i);
                 }
                 let page = &mut self.choices.pages[i];
                 if page.enabled && !page.mixed {
-                    ui.checkbox(&mut page.full, cat.tr("Full Publish"))
-                        .on_hover_text(cat.tr("Embed the entire filament of this slot in the 3MF file"));
+                    crate::controls::tick(ui, &mut page.full, cat.tr("Full Publish"))
+                        .tip(cat.tr("Embed the entire filament of this slot in the 3MF file"));
                 }
             });
         }
@@ -263,7 +263,7 @@ impl Dialog {
         });
     }
     fn contents(&mut self, ui: &mut Ui, cat: &Language) -> Option<Answer> {
-        ui.heading(cat.tr("Publish 3MF"));
+        crate::controls::title(ui, cat.tr("Publish 3MF"));
         ui.label(cat.tr("Select which settings to be published in the 3MF file"));
         ui.horizontal(|ui| {
             let edit = TextEdit::singleline(&mut self.text).hint_text(cat.tr("Type to filter...")).desired_width(280.);
@@ -303,7 +303,7 @@ impl Dialog {
                 ("Wiki Guide", "https://www.orcaslicer.com/wiki/publishing_3mf/publish_3mf"),
                 ("Video Guide", "https://www.youtube.com/watch?v=-xt1N29UIOg"),
             ] {
-                ui.hyperlink_to(cat.tr(label), url).on_hover_text(url);
+                ui.hyperlink_to(cat.tr(label), url).tip(url);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(cat.tr("Cancel")).clicked() {
@@ -321,7 +321,7 @@ impl Dialog {
     }
     /// Mixed filaments that depend on a filament without its material.
     fn warning(&mut self, ui: &mut Ui, cat: &Language) -> Option<Answer> {
-        ui.heading(cat.tr("Warning"));
+        crate::controls::title(ui, cat.tr("Warning"));
         ui.label(cat.tr("Some mixed filaments rely on filaments that will not be published:"));
         for issue in &self.missing {
             let text = cat.tr(if issue.enabled {
@@ -363,6 +363,7 @@ impl App {
             ui.set_width((ctx.content_rect().width() - 60.).min(620.));
             if dialog.missing.is_empty() { dialog.contents(ui, &self.cat) } else { dialog.warning(ui, &self.cat) }
         });
+        let closed = modal.should_close();
         match modal.inner {
             Some(Answer::Cancel) => {}
             Some(Answer::Publish) => {
@@ -370,7 +371,7 @@ impl App {
                 self.publish.last = Some(selection.clone());
                 self.export_published(&selection);
             }
-            None if ctx.input(|i| i.key_pressed(Key::Escape)) && !Popup::is_any_open(ctx) => {
+            None if closed => {
                 // Escape closes the warning first.
                 if !std::mem::take(&mut dialog.missing).is_empty() {
                     self.publish.dialog = Some(dialog);

@@ -1,19 +1,15 @@
 //! ReleaseNote.cpp and GUI_App.cpp application update dialogs.
 use super::*;
 
-use crate::look::Look;
-
 pub(super) fn message_dialog(ctx: &Context, id: &str, width: f32) -> Modal {
-    let look = Look::new(ctx.style().visuals.dark_mode);
-    let frame = Frame::new().inner_margin(10).stroke(Stroke::new(1., look.line)).fill(look.panel);
-    let area = Modal::default_area(Id::new(id)).default_size(vec2(width, 0.));
-    Modal::new(Id::new(id)).area(area).frame(frame).backdrop_color(Color32::TRANSPARENT)
+    let _ = (ctx, width);
+    Modal::new(Id::new(id)).margin(10)
 }
 
 pub(super) const MESSAGE_TEXT_INSET: f32 = 25. + 64. + 20. - 10.;
 
 pub(super) fn message_text(ui: &mut Ui, title: &str, text: &str, logo: Option<Image<'_>>) {
-    ui.response().widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, title));
+    crate::controls::title(ui, title);
     ui.add_space(10.);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.;
@@ -40,39 +36,28 @@ pub(super) fn dialog_footer(
     left: impl FnOnce(&mut Ui),
 ) -> Option<usize> {
     const GAP: f32 = 10.;
-    let look = Look::of(ui);
-    let labels = buttons
-        .iter()
-        .map(|(text, _)| ui.painter().layout_no_wrap((*text).into(), FontId::proportional(look::TEXT), look.text))
-        .collect::<Vec<_>>();
-    let width = |text: &std::sync::Arc<Galley>| (text.size().x + 24.).max(100.);
-    let total: f32 = labels.iter().map(width).sum::<f32>() + GAP * (buttons.len().saturating_sub(1)) as f32;
-    ui.add_space(GAP);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.), Layout::left_to_right(Align::Center), |ui| {
+    let label = |ui: &Ui, text: &str| {
+        let galley = ui.painter().layout_no_wrap(text.into(), FontId::proportional(look::TEXT), Color32::PLACEHOLDER);
+        (galley.size().x + 24.).max(100.)
+    };
+    let total = buttons.iter().map(|(text, _)| label(ui, text)).sum::<f32>() + GAP * (buttons.len().max(1) - 1) as f32;
+    controls::footer(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 0.;
         left(ui);
-        let inset = (ui.available_width() - total).max(0.);
-        ui.add_space(inset);
+        ui.add_space((ui.available_width() - total).max(0.));
         ui.spacing_mut().item_spacing.x = GAP;
         let mut answer = None;
-        for (i, ((name, enabled), text)) in buttons.iter().copied().zip(labels).enumerate() {
-            let (rect, r) =
-                ui.allocate_exact_size(vec2(width(&text), 32.), if enabled { Sense::click() } else { Sense::hover() });
-            let selected = i == primary;
-            if selected && enabled && ui.memory(|m| m.focused().is_none()) {
+        for (i, (name, enabled)) in buttons.iter().copied().enumerate() {
+            let r = controls::answer(ui, enabled, i == primary, name);
+            if i == primary && enabled && ui.memory(|m| m.focused().is_none()) {
                 r.request_focus();
             }
-            r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
-            let (fill, foreground, border) = look.choice_button(enabled, selected, r.hovered(), r.has_focus());
-            ui.painter().rect(rect, 4., fill, Stroke::new(1., border), StrokeKind::Inside);
-            ui.painter().galley_with_override_text_color(rect.center() - text.size() / 2., text, foreground);
             if r.clicked() {
                 answer = Some(i);
             }
         }
         answer
     })
-    .inner
 }
 
 pub fn confirmation_buttons(ui: &mut Ui, confirm: &str, cancel: &str) -> Option<bool> {
@@ -157,7 +142,7 @@ impl App {
                 let logo = self.icon("OrcaSlicer");
                 let response = message_dialog(ctx, "application-release", 640.).show(ctx, |ui| {
                     ui.set_width(640.);
-                    ui.heading(self.tr(UPDATE_TITLE));
+                    crate::controls::title(ui, self.tr(UPDATE_TITLE));
                     ui.horizontal(|ui| {
                         if let Some(logo) = logo {
                             ui.add(logo.fit_to_exact_size(Vec2::splat(64.)));
@@ -177,7 +162,7 @@ impl App {
                     ui.separator();
                     let buttons = [(&*self.tr("Download"), url.is_some()), (&*self.tr("Cancel"), true)];
                     if let Some(choice) = dialog_footer(ui, &buttons, 0, |ui| {
-                        ui.checkbox(&mut stable, self.tr("Check for stable updates only"));
+                        crate::controls::tick(ui, &mut stable, self.tr("Check for stable updates only"));
                     }) {
                         if choice == 0
                             && let Some(url) = &url
@@ -228,7 +213,7 @@ pub fn cancel_print(ctx: &Context, cat: &Language, running: bool, command: &mut 
         return false;
     }
     let response = message_dialog(ctx, "cancel-print", 350.).show(ctx, |ui| {
-        ui.heading(cat.tr("Cancel print"));
+        crate::controls::title(ui, cat.tr("Cancel print"));
         ui.set_width(330.);
         ui.label(cat.tr(STOP_PRINT));
         caution_buttons(ui, cat.tr("Yes"), cat.tr("No"))

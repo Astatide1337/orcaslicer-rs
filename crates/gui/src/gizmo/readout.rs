@@ -65,7 +65,7 @@ impl Gizmo {
             ui.horizontal(|ui| {
                 ui.label(label);
                 ui.label(&value);
-                if ui.button("Copy").on_hover_text("Copy to clipboard").clicked() {
+                if ui.button("Copy").tip("Copy to clipboard").clicked() {
                     ui.ctx().copy_text(format!("{label}: {value}"));
                 }
             });

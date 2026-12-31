@@ -42,7 +42,7 @@ impl Fans {
                 }
                 if mode_id == 0 && report.cooling_filter {
                     let mut filtered = duct["subMode"] == 1;
-                    if ui.checkbox(&mut filtered, cat.context("air_duct", "Filter")).changed() {
+                    if crate::controls::tick(ui, &mut filtered, cat.context("air_duct", "Filter")).changed() {
                         let change = LanControl::AirDuct { mode: 0, submode: i32::from(filtered) };
                         if printing {
                             self.pending = Some(change);

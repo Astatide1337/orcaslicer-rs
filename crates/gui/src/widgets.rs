@@ -1,4 +1,5 @@
 //! Widgets draw one option at a time. Edits are validated and committed after drawing.
+use crate::controls::{Checkbox, Modal, Tip};
 use crate::{
     App,
     fields::{self, Change},
@@ -65,8 +66,8 @@ impl Field<'_> {
             let available = next.is_ok() && self.enabled && !def.readonly;
             let response = ui
                 .add_enabled(available, Checkbox::without_text(&mut checked))
-                .on_disabled_hover_text(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
-                .on_hover_text(self.cat.tr(if checked { "Reset" } else { "N/A" }));
+                .tip_disabled(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
+                .tip(self.cat.tr(if checked { "Reset" } else { "N/A" }));
             if response.changed() {
                 if state.checked {
                     ui.data_mut(|d| d.insert_temp(id, original.clone()));
@@ -78,13 +79,8 @@ impl Field<'_> {
         let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
         let colour = self.labels.field(system, changed);
         if changed && !def.readonly {
-            let reset = ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.tr("Reset"));
-            let center = reset.rect.center();
-            let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
-            ui.painter().add(Shape::line(
-                points.map(|(x, y)| center + vec2(x, y)).to_vec(),
-                Stroke::new(1.5, ui.visuals().text_color()),
-            ));
+            let place = Rect::from_center_size(pos2(row.left() + 290. * wide - 9., row.center().y), Vec2::splat(16.));
+            let reset = look::undo(ui, place, ui.id().with("reset")).tip(self.cat.tr("Reset"));
             if reset.clicked() {
                 let mut reset = self.base.clone();
                 if self.option.is_vector()
@@ -111,10 +107,13 @@ impl Field<'_> {
         };
         ui.add_enabled_ui(!def.readonly && self.enabled && enabled, |ui| {
             let start = row.left() + 290. * wide;
-            let room = Rect::from_min_max(pos2(ui.cursor().left(), row.top()), pos2(start - 6., row.bottom()));
+            let room = Rect::from_min_max(
+                pos2(ui.cursor().left(), row.top()),
+                pos2(start - if changed { 19. } else { 6. }, row.bottom()),
+            );
             let text = Label::new(RichText::new(label).color(colour).size(look::TEXT)).truncate();
             ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)), |ui| {
-                ui.add(text).on_hover_text(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
+                ui.add(text).tip(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
             });
             ui.advance_cursor_after_rect(Rect::from_min_max(row.min, pos2(start - 4., row.max.y)));
             let size = vec2(144., 33.);
@@ -133,26 +132,26 @@ impl Field<'_> {
                 };
                 let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
                 let box_ = look::choice(ui, size, 0, name, None);
-                look::list(&box_, |ui| {
+                crate::controls::list(&box_, |ui| {
                     for (i, &v) in def.enum_values.iter().enumerate() {
                         if self.single_gantry && i >= 2 {
                             break;
                         }
-                        if ui.selectable_label(v == original, label(i)).clicked() {
+                        if crate::controls::row(ui, v == original, label(i)).clicked() {
                             commit = Some(Edit::Text(v.into()));
                         }
                     }
                 });
             } else if def.key == "printable_area" {
-                if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                if ui.button(format!("{} …", self.cat.tr("Set"))).tip(&original).clicked() {
                     commit = Some(Edit::Bed);
                 }
             } else if def.key == "filament_ramming_parameters" {
-                if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                if ui.button(format!("{} …", self.cat.tr("Set"))).tip(&original).clicked() {
                     commit = Some(Edit::Ramming(original));
                 }
             } else if def.is_code || def.multiline {
-                if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
+                if ui.button(self.cat.tr("Edit")).tip(&original).clicked() {
                     commit = Some(Edit::Code(original));
                 }
             } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
@@ -272,21 +271,23 @@ impl App {
             }
             Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
                 if let Some(key) = editor.placeholder_key {
-                    ui.heading(self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
+                    crate::controls::title(ui, self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
                 } else {
-                    ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
+                    crate::controls::title(ui, self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
                     ScrollArea::vertical().max_height(400.).show(ui, |ui| {
                         ui.add(
                             TextEdit::multiline(&mut editor.text).code_editor().desired_width(560.).desired_rows(16),
                         );
                     });
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(self.tr("OK")).clicked() {
+                crate::controls::answers(ui, |ui| {
+                    if crate::controls::main(ui, true, self.tr("OK")).clicked() {
                         result = Some(true);
                     }
-                    if ui.button(self.tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if crate::controls::other(ui, true, self.tr("Cancel")).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape))
+                    {
                         result = Some(false);
                     }
                 });

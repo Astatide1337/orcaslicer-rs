@@ -12,6 +12,7 @@ mod canvas_controls;
 mod cards;
 mod cloud_account;
 mod colour;
+mod controls;
 mod device;
 mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
@@ -95,6 +96,7 @@ mod vendor_updates;
 mod viewport;
 mod widgets;
 
+use controls::{Checkbox, ComboBox, Modal, RadioButton, Tip};
 use eframe::{
     egui::{self, *},
     egui_wgpu::RenderState,
@@ -144,6 +146,7 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             egui_extras::install_image_loaders(&cc.egui_ctx);
             let fonts = look::fonts(root);
             cc.egui_ctx.set_fonts(fonts);
+            controls::text_sizes(&cc.egui_ctx);
             let mut app = App::new(root);
             app.attach(sessions, root);
             app.desktop = desktop;

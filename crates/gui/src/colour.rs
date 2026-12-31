@@ -2,6 +2,7 @@
 mod channels;
 pub(crate) mod decompose;
 pub(crate) mod decompose_dialog;
+use crate::controls::{ComboBox, Modal, Tip};
 use crate::desktop::Desktop;
 use channels::{Rgba, contrast, hex, hsl, parse, rgb};
 use eframe::egui::*;
@@ -304,10 +305,10 @@ impl Picker {
         });
         let save = ui
             .horizontal(|ui| {
-                if swatch(ui, &self.original, vec2(139., 28.)).on_hover_text(cat.tr("Original color")).clicked() {
+                if swatch(ui, &self.original, vec2(139., 28.)).tip(cat.tr("Original color")).clicked() {
                     self.choose(self.original.clone());
                 }
-                swatch(ui, self.colors(), vec2(139., 28.)).on_hover_text(cat.tr("Save current color")).clicked()
+                swatch(ui, self.colors(), vec2(139., 28.)).tip(cat.tr("Save current color")).clicked()
             })
             .inner;
         if self.multi {
@@ -327,21 +328,13 @@ impl Picker {
                         self.draft = None;
                     }
                 }
-                if ui
-                    .add_enabled(self.gradient.len() < 7, Button::new("+"))
-                    .on_hover_text(cat.tr("Add color"))
-                    .clicked()
-                {
+                if ui.add_enabled(self.gradient.len() < 7, Button::new("+")).tip(cat.tr("Add color")).clicked() {
                     let c = contrast(self.gradient[self.active]);
                     self.active += 1;
                     self.gradient.insert(self.active, c);
                     self.draft = None;
                 }
-                if ui
-                    .add_enabled(self.gradient.len() > 2, Button::new("−"))
-                    .on_hover_text(cat.tr("Remove color"))
-                    .clicked()
-                {
+                if ui.add_enabled(self.gradient.len() > 2, Button::new("−")).tip(cat.tr("Remove color")).clicked() {
                     self.gradient.remove(self.active);
                     self.active = self.active.min(self.gradient.len() - 1);
                     self.draft = None;
@@ -364,13 +357,13 @@ impl Picker {
                     self.draft = Some(draft);
                 }
             } else {
-                r.on_hover_text(cat.tr("Enter a complete hexadecimal color"));
+                r.tip(cat.tr("Enter a complete hexadecimal color"));
                 self.draft = Some(draft);
             }
             let mut percent = f64::from(color[3]) * 100. / 255.;
             if ui
                 .add(DragValue::new(&mut percent).range(0.0..=100.).speed(0.1).suffix("%"))
-                .on_hover_text(cat.tr("Opacity percent"))
+                .tip(cat.tr("Opacity percent"))
                 .changed()
             {
                 color[3] = (percent * 255. / 100.).round() as u8;
@@ -409,7 +402,7 @@ impl Picker {
         let previous = (self.sidebar, self.group);
         let r = Modal::new(Id::new("filament-picker")).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.heading(cat.tr("Color Picker"));
+                crate::controls::title(ui, cat.tr("Color Picker"));
                 ui.toggle_value(&mut self.sidebar, cat.tr("Palettes"));
             });
             if !self.sidebar {
@@ -425,7 +418,7 @@ impl Picker {
                         let names = ["Basic Colors", "Orca Palette", "RAL Classic", "Gradients"];
                         ComboBox::from_id_salt("palettes").selected_text(cat.tr(names[self.group])).show_ui(ui, |ui| {
                             for (i, s) in names.iter().enumerate() {
-                                ui.selectable_value(&mut self.group, i, cat.tr(s));
+                                crate::controls::row_value(ui, &mut self.group, i, cat.tr(s));
                             }
                         });
                         let search = ui.make_persistent_id("palette-search");
@@ -446,7 +439,7 @@ impl Picker {
                                         continue;
                                     }
                                     count += 1;
-                                    if swatch(ui, &entry.colors, vec2(24., 24.)).on_hover_text(label).clicked() {
+                                    if swatch(ui, &entry.colors, vec2(24., 24.)).tip(label).clicked() {
                                         next = Some(self.palette_selection(entry));
                                     }
                                 }
@@ -495,9 +488,9 @@ impl Picker {
                     update = Some(promote(list, self.colors()));
                 }
             }
-            ui.horizontal(|ui| {
-                confirm = ui.add_enabled(self.valid_hex(), Button::new(cat.tr("OK"))).clicked();
-                if ui.button(cat.tr("Cancel")).clicked() {
+            crate::controls::answers(ui, |ui| {
+                confirm = crate::controls::main(ui, self.valid_hex(), cat.tr("OK")).clicked();
+                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
                     ui.close();
                 }
             });

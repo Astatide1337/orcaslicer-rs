@@ -221,7 +221,7 @@ impl App {
                 let place = self.tr("Favorite %s (%s)").replacen("%s", &(i + 1).to_string(), 1);
                 let place = place.replacen("%s", &format!("Alt+{slot}"), 1);
                 let badge = self.dial_badge(d, action).map(|b| format!(" ({b})")).unwrap_or_default();
-                let tile = tile.on_hover_text(format!("{}{badge}\n{place}", d.actions[action].title));
+                let tile = tile.tip(format!("{}{badge}\n{place}", d.actions[action].title));
                 if tile.clicked() {
                     event = d.activate(action, ui.input(|i| i.time));
                 }
@@ -304,7 +304,7 @@ impl App {
         }
         ui.painter().add(Shape::closed_line(shape.to_vec(), Stroke::new(1.2, color)));
         let tip = self.tr(if on { "Unpin from favorites (%s)" } else { "Pin to favorites (%s)" });
-        (response, pin.on_hover_text(tip.replace("%s", "Ctrl+B")))
+        (response, pin.tip(tip.replace("%s", "Ctrl+B")))
     }
     fn dial_list(&mut self, ui: &mut Ui, d: &mut Dial, names: &Names, recent: &str) -> Option<Event> {
         let mut event = None;
@@ -380,7 +380,7 @@ impl App {
             if !tooltip.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (sign, tip) = if d.expanded { ("⏷", "Hide details") } else { ("⏶", "Show details") };
-                    if ui.small_button(sign).on_hover_text(self.tr(tip)).clicked() {
+                    if ui.small_button(sign).tip(self.tr(tip)).clicked() {
                         event = Some(Event::Expand);
                     }
                 });
@@ -443,7 +443,7 @@ impl App {
                 let color = ui.visuals().weak_text_color();
                 ui.painter().text(place, Align2::LEFT_TOP, rest, FontId::proportional(15.), color);
             }
-            if !d.query.is_empty() && ui.button("✕").on_hover_text(self.tr("Clear")).clicked() {
+            if !d.query.is_empty() && ui.button("✕").tip(self.tr("Clear")).clicked() {
                 d.reset();
             }
         });
@@ -567,11 +567,16 @@ impl App {
         let mut answer = None;
         let modal = Modal::new(Id::new("dial mode")).show(ctx, |ui| {
             ui.set_max_width(420.);
-            ui.heading(self.tr(title));
+            crate::controls::title(ui, self.tr(title));
             ui.label(text);
-            ui.horizontal(|ui| {
+            crate::controls::answers(ui, |ui| {
                 for (label, yes) in [("OK", true), ("Cancel", false)] {
-                    if ui.button(self.tr(label)).clicked() {
+                    let r = if yes {
+                        crate::controls::main(ui, true, self.tr(label))
+                    } else {
+                        crate::controls::other(ui, true, self.tr(label))
+                    };
+                    if r.clicked() {
                         answer = Some(yes);
                     }
                 }

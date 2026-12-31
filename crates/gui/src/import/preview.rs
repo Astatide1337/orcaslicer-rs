@@ -1,5 +1,6 @@
 //! TextureImportDialog.cpp, TexturePreviewCanvas.
 use super::Paint;
+use crate::controls::Tip;
 use eframe::{
     egui::*,
     egui_wgpu::{self, CallbackResources, CallbackTrait, RenderState},
@@ -360,10 +361,10 @@ impl Paint {
     pub(super) fn canvas(&mut self, app: &crate::App, ui: &mut Ui, rs: &RenderState, existing: &[String], size: Vec2) {
         let mut mode = Mode::Filaments;
         ui.horizontal(|ui| {
-            if ui.button(app.tr("Original")).on_hover_text(app.tr("Your input texture model")).hovered() {
+            if ui.button(app.tr("Original")).tip(app.tr("Your input texture model")).hovered() {
                 mode = Mode::Original;
             }
-            if ui.button(app.tr("Multi-Color")).on_hover_text(app.tr("Processed multi-color model")).hovered() {
+            if ui.button(app.tr("Multi-Color")).tip(app.tr("Processed multi-color model")).hovered() {
                 mode = Mode::Converted;
             }
         });

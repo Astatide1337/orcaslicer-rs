@@ -59,6 +59,9 @@ impl Labels {
             normal: if dark { Color32::from_gray(250) } else { Color32::from_gray(54) },
         }
     }
+    pub fn modified(self) -> Color32 {
+        self.modified
+    }
     pub fn field(self, system: bool, changed: bool) -> Color32 {
         if system {
             self.system

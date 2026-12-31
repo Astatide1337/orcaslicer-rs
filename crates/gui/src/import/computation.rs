@@ -1,7 +1,8 @@
 //! Recompute the dialog preview from immutable inputs. Dropping the receiver
 //! prevents a late result from replacing a newer mapping, even after Cancel.
 use super::{App, Paint, texture_import};
-use eframe::egui::{Context, Id, Modal, ProgressBar};
+use crate::controls::Modal;
+use eframe::egui::{Context, Id, ProgressBar};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -80,13 +81,13 @@ impl<T> Pending<T> {
     fn cancelled(&self, app: &App, ctx: &Context) -> bool {
         let percent = self.progress.percent.load(Ordering::Relaxed);
         let dialog = Modal::new(Id::new("texture progress")).show(ctx, |ui| {
-            ui.heading(app.tr("Processing"));
+            crate::controls::title(ui, app.tr("Processing"));
             ui.label(app.tr("Computing texture colors..."));
             ui.add(ProgressBar::new(percent as f32 / 100.).show_percentage());
-            ui.button(app.tr("Cancel")).clicked()
+            crate::controls::answers(ui, |ui| crate::controls::other(ui, true, app.tr("Cancel")).clicked())
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        dialog.inner || ctx.input(|i| i.key_pressed(eframe::egui::Key::Escape))
+        dialog.inner || dialog.should_close() || ctx.input(|i| i.key_pressed(eframe::egui::Key::Escape))
     }
 }
 

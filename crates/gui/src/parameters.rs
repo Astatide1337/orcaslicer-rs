@@ -70,7 +70,7 @@ impl App {
             let mut target = None;
             let s = &self.editor.scene;
             let response = Modal::new(Id::new("search-all")).show(ui.ctx(), |ui| {
-                ui.heading(cat.tr("Search"));
+                crate::controls::title(ui, cat.tr("Search"));
                 let input = ui.text_edit_singleline(&mut params.query);
                 if !input.has_focus() && !input.lost_focus() {
                     input.request_focus();
@@ -125,7 +125,7 @@ impl App {
                                         cat.tr(def.label)
                                     ),
                                 )
-                                .on_hover_text(cat.tr(def.tooltip))
+                                .tip(cat.tr(def.tooltip))
                                 .clicked()
                             {
                                 picked = Some((tab, page, key, def.mode));
@@ -267,9 +267,9 @@ impl App {
                                             filament.to_string()
                                         })
                                         .show_ui(ui, |ui| {
-                                            ui.selectable_value(&mut filament, 0, cat.tr("Default"));
+                                            crate::controls::row_value(ui, &mut filament, 0, cat.tr("Default"));
                                             for f in 1..=max_filaments {
-                                                ui.selectable_value(&mut filament, f, f.to_string());
+                                                crate::controls::row_value(ui, &mut filament, f, f.to_string());
                                             }
                                         })
                                 });

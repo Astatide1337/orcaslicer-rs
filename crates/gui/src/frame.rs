@@ -1,4 +1,5 @@
 //! The window frame of the original: BBLTopbar, the tabs of Notebook and the two button pairs of MainFrame.
+use crate::controls::Tip;
 use crate::look::{self, Look, TITLE, TOPBAR_CLOSE_HOVER, TOPBAR_DISABLED, TOPBAR_DIVIDER, TOPBAR_HOVER};
 use crate::*;
 
@@ -79,7 +80,7 @@ impl App {
                 format!("{icon}_inactive")
             };
             let tip = self.tr(tip);
-            if self.bar_button(ui, &icon, None, on).on_hover_text(tip).clicked() {
+            if self.bar_button(ui, &icon, None, on).tip(tip).clicked() {
                 self.action(id, &ctx);
             }
             ui.add_space(5.5);
@@ -287,7 +288,7 @@ impl App {
             }
             ui.painter().galley(pos2(start + 28., rect.center().y - text.size().y / 2.), text, Color32::WHITE);
             r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, name == current, &word));
-            if r.on_hover_text(word).clicked() {
+            if r.tip(word).clicked() {
                 self.open_tab(name, &ctx);
             }
         }
@@ -302,7 +303,7 @@ impl App {
         ui.spacing_mut().item_spacing.x = 0.;
         ui.add_space(38.);
         if self.enabled("reload_gcode") {
-            if look::pill(ui, &self.tr("Reload from disk"), 150., true, [true, true]).on_hover_text("F5").clicked() {
+            if look::pill(ui, &self.tr("Reload from disk"), 150., true, [true, true]).tip("F5").clicked() {
                 self.action("reload_gcode", &ctx);
             }
             return;

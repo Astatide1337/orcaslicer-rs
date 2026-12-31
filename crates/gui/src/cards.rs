@@ -1,4 +1,5 @@
 //! The printer, filament and process cards of the sidebar: Plater.cpp `Sidebar`, ParamsPanel.cpp.
+use crate::controls::Tip;
 use crate::{
     App, chooser,
     look::{self, Look},
@@ -91,8 +92,8 @@ impl App {
             let text = text.into_galley(ui, Some(TextWrapMode::Truncate), rect.width() - 84., TextStyle::Body);
             ui.painter().galley(pos2(rect.left() + 76., rect.center().y - text.size().y / 2.), text, look.text);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &shown));
-            let r = r.on_hover_text(&name);
-            look::list(&r, |ui| {
+            let r = r.tip(&name);
+            crate::controls::list(&r, |ui| {
                 let b = self.settings.bundle.as_ref().unwrap();
                 for (label, printer) in b.physical_printers.printers() {
                     for preset in &printer.preset_names {
@@ -109,7 +110,7 @@ impl App {
                         }
                     }
                 }
-                if let Some(name) = chooser::picker(ui, b, &self.desktop, Kind::Machine, &name, &self.cat) {
+                if let Some(name) = chooser::picker(ui, b, &self.desktop, Kind::Machine, &name, &self.cat, false) {
                     action = Some(Switch { kind: Kind::Machine, name, slot: 0, physical: None });
                 }
                 ui.separator();
@@ -134,10 +135,10 @@ impl App {
                 let text = text.into_galley(ui, Some(TextWrapMode::Truncate), 62., TextStyle::Body);
                 ui.painter().galley(at(35., 48.) - text.size() / 2., text, look.text);
                 r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &variant));
-                let r = if material == "-" { r } else { r.on_hover_text(&material) };
-                look::list(&r, |ui| {
+                let r = if material == "-" { r } else { r.tip(&material) };
+                crate::controls::list(&r, |ui| {
                     for (nozzle, preset) in &others {
-                        if ui.selectable_label(*nozzle == variant, format!("{nozzle} mm")).clicked() {
+                        if crate::controls::row(ui, *nozzle == variant, format!("{nozzle} mm")).clicked() {
                             action =
                                 Some(Switch { kind: Kind::Machine, name: preset.clone(), physical: None, slot: 0 });
                         }
@@ -157,13 +158,13 @@ impl App {
             let def = PRINT_CONFIG.get("curr_bed_type").unwrap();
             let title = self.tr(def.enum_labels[bed - 1]);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &title));
-            let r = r.on_hover_text(title);
-            look::list(&r, |ui| {
+            let r = r.tip(title);
+            crate::controls::list(&r, |ui| {
                 for (i, label) in def.enum_labels.iter().enumerate() {
                     if refused.iter().any(|v| v.as_str() == def.enum_values[i]) {
                         continue;
                     }
-                    if ui.selectable_label(i + 1 == bed, self.cat.tr(label)).clicked() {
+                    if crate::controls::row(ui, i + 1 == bed, self.cat.tr(label)).clicked() {
                         plate = Some(i as i32 + 1);
                     }
                 }
@@ -220,13 +221,15 @@ impl App {
                             self.swatch(ui, slot);
                         });
                         ui.add_space(5.);
-                        let r = look::choice(ui, vec2(width - 25. - 33., 36.), 0, &label, icon).on_hover_text(name);
+                        let r = look::choice(ui, vec2(width - 25. - 33., 36.), 0, &label, icon).tip(name);
                         if r.clicked() && !active && names.len() > slot {
                             action = Some(Switch { kind: Kind::Filament, name: name.into(), physical: None, slot });
                         }
-                        look::list(&r, |ui| {
+                        crate::controls::list(&r, |ui| {
                             let b = self.settings.bundle.as_ref().unwrap();
-                            if let Some(name) = chooser::picker(ui, b, &self.desktop, Kind::Filament, name, &self.cat) {
+                            if let Some(name) =
+                                chooser::picker(ui, b, &self.desktop, Kind::Filament, name, &self.cat, false)
+                            {
                                 action = Some(Switch { kind: Kind::Filament, name, slot, physical: None });
                             }
                             ui.separator();
@@ -331,18 +334,25 @@ impl App {
         let own = preset.vendor.is_none();
         let shown =
             coll.find(&name).map_or(name.as_str(), |p| if kind == Kind::Process { &p.name } else { chooser::label(p) });
-        let shown = if coll.current_is_dirty() { format!("* {shown}") } else { shown.to_owned() };
+        let shown = if self.settings.tab == "Process" { shown.to_owned() } else { name.clone() };
+        let dirty = coll.current_is_dirty();
+        let mut back = false;
         let mut action = None;
         ui.add_space(10.);
         ui.horizontal(|ui| {
             ui.add_space(33.);
             ui.spacing_mut().item_spacing.x = 2.;
+            if dirty {
+                let place = Rect::from_center_size(ui.cursor().left_top() + vec2(-13., 18.), Vec2::splat(20.));
+                let tip = self.tr("Click to reset all settings to the last saved preset.");
+                back = look::undo(ui, place, ui.id().with("reset preset")).tip(tip).clicked();
+            }
             let buttons = if own { 100. } else { 72. };
             let r = look::choice(ui, vec2((ui.available_width() - buttons).max(100.), 36.), 0, &shown, None);
-            let r = r.on_hover_text(&name);
-            look::list(&r, |ui| {
+            let r = r.tip(&name);
+            crate::controls::list(&r, |ui| {
                 let b = self.settings.bundle.as_ref().unwrap();
-                if let Some(name) = chooser::picker(ui, b, &self.desktop, kind, &name, &self.cat) {
+                if let Some(name) = chooser::picker(ui, b, &self.desktop, kind, &name, &self.cat, true) {
                     action = Some(Switch { kind, name, slot, physical: None });
                 }
             });
@@ -361,6 +371,12 @@ impl App {
             }
         });
         ui.add_space(2.);
+        if back && let Some(b) = &mut self.settings.bundle {
+            let done = b.collection_mut(kind).select(&name, true);
+            if let Err(e) = done.and_then(|_| self.refresh_profiles()) {
+                self.message = e.to_string();
+            }
+        }
         if let Some(s) = action
             && let Err(e) = self.choose(s, false)
         {
@@ -482,7 +498,7 @@ impl App {
                     ui.add_space(3.);
                     let mut mode = app.settings.mode;
                     let name = app.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
-                    if look::modes(ui, &mut mode).on_hover_text(name).changed() {
+                    if look::modes(ui, &mut mode).tip(name).changed() {
                         app.settings.mode = mode;
                         app.desktop.select_mode(mode);
                     }

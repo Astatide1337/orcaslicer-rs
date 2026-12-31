@@ -1,5 +1,6 @@
 //! Desktop preset lifecycle. Only installed selections are persisted.
 //! Project geometry, secrets and the active project's overrides stay separate.
+use crate::controls::{Modal, Tip};
 use crate::{
     App,
     changes::Table,
@@ -338,7 +339,7 @@ impl App {
                 }
                 Dialog::Copy(copy) => answer = copy.show(ui, &self.cat),
                 Dialog::Note { title, text } => {
-                    ui.heading(self.tr(title));
+                    crate::controls::title(ui, self.tr(title));
                     ui.label(RichText::new(text.as_str()).size(look::TEXT));
                     let ok = crate::release_dialogs::dialog_buttons(ui, &[(&self.tr("OK"), true)], 0);
                     answer = ok.map(|_| "Cancel");
@@ -346,20 +347,20 @@ impl App {
                 Dialog::Temperatures(w) => answer = self.temperature_form(ui, w),
                 Dialog::Save(form) => answer = self.save_form(ui, form),
                 Dialog::Delete(_, name) => {
-                    ui.heading(self.tr("Delete preset"));
+                    crate::controls::title(ui, self.tr("Delete preset"));
                     ui.label(name.as_str());
-                    ui.horizontal(|ui| {
-                        if ui.button(self.tr("Delete")).clicked() {
+                    crate::controls::answers(ui, |ui| {
+                        if crate::controls::main(ui, true, self.tr("Delete")).clicked() {
                             answer = Some("Delete");
                         }
-                        if ui.button(self.tr("Cancel")).clicked() {
+                        if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
                             answer = Some("Cancel");
                         }
                     });
                 }
             }
         });
-        if modal.should_close() && matches!(dialog, Dialog::Unsaved(..) | Dialog::Copy(_) | Dialog::Note { .. }) {
+        if modal.should_close() {
             answer = Some("Cancel");
         }
         let Some(answer) = answer else {
@@ -387,8 +388,8 @@ impl App {
         let transfers = kind != switch.kind
             || kind == Kind::Process
             || kind == Kind::Filament && coll.find(&switch.name).map(material) == Some(material(old));
-        ui.heading(self.tr("Transfer or discard changes"));
-        ui.add_space(10.);
+        crate::controls::title(ui, self.tr("Transfer or discard changes"));
+        crate::controls::keep_margin(ui);
         let mut text = self.tr("You have changed some settings of preset \"%1%\".").replacen("%1%", &old.name, 1);
         text += &self.tr(if transfers {
             "\nYou can save or discard the preset values you have modified, or choose to transfer the values you have modified to the new preset."
@@ -414,7 +415,7 @@ impl App {
                 if let Some(icon) = wiki {
                     icon.paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(15.)));
                 }
-                if r.on_hover_text(format!("{hint}\n{URL}")).clicked() {
+                if r.tip(format!("{hint}\n{URL}")).clicked() {
                     ui.ctx().open_url(OpenUrl::new_tab(URL));
                 }
             });

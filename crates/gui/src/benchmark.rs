@@ -243,17 +243,16 @@ impl App {
             Benchmark::Confirm => {
                 let answer = Modal::new(Id::new("benchmark question")).show(ctx, |ui| {
                     ui.set_max_width(460.);
-                    ui.heading(self.tr(TITLE));
+                    crate::controls::title(ui, self.tr(TITLE));
                     ui.label(self.tr("The benchmark replaces the current project with the OrcaSliced Combo and slices it. It turns the camera around the model in Prepare and in Preview, then moves the layer slider through the sliced layers, timing every frame, and shows the results."));
                     ui.label(self.tr("It uses the current graphics settings and usually takes less than a minute. The main window stays locked until it finishes."));
-                    ui.horizontal(|ui| {
-                        if ui.button(self.tr("Start")).clicked() {
+                    crate::controls::answers(ui, |ui| {
+                        if crate::controls::main(ui, true, self.tr("Start")).clicked() {
                             Some(true)
                         } else {
-                            ui.button(self.tr("Cancel")).clicked().then_some(false)
+                            crate::controls::other(ui, true, self.tr("Cancel")).clicked().then_some(false)
                         }
                     })
-                    .inner
                 });
                 match answer.inner {
                     Some(true) => self.request(files::Next::Benchmark, ctx),
@@ -272,7 +271,7 @@ impl App {
                 let done = (scene * SCENE + run.frame % SCENE) as f32 / (3 * SCENE) as f32;
                 // A corner of the view, away from the model. The rest of the window stays locked.
                 let area = Modal::default_area(Id::new("benchmark")).anchor(Align2::LEFT_BOTTOM, [365., -20.]);
-                let modal = Modal::new(Id::new("benchmark")).area(area).backdrop_color(Color32::TRANSPARENT);
+                let modal = Modal::new(Id::new("benchmark")).area(area);
                 let answer = modal.show(ctx, |ui| {
                     ui.set_width(300.);
                     ui.label(format!("{}…", self.tr(status)));
@@ -289,7 +288,7 @@ impl App {
             Benchmark::Report(error, text) => {
                 let modal = Modal::new(Id::new("benchmark report")).show(ctx, |ui| {
                     ui.set_width(560.);
-                    ui.heading(self.tr(TITLE));
+                    crate::controls::title(ui, self.tr(TITLE));
                     if let Some(e) = &error {
                         ui.label(e);
                     }
@@ -298,18 +297,16 @@ impl App {
                             ui.add(TextEdit::multiline(&mut text.as_str()).code_editor().desired_width(f32::INFINITY));
                         });
                     }
-                    ui.horizontal(|ui| {
+                    crate::controls::answers(ui, |ui| {
                         if !text.is_empty()
-                            && ui
-                                .button(self.tr("Copy"))
-                                .on_hover_text(self.tr("Copy the results to the clipboard"))
+                            && crate::controls::main(ui, true, self.tr("Copy"))
+                                .tip(self.tr("Copy the results to the clipboard"))
                                 .clicked()
                         {
                             ctx.copy_text(text.clone());
                         }
-                        ui.button(self.tr("OK")).clicked()
+                        crate::controls::other(ui, true, self.tr("OK")).clicked()
                     })
-                    .inner
                 });
                 if !modal.inner && !modal.should_close() {
                     self.benchmark = Benchmark::Report(error, text);

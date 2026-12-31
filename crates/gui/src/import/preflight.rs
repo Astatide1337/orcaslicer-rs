@@ -222,7 +222,7 @@ impl App {
             );
             dialog_footer(ui, &[(&self.tr("Yes"), true), (&self.tr("No"), true)], 0, |ui| {
                 ui.add_space(MESSAGE_TEXT_INSET);
-                ui.checkbox(&mut decoded.batch.auto, self.tr("Auto-Drop"));
+                crate::controls::tick(ui, &mut decoded.batch.auto, self.tr("Auto-Drop"));
             })
         });
         if let Some(answer) = response.inner {

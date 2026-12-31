@@ -1,11 +1,12 @@
 //! TextureImportDialog stages colors and their recipes until Confirm. Dialog IDs
 //! are one based. Only the project numbers put physical slots before mixtures.
 use super::{App, Paint, filaments, texture_import};
+use crate::controls::{ComboBox, Tip};
 use crate::{
     colour::decompose,
     mixed_dialog::{self, Mixed},
 };
-use eframe::egui::{Color32, ComboBox, ScrollArea, Ui};
+use eframe::egui::{Color32, ScrollArea, Ui};
 use orca_presets::PresetBundle;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -313,7 +314,7 @@ impl App {
 
     pub(super) fn mapping_controls(&self, ui: &mut Ui, paint: &mut Paint, existing: &[String]) {
         ui.label(self.tr("Filament Mapping"));
-        if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
+        if crate::controls::tick(ui, &mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
             paint.rematch(existing, false);
         }
         ui.horizontal(|ui| {
@@ -329,11 +330,11 @@ impl App {
                 }
             })
             .response
-            .on_hover_text(self.tr("Choose the one-click auto-mix mode for texture color import"));
+            .tip(self.tr("Choose the one-click auto-mix mode for texture color import"));
             if paint.auto_mixed
                 && ui
                     .button(self.tr("Reset"))
-                    .on_hover_text(self.tr("Reset filament mapping to the state before one-click mixing"))
+                    .tip(self.tr("Reset filament mapping to the state before one-click mixing"))
                     .clicked()
             {
                 paint.rematch(existing, false);
@@ -386,7 +387,7 @@ impl App {
                             ui.close();
                         }
                         for &i in &choices {
-                            ui.selectable_value(&mut slot, i, label(i));
+                            crate::controls::row_value(ui, &mut slot, i, label(i));
                         }
                     });
                 });

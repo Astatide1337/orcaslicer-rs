@@ -1,4 +1,5 @@
 //! MixedFilamentDialog.cpp and the project-slot writes in Plater.cpp.
+use crate::controls::Tip;
 use crate::publish::{choices, ramp, rgb};
 use eframe::egui::*;
 use orca_config::{DynamicConfig, Value, mixer};
@@ -311,7 +312,7 @@ impl Mixed {
                             ui.add_sized(vec2(width, 24.), Button::new(cat.tr("+ Add Material")))
                         })
                         .inner;
-                    if add.on_disabled_hover_text(tip).clicked()
+                    if add.tip_disabled(tip).clicked()
                         && let Some(m) = unused
                     {
                         self.components.push(m.id);
@@ -323,7 +324,7 @@ impl Mixed {
                         ui.add_space(6.);
                         if ui
                             .add_sized(vec2(width, 24.), Button::new(cat.tr("- Delete Material")))
-                            .on_hover_text(cat.tr("Remove the third material"))
+                            .tip(cat.tr("Remove the third material"))
                             .clicked()
                         {
                             self.components.truncate(2);
@@ -413,7 +414,7 @@ impl Mixed {
             job.wrap.break_anywhere = true;
             let text = ui.painter().layout_job(job);
             ui.painter().galley(pos2(origin, r.rect.center().y - text.size().y / 2.), text, Look::of(ui).text);
-            look::list(&r.on_hover_text(name), |ui| {
+            crate::controls::list(&r.tip(name), |ui| {
                 for m in available
                     .iter()
                     .filter(|m| !self.components.iter().enumerate().any(|(j, id)| j != i && *id == m.id))
@@ -427,7 +428,7 @@ impl Mixed {
                         number_chip(ui, rect, Some(rgb(m.color)), m.id);
                         let label = RichText::new(m.name);
                         let label = if mismatch { label.color(Look::of(ui).home_disabled()) } else { label };
-                        if ui.selectable_label(id == m.id, label).clicked() {
+                        if crate::controls::row(ui, id == m.id, label).clicked() {
                             self.components[i] = m.id;
                             ui.close();
                         }
@@ -451,7 +452,7 @@ impl Mixed {
         let summary = Rect::from_min_max(r.rect.min + vec2(34., 0.), r.rect.max);
         paint(ui, summary, self.reverse);
         let mut next = self.reverse;
-        look::list(&r, |ui| {
+        crate::controls::list(&r, |ui| {
             for reverse in [false, true] {
                 let (rect, r) = ui.allocate_exact_size(vec2(134., 24.), Sense::click());
                 paint(ui, rect, reverse);
@@ -519,7 +520,7 @@ impl Mixed {
                 ui.add(DragValue::new(&mut ratio).suffix("%").range(10..=90).speed(0.2))
             })
             .inner;
-        if response.on_hover_text(cat.tr("Click to edit ratio")).changed() {
+        if response.tip(cat.tr("Click to edit ratio")).changed() {
             self.set_ratio(i, ratio);
         }
     }
@@ -610,7 +611,7 @@ impl Mixed {
                         let tip = items.iter().map(|m| m.name).collect::<Vec<_>>().join(" + ");
                         let (rect, r) = ui.allocate_exact_size(Vec2::splat(20.), Sense::click());
                         ui.painter().rect_filled(rect, 0., rgb(&result));
-                        if r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+                        if r.on_hover_cursor(CursorIcon::PointingHand).tip(tip).clicked() {
                             self.components = items.iter().map(|m| m.id).collect();
                             self.ratios = ratios;
                         }

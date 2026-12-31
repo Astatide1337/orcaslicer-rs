@@ -142,7 +142,7 @@ impl App {
         let tr = |s| self.cat.tr(s);
         let modal = Modal::new(Id::new("network test")).show(ctx, |ui| {
             ui.set_width(700.);
-            ui.heading(tr("Network Test"));
+            crate::controls::title(ui, tr("Network Test"));
             ui.horizontal(|ui| {
                 if ui.button(tr("Start Test Multi-Thread")).clicked() {
                     for job in [Job::Orca, Job::Bing] {

@@ -364,7 +364,7 @@ impl App {
                     }
                 })
                 .0
-                .on_hover_text(self.tr("Choose how Commit to Plate sends the bodies"));
+                .tip(self.tr("Choose how Commit to Plate sends the bodies"));
             Ok(())
         })
         .inner?;
@@ -487,7 +487,8 @@ impl App {
                                     let supported = !matches!(end, ExtrudeEnd::UpToFace | ExtrudeEnd::UpToVertex);
                                     ui.add_enabled_ui(supported, |ui| {
                                         changed |=
-                                            ui.selectable_value(&mut op.extrude_end, end, self.tr(name)).changed();
+                                            crate::controls::row_value(ui, &mut op.extrude_end, end, self.tr(name))
+                                                .changed();
                                     });
                                 }
                             });
@@ -509,7 +510,7 @@ impl App {
                         }
                     });
                 }
-                changed |= ui.checkbox(&mut op.flip, self.tr("Flip")).changed();
+                changed |= crate::controls::tick(ui, &mut op.flip, self.tr("Flip")).changed();
             }
             match &bodies {
                 Ok(b) => {
@@ -524,7 +525,7 @@ impl App {
                                 || Button::new(title.clone()),
                                 |image| Button::image(image.fit_to_exact_size(Vec2::splat(16.))).frame(false),
                             );
-                            if ui.add(button).on_hover_text(title).clicked() {
+                            if ui.add(button).tip(title).clicked() {
                                 self.design.body_visible[i] = !visible;
                                 self.design.selected_body = Some(i);
                                 self.message.clear();

@@ -541,11 +541,11 @@ impl Picker {
         }
         self.poll(ui.ctx());
         let mut result = None;
-        let opening = !ComboBox::is_open(ui.ctx(), ui.make_persistent_id(Id::new("emboss font")));
+        let opening = !egui::ComboBox::is_open(ui.ctx(), ui.make_persistent_id(Id::new("emboss font")));
         if opening {
             self.filter.clear();
         }
-        ComboBox::from_id_salt("emboss font")
+        egui::ComboBox::from_id_salt("emboss font")
             .width(290.)
             .selected_text(selected)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

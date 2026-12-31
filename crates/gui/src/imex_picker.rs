@@ -137,7 +137,9 @@ impl App {
                             for &i in &lanes {
                                 ui.horizontal(|ui| {
                                     let color_clicked = swatch(ui, i);
-                                    if ui.selectable_label(selected == Some(i), label(i)).clicked() || color_clicked {
+                                    if crate::controls::row(ui, selected == Some(i), label(i)).clicked()
+                                        || color_clicked
+                                    {
                                         choice = Some(i);
                                     }
                                 });

@@ -127,7 +127,7 @@ impl App {
             self.prepare.pending = None;
             ctx.request_repaint();
         } else if !task.progress.cancelled.load(Ordering::Relaxed) {
-            Modal::new(Id::new("pending edit")).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("pending edit")).show(ctx, |ui| {
                 ui.spinner();
                 ui.add(ProgressBar::new(task.progress.percent.load(Ordering::Relaxed).min(100) as f32 * 0.01));
                 ui.label(if task.repairing { self.cat.tr("Repairing model object") } else { "Applying edit…" });
@@ -135,6 +135,9 @@ impl App {
                     task.progress.cancelled.store(true, Ordering::Relaxed);
                 }
             });
+            if modal.should_close() {
+                task.progress.cancelled.store(true, Ordering::Relaxed);
+            }
         }
     }
 }

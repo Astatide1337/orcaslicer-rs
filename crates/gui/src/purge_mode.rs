@@ -1,4 +1,5 @@
 //! The choice between full and short purging at filament changes: PurgeModeDialog.cpp.
+use crate::controls::Modal;
 use crate::{App, release_dialogs::confirmation_buttons};
 use eframe::egui::*;
 use orca_config::enums::PrimeVolumeMode as Mode;
@@ -16,7 +17,7 @@ impl App {
         let mut answer = None;
         let modal = Modal::new(Id::new("purge mode")).show(ctx, |ui| {
             ui.set_width(520.);
-            ui.heading(self.tr("Purge Mode Settings"));
+            crate::controls::title(ui, self.tr("Purge Mode Settings"));
             ui.add_space(8.);
             ui.columns(2, |columns| {
                 for (i, (mode, label, detail)) in [(Mode::Default, "Standard", STANDARD), short].into_iter().enumerate()

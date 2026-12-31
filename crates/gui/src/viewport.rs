@@ -36,19 +36,19 @@ impl App {
                     }
                 });
                 let mut perspective = self.camera.perspective;
-                if ui.checkbox(&mut perspective, self.cat.tr("Perspective")).changed() {
+                if crate::controls::tick(ui, &mut perspective, self.cat.tr("Perspective")).changed() {
                     self.camera.set_type(perspective, &mut self.desktop);
                 }
                 let mut zoom = self.desktop.flag("zoom_to_mouse");
-                if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
+                if crate::controls::tick(ui, &mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
                     self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
                     self.desktop.dirty = true;
                 }
                 let mut labels = self.prepare.labels;
-                if ui.checkbox(&mut labels, self.cat.tr("Show Labels")).changed() {
+                if crate::controls::tick(ui, &mut labels, self.cat.tr("Show Labels")).changed() {
                     self.action("show_labels", ui.ctx());
                 }
-                if ui.checkbox(&mut self.prepare.wireframe, self.cat.tr("Show wireframe")).changed() {
+                if crate::controls::tick(ui, &mut self.prepare.wireframe, self.cat.tr("Show wireframe")).changed() {
                     self.view = None;
                 }
                 if ui.button(self.cat.tr("Plate Settings")).clicked() {

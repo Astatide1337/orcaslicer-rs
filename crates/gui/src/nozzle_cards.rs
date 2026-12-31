@@ -1,5 +1,6 @@
 //! The cards of the nozzles below the printer: Plater.cpp `ExtruderGroup`, `HoverLabel`, `AMSCountPopupWindow` and
 //! Widgets/MultiNozzleSync.cpp `ManualNozzleCountDialog`.
+use crate::controls::{Modal, Tip};
 use crate::{
     App,
     look::{self, Look},
@@ -157,10 +158,10 @@ impl App {
                 let place = Rect::from_min_size(pos2(left + 5., top + 50.), vec2(half, 23.));
                 let choices = self::diameters(*diameters.get(i)?, self.variant(), others);
                 let r = look::small_choice(ui, place, Id::new(("nozzle", i)), &choices.1);
-                let r = r.on_hover_text(self.tr("Diameter"));
-                look::list(&r, |ui| {
+                let r = r.tip(self.tr("Diameter"));
+                crate::controls::list(&r, |ui| {
                     for name in &choices.0 {
-                        if ui.selectable_label(*name == choices.1, name).clicked() {
+                        if crate::controls::row(ui, *name == choices.1, name).clicked() {
                             picked = Some((i, name.clone()));
                         }
                     }
@@ -197,7 +198,7 @@ impl App {
                 let tip = format!("{} mm", text.text());
                 ui.painter().galley(at(x + prefix, text.size().y), text, colour);
                 let label = Rect::from_min_size(pos2(x + prefix, y), vec2(diameter, 23.));
-                ui.interact(label, Id::new(("diameter", i)), Sense::hover()).on_hover_text(tip);
+                ui.interact(label, Id::new(("diameter", i)), Sense::hover()).tip(tip);
                 let place = Rect::from_min_max(pos2(x + prefix + diameter, y), pos2(x + wide, y + 23.));
                 if flow {
                     self.flow_choice(ui, place, i, &mut action);
@@ -306,10 +307,10 @@ impl App {
         let Some(shown) = now.filter(|v| volumes.contains(v)).or(volumes.last().copied()) else { return };
         let text = |v| self.tr(get_nozzle_volume_type_string(v));
         let r = look::small_choice(ui, place, Id::new(("flow", i)), &text(shown));
-        let r = r.on_hover_text(self.cat.context("Nozzle Flow", "Flow"));
-        look::list(&r, |ui| {
+        let r = r.tip(self.cat.context("Nozzle Flow", "Flow"));
+        crate::controls::list(&r, |ui| {
             for &volume in &volumes {
-                if ui.selectable_label(volume == shown, text(volume)).clicked() {
+                if crate::controls::row(ui, volume == shown, text(volume)).clicked() {
                     *action = Some(Action::Flow(i, volume));
                 }
             }
@@ -476,7 +477,7 @@ impl App {
         let mut answer = None;
         let modal = Modal::new(Id::new("nozzle count")).show(ctx, |ui| {
             let look = Look::of(ui);
-            ui.heading(self.tr("Set nozzle count"));
+            crate::controls::title(ui, self.tr("Set nozzle count"));
             ui.horizontal(|ui| {
                 ui.add_space(15.);
                 if let Some(icon) = self.icon("hotend_thumbnail") {
@@ -495,9 +496,9 @@ impl App {
                                 Label::new(RichText::new(text).size(look::TEXT)).halign(Align::Min),
                             );
                             let r = look::choice(ui, vec2(80., 30.), 0, &count.to_string(), None);
-                            look::list(&r, |ui| {
+                            crate::controls::list(&r, |ui| {
                                 for n in 0..=dialog.max {
-                                    ui.selectable_value(count, n, n.to_string());
+                                    crate::controls::row_value(ui, count, n, n.to_string());
                                 }
                             });
                         });

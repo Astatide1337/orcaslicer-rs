@@ -1,5 +1,6 @@
 //! UnsavedChangesDialog.cpp: the table of changed settings with a box before each, for presets with unsaved changes and
 //! for copying values from one nozzle to others.
+use crate::controls::{Modal, Tip};
 use crate::{
     look::{self, Look},
     publish::choices::value_text,
@@ -395,7 +396,7 @@ impl Table {
                     let place = Rect::from_center_size(pos2(at.x + size.x + 14., y), Vec2::splat(16.));
                     let r = ui.interact(place, ui.id().with(("full", row)), Sense::click());
                     icon.paint_at(ui, place);
-                    if r.on_hover_text(cat.tr("Compare the full values")).clicked() {
+                    if r.tip(cat.tr("Compare the full values")).clicked() {
                         self.full = Some(row);
                     }
                 }
@@ -421,7 +422,7 @@ impl Table {
                         } else {
                             short
                         };
-                        ui.interact(place, ui.id().with(("value", row, i)), Sense::hover()).on_hover_text(more);
+                        ui.interact(place, ui.id().with(("value", row, i)), Sense::hover()).tip(more);
                     }
                 }
             }

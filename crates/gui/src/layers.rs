@@ -79,7 +79,7 @@ impl App {
                     }
                     ui.add(Slider::new(&mut l.quality, 0.0..=1.).text(self.tr("Quality / Speed")));
                     ui.add(Slider::new(&mut l.smoothing.radius, 1..=10).text(self.tr("Radius")));
-                    ui.checkbox(&mut l.smoothing.keep_min, self.tr("Keep min"));
+                    crate::controls::tick(ui, &mut l.smoothing.keep_min, self.tr("Keep min"));
                     if ui.button(self.tr("Smooth")).clicked() {
                         edit = Some(Edit::Smooth)
                     }

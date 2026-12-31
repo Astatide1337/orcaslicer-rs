@@ -123,7 +123,7 @@ impl Camera {
         settings: &mut Value,
         cmd: &mut Option<Command>,
     ) {
-        if saved(settings).is_some() && ui.button("⇄").on_hover_text(cat.tr("Switch Camera View")).clicked() {
+        if saved(settings).is_some() && ui.button("⇄").tip(cat.tr("Switch Camera View")).clicked() {
             self.own = !self.own;
         }
         let close = PopupCloseBehavior::CloseOnClickOutside;
@@ -134,7 +134,7 @@ impl Camera {
                 ui.set_width(300.);
                 let camera = &s.camera_state;
                 let mut recording = camera.recording;
-                if ui.checkbox(&mut recording, cat.tr("Auto-record Monitoring")).clicked() {
+                if crate::controls::tick(ui, &mut recording, cat.tr("Auto-record Monitoring")).clicked() {
                     if s.storage.has_sdcard {
                         *cmd = Some(Command::CameraRecord(recording));
                     } else {
@@ -156,7 +156,7 @@ impl Camera {
             });
         if self.no_storage {
             let response = Modal::new("camera storage".into()).show(ui.ctx(), |ui| {
-                ui.heading(cat.tr("Warning"));
+                crate::controls::title(ui, cat.tr("Warning"));
                 ui.label(cat.tr(NO_STORAGE));
                 if ui.button(cat.tr("Confirm")).clicked() {
                     ui.close();
@@ -172,7 +172,7 @@ impl Camera {
         let url = self.url.get_or_insert_with(|| settings["custom_source"].as_str().unwrap_or_default().into());
         ui.horizontal(|ui| {
             let edit = TextEdit::singleline(url).hint_text(cat.tr("Camera stream URL")).desired_width(200.);
-            ui.add_enabled(!enabled, edit).on_hover_text(cat.tr(SOURCE_TIP));
+            ui.add_enabled(!enabled, edit).tip(cat.tr(SOURCE_TIP));
             if ui.button(cat.tr(if enabled { "Disable" } else { "Enable" })).clicked()
                 && (enabled || !url.trim().is_empty())
             {

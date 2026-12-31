@@ -5,6 +5,7 @@ pub(crate) use computation::Queue;
 mod mixing;
 pub(super) mod preflight;
 mod preview;
+use crate::controls::{Modal, Tip};
 use crate::{
     App, filaments,
     texture_import::{self, Assignment, Source},
@@ -527,14 +528,14 @@ impl App {
             match &mut prompt {
                 Prompt::Computing(_) | Prompt::Check(_) | Prompt::Multiple(_) => unreachable!("handled before import controls"),
                 Prompt::Archive(batch) => {
-                    ui.heading(self.tr("Archive preview"));
+                    crate::controls::title(ui, self.tr("Archive preview"));
                     ui.set_min_width(360.);
                     ui.strong(self.tr("filename"));
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
                         for (path, on) in &mut batch.files {
                             let name =
                                 batch.folders.iter().find_map(|dir| path.strip_prefix(dir.path()).ok()).unwrap_or(path);
-                            ui.checkbox(on, name.to_string_lossy().as_ref());
+                            crate::controls::tick(ui, on, name.to_string_lossy().as_ref());
                         }
                     });
                     ui.horizontal(|ui| {
@@ -550,7 +551,7 @@ impl App {
                     });
                 }
                 Prompt::Step(batch) => {
-                    ui.heading(self.tr("STEP file import parameters"));
+                    crate::controls::title(ui, self.tr("STEP file import parameters"));
                     let opt = &mut batch.step;
                     ui.add(
                         Slider::new(&mut opt.deflection.chord, 0.001..=0.1)
@@ -562,26 +563,26 @@ impl App {
                             .step_by(0.01)
                             .text(self.tr("Angle Deflection")),
                     );
-                    ui.checkbox(&mut opt.split_compound, self.tr("Split compound and compsolid into multiple objects"));
+                    crate::controls::tick(ui, &mut opt.split_compound, self.tr("Split compound and compsolid into multiple objects"));
                 }
                 Prompt::Repair(..) => {
                     ui.set_width(430.);
-                    ui.heading(self.tr("Mesh repair"));
+                    crate::controls::title(ui, self.tr("Mesh repair"));
                     ui.label(self.tr("The mesh has non-manifold geometry or open boundaries. You can import it as-is or repair it before importing."));
-                    return ui.horizontal(|ui| {
-                        if ui.button(self.tr("Import without repair")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                    return crate::controls::answers(ui, |ui| {
+                        if crate::controls::main(ui, true, self.tr("Import without repair")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             answer = Some(false);
                         }
                         let repair = Button::new(self.tr("Repair and import")).fill(ui.visuals().selection.bg_fill);
                         if ui.add(repair).clicked() {
                             answer = Some(true);
                         }
-                        ui.button(self.tr("Cancel")).clicked()
-                    }).inner;
+                        crate::controls::other(ui, true, self.tr("Cancel")).clicked()
+                    })      ;
                 }
                 Prompt::TextureWarning(_) => {
                     ui.set_width(380.);
-                    ui.heading(self.tr("Texture Import Warning"));
+                    crate::controls::title(ui, self.tr("Texture Import Warning"));
                     ui.label(self.tr("Texture import failed. The model appears to contain texture data, but the texture import process could not be completed. The model will be imported as geometry only."));
                     if ui.button(self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                         answer = Some(true);
@@ -589,7 +590,7 @@ impl App {
                     return false;
                 }
                 Prompt::Colors(paint) => {
-                    ui.heading(self.tr("Import Model"));
+                    crate::controls::title(ui, self.tr("Import Model"));
                     let existing = self.import_filaments();
                     if paint.rows.is_empty() {
                         paint.rematch(&existing, true);
@@ -628,7 +629,7 @@ impl App {
                             self.mapping_controls(ui, paint, &existing);
                             if ui
                                 .button(self.tr("Skip Matching"))
-                                .on_hover_text(self.tr("Skip filament mapping and import as a single-color model"))
+                                .tip(self.tr("Skip filament mapping and import as a single-color model"))
                                 .clicked()
                             {
                                 answer = Some(false);
@@ -637,21 +638,20 @@ impl App {
                     });
                 }
             }
-            ui.horizontal(|ui| {
+            crate::controls::answers(ui, |ui| {
                 let (ok, ready) = match &prompt {
                     Prompt::Archive(batch) => ("Open", batch.files.iter().any(|(_, checked)| *checked)),
                     Prompt::Colors(_) => ("Confirm", true),
                     _ => ("OK", true),
                 };
-                let confirm = ui.add_enabled(ready, Button::new(self.tr(ok)));
+                let confirm = crate::controls::main(ui, ready, self.tr(ok));
                 if pending {
-                    confirm.on_hover_text(&reminder);
+                    confirm.tip(&reminder);
                 } else if ready && (confirm.clicked() || ui.input(|i| i.key_pressed(Key::Enter))) {
                     answer = Some(true);
                 }
-                ui.button(self.tr("Cancel")).clicked()
+                crate::controls::other(ui, true, self.tr("Cancel")).clicked()
             })
-            .inner
         });
         if modal.inner || modal.should_close() {
             return;

@@ -106,7 +106,7 @@ impl Orders {
                     let name = |custom| cat.tr(if custom { "Customize" } else { "Auto" });
                     ComboBox::from_id_salt(label).selected_text(name(*custom)).show_ui(ui, |ui| {
                         for value in [false, true] {
-                            ui.selectable_value(custom, value, name(value));
+                            crate::controls::row_value(ui, custom, value, name(value));
                         }
                     });
                 });
@@ -146,10 +146,10 @@ impl Orders {
                         }
                         if last {
                             ComboBox::from_id_salt(("layer end", i)).selected_text("").width(20.).show_ui(ui, |ui| {
-                                if ui.selectable_label(end, cat.context("Layer range", "End")).clicked() {
+                                if crate::controls::row(ui, end, cat.context("Layer range", "End")).clicked() {
                                     range.end = Some(MAX_LAYER);
                                 }
-                                if ui.selectable_label(!end, cat.tr("Customize")).clicked() && end {
+                                if crate::controls::row(ui, !end, cat.tr("Customize")).clicked() && end {
                                     range.end = None;
                                 }
                             });

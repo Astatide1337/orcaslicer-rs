@@ -1,4 +1,5 @@
 //! egui equivalents of Tab, OptionsGroup and Field.
+use crate::controls::Tip;
 use crate::{
     App,
     fields::{Change, Scope},
@@ -90,13 +91,13 @@ impl App {
             if parts || !obj.layer_config_ranges.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(14.);
-                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).on_hover_text(&obj.name);
+                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).tip(&obj.name);
                     for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
                         ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
                     }
                     for (i, part) in obj.volumes.iter().enumerate().filter(|_| parts) {
                         let name = format!("{} {}", self.cat.tr("Part"), i + 1);
-                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).on_hover_text(&part.name);
+                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).tip(&part.name);
                     }
                 });
             }
@@ -159,6 +160,15 @@ impl App {
             self.settings.page = pages.first().copied().unwrap_or_default();
         }
         ui.add_space(7.);
+        let labels = crate::mode::Labels::new(&self.desktop, self.dark);
+        let dirty = match (&self.settings.bundle, scope) {
+            (Some(b), Scope::Global) => b.collection(kind).dirty_options(),
+            _ => Vec::new(),
+        };
+        let marked = |page: &str| {
+            let mut own = settings::fields(tab).filter(|f| f.0 == page);
+            own.any(|f| dirty.iter().any(|key| key.split('#').next() == Some(f.2)))
+        };
         let tabs = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.;
             let bold = look::bold(ui, 14.);
@@ -172,15 +182,16 @@ impl App {
             for (page, text) in pages.iter().zip(texts) {
                 let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 27.), Sense::click());
                 let place = rect.center() - text.size() / 2. - vec2(0., 2.);
+                let marked = marked(page).then_some(labels.modified());
                 if *page == self.settings.page {
-                    ui.painter().galley(place, text, look.text);
+                    ui.painter().galley_with_override_text_color(place, text, marked.unwrap_or(look.text));
                     let line = Rect::from_min_max(
                         pos2(place.x - 4., rect.bottom() - 3.),
                         pos2(rect.right() - gap / 2. + 4., rect.bottom()),
                     );
                     ui.painter().rect_filled(line, 1., look::TEAL);
                 } else {
-                    let colour = if r.hovered() { look::TEAL } else { look.soft };
+                    let colour = if r.hovered() { look::TEAL } else { marked.unwrap_or(look.soft) };
                     let font = FontId::proportional(14.);
                     ui.painter().text(
                         rect.center() - vec2(0., 2.),
@@ -251,7 +262,6 @@ impl App {
                 self.settings.bundle.as_ref()?.collection(kind).find_parent(p.inherits())
             }
         });
-        let labels = crate::mode::Labels::new(&self.desktop, self.dark);
         let cat = &self.cat;
         ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
             ui,
@@ -312,8 +322,8 @@ impl App {
                             if self.settings.mode >= Mode::Advanced {
                                 let mut warn = self.desktop.text("imex_pre_slice_warnings") != "false";
                                 let tip = "Show a warning dialog before slicing if IDEX/IQEX parallel mode concerns are detected (bed temperature conflicts, filament type mismatches, multi-material conflicts). Can be suppressed from the dialog itself. Re-enable here if suppressed accidentally.";
-                                let field = ui.checkbox(&mut warn, cat.tr("Pre-slice warnings"));
-                                warnings = field.on_hover_text(cat.tr(tip)).changed().then_some(warn);
+                                let field = crate::controls::tick(ui, &mut warn, cat.tr("Pre-slice warnings"));
+                                warnings = field.tip(cat.tr(tip)).changed().then_some(warn);
                             }
                             let saved = saved.map(|p| &p.config);
                             modes = crate::modes_editor::draw(ui, c, saved, &mut self.settings.draft, cat, edit_icon.clone());

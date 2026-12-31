@@ -249,7 +249,7 @@ impl Parts {
         ui.add_enabled_ui(!self.confirm, |ui| {
             ScrollArea::vertical().max_height(150.).show(ui, |ui| {
                 let mut all = parts.keys().all(|id| skipped.contains(id) || self.selected.contains(id));
-                if !parts.is_empty() && ui.checkbox(&mut all, cat.tr("Select All")).changed() {
+                if !parts.is_empty() && crate::controls::tick(ui, &mut all, cat.tr("Select All")).changed() {
                     self.selected = if all {
                         parts.keys().copied().filter(|id| !skipped.contains(id)).collect()
                     } else {
@@ -294,7 +294,7 @@ impl Parts {
         } else {
             let mut apply = ui.add_enabled(action.is_ok(), Button::new(cat.tr("Skip")));
             if let Err(reason) = action {
-                apply = apply.on_disabled_hover_text(cat.tr(reason));
+                apply = apply.tip_disabled(cat.tr(reason));
             }
             self.confirm = apply.clicked();
         }
@@ -334,8 +334,8 @@ impl SkipCanvas {
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(self.zoom > 100, Button::new("−"))
-                    .on_disabled_hover_text(cat.tr("Zoom Out"))
-                    .on_hover_text(cat.tr("Zoom Out"))
+                    .tip_disabled(cat.tr("Zoom Out"))
+                    .tip(cat.tr("Zoom Out"))
                     .clicked()
                 {
                     self.zoom = (self.zoom - 20).max(100);
@@ -343,8 +343,8 @@ impl SkipCanvas {
                 ui.label(format!("{}%", self.zoom));
                 if ui
                     .add_enabled(self.zoom < 1000, Button::new("+"))
-                    .on_disabled_hover_text(cat.tr("Zoom In"))
-                    .on_hover_text(cat.tr("Zoom In"))
+                    .tip_disabled(cat.tr("Zoom In"))
+                    .tip(cat.tr("Zoom In"))
                     .clicked()
                 {
                     self.zoom = (self.zoom + 20).min(1000);
@@ -538,7 +538,7 @@ impl Drying {
             ui.add_enabled_ui(!self.confirm, |ui| {
                 ComboBox::from_id_salt("dry_filament").selected_text(cat.tr(label)).show_ui(ui, |ui| {
                     for preset in all().filter(|p| listed.insert(&p.filament_id)) {
-                        if ui.selectable_label(preset.filament_id == self.filament, &preset.name).clicked() {
+                        if crate::controls::row(ui, preset.filament_id == self.filament, &preset.name).clicked() {
                             self.select(preset, ams.kind, printing);
                         }
                     }
@@ -549,7 +549,7 @@ impl Drying {
                     ui.label(cat.tr("Time"));
                     ui.add(DragValue::new(&mut self.hours).suffix(" h"));
                 });
-                ui.checkbox(&mut self.rotate, cat.tr("Rotate spool when drying"));
+                crate::controls::tick(ui, &mut self.rotate, cat.tr("Rotate spool when drying"));
             });
             let Some(preset) = all().find(|preset| preset.filament_id == self.filament) else { return };
             let (model, minimum, maximum) = ams.drying_limits();

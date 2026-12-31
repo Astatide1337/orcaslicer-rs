@@ -212,7 +212,7 @@ impl App {
                             ui,
                             |ui| {
                                 for option in ["fatal", "error", "warning", "info", "debug", "trace"] {
-                                    ui.selectable_value(&mut select, option, self.tr(option));
+                                    crate::controls::row_value(ui, &mut select, option, self.tr(option));
                                 }
                             },
                         );
@@ -265,7 +265,7 @@ impl App {
             ui.set_width(360.);
             match prompt {
                 Prompt::Save(_) => {
-                    ui.heading(format!("OrcaSlicer - {}", self.tr("Save")));
+                    crate::controls::title(ui, format!("OrcaSlicer - {}", self.tr("Save")));
                     ui.label(self.tr(UNSAVED));
                     ui.label(self.tr(REVIEW));
                     let buttons = [(&*self.tr("Yes"), true), (&*self.tr("No"), true), (&*self.tr("Cancel"), true)];
@@ -275,7 +275,7 @@ impl App {
                     }
                 }
                 Prompt::Restart => {
-                    ui.heading(self.tr(RESTART));
+                    crate::controls::title(ui, self.tr(RESTART));
                     ui.label(self.tr(INSTANCES));
                     ui.label(self.tr(CONTINUE));
                     answer = release_dialogs::confirmation_buttons(ui, &self.tr("OK"), &self.tr("Cancel"));
@@ -285,7 +285,7 @@ impl App {
                         Prompt::Notice(text) => text,
                         _ => NO_PROJECT,
                     };
-                    ui.heading("OrcaSlicer");
+                    crate::controls::title(ui, "OrcaSlicer");
                     ui.label(self.tr(text));
                     if release_dialogs::dialog_buttons(ui, &[(&self.tr("OK"), true)], 0).is_some() {
                         answer = Some(true);

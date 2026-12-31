@@ -1,4 +1,5 @@
 //! TextureLibrary.cpp. Shipped and user textures occupy separate directories.
+use crate::controls::ComboBox;
 use eframe::egui::*;
 use std::{
     fs,
@@ -82,7 +83,8 @@ impl Library {
             .selected_text(if selected.is_empty() { "Texture library" } else { &selected })
             .show_ui(ui, |ui| {
                 for file in files {
-                    ui.selectable_value(
+                    crate::controls::row_value(
+                        ui,
                         &mut self.selected,
                         Some(file.clone()),
                         file.file_stem().unwrap_or_default().to_string_lossy().as_ref(),

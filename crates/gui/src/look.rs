@@ -1,5 +1,6 @@
 //! Colours, sizes and small controls of the original window: StateColor.cpp, Widgets/*, Label.cpp.
 use crate::App;
+use crate::controls::Tip;
 use eframe::egui::*;
 use orca_config::defs::Mode;
 
@@ -146,6 +147,8 @@ impl Look {
         v.extreme_bg_color = self.panel;
         v.faint_bg_color = self.pick(0xF8F8F8, 0x36363C);
         v.menu_corner_radius = CornerRadius::ZERO;
+        v.window_corner_radius = CornerRadius::ZERO;
+        v.window_shadow = eframe::egui::epaint::Shadow::NONE;
         v.popup_shadow = eframe::egui::epaint::Shadow::NONE;
         for (w, fill) in [
             (&mut v.widgets.inactive, self.home_button()),
@@ -239,16 +242,6 @@ fn draw_choice(ui: &Ui, rect: Rect, response: Response, radius: u8, text: &str, 
     response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, text));
     response
 }
-/// A list below a control that is as wide as the control.
-pub fn list<R>(response: &Response, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    let width = response.rect.width();
-    Popup::menu(response)
-        .show(|ui| {
-            ui.set_min_width(width.max(120.) - 12.);
-            ScrollArea::vertical().max_height(420.).show(ui, add).inner
-        })
-        .map(|r| r.inner)
-}
 /// `CheckBox`: a square of 15 with a tick.
 pub fn check(ui: &mut Ui, on: &mut bool) -> Response {
     let mut state = Some(*on);
@@ -263,7 +256,13 @@ pub fn check_all(ui: &mut Ui, state: &mut Option<bool>) -> Response {
         *state = Some(*state != Some(true));
         response.mark_changed();
     }
+    draw_check(ui, rect, *state, response.hovered());
     let on = *state != Some(false);
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, ""));
+    response
+}
+pub fn draw_check(ui: &Ui, rect: Rect, state: Option<bool>, hovered: bool) {
+    let on = state != Some(false);
     let look = Look::of(ui);
     let rect = Rect::from_center_size(rect.center(), Vec2::splat(15.));
     let fill = if !on {
@@ -273,7 +272,7 @@ pub fn check_all(ui: &mut Ui, state: &mut Option<bool>) -> Response {
     } else {
         look.track
     };
-    let line = if on || response.hovered() { fill.lerp_to_gamma(TEAL, 0.5) } else { look.line };
+    let line = if on || hovered { fill.lerp_to_gamma(TEAL, 0.5) } else { look.line };
     ui.painter().rect(rect, 1., fill, Stroke::new(1., line), StrokeKind::Inside);
     if state.is_none() {
         let c = rect.center();
@@ -283,8 +282,20 @@ pub fn check_all(ui: &mut Ui, state: &mut Option<bool>) -> Response {
         let points = vec![c + vec2(-3.5, 0.), c + vec2(-1., 2.5), c + vec2(3.5, -2.5)];
         ui.painter().add(Shape::line(points, Stroke::new(1.4, Color32::WHITE)));
     }
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, ""));
-    response
+}
+/// The arrow that takes a change back (`undo.svg`).
+pub fn undo(ui: &Ui, place: Rect, id: Id) -> Response {
+    let r = ui.interact(place, id, Sense::click());
+    let at = place.center() - vec2(8., 8.);
+    let stroke = Stroke::new(1., Color32::from_rgb(0xFF, 0x6F, 0x00));
+    let corner = [vec2(1.5, 1.5), vec2(1.5, 5.5), vec2(5.5, 5.5)].map(|v| at + v).to_vec();
+    ui.painter().add(Shape::line(corner, stroke));
+    // From the corner over the top and round to its left end.
+    let (from, to) = (199.5_f32.to_radians(), 530_f32.to_radians());
+    let arc = (0..=24).map(|i| at + vec2(7.5, 7.5) + 6. * Vec2::angled(from + (to - from) * i as f32 / 24.));
+    ui.painter().add(Shape::line(arc.collect(), stroke));
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Reset"));
+    r
 }
 /// `SwitchButton`: two words in a pill, one of them chosen.
 pub fn switch(ui: &mut Ui, words: [&str; 2], second: &mut bool) -> Response {
@@ -417,7 +428,7 @@ impl App {
         }
         let tip = self.tr(tip);
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &tip));
-        response.on_hover_text(tip)
+        response.tip(tip)
     }
     /// The bar above a part of the sidebar: a picture, a title and buttons from the right.
     pub fn section(&mut self, ui: &mut Ui, icon: &str, title: &str, height: f32, add: impl FnOnce(&mut Self, &mut Ui)) {
