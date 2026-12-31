@@ -524,7 +524,30 @@ pub struct Plugins {
     installed: Option<String>,
 }
 
+/// A capability that a setting may name.
+pub struct Capability {
+    pub name: String,
+    /// The key of its package and the name shown for it.
+    pub key: String,
+    pub package: String,
+}
+
 impl Plugins {
+    /// The enabled slicing pipeline capabilities of the loaded packages, by name.
+    pub fn pipeline_capabilities(&self) -> Vec<Capability> {
+        let mut found: Vec<_> = self
+            .packages
+            .iter()
+            .flat_map(|(path, p)| {
+                let package = self.rows.get(path).map_or_else(|| p.key.clone(), |r| r.name.clone());
+                p.caps.iter().filter(|(name, kind)| *kind == "SlicingPipeline" && !p.disabled.contains(*name)).map(
+                    move |(name, _)| Capability { name: name.clone(), key: p.key.clone(), package: package.clone() },
+                )
+            })
+            .collect();
+        found.sort_by(|a, b| (&a.name, &a.key).cmp(&(&b.name, &b.key)));
+        found
+    }
     pub fn event(&mut self, event: &str, name: &str) {
         for (path, package) in &mut self.packages {
             if let Err(e) = package.worker.call(json!({"op":"event","event":event,"name":name})) {

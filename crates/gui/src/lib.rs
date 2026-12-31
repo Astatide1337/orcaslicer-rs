@@ -61,6 +61,7 @@ mod nozzle_warning;
 mod nozzles;
 mod pages;
 mod plate_controls;
+mod plugin_fields;
 mod purge_mode;
 mod ramming;
 mod texture_import;
@@ -1130,6 +1131,7 @@ impl App {
             && self.settings.preset_load.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
+            && self.settings.plugin.is_none()
             && self.settings.colour.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()

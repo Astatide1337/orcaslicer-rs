@@ -17,6 +17,10 @@ use std::{collections::HashMap, rc::Rc};
 pub enum Edit {
     Text(String),
     Code(String),
+    /// A button of a plugin list.
+    Plugin(crate::plugin_fields::Ask),
+    /// The JSON of the plugin configuration of a preset.
+    Configure(String),
     Reset(ConfigOption),
     Bed,
     Ramming(String),
@@ -107,6 +111,9 @@ impl Field<'_> {
         (preset, sidebar, width): (&str, bool, f32),
     ) -> Option<Edit> {
         fields::text(self.option, self.slot)?;
+        if self.def.gui_type == GuiType::PluginPicker {
+            return crate::plugin_fields::list(ui, self.option, self.cat);
+        }
         if let Some((height, named)) = lines::text_box(self.def) {
             return self.text_box(ui, draft, (height, named, sidebar, width));
         }
@@ -257,6 +264,8 @@ impl Field<'_> {
             if crate::controls::set(ui, ui.is_enabled(), self.cat).clicked() {
                 commit = Some(Edit::Ramming(original));
             }
+        } else if def.gui_type == GuiType::PluginConfig {
+            commit = crate::plugin_fields::configure(ui, &original, self.cat).or(commit);
         } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
             commit = colour_button(ui, &original, self.cat).or(commit);
         } else {
@@ -583,6 +592,11 @@ impl App {
                 self.settings.code = Some((change, editor));
                 return;
             }
+            Edit::Plugin(ask) => return self.ask_plugin(change, ask),
+            Edit::Configure(text) => {
+                self.settings.plugin = Some(crate::plugin_fields::Open::Configure { change, text });
+                return;
+            }
             Edit::Bed => {
                 self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
                 return;
@@ -668,6 +682,7 @@ impl App {
     }
     pub fn settings_dialogs(&mut self, ctx: &Context) {
         self.dependency_dialog(ctx);
+        self.plugin_field_dialog(ctx);
         if let Some((change, mut editor)) = self.settings.code.take() {
             let mut result = None;
             for name in crate::gcode_dialog::icon_names() {
