@@ -156,6 +156,11 @@ impl FlushVolumes {
         Self { dataset, measured: text.and_then(|t| Measured::parse(&t)) }
     }
 
+    /// `FlushVolPredictor::get_min_flush_volume`: the smallest volume that was measured.
+    pub fn measured_min(&self) -> Option<i32> {
+        self.measured.as_ref()?.volumes.iter().map(|v| v.2 as i32).min()
+    }
+
     fn known(&self, from: Rgb, to: Rgb) -> Option<f32> {
         self.measured.as_ref()?.predict(from, to)
     }

@@ -259,7 +259,7 @@ impl App {
             }
             "plate_rename" => {
                 self.show_prepare();
-                self.prepare.panels.request = Some(self.editor.scene.current);
+                self.open_rename(self.editor.scene.current);
             }
             "plate_toggle_lock" => {
                 let locked = self.editor.edit(|s| {

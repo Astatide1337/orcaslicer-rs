@@ -194,9 +194,14 @@ pub fn alert(ui: &mut Ui, text: &str) -> Response {
 }
 /// `ButtonType::Choice`.
 pub fn answer(ui: &mut Ui, enabled: bool, first: bool, text: &str) -> Response {
-    let look = Look::of(ui);
     let label = ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::PLACEHOLDER);
     let size = vec2((label.size().x + 24.).max(100.), 32.);
+    button(ui, enabled, first, text, size)
+}
+/// `ButtonStyle::Regular` of the size given, as an expanded button has it.
+pub fn button(ui: &mut Ui, enabled: bool, first: bool, text: &str, size: Vec2) -> Response {
+    let look = Look::of(ui);
+    let label = ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::PLACEHOLDER);
     let enabled = enabled && ui.is_enabled();
     let (rect, r) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
@@ -432,6 +437,27 @@ impl ComboBox {
             InnerResponse::new(inner, r)
         })
         .inner
+    }
+    pub fn show_index<T: Into<WidgetText>>(
+        mut self,
+        ui: &mut Ui,
+        now: &mut usize,
+        len: usize,
+        get: impl Fn(usize) -> T,
+    ) -> Response {
+        self.text = get(*now).into().text().to_owned();
+        let mut changed = false;
+        let mut r = self
+            .show_ui(ui, |ui| {
+                for i in 0..len {
+                    changed |= row_value(ui, now, i, get(i)).changed();
+                }
+            })
+            .response;
+        if changed {
+            r.mark_changed();
+        }
+        r
     }
 }
 /// `TextInput`: a line of text in a box that turns teal.

@@ -32,6 +32,7 @@ mod filament_order;
 mod filaments;
 mod files;
 mod fit;
+mod flush_dialog;
 mod frame;
 mod gcode_dialog;
 mod gizmo;
@@ -64,6 +65,7 @@ mod nozzles;
 mod object_ops;
 mod pages;
 mod plate_controls;
+mod plugin_fields;
 mod purge_mode;
 mod ramming;
 mod texture_import;
@@ -1136,6 +1138,8 @@ impl App {
             && self.settings.preset_load.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
+            && self.settings.plugin.is_none()
+            && self.settings.colour.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
             && ctx.memory(|m| m.top_modal_layer().is_none())

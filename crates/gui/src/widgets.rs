@@ -17,11 +17,16 @@ use std::{collections::HashMap, rc::Rc};
 pub enum Edit {
     Text(String),
     Code(String),
+    /// A button of a plugin list.
+    Plugin(crate::plugin_fields::Ask),
+    /// The JSON of the plugin configuration of a preset.
+    Configure(String),
     Reset(ConfigOption),
     /// A value with a message about what was typed.
     Corrected(ConfigOption, &'static str),
     Bed,
     Ramming(String),
+    Colour(String),
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -108,6 +113,9 @@ impl Field<'_> {
         (preset, sidebar, width): (&str, bool, f32),
     ) -> Option<Edit> {
         fields::text(self.option, self.slot)?;
+        if self.def.gui_type == GuiType::PluginPicker {
+            return crate::plugin_fields::list(ui, self.option, self.cat);
+        }
         if let Some((height, named)) = lines::text_box(self.def) {
             return self.text_box(ui, draft, (height, named, sidebar, width));
         }
@@ -258,12 +266,10 @@ impl Field<'_> {
             if crate::controls::set(ui, ui.is_enabled(), self.cat).clicked() {
                 commit = Some(Edit::Ramming(original));
             }
+        } else if def.gui_type == GuiType::PluginConfig {
+            commit = crate::plugin_fields::configure(ui, &original, self.cat).or(commit);
         } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
-            let mut rgb =
-                Color32::from_hex(&original).map(|c| c.to_array()[..3].try_into().unwrap()).unwrap_or([255; 3]);
-            if ui.color_edit_button_srgb(&mut rgb).changed() {
-                commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
-            }
+            commit = colour_button(ui, &original, self.cat).or(commit);
         } else {
             commit = self.text(ui, draft, original).or(commit);
         }
@@ -539,6 +545,29 @@ pub fn name(ui: &mut Ui, room: Rect, text: &str, colour: Color32, wiki: &str, hi
         ui.ctx().open_url(OpenUrl::new_tab(url));
     }
 }
+/// `ColourPicker`: the colour in a grey button, or "Pick ..." without one. A right click clears it.
+fn colour_button(ui: &mut Ui, value: &str, cat: &Language) -> Option<Edit> {
+    let look = Look::of(ui);
+    let (place, _) = ui.allocate_exact_size(vec2(144., 24.), Sense::hover());
+    let rect = Rect::from_center_size(place.center(), vec2(124., 16.));
+    let r = ui.interact(rect, ui.id().with("colour"), Sense::click());
+    let text = format!("{} …", cat.tr("Pick"));
+    r.widget_info(|| {
+        WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), if value.is_empty() { &text } else { value })
+    });
+    let fill = if r.hovered() { look.home_button_hover() } else { look.home_button() };
+    ui.painter().rect_filled(rect, 4., fill);
+    if let Ok(colour) = Color32::from_hex(value) {
+        ui.painter().rect_filled(rect, 0., colour);
+    } else {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(look::TEXT), look.text);
+    }
+    if r.secondary_clicked() {
+        return (!value.is_empty()).then(|| Edit::Text(String::new()));
+    }
+    r.clicked().then(|| Edit::Colour(value.into()))
+}
+
 impl App {
     pub fn extra(&mut self) -> Extra {
         if self.value_icons.is_empty() {
@@ -575,12 +604,24 @@ impl App {
                 self.settings.code = Some((change, editor));
                 return;
             }
+            Edit::Plugin(ask) => return self.ask_plugin(change, ask),
+            Edit::Configure(text) => {
+                self.settings.plugin = Some(crate::plugin_fields::Open::Configure { change, text });
+                return;
+            }
             Edit::Bed => {
                 self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
                 return;
             }
             Edit::Ramming(text) => {
                 self.settings.ramming = Some(crate::ramming::Editor::new(change, &text));
+                return;
+            }
+            Edit::Colour(value) => {
+                match crate::colour::Picker::plain(&self.root, &mut self.desktop, &value) {
+                    Ok(picker) => self.settings.colour = Some((change, Box::new(picker))),
+                    Err(e) => self.message = e.to_string(),
+                }
                 return;
             }
             Edit::Reset(opt) => change.value = opt,
@@ -654,12 +695,14 @@ impl App {
     pub fn settings_dialogs(&mut self, ctx: &Context) {
         self.typed_dialogs(ctx);
         self.dependency_dialog(ctx);
+        self.plugin_field_dialog(ctx);
         if let Some((change, mut editor)) = self.settings.code.take() {
             let mut result = None;
             for name in crate::gcode_dialog::icon_names() {
                 self.icon(name);
             }
-            let modal = Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
+            let margin = if editor.placeholder_key.is_some() { 10 } else { 20 };
+            let modal = Modal::new(Id::new("gcode editor")).margin(margin).show(ctx, |ui| {
                 if let Some(key) = editor.placeholder_key {
                     crate::controls::title(ui, self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
@@ -684,6 +727,17 @@ impl App {
                 Some(true) => self.apply_field(change, Edit::Text(editor.text)),
                 Some(false) => {}
                 None => self.settings.code = Some((change, editor)),
+            }
+        }
+        if let Some((change, mut picker)) = self.settings.colour.take() {
+            match picker.run(ctx, &self.cat, &mut self.desktop) {
+                Ok(None) => self.settings.colour = Some((change, picker)),
+                Ok(Some(chosen)) => {
+                    if let Some([[r, g, b, _], ..]) = chosen.as_deref() {
+                        self.apply_field(change, Edit::Text(format!("#{r:02X}{g:02X}{b:02X}")));
+                    }
+                }
+                Err(e) => self.message = e.to_string(),
             }
         }
         if self.settings.errors.is_empty()
