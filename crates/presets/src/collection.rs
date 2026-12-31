@@ -171,35 +171,7 @@ impl PresetCollection {
         let Some((now, saved)) = self.edited.as_ref().and_then(|e| Some((e, self.find(&e.name)?))) else {
             return vec![];
         };
-        let keys: BTreeSet<_> = now.config.keys().chain(saved.config.keys()).collect();
-        let mut out = vec![];
-        for key in keys {
-            let (a, b) = (now.config.get(key), saved.config.get(key));
-            let Some(some) = a.or(b) else { continue };
-            if a.zip(b).is_some_and(|(a, b)| a.equals(b).unwrap_or(false) || key == "default_filament_profile") {
-                continue;
-            }
-            let def = now.config.def().get(key);
-            let whole = matches!(
-                key,
-                "printable_area"
-                    | "bed_exclude_area"
-                    | "compatible_prints"
-                    | "compatible_printers"
-                    | "thumbnails"
-                    | "wrapping_exclude_area"
-            ) || def.is_some_and(|d| d.gui_flags == "serialized" || d.gui_type == GuiType::PluginPicker);
-            let items = |o: Option<&ConfigOption>| o.and_then(|o| o.serialize_items().ok()).unwrap_or_default();
-            if whole || !some.is_vector() {
-                out.push(key.into());
-            } else if a.is_some() && b.is_some() {
-                let (a, b) = (items(a), items(b));
-                out.extend((0..a.len()).filter(|&i| b.get(i) != Some(&a[i])).map(|i| format!("{key}#{i}")));
-            } else {
-                out.extend((0..some.len().unwrap_or(0)).map(|i| format!("{key}#{i}")));
-            }
-        }
-        out
+        dirty_between(&now.config, &saved.config)
     }
     pub fn user_json(&self, p: &Preset, version: &str) -> Result<String> {
         Ok(self.delta(p)?.to_json(&p.name, "User", version)?)
@@ -531,6 +503,39 @@ impl PresetCollection {
         let visible_bonus = i32::from(!(p.kind == Kind::Filament && editor));
         (1 + visible_bonus + i32::from(preferred.contains(&p.name.as_str()))) * if similar { 10 } else { 1 }
     }
+}
+
+/// `deep_diff`: the settings that differ, a list by its elements as `key#index`.
+pub fn dirty_between(now: &DynamicConfig, saved: &DynamicConfig) -> Vec<String> {
+    let keys: BTreeSet<_> = now.keys().chain(saved.keys()).collect();
+    let mut out = vec![];
+    for key in keys {
+        let (a, b) = (now.get(key), saved.get(key));
+        let Some(some) = a.or(b) else { continue };
+        if a.zip(b).is_some_and(|(a, b)| a.equals(b).unwrap_or(false) || key == "default_filament_profile") {
+            continue;
+        }
+        let def = now.def().get(key);
+        let whole = matches!(
+            key,
+            "printable_area"
+                | "bed_exclude_area"
+                | "compatible_prints"
+                | "compatible_printers"
+                | "thumbnails"
+                | "wrapping_exclude_area"
+        ) || def.is_some_and(|d| d.gui_flags == "serialized" || d.gui_type == GuiType::PluginPicker);
+        let items = |o: Option<&ConfigOption>| o.and_then(|o| o.serialize_items().ok()).unwrap_or_default();
+        if whole || !some.is_vector() {
+            out.push(key.into());
+        } else if a.is_some() && b.is_some() {
+            let (a, b) = (items(a), items(b));
+            out.extend((0..a.len()).filter(|&i| b.get(i) != Some(&a[i])).map(|i| format!("{key}#{i}")));
+        } else {
+            out.extend((0..some.len().unwrap_or(0)).map(|i| format!("{key}#{i}")));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

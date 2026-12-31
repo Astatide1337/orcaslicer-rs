@@ -74,7 +74,7 @@ impl PhysicalPrinter {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct PhysicalPrinters {
     printers: BTreeMap<String, PhysicalPrinter>,
     selected: Option<String>,

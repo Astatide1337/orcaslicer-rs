@@ -12,6 +12,11 @@ use std::collections::{BTreeSet, HashMap};
 
 const SINGLE: &str = "custom-gcode_single";
 const VECTOR: &str = "custom-gcode_vector";
+/// The picture of a settings page.
+pub fn page_icon(title: &str) -> &'static str {
+    ICONS.iter().find(|(name, _)| *name == title).map_or("custom-gcode_gcode", |(_, icon)| icon)
+}
+
 /// Icons of the groups and of the setting pages (Tab.cpp).
 const ICONS: &[(&str, &str)] = &[
     ("[Global] Slicing State", "custom-gcode_slicing-state_global"),
@@ -154,7 +159,7 @@ impl Group {
             let state = CollapsingState::load_with_default_open(ui.ctx(), id, open);
             let (_, header, _) = state
                 .show_header(ui, |ui| {
-                    let icon = ICONS.iter().find(|(name, _)| name == title).map_or("custom-gcode_gcode", |(_, i)| i);
+                    let icon = page_icon(title);
                     image(ui, view.icons, icon);
                     let title = match hook {
                         Some(hook) => view.cat.tr("Specific for %1%").replace("%1%", hook),

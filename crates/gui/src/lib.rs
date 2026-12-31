@@ -69,6 +69,7 @@ mod changes;
 mod chooser;
 mod clearance;
 mod clone;
+mod compare;
 mod imex_picker;
 mod object_rules;
 mod operations;

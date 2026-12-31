@@ -1,8 +1,17 @@
 //! Preferences.cpp create_items. Rows are extracted by oracle/app_config/preferences.py.
 use super::*;
+use crate::look::Look;
 use serde_json::json;
 
-fn rows() -> impl Iterator<Item = [&'static str; 4]> {
+/// The size of the pages below the tabs (`DESIGN_WINDOW_SIZE` without the frame).
+const SIZE: Vec2 = vec2(630., 613.);
+/// `DESIGN_LEFT_MARGIN` and `DESIGN_TITLE_SIZE`.
+const LEFT: f32 = 25.;
+const LABEL: f32 = 280.;
+const FIELD: f32 = 120.;
+
+/// Kind, key, title, tooltip, the words behind the control and the unit in it.
+fn rows() -> impl Iterator<Item = [&'static str; 6]> {
     include_str!("preferences.tsv").lines().filter_map(|line| {
         let mut fields = line.split('\t');
         match fields.next()? {
@@ -10,8 +19,139 @@ fn rows() -> impl Iterator<Item = [&'static str; 4]> {
             "__linux__" if !cfg!(target_os = "linux") => return None,
             _ => (),
         }
-        Some([fields.next()?, fields.next()?, fields.next()?, fields.next()?])
+        let mut next = || fields.next().unwrap_or_default();
+        Some([next(), next(), next(), next(), next(), next()])
     })
+}
+/// The tabs of `TabCtrl`: the chosen one bold over a line.
+fn tabs(ui: &mut Ui, names: &[String], now: &mut usize) {
+    let look = Look::of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(SIZE.x, 35.), Sense::hover());
+    let line = rect.bottom() - 1.;
+    ui.painter().hline(rect.x_range(), line, Stroke::new(1., look.line));
+    let mut x = rect.left() + 13.;
+    for (i, name) in names.iter().enumerate() {
+        let on = i == *now;
+        let font = if on { look::bold(ui, look::TEXT) } else { FontId::proportional(look::TEXT) };
+        let text = ui.painter().layout_no_wrap(name.clone(), font, if on { look.text } else { look.soft });
+        let width = text.size().x;
+        let place = Rect::from_min_size(pos2(x, rect.top() + 1.), vec2(width, 26.));
+        let r = ui.interact(place.expand2(vec2(14., 4.)), ui.id().with(("tab", i)), Sense::click());
+        r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, name));
+        ui.painter().galley(pos2(x, place.center().y - text.size().y / 2.), text, look.text);
+        if on {
+            let under = Rect::from_min_max(pos2(x - 5., line - 2.), pos2(x + width + 5., line + 1.));
+            ui.painter().rect_filled(under, 1., look::TEAL);
+        }
+        if r.clicked() {
+            *now = i;
+        }
+        x += width + 29.;
+    }
+}
+/// `StaticLine` with words: the head of a section.
+fn head(ui: &mut Ui, text: &str) {
+    let look = Look::of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(SIZE.x, 31.), Sense::hover());
+    let y = rect.center().y;
+    let font = look::bold(ui, look::TEXT);
+    let text = ui.painter().text(pos2(rect.left() + 15., y), Align2::LEFT_CENTER, text, font, look.text);
+    let line = (text.right() + 8.)..=(rect.right() - 15.);
+    ui.painter().hline(line, y + 1., Stroke::new(1., look.header));
+}
+/// The words behind a control or in front of it.
+fn words(ui: &mut Ui, text: &str, tip: &str) {
+    if !text.is_empty() {
+        ui.add_space(5.);
+        ui.label(text).tip(tip);
+    }
+}
+/// A button of `ButtonType::Parameter`.
+fn button(ui: &mut Ui, text: &str, tip: &str) -> bool {
+    let look = Look::of(ui);
+    let (rect, r) = ui.allocate_exact_size(vec2(FIELD, 26.), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text));
+    let (fill, ink, edge) = look.choice_button(ui.is_enabled(), false, r.hovered(), r.has_focus());
+    ui.painter().rect(rect, 4., fill, Stroke::new(1., edge), StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(look::TEXT), ink);
+    r.tip(tip).clicked()
+}
+/// A `TextInput` with its unit, or a `SpinInput` when it has a `step` range.
+/// Gives what was typed once the field is left, or the value after an arrow.
+struct Entry<'a> {
+    value: &'a str,
+    width: f32,
+    unit: &'a str,
+    spin: Option<(u64, u64)>,
+}
+impl Entry<'_> {
+    fn show(self, ui: &mut Ui, key: &str, tip: &str) -> Option<String> {
+        let look = Look::of(ui);
+        let id = Id::new(("preference", key));
+        let (rect, hover) = ui.allocate_exact_size(vec2(self.width, 27.), Sense::hover());
+        let fill = if ui.is_enabled() { look.panel } else { look.header };
+        ui.painter().rect(rect, 0., fill, Stroke::new(1., look.line), StrokeKind::Inside);
+        let font = FontId::proportional(look::TEXT * 12. / 14.);
+        let unit = ui.painter().layout_no_wrap(self.unit.into(), font, look.soft);
+        let end = rect.right() - 6. - unit.size().x;
+        ui.painter().galley(pos2(end, rect.center().y - unit.size().y / 2. + 2.), unit, look.soft);
+        let mut left = rect.left() + 5.;
+        let mut result = None;
+        if let Some((min, max)) = self.spin {
+            let step = look::arrows(ui, rect, id);
+            if step != 0 {
+                let now = self.value.parse::<i64>().unwrap_or_default() + i64::from(step);
+                result = Some(now.clamp(min as i64, max as i64).to_string());
+                ui.data_mut(|d| d.remove::<String>(id));
+            }
+            left += 18.;
+        }
+        // A `SpinInput` shows a stored value outside its range as the nearest one inside it.
+        let shown = match self.spin {
+            Some((min, max)) => self.value.parse::<u64>().unwrap_or_default().clamp(min, max).to_string(),
+            None => self.value.to_owned(),
+        };
+        let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or(shown);
+        let place = Rect::from_min_max(pos2(left, rect.top() + 1.), pos2(end - 2., rect.bottom() - 1.));
+        let edit = TextEdit::singleline(&mut text).id(id).frame(false).margin(vec2(0., 4.));
+        let r = ui.place(place, edit.font(FontId::proportional(look::TEXT)).vertical_align(Align::Center));
+        if r.has_focus() {
+            ui.data_mut(|d| d.insert_temp(id, text.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(id));
+            if let Some((min, max)) = self.spin {
+                result = text.trim().parse::<u64>().ok().map(|v| v.clamp(min, max).to_string());
+            } else {
+                result = Some(text);
+            }
+        }
+        if r.has_focus() || hover.hovered() {
+            ui.painter().rect_stroke(rect, 0., Stroke::new(1., look::TEAL), StrokeKind::Inside);
+        }
+        hover.union(r).tip(tip);
+        result
+    }
+}
+/// The number that `create_item_decimal_input` and the orbit speed keep of what was typed.
+fn decimal(typed: &str, min: f64, max: f64, digits: usize) -> Option<String> {
+    let value = typed.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    Some(format!("{:.digits$}", value.clamp(min, max)))
+}
+/// The digits of what was typed, as the filtered fields take them.
+fn digits(typed: &str) -> String {
+    typed.chars().filter(char::is_ascii_digit).collect()
+}
+fn spin_range(key: &str) -> (u64, u64) {
+    match key {
+        "drc_bits" => (8, 30),
+        "filaments_area_preferred_count" => (8, 99),
+        "speed_dial_recent_count" => (0, 10),
+        "plugin_pages_visible_count" => (1, 10),
+        "opengl_fps_cap" => (0, 240),
+        "preview_dim_previous_layers_brightness" => (0, 99),
+        _ => (0, 999),
+    }
 }
 fn choices(key: &str) -> &'static [&'static str] {
     match key {
@@ -88,62 +228,80 @@ impl App {
         if !self.desktop.preferences {
             return;
         }
-        let mut open = true;
-        Window::new(self.tr("Preferences"))
-            .id(Id::new("preferences"))
-            .open(&mut open)
-            .default_size([680., 530.])
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (i, [_, _, title, _]) in rows().filter(|v| v[0] == "tab").enumerate() {
-                        ui.selectable_value(&mut self.desktop.tab, i, self.cat.tr(title));
+        let names: Vec<String> = rows().filter(|v| v[0] == "tab").map(|v| self.tr(v[2])).collect();
+        let shown = Modal::new(Id::new("preferences")).margin(0).show(ctx, |ui| {
+            crate::controls::title(ui, self.tr("Preferences"));
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            ui.set_width(SIZE.x);
+            ui.visuals_mut().clip_rect_margin = 0.;
+            let height = SIZE.y.min(ui.ctx().content_rect().height() - 90.);
+            tabs(ui, &names, &mut self.desktop.tab);
+            let area = ScrollArea::vertical().id_salt(self.desktop.tab);
+            area.max_height(height - 35.).min_scrolled_height(height - 35.).auto_shrink(false).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0., 4.);
+                let mut tab = 0;
+                for row in rows() {
+                    if row[0] == "tab" {
+                        tab += 1;
+                    } else if tab == self.desktop.tab + 1 {
+                        if row[0] == "title" {
+                            head(ui, &self.tr(row[2]));
+                        } else {
+                            self.preference_row(ui, row);
+                        }
                     }
-                });
-                ui.separator();
-                ScrollArea::vertical().id_salt(self.desktop.tab).show(ui, |ui| {
-                    let mut tab = 0;
-                    for [kind, key, title, tip] in rows() {
-                        if kind == "tab" {
-                            tab += 1;
-                            continue;
-                        }
-                        if tab != self.desktop.tab + 1 {
-                            continue;
-                        }
-                        if kind == "title" {
-                            ui.add_space(8.);
-                            ui.strong(self.tr(title));
-                            ui.separator();
-                            continue;
-                        }
-                        let enabled = match key {
-                            "opengl_skip_identical_frames" => self.desktop.flag("opengl_scene_cache"),
-                            "sync_user_preset" | "cloud_providers" => !self.desktop.flag("stealth_mode"),
-                            "speed_dial_recent_count" => self.desktop.flag("enable_speed_dial"),
-                            "preview_dim_previous_layers_brightness" => {
-                                self.desktop.flag("preview_dim_previous_layers")
-                            }
-                            _ => true,
-                        };
-                        ui.add_enabled_ui(enabled, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.allocate_ui_with_layout(vec2(310., 24.), Layout::top_down(Align::Min), |ui| {
-                                    ui.set_width(310.);
-                                    ui.add(Label::new(self.tr(title)).wrap()).tip(self.tr(&tip.replace("\\n", "\n")));
-                                });
-                                self.preference(ui, kind, key, title);
-                            })
-                        });
-                    }
-                });
+                }
+                ui.add_space(10.);
             });
-        self.desktop.preferences = open;
+        });
+        if shown.should_close() {
+            self.desktop.preferences = false;
+        }
     }
-    fn preference(&mut self, ui: &mut Ui, kind: &str, key: &str, title: &str) {
+    fn tr_unit(&self, unit: &str) -> String {
+        if unit.is_empty() { String::new() } else { self.tr(unit) }
+    }
+    fn preference_row(&mut self, ui: &mut Ui, row: [&'static str; 6]) {
+        let [_, key, title, tip, ..] = row;
+        let enabled = match key {
+            "opengl_skip_identical_frames" => self.desktop.flag("opengl_scene_cache"),
+            "sync_user_preset" | "cloud_providers" => !self.desktop.flag("stealth_mode"),
+            "speed_dial_recent_count" => self.desktop.flag("enable_speed_dial"),
+            "preview_dim_previous_layers_brightness" => self.desktop.flag("preview_dim_previous_layers"),
+            _ => true,
+        };
+        let name = self.tr(title);
+        // The title is the tooltip of a row without one of its own.
+        let tip = if tip.is_empty() { name.clone() } else { self.tr(&tip.replace("\\n", "\n")) };
+        let font = FontId::proportional(look::TEXT);
+        let text = ui.painter().layout(name, font, Look::of(ui).text, LABEL);
+        let height = 29. + 21. * (text.rows.len().max(1) - 1) as f32;
+        let (rect, _) = ui.allocate_exact_size(vec2(SIZE.x, height), Sense::hover());
+        let layout = Layout::left_to_right(Align::Center);
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
+        ui.add_space(LEFT);
+        let (place, label) = ui.allocate_exact_size(vec2(LABEL, height), Sense::hover());
+        label.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text.text()));
+        let ink = Look::of(&ui).text;
+        ui.painter().galley(pos2(place.left(), place.center().y - text.size().y / 2.), text, ink);
+        label.tip(&tip);
+        ui.add_space(5.);
+        if !enabled {
+            ui.disable();
+        }
+        ui.spacing_mut().interact_size.y = 27.;
+        self.preference(&mut ui, row, &tip);
+    }
+    fn preference(&mut self, ui: &mut Ui, row: [&'static str; 6], tip: &str) {
+        let [kind, key, title, _, note, unit] = row;
+        let (note, unit) = (if note.is_empty() { String::new() } else { self.tr(note) }, self.tr_unit(unit));
         let d = &mut self.desktop;
         let value = &d.config.settings["app"][key];
         let mut next = value.clone();
+        let list = |ui: &mut Ui, key: &str, selected: String, add: &mut dyn FnMut(&mut Ui)| {
+            let combo = ComboBox::from_id_salt(key).width(FIELD).selected_text(selected);
+            combo.show_ui(ui, add).response.tip(tip);
+        };
         match kind {
             _ if key == "preview_default_view_type" => {
                 let names = [("auto", "Automatic"), ("last", "Last used")].into_iter().chain(
@@ -153,8 +311,9 @@ impl App {
                         .zip(orca_gcode_viewer::widget::VIEWS_MENU.iter().map(|v| v.1)),
                 );
                 let selected = names.clone().find(|v| v.0 == d.text(key)).map_or("Automatic", |v| v.1);
-                ComboBox::from_id_salt(key).selected_text(self.cat.tr(selected)).show_ui(ui, |ui| {
-                    for (k, name) in names {
+                let selected = self.cat.tr(selected).to_owned();
+                list(ui, key, selected, &mut |ui| {
+                    for (k, name) in names.clone() {
                         if crate::controls::row(ui, k == d.text(key), self.cat.tr(name)).clicked() {
                             next = json!(k)
                         }
@@ -162,44 +321,45 @@ impl App {
                 });
             }
             "language_combobox" => {
-                ComboBox::from_id_salt(key)
-                    .selected_text(self.languages.iter().find(|v| v.0 == self.cat.code).map_or("English", |v| v.1))
-                    .show_ui(ui, |ui| {
-                        for &(code, name) in &self.languages {
-                            if crate::controls::row(ui, code == self.cat.code, name).clicked() {
-                                match Language::load(&self.root, code) {
-                                    Ok(lang) => {
-                                        self.cat = lang;
-                                        next = json!(code);
-                                    }
-                                    Err(e) => self.message = e,
+                let now = self.languages.iter().find(|v| v.0 == self.cat.code).map_or("English", |v| v.1);
+                list(ui, key, now.to_owned(), &mut |ui| {
+                    for &(code, name) in &self.languages {
+                        if crate::controls::row(ui, code == self.cat.code, name).clicked() {
+                            match Language::load(&self.root, code) {
+                                Ok(lang) => {
+                                    self.cat = lang;
+                                    next = json!(code);
                                 }
+                                Err(e) => self.message = e,
                             }
                         }
-                    });
+                    }
+                });
             }
             "button" if title == "Keyboard shortcuts" => {
-                if ui.button(self.cat.tr("Edit")).clicked() {
+                if button(ui, &format!("{}...", self.cat.tr(unit.as_str())), tip) {
                     self.keys = true;
                 }
             }
             "button" if title == "3D scene benchmark" => {
-                if ui.button(format!("{} …", self.cat.tr("Run"))).clicked() {
+                if button(ui, &format!("{unit} ..."), tip) {
                     d.preferences = false;
                     self.start_benchmark();
                     return;
                 }
             }
             "button" if title == "Network test" => {
-                if ui.button(format!("{} …", self.cat.tr("Test"))).clicked() {
+                if button(ui, &format!("{unit} ..."), tip) {
                     self.open_network_test();
                     return;
                 }
             }
-            "button" if !key.is_empty() => {
-                if ui.button(self.cat.tr("Clear")).clicked() {
+            "button" => {
+                if button(ui, &unit, tip) {
                     if key == "sync_after_load_file_show_flag" {
-                        d.config.settings["app"].as_object_mut().unwrap().remove(key);
+                        if let Some(app) = d.config.settings["app"].as_object_mut() {
+                            app.remove(key);
+                        }
                         d.dirty = true;
                         return;
                     }
@@ -209,7 +369,10 @@ impl App {
             "checkbox" | "darkmode" | "backup" | "auto_reslice" | "bambu_cloud" => {
                 let mut checked =
                     if kind == "bambu_cloud" { d.text(key).split(';').any(|v| v == "bbl") } else { d.flag(key) };
-                if crate::controls::tick(ui, &mut checked, "").changed() {
+                let r = crate::controls::tick(ui, &mut checked, "");
+                let changed = r.changed();
+                r.tip(tip);
+                if changed {
                     next = if kind == "bambu_cloud" {
                         json!(if checked { "orca;bbl" } else { "orca" })
                     } else if kind == "darkmode" || key == "recent_models" {
@@ -221,31 +384,49 @@ impl App {
                         self.dark = checked
                     }
                 }
+                words(ui, &note, tip);
                 if matches!(kind, "backup" | "auto_reslice") {
                     let name = if kind == "backup" { "backup_interval" } else { "auto_slice_change_delay_seconds" };
-                    let mut secs = d.number(name, 1);
-                    if ui.add_enabled(checked, DragValue::new(&mut secs).range(1..=3600).suffix(" s")).changed() {
-                        d.config.settings["app"][name] = json!(secs.to_string());
+                    let now = d.text(name).to_owned();
+                    ui.add_space(5.);
+                    let unit = self.cat.tr("sec");
+                    let entry = Entry { value: &now, width: 97., unit, spin: None };
+                    let typed = ui.add_enabled_ui(checked, |ui| entry.show(ui, name, tip)).inner;
+                    if let Some(seconds) = typed.map(|t| digits(&t))
+                        && seconds != now
+                    {
+                        d.config.settings["app"][name] = json!(seconds);
                         d.dirty = true;
                     }
                 }
             }
             "orbit" | "decimal_input" => {
-                let mut n = d.text(key).parse::<f64>().unwrap_or(1.);
-                if ui.add(DragValue::new(&mut n).speed(0.01).range(0.001..=100.)).changed() {
-                    next = json!(n.to_string())
+                let (min, max, places) = match key {
+                    "linear_deflection" => (0.001, 0.1, 3),
+                    "angle_deflection" => (0.01, 1., 2),
+                    _ => (0.05, 2., 2),
+                };
+                let entry = Entry { value: d.text(key), width: FIELD, unit: &unit, spin: None };
+                if let Some(typed) = entry.show(ui, key, tip)
+                    && typed != d.text(key)
+                    && let Some(kept) = decimal(&typed, min, max, places)
+                {
+                    next = json!(kept)
                 }
+                words(ui, &note, tip);
             }
             "input" | "spinctrl" => {
-                let mut n = d.number(key, 0);
-                if ui.add(DragValue::new(&mut n).range(0..=999)).changed() {
-                    next = json!(n.to_string())
+                let spin = (kind == "spinctrl").then(|| spin_range(key));
+                let entry = Entry { value: d.text(key), width: FIELD, unit: &unit, spin };
+                if let Some(typed) = entry.show(ui, key, tip) {
+                    next = json!(digits(&typed))
                 }
+                words(ui, &note, tip);
             }
             _ if !choices(key).is_empty() => {
-                let list = choices(key);
+                let names = choices(key);
                 let stored: &[&str] = match key {
-                    "log_severity_level" | "region" => list,
+                    "log_severity_level" | "region" => names,
                     "project_load_behaviour" => &["load_all", "ask_when_relevant", "always_ask", "load_geometry_only"],
                     "opengl_realistic_shadows" => &["off", "static", "orbit"],
                     "opengl_antialiasing_samples" => &["0", "2", "4", "8", "16"],
@@ -253,24 +434,43 @@ impl App {
                     _ => &["0", "1", "2", "3"],
                 };
                 let index = stored.iter().position(|&v| v == d.text(key)).unwrap_or_default();
-                ComboBox::from_id_salt(key)
-                    .selected_text(self.cat.tr(list.get(index).copied().unwrap_or_default()))
-                    .show_ui(ui, |ui| {
-                        for (i, &text) in list.iter().enumerate() {
-                            if crate::controls::row(ui, i == index, self.cat.tr(text)).clicked() {
-                                next = json!(stored[i]);
-                            }
+                let cat = &self.cat;
+                let shown = |i: usize| {
+                    let text = cat.tr(names.get(i).copied().unwrap_or_default());
+                    match (key, i) {
+                        ("use_inches", 0) => format!("{text} (mm, g)"),
+                        ("use_inches", _) => format!("{text} (in, oz)"),
+                        _ => text.to_owned(),
+                    }
+                };
+                list(ui, key, shown(index), &mut |ui| {
+                    for (i, value) in stored.iter().enumerate().take(names.len()) {
+                        if crate::controls::row(ui, i == index, shown(i)).clicked() {
+                            next = json!(value);
                         }
-                    });
+                    }
+                });
             }
             "downloads" => {
-                let mut text = d.text(key).to_owned();
-                if ui.text_edit_singleline(&mut text).changed() {
-                    next = json!(text)
+                let path = d.text(key).to_owned();
+                if button(
+                    ui,
+                    &format!("{}...", self.cat.tr("Browse")),
+                    self.cat.tr("Choose folder for downloaded items"),
+                ) {
+                    match crate::dialog::folder() {
+                        Ok(Some(folder)) => next = json!(folder.to_string_lossy()),
+                        Ok(None) => (),
+                        Err(e) => self.message = e,
+                    }
                 }
+                ui.add_space(10.);
+                let soft = RichText::new(&path).color(Color32::from_gray(0xac));
+                ui.allocate_ui(vec2(FIELD, 27.), |ui| ui.add(Label::new(soft).truncate()).tip(path.as_str()));
             }
             _ => {
-                ui.weak(if d.text(key).is_empty() { self.cat.tr("Not available") } else { d.text(key) });
+                let now = if d.text(key).is_empty() { self.cat.tr("Not available") } else { d.text(key) }.to_owned();
+                ui.add_enabled_ui(false, |ui| list(ui, key, now.clone(), &mut |_| ()));
             }
         }
         if d.config.settings["app"][key] != next {
@@ -332,4 +532,25 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(1. / limit as f64));
         }
     }
+}
+
+#[test]
+fn typed_numbers_are_kept_as_preferences_cpp_keeps_them() {
+    assert_eq!(decimal("5", 0.05, 2., 2).as_deref(), Some("2.00"));
+    assert_eq!(decimal("0.0001", 0.001, 0.1, 3).as_deref(), Some("0.001"));
+    assert_eq!(decimal("x", 0.001, 0.1, 3), None);
+    assert_eq!(digits(" 1a8 s"), "18");
+}
+#[test]
+fn rows_carry_the_originals_tooltips_notes_and_units() {
+    let row = |key: &str| rows().find(|r| r[1] == key).unwrap();
+    // Only Linux has this setting.
+    assert_eq!(rows().any(|r| r[1] == "window_buttons_on_left"), cfg!(target_os = "linux"));
+    if cfg!(target_os = "linux") {
+        assert_eq!(row("window_buttons_on_left")[3..5], ["", "(Requires restart)"]);
+    }
+    assert_eq!(row("group_filament_presets")[3], "Group user filament presets based on selection");
+    assert_eq!(row("opengl_fps_cap")[4..], ["(0 = unlimited)", "FPS"]);
+    assert_eq!(row("drc_bits")[5], "bits");
+    assert_eq!(row("linear_deflection")[5], "mm");
 }

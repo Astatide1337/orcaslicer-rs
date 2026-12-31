@@ -1,6 +1,7 @@
 //! Per-vendor check and staged installation from slic3r/Utils/PresetUpdater.cpp.
 
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
@@ -14,12 +15,15 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct VendorOffer {
+    #[serde(alias = "version")]
     pub vendor_version: String,
     pub download_url: String,
     #[serde(default)]
     pub changelog: String,
     pub sha256: Option<String>,
 }
+
+const OFFER_LIMIT: usize = 1_048_576;
 
 pub struct StagedVendor {
     stage: tempfile::TempDir,
@@ -84,7 +88,6 @@ impl VendorUpdater {
         if response.status() != 200 {
             return Err("Unexpected vendor check HTTP status".into());
         }
-        const OFFER_LIMIT: usize = 1_048_576;
         let mut body = Vec::new();
         response.into_reader().take(OFFER_LIMIT as u64 + 1).read_to_end(&mut body)?;
         if body.len() > OFFER_LIMIT {
@@ -97,6 +100,37 @@ impl VendorUpdater {
         let offered: VendorOffer = serde_json::from_value(value)?;
         let newer = version_key(&offered.vendor_version)? > version_key(installed)?;
         Ok((newer && !offered.download_url.is_empty()).then_some(offered))
+    }
+
+    /// `check_new_vendors`: asks which vendors there are besides the installed ones, given with their versions.
+    pub fn check_new(
+        &self,
+        installed: &BTreeMap<String, String>,
+        slicer_version: &str,
+    ) -> orca_presets::Result<BTreeMap<String, VendorOffer>> {
+        let mut url = self.endpoint.clone();
+        url.path_segments_mut().map_err(|()| "Invalid vendor update URL")?.pop_if_empty().push("new");
+        url.query_pairs_mut().append_pair("orcaslicer_version", slicer_version);
+        let response = self
+            .agent
+            .post(url.as_str())
+            .set("Content-Type", "application/json")
+            .send_string(&serde_json::to_string(installed)?)
+            .map_err(|_| "Vendor update check failed")?;
+        if response.status() != 200 {
+            return Err("Unexpected vendor check HTTP status".into());
+        }
+        let mut body = Vec::new();
+        response.into_reader().take(OFFER_LIMIT as u64 + 1).read_to_end(&mut body)?;
+        if body.len() > OFFER_LIMIT {
+            return Err("Vendor update offer exceeds size limit".into());
+        }
+        let entries: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&body)?;
+        let offers = entries.into_iter().filter_map(|(vendor, entry)| {
+            let offer: VendorOffer = serde_json::from_value(entry).ok()?;
+            (validate_vendor(&vendor).is_ok() && !offer.download_url.is_empty()).then_some((vendor, offer))
+        });
+        Ok(offers.collect())
     }
 
     /// Validate and stage the full vendor download before touching active data.
@@ -337,13 +371,18 @@ mod tests {
             let (mut peer, _) = listener.accept().unwrap();
             let mut request = String::new();
             let mut reader = io::BufReader::new(&mut peer);
+            let mut sent = 0;
             loop {
                 request.clear();
                 reader.read_line(&mut request).unwrap();
+                if let Some(value) = request.to_ascii_lowercase().strip_prefix("content-length:") {
+                    sent = value.trim().parse().unwrap();
+                }
                 if request == "\r\n" || request.is_empty() {
                     break;
                 }
             }
+            reader.read_exact(&mut vec![0; sent]).unwrap();
             peer.write_all(header.as_bytes()).unwrap();
             peer.write_all(&body).unwrap();
         });
@@ -368,6 +407,22 @@ mod tests {
         let (url, server) = response("401 Unauthorized", 0, vec![]);
         assert!(VendorUpdater::new(&url).unwrap().check("Demo", "2.5.5", "02.05.05.00").is_err());
         server.join().unwrap();
+    }
+
+    #[test]
+    fn asks_for_new_vendors_and_skips_incomplete_entries() -> orca_presets::Result<()> {
+        let body = br#"{"New":{"version":"02.00.00.00","download_url":"https://example.test/n.zip"},
+            "NoUrl":{"version":"02.00.00.00"},"..":{"version":"1.0.0.0","download_url":"https://example.test/x"}}"#;
+        let (url, server) = response("200 OK", body.len(), body.to_vec());
+        let installed = BTreeMap::from([("Old".into(), "01.00.00.00".into())]);
+        let offers = VendorUpdater::new(&url)?.check_new(&installed, "2.5.5")?;
+        server.join().unwrap();
+        assert_eq!(offers.keys().collect::<Vec<_>>(), ["New"]);
+        assert_eq!(offers["New"].vendor_version, "02.00.00.00");
+        let (url, server) = response("500 Error", 0, vec![]);
+        assert!(VendorUpdater::new(&url)?.check_new(&installed, "2.5.5").is_err());
+        server.join().unwrap();
+        Ok(())
     }
 
     #[test]

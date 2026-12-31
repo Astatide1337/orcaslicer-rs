@@ -72,6 +72,21 @@ pub struct Desktop {
     recovery: Option<PathBuf>,
     startup_files: Vec<String>,
 }
+/// `wxStandardPaths::Dir_Downloads`.
+fn user_downloads() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?);
+    let config = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
+    let listed = fs::read_to_string(config.join("user-dirs.dirs")).ok().and_then(|text| downloads_line(&text, &home));
+    Some(listed.unwrap_or_else(|| home.join("Downloads")))
+}
+/// The `XDG_DOWNLOAD_DIR` line of `user-dirs.dirs`.
+fn downloads_line(text: &str, home: &Path) -> Option<PathBuf> {
+    let value = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?.trim_matches('"');
+    Some(match value.strip_prefix("$HOME/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(value),
+    })
+}
 impl Desktop {
     /// Like `flag`, for what is on unless the user switched it off.
     pub fn shown(&self, key: &str) -> bool {
@@ -121,6 +136,7 @@ impl Desktop {
             Err(e) => return Err(e.into()),
         }
         self.path = Some(path);
+        self.init_download_path(user_downloads());
         if self.text("version") != env!("CARGO_PKG_VERSION") {
             self.config.settings["app"]["version"] = json!(env!("CARGO_PKG_VERSION"));
             self.dirty = true;
@@ -128,6 +144,14 @@ impl Desktop {
         self.log = Some(crate::logging::Log::new(&dir.join("log"))?);
         self.log("OrcaSlicer started");
         Ok(true)
+    }
+    /// `GUI_App::init_download_path`: a folder that isn't there gives way to the user's own.
+    fn init_download_path(&mut self, own: Option<PathBuf>) {
+        let now = self.text("download_path");
+        if let Some(own) = own.filter(|_| now.is_empty() || !Path::new(now).exists()) {
+            self.config.settings["app"]["download_path"] = json!(own.to_string_lossy());
+            self.dirty = true;
+        }
     }
     pub fn session_logs(&self) -> Vec<PathBuf> {
         self.log.as_ref().map_or_else(Vec::new, crate::logging::Log::paths)
@@ -674,4 +698,22 @@ fn confirmed_close_retires_only_the_current_backup() -> Result<(), String> {
     frame(&mut app);
     assert!(!path.exists());
     Ok(())
+}
+
+#[test]
+fn downloads_folder_falls_back_to_the_users_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Path::new("/home/a");
+    let text = "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Telech\"\n";
+    assert_eq!(downloads_line(text, home), Some(home.join("Telech")));
+    assert_eq!(downloads_line("", home), None);
+    let mut d = Desktop::default();
+    d.init_download_path(Some("/own".into()));
+    assert_eq!(d.text("download_path"), "/own");
+    d.config.settings["app"]["download_path"] = json!(dir.path().to_string_lossy());
+    d.init_download_path(Some("/own".into()));
+    assert_eq!(d.text("download_path"), dir.path().to_string_lossy());
+    d.config.settings["app"]["download_path"] = json!("/not/there");
+    d.init_download_path(Some("/own".into()));
+    assert_eq!(d.text("download_path"), "/own");
 }

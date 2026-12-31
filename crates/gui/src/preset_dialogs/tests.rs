@@ -128,8 +128,9 @@ fn compare_transfer_and_discard() -> Result<()> {
     let key = "wall_loops";
     let orig = app.editor.scene.config.int(key);
     assert_ne!(orig, Some(9));
-    Page::Compare { kind, left: "High strength".into(), right: "Standard".into(), keys: BTreeSet::from([key.into()]) }
-        .apply(&mut app)?;
+    let b = app.settings.bundle.as_ref().unwrap();
+    let compare = crate::compare::Compare::ticked(b, kind, "High strength", key);
+    app.copy_presets(&compare)?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
     app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
     let Some(Dialog::Unsaved(s, k, table)) = app.settings.profiles.modal.take() else {
