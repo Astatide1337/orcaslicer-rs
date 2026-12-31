@@ -86,6 +86,8 @@ pub struct Editor {
     /// Revisions accounted for by the undo stack or the saved configuration.
     tracked: u64,
     dragging: bool,
+    /// The button was let go in this frame. What comes now still belongs to the drag.
+    released: bool,
     pub placement: crate::arranging::Placement,
     /// What the last arranging has to say.
     pub notices: Vec<orca_plates::Notice>,
@@ -108,7 +110,8 @@ impl Editor {
     }
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
-        if std::mem::take(&mut self.dragging) {
+        self.released = std::mem::take(&mut self.dragging);
+        if self.released {
             if let Some((places, tool)) = self.landing.take() {
                 self.scene.land(&places, tool);
                 let _ = self.scene.plates.reload_all_objects(&self.scene.model);
@@ -132,12 +135,18 @@ impl Editor {
         })
     }
     pub fn stroke(&mut self, drag: bool, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
-        if drag && self.dragging {
+        if drag && (self.dragging || self.released) {
             let mut next = self.scene.clone();
             f(&mut next)?;
             next.plates.reload_all_objects(&next.model)?;
             self.scene = next;
             self.changed();
+            if std::mem::take(&mut self.released) {
+                self.dragging = true;
+                self.end_drag();
+                self.released = false;
+                return Ok(());
+            }
         } else {
             self.edit(f)?;
         }
@@ -209,6 +218,7 @@ impl Editor {
     }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         self.end_drag();
+        self.released = false;
         let mut next = self.scene.clone();
         next.real_towers.clear();
         f(&mut next)?;
@@ -393,6 +403,7 @@ impl Editor {
     }
     pub fn command(&mut self, id: &str) -> Result<(), String> {
         self.end_drag();
+        self.released = false;
         if !self.enabled(id) {
             return Err(format!("Unavailable: {id}"));
         }

@@ -326,7 +326,8 @@ impl App {
             let t = o.instances[h.instance].transform.compose(v.transform);
             let [a, b, c] = v.mesh.indices()[h.facet]
                 .map(|i| glam::DVec3::from(t.transform_point(v.mesh.vertices()[i].map(f64::from))));
-            (h.object, h.world.as_dvec3(), (b - a).cross(c - a))
+            let normal = (b - a).cross(c - a) * if operations::mirrored(t) { -1. } else { 1. };
+            (h.object, operations::Spot { instance: h.instance, point: h.world.as_dvec3(), normal })
         });
         if let Some(hit) = hit {
             if !scene.selected.contains(&hit.object) {

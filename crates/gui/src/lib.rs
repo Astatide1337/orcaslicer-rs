@@ -705,6 +705,12 @@ impl App {
             if self.close_text() && id == "gizmo_emboss" {
                 return;
             }
+            if id == "gizmo_brim_ears"
+                && self.prepare.operation.as_ref().is_some_and(|(_, _, op)| op.tool() == Some(id))
+            {
+                self.prepare.operation = None;
+                return;
+            }
             if self.prepare.window().is_none_or(|g| g.id != id) {
                 self.prepare.operation = None;
             }
@@ -1185,7 +1191,7 @@ impl App {
             && ctx.memory(|m| m.top_modal_layer().is_none())
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()
-            && (self.prepare.operation.is_none() || self.prepare.window().is_some())
+            && !self.prepare.operation.as_ref().is_some_and(|(_, _, op)| op.asks())
             && !self.files.modal()
             && self.calibration.is_none()
             && !self.keys

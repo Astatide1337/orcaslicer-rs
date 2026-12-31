@@ -20,8 +20,7 @@ pub(crate) struct Create {
     /// The object that gets the part. Without one the text is an object of its own.
     pub object: Option<usize>,
     pub kind: Kind,
-    /// A point and a normal of the world.
-    pub at: Option<(glam::DVec3, glam::DVec3)>,
+    pub at: Option<Spot>,
 }
 
 pub(crate) struct TextTool {
@@ -35,6 +34,8 @@ pub(crate) struct TextTool {
     surface: bool,
     angle: f32,
     distance: Option<f32>,
+    /// The distance that the volume has now.
+    lifted: f32,
     advanced: bool,
     /// The slider whose number is being typed.
     typing: Option<&'static str>,
@@ -54,6 +55,7 @@ impl Default for TextTool {
             surface: false,
             angle: 0.,
             distance: None,
+            lifted: 0.,
             advanced: false,
             typing: None,
             revision: 0,
@@ -65,6 +67,8 @@ impl Default for TextTool {
 #[derive(Default)]
 struct Asked {
     rebuild: bool,
+    /// The change comes from a slider that is being dragged.
+    slides: bool,
     kind: Option<Kind>,
     style: Option<super::styles::Action>,
     face_camera: bool,
@@ -96,8 +100,9 @@ impl TextTool {
         self.size = config.size_in_mm;
         self.depth = shape.map_or(1., |s| s.depth);
         self.surface = shape.is_some_and(|s| s.use_surface);
-        self.angle = emboss::angle(o.instances[0].transform.compose(v.transform));
+        self.angle = emboss::angle(o.instances[0].transform.compose(emboss::placed(v)));
         self.distance = if self.surface { None } else { emboss::distance(scene, i, j) };
+        self.lifted = self.distance.unwrap_or(0.);
         self.revision = revision;
         true
     }
@@ -162,7 +167,7 @@ pub(super) fn named(ui: &mut Ui, width: f32, name: &str, modified: bool) {
     ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(panel::TEXT), ink);
 }
 
-/// A slider of an advanced row: the value in the middle of a box, or a field to type it.
+/// A slider of an advanced row: the value in the middle of a box, or a field to type it. Whether the pointer holds it.
 pub(super) fn bar(
     ui: &mut Ui,
     id: &'static str,
@@ -178,17 +183,15 @@ pub(super) fn bar(
         if r.lost_focus() {
             *typing = None;
         }
-        return r.changed();
+        return false;
     }
     let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let mut done = false;
+    let held = r.interact_pointer_pos().is_some() || r.drag_stopped();
     if let Some(at) = r.interact_pointer_pos() {
         let now = low + ((at.x - rect.left()) / rect.width()).clamp(0., 1.) * (high - low);
         *value = now;
-        done = r.drag_stopped() || r.clicked();
         ui.data_mut(|d| d.insert_temp(r.id, now));
     } else if r.drag_stopped() {
-        done = true;
         *value = ui.data(|d| d.get_temp(r.id)).unwrap_or(*value);
     }
     let look = Look::of(ui);
@@ -199,7 +202,7 @@ pub(super) fn bar(
     ui.painter().rect_filled(handle, 2., TEAL.gamma_multiply(if ui.is_enabled() { 0.6 } else { 0.3 }));
     let ink = if ui.is_enabled() { look.text } else { look.soft };
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(panel::TEXT), ink);
-    done
+    held
 }
 
 impl App {
@@ -331,7 +334,11 @@ impl App {
             asked.rebuild |= tool.surface;
         }
         if asked.rebuild || asked.kind.is_some() {
-            self.rebuild_text(tool, asked.kind.unwrap_or(kind));
+            // A style may bring another font.
+            if !tool.layout.resolved {
+                tool.layout.resolve(catalog, &mut tool.font);
+            }
+            self.rebuild_text(tool, asked.kind.unwrap_or(kind), asked.slides);
         }
         !(asked.done || escaped)
     }
@@ -379,9 +386,10 @@ impl App {
         let mut id = None;
         let position = emboss_position(&self.editor.scene, &self.camera);
         self.editor.edit(|s| {
+            let mut at = Spot::default();
             let made = match create.object {
                 Some(i) => {
-                    let at = create.at.unwrap_or_else(|| emboss::top(s, i));
+                    at = create.at.unwrap_or_else(|| emboss::top(s, i));
                     emboss::add_part(s, i, create.kind, at, &settings)?
                 }
                 None => emboss::add_object(s, position, &settings)?,
@@ -389,9 +397,9 @@ impl App {
             let (i, j) = emboss::find(s, made).ok_or("No editable volume")?;
             s.selected = [i].into();
             s.focus = (s.model.objects[i].volumes.len() > 1).then_some(made);
-            let v = &mut s.model.objects[i].volumes[j];
+            let o = &mut s.model.objects[i];
             if let Some(angle) = style.angle {
-                emboss::turn(&mut v.transform, -angle.to_degrees());
+                emboss::turn(&mut o.volumes[j].transform, o.instances[at.instance].transform, -angle.to_degrees());
             }
             id = Some(made);
             Ok(())
@@ -403,16 +411,18 @@ impl App {
     }
 
     /// Makes the volume again, `process`. An empty text stays as it was.
-    fn rebuild_text(&mut self, tool: &mut TextTool, kind: Kind) {
+    fn rebuild_text(&mut self, tool: &mut TextTool, kind: Kind, slides: bool) {
         if tool.empty() {
             return;
         }
         let (id, settings) = (tool.volume, tool.settings());
-        let (turned, lifted) = (tool.angle, tool.distance);
-        let result = self.editor.edit(|s| emboss::remake(s, id, kind, &settings, turned, lifted));
+        let (turned, above) = (tool.angle, tool.distance.unwrap_or(0.));
+        let from = tool.lifted;
+        let result = self.editor.stroke(slides, |s| emboss::remake(s, id, kind, &settings, turned, [from, above]));
         match result {
             Ok(()) => {
                 tool.revision = self.editor.revision;
+                tool.lifted = above;
                 self.view = None;
             }
             Err(e) => {
@@ -432,7 +442,7 @@ impl App {
             let (i, j) = emboss::find(s, id).ok_or("No editable volume")?;
             let o = &mut s.model.objects[i];
             let instance = o.instances[0].transform;
-            let world = instance.compose(o.volumes[j].transform);
+            let world = instance.compose(emboss::placed(&o.volumes[j]));
             let origin = glam::DVec3::from(world.offset());
             let mut new = emboss::frame(origin, eye);
             if !upright {
@@ -442,7 +452,16 @@ impl App {
                 new = orca_geometry::Transformation::from_linear(m);
                 new.set_offset(origin.to_array());
             }
-            o.volumes[j].transform = instance.inverse().compose(new);
+            // It keeps its size, its mirroring and, while the lock is closed, its turn.
+            let mut size = [0, 1, 2].map(|k| emboss::axis(world, k).length());
+            if emboss::mirrored(world) {
+                size[0] = -size[0];
+            }
+            let mut volume = instance.inverse().compose(new).compose(emboss::scaling(size));
+            if upright {
+                emboss::turn(&mut volume, instance, emboss::angle(world));
+            }
+            emboss::place(&mut o.volumes[j], volume);
             Ok(())
         });
         if let Err(e) = result {
@@ -846,11 +865,9 @@ impl App {
                     let text = if k == 3 { format!("{:.2}", values[k]) } else { format!("{:.0} {points}", values[k]) };
                     let before = values[k];
                     let range = -limit..=limit;
-                    let done = ui
-                        .scope(|ui| bar(ui, label, &mut tool.typing, &mut values[k], range, &text))
+                    ui.scope(|ui| bar(ui, label, &mut tool.typing, &mut values[k], range, &text))
                         .response
                         .tip(self.tr(hint));
-                    let _ = done;
                     let released = ui.input(|i| i.pointer.any_released() || i.key_pressed(Key::Enter));
                     let dirty = Id::new((label, "dirty"));
                     let was: bool = ui.data(|d| d.get_temp(dirty)).unwrap_or(false);
@@ -900,10 +917,10 @@ impl App {
                 let text = format!("{value:.2} {}", if inches { "in" } else { "mm" });
                 let hint = self.tr("Distance of the center of the text to the model surface.");
                 let before = value;
-                ui.scope(|ui| bar(ui, "From surface", &mut tool.typing, &mut value, -limit..=limit, &text))
-                    .response
-                    .tip(hint);
+                let held = ui.scope(|ui| bar(ui, "From surface", &mut tool.typing, &mut value, -limit..=limit, &text));
+                held.response.tip(hint);
                 if value != before {
+                    asked.slides = held.inner;
                     tool.distance = (value != 0.).then_some(value * per);
                     asked.rebuild = true;
                 }
@@ -922,8 +939,10 @@ impl App {
             let mut value = tool.angle;
             let text = format!("{value:.2} °");
             let hint = self.tr("Rotate text Clockwise.");
-            ui.scope(|ui| bar(ui, "Rotation", &mut tool.typing, &mut value, -180.0..=180.0, &text)).response.tip(hint);
+            let held = ui.scope(|ui| bar(ui, "Rotation", &mut tool.typing, &mut value, -180.0..=180.0, &text));
+            held.response.tip(hint);
             if value != tool.angle {
+                asked.slides = held.inner;
                 tool.angle = value;
                 asked.rebuild = true;
             }

@@ -3,15 +3,26 @@ use super::scene::Scene;
 use glam::{DMat3, DVec3};
 use orca_geometry::Transformation;
 use orca_mesh::IndexedTriangleSet;
-use orca_model::{EmbossShape, ModelVolumeType, ObjectId, TextConfiguration};
+use orca_model::{EmbossShape, ModelVolume, ModelVolumeType, ObjectId, TextConfiguration};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The text of a new volume, `default_text` of GLGizmoEmboss.cpp.
 pub(super) const DEFAULT_TEXT: &str = "Embossed text";
 
-/// Millimetres in one step of an SVG shape at its own size: a thousandth of a pixel of 96 to the inch.
-const SVG_UNIT: f64 = 25.4 / 96_000.;
+/// Millimetres in one step of an SVG shape at its own size, `SCALING_FACTOR`. The original counts on it when it opens
+/// a project.
+const SVG_UNIT: f64 = 1e-6;
+/// The step of drawings that earlier versions saved, times the size that they were given.
+const OLD_SVG_UNIT: f64 = 25.4 / 96_000.;
+
+/// A point on copy `instance` of an object and the normal there, both of the world.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Spot {
+    pub instance: usize,
+    pub point: DVec3,
+    pub normal: DVec3,
+}
 
 /// What the outlines come from.
 #[derive(Clone)]
@@ -20,8 +31,10 @@ pub(super) enum Source {
         config: TextConfiguration,
         font: PathBuf,
     },
-    /// The drawing, where it was read from, and how many times its own width and height it is.
+    /// The drawing, where it was read from, the name of a new part of it, and how many times its own width and height
+    /// it is in the world.
     Svg {
+        name: String,
         path: PathBuf,
         data: Arc<[u8]>,
         factor: [f64; 2],
@@ -40,9 +53,41 @@ pub(super) fn find(scene: &Scene, id: ObjectId) -> Option<(usize, usize)> {
     scene.model.objects.iter().enumerate().find_map(|(i, o)| Some((i, o.volumes.iter().position(|v| v.id == id)?)))
 }
 
-/// The outlines of a drawing around their middle.
-pub(super) fn svg_outlines(data: &[u8]) -> Result<Vec<orca_geometry::ExPolygon>, String> {
-    let paths = orca_edit::emboss::svg_polygons(data, 1000., 0.1, |_| crate::edit_worker::progress(0, 0))?;
+/// Where the volume was before it was saved, which moves the middle of the mesh to the origin.
+pub(super) fn placed(v: &ModelVolume) -> Transformation {
+    match v.emboss_shape.as_ref().and_then(|e| e.fix_3mf_transform) {
+        Some(fix) => v.transform.compose(fix.inverse()),
+        None => v.transform,
+    }
+}
+
+/// Moves a volume that keeps its mesh, `selection_transform`.
+pub(super) fn place(v: &mut ModelVolume, to: Transformation) {
+    let fix = v.emboss_shape.as_ref().and_then(|e| e.fix_3mf_transform);
+    v.transform = fix.map_or(to, |fix| to.compose(fix));
+}
+
+pub(super) fn scaling([x, y, z]: [f64; 3]) -> Transformation {
+    Transformation::from_linear([[x, 0., 0.], [0., y, 0.], [0., 0., z]])
+}
+
+/// `has_reflection`
+pub(crate) fn mirrored(t: Transformation) -> bool {
+    axis(t, 0).cross(axis(t, 1)).dot(axis(t, 2)) < 0.
+}
+
+/// How many times its own width and height a drawing is, `GLGizmoSVG::calculate_scale`.
+pub(super) fn svg_factor(world: Transformation, scale: f64) -> [f64; 2] {
+    let old = if scale > 2e-5 { scale / OLD_SVG_UNIT } else { 1. };
+    [0, 1].map(|k| axis(world, k).length() * old)
+}
+
+/// The outlines of a drawing around their middle, fine enough for `size` times its own size.
+pub(super) fn svg_outlines(data: &[u8], size: f64) -> Result<Vec<orca_geometry::ExPolygon>, String> {
+    // `get_tesselation_tolerance`: the square of 0.1 mm.
+    let tolerance = (0.1 / SVG_UNIT / size.max(1e-4)).powi(2) as f32;
+    let scale = 25.4 / 96. / SVG_UNIT;
+    let paths = orca_edit::emboss::svg_polygons(data, scale, tolerance, |_| crate::edit_worker::progress(0, 0))?;
     let mut paths = orca_geometry::union_ex(&paths);
     let points = || paths.iter().flat_map(|p| &p.contour.points);
     let range =
@@ -60,7 +105,7 @@ pub(super) fn svg_outlines(data: &[u8]) -> Result<Vec<orca_geometry::ExPolygon>,
 
 /// The width and height a drawing has at its own size, in millimetres.
 pub(super) fn svg_size(data: &[u8]) -> Result<[f64; 2], String> {
-    let paths = svg_outlines(data)?;
+    let paths = svg_outlines(data, 10.)?;
     let points = || paths.iter().flat_map(|p| &p.contour.points);
     let span = |axis: fn(&orca_geometry::Point) -> i64| {
         (points().map(axis).max().unwrap_or(0) - points().map(axis).min().unwrap_or(0)) as f64 * SVG_UNIT
@@ -88,16 +133,8 @@ fn outlines(source: &Source) -> Result<(Vec<orca_geometry::ExPolygon>, f64), Str
             Ok((paths, orca_edit::emboss::text_scale_at(&bytes, config.size_in_mm, index)?))
         }
         Source::Svg { data, factor, .. } => {
-            let mut paths = svg_outlines(data)?;
-            let tall = factor[1] / factor[0];
-            for p in &mut paths {
-                for ring in std::iter::once(&mut p.contour).chain(&mut p.holes) {
-                    for point in &mut ring.points {
-                        point.y = (point.y as f64 * tall).round() as i64;
-                    }
-                }
-            }
-            Ok((paths, SVG_UNIT * factor[0]))
+            // The size is in the place of the volume.
+            Ok((svg_outlines(data, factor[0].max(factor[1]))?, SVG_UNIT))
         }
     }
 }
@@ -158,7 +195,7 @@ fn suggested_up(normal: DVec3) -> DVec3 {
     if normal.z.abs() > 0.9 { DVec3::Y } else { DVec3::Z }
 }
 
-fn axis(t: Transformation, k: usize) -> DVec3 {
+pub(super) fn axis(t: Transformation, k: usize) -> DVec3 {
     let m = t.linear();
     DVec3::new(m[0][k], m[1][k], m[2][k])
 }
@@ -174,10 +211,15 @@ pub(super) fn angle(world: Transformation) -> f32 {
     if degrees.abs() < 1e-4 { 0. } else { degrees }
 }
 
-/// Turns the volume clockwise about its own Z.
-pub(super) fn turn(volume: &mut Transformation, degrees: f32) {
-    let (s, c) = (-f64::from(degrees)).to_radians().sin_cos();
-    *volume = volume.compose(Transformation::from_linear([[c, -s, 0.], [s, c, 0.], [0., 0., 1.]]));
+/// Turns the volume clockwise in the world, about its own Z. That is also right for one that is mirrored or stretched.
+pub(super) fn turn(volume: &mut Transformation, instance: Transformation, degrees: f32) {
+    let normal = axis(instance.compose(*volume), 2).normalize_or(DVec3::Z);
+    let turn = DMat3::from_axis_angle(normal, -f64::from(degrees).to_radians());
+    let turn = Transformation::from_linear(turn.transpose().to_cols_array_2d());
+    let instance = instance.without_offset();
+    let offset = volume.offset();
+    *volume = instance.inverse().compose(turn).compose(instance).compose(volume.without_offset());
+    volume.set_offset(offset);
 }
 
 /// Moves the volume along its own Z.
@@ -189,7 +231,7 @@ pub(super) fn lift(volume: &mut Transformation, by: f64) {
 
 /// How far the origin of the text is above the surface under it, `calc_distance`.
 pub(super) fn distance(scene: &Scene, i: usize, j: usize) -> Option<f32> {
-    let mesh = base(scene, i, Some(j), scene.model.objects[i].volumes[j].transform);
+    let mesh = base(scene, i, Some(j), placed(&scene.model.objects[i].volumes[j]));
     let mut nearest: Option<f64> = None;
     for f in mesh.indices() {
         let [a, b, c] = f.map(|k| glam::Vec3::from(mesh.vertices()[k]).as_dvec3());
@@ -212,22 +254,25 @@ pub(super) fn distance(scene: &Scene, i: usize, j: usize) -> Option<f32> {
 }
 
 /// Where a new text goes on an object when nothing was clicked: the middle of its top.
-pub(super) fn top(scene: &Scene, i: usize) -> (DVec3, DVec3) {
+pub(super) fn top(scene: &Scene, i: usize) -> Spot {
     let o = &scene.model.objects[i];
     let b = o.instance_bounding_box(&o.instances[0], false);
     let [x, y, _] = b.center();
-    (DVec3::new(x, y, b.max[2]), DVec3::Z)
+    Spot { instance: 0, point: DVec3::new(x, y, b.max[2]), normal: DVec3::Z }
 }
 
 fn name(settings: &Settings) -> String {
     match &settings.source {
         Source::Text { config, .. } => config.text.clone(),
-        Source::Svg { path, .. } => path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+        Source::Svg { name, .. } => name.clone(),
     }
 }
 
-fn set(v: &mut orca_model::ModelVolume, settings: &Settings, mut stored: EmbossShape) {
-    v.name = name(settings);
+fn set(v: &mut ModelVolume, settings: &Settings, mut stored: EmbossShape) {
+    // A drawing that is made again keeps the name of its part.
+    if v.name.is_empty() || matches!(settings.source, Source::Text { .. }) {
+        v.name = name(settings);
+    }
     match &settings.source {
         Source::Text { config, .. } => v.text_configuration = Some(config.clone()),
         Source::Svg { path, data, .. } => {
@@ -241,16 +286,16 @@ fn set(v: &mut orca_model::ModelVolume, settings: &Settings, mut stored: EmbossS
     v.emboss_shape = Some(stored);
 }
 
-/// Adds a part to object `i` at a point and normal of the world.
+/// Adds a part to object `i` at a point of one of its copies.
 pub(super) fn add_part(
     scene: &mut Scene,
     i: usize,
     kind: ModelVolumeType,
-    at: (DVec3, DVec3),
+    at: Spot,
     settings: &Settings,
 ) -> Result<ObjectId, String> {
-    let instance = scene.model.objects[i].instances[0].transform;
-    let volume = instance.inverse().compose(frame(at.0, at.1));
+    let instance = scene.model.objects[i].instances[at.instance].transform;
+    let volume = instance.inverse().compose(frame(at.point, at.normal));
     let base = base(scene, i, None, volume);
     let (mesh, stored) = shape(settings, &base, kind == ModelVolumeType::NegativeVolume)?;
     let v = scene.model.objects[i].add_shared_volume(Arc::new(mesh), kind);
@@ -279,18 +324,13 @@ pub(super) fn add_object(scene: &mut Scene, position: [f64; 3], settings: &Setti
 }
 
 /// Makes the volume again with new settings or a new type, where it is.
-pub(super) fn update(
-    scene: &mut Scene,
-    id: ObjectId,
-    kind: ModelVolumeType,
-    settings: &Settings,
-) -> Result<(), String> {
+fn update(scene: &mut Scene, id: ObjectId, kind: ModelVolumeType, settings: &Settings) -> Result<(), String> {
     let (i, j) = find(scene, id).ok_or("No editable volume")?;
     let only = !scene.model.objects[i].volumes.iter().enumerate().any(|(k, v)| k != j && v.is_model_part());
     if only && (kind != ModelVolumeType::ModelPart || settings.surface) {
         return Err("No base mesh".into());
     }
-    let volume = scene.model.objects[i].volumes[j].transform;
+    let volume = placed(&scene.model.objects[i].volumes[j]);
     let base = base(scene, i, Some(j), volume);
     let (mesh, stored) = shape(settings, &base, kind == ModelVolumeType::NegativeVolume)?;
     let object = &mut scene.model.objects[i];
@@ -299,36 +339,53 @@ pub(super) fn update(
     v.id = old.id;
     v.config = old.config;
     v.material_id = old.material_id;
-    v.transform = old.transform;
+    v.transform = volume;
+    v.name = old.name;
     set(v, settings, stored);
     let v = object.volumes.pop().expect("just added");
     object.volumes.insert(j, v);
     if only {
-        object.name = name(settings);
+        object.name.clone_from(&object.volumes[j].name);
         object.ensure_on_bed(false);
     }
     Ok(())
 }
 
-/// `update` after turning the volume to `angle` and moving it to `distance` above the surface.
+/// `update` after turning the volume to `degrees` and moving it between two distances from the surface. One that lay on
+/// the surface is measured.
 pub(super) fn remake(
     scene: &mut Scene,
     id: ObjectId,
     kind: ModelVolumeType,
     settings: &Settings,
     degrees: f32,
-    above: Option<f32>,
+    [from, above]: [f32; 2],
 ) -> Result<(), String> {
     let (i, j) = find(scene, id).ok_or("No editable volume")?;
-    let o = &mut scene.model.objects[i];
-    let world = o.instances[0].transform.compose(o.volumes[j].transform);
-    turn(&mut o.volumes[j].transform, degrees - angle(world));
-    if !settings.surface {
-        let by = f64::from(above.unwrap_or(0.) - distance(scene, i, j).unwrap_or(0.));
-        if by.abs() > 1e-4 {
-            lift(&mut scene.model.objects[i].volumes[j].transform, by);
+    let o = &scene.model.objects[i];
+    let v = &o.volumes[j];
+    let stored = v.emboss_shape.as_ref();
+    let instance = o.instances[0].transform;
+    let mut volume = placed(v);
+    let world = instance.compose(volume);
+    if let Source::Svg { factor, .. } = &settings.source {
+        let [x, y] = [0, 1].map(|k| factor[k] / axis(world, k).length().max(f64::EPSILON));
+        if (x - 1.).abs().max((y - 1.).abs()) > 1e-6 {
+            volume = volume.compose(scaling([x, y, 1.]));
         }
     }
+    let by = degrees - angle(world);
+    if by != 0. {
+        turn(&mut volume, instance, by);
+    }
+    if !settings.surface {
+        let was = stored.is_some_and(|e| e.use_surface);
+        let from = if was { distance(scene, i, j).unwrap_or(0.) } else { from };
+        if (above - from).abs() > 1e-4 {
+            lift(&mut volume, f64::from(above - from));
+        }
+    }
+    place(&mut scene.model.objects[i].volumes[j], volume);
     update(scene, id, kind, settings)
 }
 
@@ -443,8 +500,14 @@ mod tests {
                 let o = &e.scene.model.objects[0];
                 let center = DVec3::from(o.instance_bounding_box(&o.instances[0], false).center());
                 e.edit(|s| {
-                    add_part(s, 0, kind, (center + normal * 10., normal), &settings(font.path(), "O", 1., true))
-                        .map(|_| ())
+                    add_part(
+                        s,
+                        0,
+                        kind,
+                        Spot { instance: 0, point: center + normal * 10., normal },
+                        &settings(font.path(), "O", 1., true),
+                    )
+                    .map(|_| ())
                 })?;
                 let v = &e.scene.model.objects[0].volumes[1];
                 let (lo, hi) = v.mesh.bounds();
@@ -499,7 +562,7 @@ mod tests {
         part(&mut e, ModelVolumeType::ModelPart, &settings(font.path(), "A", 1., false))?;
         assert_eq!(distance(&e.scene, 0, 1), None);
         let volume = &mut e.scene.model.objects[0].volumes[1].transform;
-        turn(volume, 30.);
+        turn(volume, Transformation::default(), 30.);
         lift(volume, 0.5);
         assert!((angle(*volume) - 30.).abs() < 1e-3);
         assert!((distance(&e.scene, 0, 1).unwrap() - 0.5).abs() < 1e-4);
@@ -509,8 +572,37 @@ mod tests {
     fn corner(factor: [f64; 2], surface: bool) -> Settings {
         let data =
             br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><path d="M0 0L24 0L12 16Z"/></svg>"#;
-        let source = Source::Svg { path: "corner.svg".into(), data: data.to_vec().into(), factor };
+        let source =
+            Source::Svg { name: "corner".into(), path: "corner.svg".into(), data: data.to_vec().into(), factor };
         Settings { source, depth: 1., surface }
+    }
+
+    #[test]
+    fn curves_of_a_drawing_are_closed_and_follow_its_size() -> Result<(), String> {
+        let data = br#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><circle cx="37.3" cy="29.1" r="21.7"/><path fill-rule="evenodd" d="M60 10C70 10 71 31 63 41S50 20 60 10ZM61 20L64 20L63 25Z"/></svg>"#;
+        let mut counts = vec![];
+        for size in [1., 20.] {
+            let source = Source::Svg {
+                name: "curves".into(),
+                path: "curves.svg".into(),
+                data: data.to_vec().into(),
+                factor: [size; 2],
+            };
+            let settings = Settings { source, depth: 1., surface: false };
+            let (mesh, stored) = shape(&settings, &IndexedTriangleSet::default(), false)?;
+            // `SCALING_FACTOR`, which the original expects in a project.
+            assert_eq!(stored.scale, 1e-6);
+            let mut edges = std::collections::HashSet::new();
+            for &[a, b, c] in mesh.indices() {
+                for (i, j) in [(a, b), (b, c), (c, a)] {
+                    assert!(edges.remove(&(j, i)) || edges.insert((i, j)));
+                }
+            }
+            assert!(edges.is_empty());
+            counts.push(mesh.vertices().len());
+        }
+        assert!(counts[0] > 40 && counts[1] > 2 * counts[0] && counts[1] < 2000, "{counts:?}");
+        Ok(())
     }
 
     #[test]
@@ -530,10 +622,13 @@ mod tests {
         let id = if v.id == id { id } else { v.id };
         let mut wide = corner([4., 2.], false);
         wide.depth = 2.;
-        copy.edit(|s| update(s, id, ModelVolumeType::NegativeVolume, &wide))?;
+        copy.edit(|s| remake(s, id, ModelVolumeType::NegativeVolume, &wide, 0., [0.; 2]))?;
         let v = &copy.scene.model.objects[0].volumes[1];
         assert_eq!((v.id, v.kind), (id, ModelVolumeType::NegativeVolume));
-        let (lo, hi) = v.mesh.bounds();
+        // The size is in the place of the part, as in the original.
+        let mut mesh = v.mesh.as_ref().clone();
+        mesh.transform(v.transform, true);
+        let (lo, hi) = mesh.bounds();
         assert!((hi[0] - lo[0] - 25.4).abs() < 0.01 && (hi[1] - lo[1] - 8.467).abs() < 0.01, "{lo:?} {hi:?}");
         copy.command("undo")?;
         assert!(copy.scene.model.objects[0].volumes[1].is_model_part());

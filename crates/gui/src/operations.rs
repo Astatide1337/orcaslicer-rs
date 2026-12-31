@@ -4,10 +4,13 @@ use super::*;
 use scene::Scene;
 mod emboss;
 mod fonts;
+#[cfg(test)]
+mod panel_tests;
 mod styles;
 mod svg;
 mod text;
 
+pub(crate) use emboss::{Spot, mirrored};
 pub(crate) use text::{Create, TextTool};
 
 #[derive(Default)]
@@ -154,6 +157,10 @@ impl Operation {
             Self::Ears { .. } => Some("gizmo_brim_ears"),
             Self::Window(g) => Some(g.id),
         }
+    }
+    /// It is a dialog, which keeps the keys to itself.
+    pub(super) fn asks(&self) -> bool {
+        matches!(self, Self::Face(_) | Self::Boolean | Self::Assemble { .. })
     }
 }
 pub(super) enum Operation {
@@ -313,11 +320,7 @@ impl Operation {
 
 impl App {
     /// Opens the Text panel: on the chosen text, else on a new one in the chosen object or on the bed.
-    pub(crate) fn open_text(
-        &mut self,
-        kind: Option<orca_model::ModelVolumeType>,
-        at: Option<(glam::DVec3, glam::DVec3)>,
-    ) {
+    pub(crate) fn open_text(&mut self, kind: Option<orca_model::ModelVolumeType>, at: Option<Spot>) {
         let scene = &self.editor.scene;
         let object = scene.selected.first().copied().filter(|_| scene.selected.len() == 1);
         let chosen = object.filter(|_| kind.is_none()).and_then(|i| {
@@ -348,7 +351,11 @@ impl App {
         let Some((_, _, Operation::Text(tool))) = &self.prepare.operation else { return false };
         let (id, empty) = (tool.volume, tool.create.is_none() && tool.text.trim().is_empty());
         self.prepare.operation = None;
-        if empty && let Err(e) = self.editor.edit(|s| emboss::remove(s, id)) {
+        // Undo may have taken the part away already.
+        if empty
+            && emboss::find(&self.editor.scene, id).is_some()
+            && let Err(e) = self.editor.edit(|s| emboss::remove(s, id))
+        {
             self.message = e;
         }
         true
@@ -357,7 +364,7 @@ impl App {
     pub(crate) fn add_emboss(&mut self, kind: Option<orca_model::ModelVolumeType>, text: bool) {
         self.close_text();
         let object = self.editor.scene.selected.first().copied();
-        let at = self.prepare.clicked.filter(|c| Some(c.0) == object).map(|c| (c.1, c.2));
+        let at = self.prepare.clicked.filter(|c| Some(c.0) == object).map(|c| c.1);
         match (kind, text) {
             (Some(_), true) => self.open_text(kind, at),
             (None, _) => {
@@ -413,7 +420,7 @@ impl App {
         if self.prepare.window().is_some() {
             return;
         }
-        let Some((i, revision, mut op)) = self.prepare.operation.take() else {
+        let Some((i, mut revision, mut op)) = self.prepare.operation.take() else {
             return;
         };
         if let Operation::Text(tool) = &mut op {
@@ -432,7 +439,15 @@ impl App {
             return;
         }
         if revision != self.editor.revision {
-            return;
+            // The ears stay open over undo, and which of them were selected is not known any more.
+            let scene = &self.editor.scene;
+            let Operation::Ears { selected, .. } = &mut op else { return };
+            if scene.selected.len() != 1 || !scene.selected.contains(&i) {
+                return;
+            }
+            selected.clear();
+            self.prepare.ear_drag = None;
+            revision = self.editor.revision;
         }
         let mut selected = None;
         let mut closed = false;
@@ -668,13 +683,14 @@ mod tests {
         let mut app = App::new(dir.path());
         app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
         app.editor.scene.selected = [0].into();
-        app.prepare.clicked = Some((0, glam::DVec3::new(1., 2., 3.), glam::DVec3::Y));
+        let spot = Spot { instance: 0, point: glam::DVec3::new(1., 2., 3.), normal: glam::DVec3::Y };
+        app.prepare.clicked = Some((0, spot));
         let kind = orca_model::ModelVolumeType::ParameterModifier;
         app.add_emboss(Some(kind), true);
         let Some((_, _, Operation::Text(tool))) = &app.prepare.operation else { return Err("no text tool".into()) };
         let create = tool.create.ok_or("nothing to make")?;
         assert_eq!((create.object, create.kind), (Some(0), kind));
-        assert_eq!(create.at, Some((glam::DVec3::new(1., 2., 3.), glam::DVec3::Y)));
+        assert_eq!(create.at, Some(spot));
         assert!(app.close_text());
         assert_eq!(app.editor.scene.model.objects[0].volumes.len(), 1);
         Ok(())

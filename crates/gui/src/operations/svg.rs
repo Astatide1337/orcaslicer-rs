@@ -15,7 +15,7 @@ pub(crate) struct SvgTool {
     pub(super) volume: ObjectId,
     path: PathBuf,
     data: Arc<[u8]>,
-    /// Width and height as multiples of the drawing's own.
+    /// Width and height in the world as multiples of the drawing's own.
     factor: [f64; 2],
     own: [f64; 2],
     outlines: Vec<orca_geometry::ExPolygon>,
@@ -23,6 +23,8 @@ pub(crate) struct SvgTool {
     surface: bool,
     angle: f32,
     distance: Option<f32>,
+    /// The distance that the volume has now.
+    lifted: f32,
     keep_ratio: bool,
     typing: Option<&'static str>,
     revision: u64,
@@ -41,6 +43,7 @@ impl Default for SvgTool {
             surface: false,
             angle: 0.,
             distance: None,
+            lifted: 0.,
             keep_ratio: true,
             typing: None,
             revision: 0,
@@ -49,13 +52,16 @@ impl Default for SvgTool {
 }
 
 impl SvgTool {
-    fn settings(&self) -> emboss::Settings {
-        let source = emboss::Source::Svg { path: self.path.clone(), data: self.data.clone(), factor: self.factor };
+    /// `unnamed` is what a part is called whose file is not known.
+    fn settings(&self, unnamed: String) -> emboss::Settings {
+        let name = self.path.file_stem().map_or(unnamed, |stem| stem.to_string_lossy().into_owned());
+        let (path, data) = (self.path.clone(), self.data.clone());
+        let source = emboss::Source::Svg { name, path, data, factor: self.factor };
         emboss::Settings { source, depth: self.depth, surface: self.surface }
     }
 
     fn take(&mut self, data: Arc<[u8]>) -> Result<(), String> {
-        self.outlines = emboss::svg_outlines(&data)?;
+        self.outlines = emboss::svg_outlines(&data, 1.)?;
         self.own = emboss::svg_size(&data)?;
         self.data = data;
         Ok(())
@@ -73,12 +79,13 @@ impl SvgTool {
             return false;
         }
         self.path = PathBuf::from(&file.path);
-        let (lo, hi) = v.mesh.bounds();
-        self.factor = std::array::from_fn(|k| f64::from(hi[k] - lo[k]) / self.own[k].max(f64::EPSILON));
+        let world = o.instances[0].transform.compose(emboss::placed(v));
+        self.factor = emboss::svg_factor(world, shape.scale);
         self.depth = shape.depth;
         self.surface = shape.use_surface;
-        self.angle = emboss::angle(o.instances[0].transform.compose(v.transform));
+        self.angle = emboss::angle(world);
         self.distance = if self.surface { None } else { emboss::distance(scene, i, j) };
+        self.lifted = self.distance.unwrap_or(0.);
         self.revision = revision;
         true
     }
@@ -87,6 +94,8 @@ impl SvgTool {
 #[derive(Default)]
 struct Asked {
     rebuild: bool,
+    /// The change comes from a slider that is being dragged.
+    slides: bool,
     kind: Option<Kind>,
     mirror: Option<usize>,
     face_camera: bool,
@@ -104,12 +113,12 @@ impl App {
         path: PathBuf,
         object: Option<usize>,
         kind: Kind,
-        at: Option<(glam::DVec3, glam::DVec3)>,
+        at: Option<Spot>,
     ) -> Result<(), String> {
         let mut tool = SvgTool { path, ..Default::default() };
         let data = std::fs::read(&tool.path).map_err(|e| e.to_string())?;
         tool.take(data.into())?;
-        let settings = tool.settings();
+        let settings = tool.settings(self.tr("SVG shape"));
         let position = emboss_position(&self.editor.scene, &self.camera);
         let mut id = None;
         self.editor.edit(|s| {
@@ -140,7 +149,7 @@ impl App {
     }
 
     /// Asks for the drawing first, as the original does, and then makes it.
-    pub(crate) fn choose_svg(&mut self, object: Option<usize>, kind: Kind, at: Option<(glam::DVec3, glam::DVec3)>) {
+    pub(crate) fn choose_svg(&mut self, object: Option<usize>, kind: Kind, at: Option<Spot>) {
         let picked = match self.emboss_fonts.chosen_drawing {
             Some(stand_in) => Ok(stand_in()),
             None => self.pick_drawing(),
@@ -228,10 +237,10 @@ impl App {
             let id = tool.volume;
             match self.editor.edit(|s| {
                 let (i, j) = emboss::find(s, id).ok_or("No editable volume")?;
-                let mut m = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
-                m[axis][axis] = -1.;
+                let mut sides = [1.; 3];
+                sides[axis] = -1.;
                 let v = &mut s.model.objects[i].volumes[j];
-                v.transform = v.transform.compose(orca_geometry::Transformation::from_linear(m));
+                emboss::place(v, emboss::placed(v).compose(emboss::scaling(sides)));
                 Ok(())
             }) {
                 Ok(()) => {
@@ -242,11 +251,16 @@ impl App {
             }
         }
         if asked.rebuild || asked.kind.is_some() {
-            let (id, settings) = (tool.volume, tool.settings());
-            let (turned, lifted) = (tool.angle, tool.distance);
+            let (id, settings) = (tool.volume, tool.settings(self.tr("SVG shape")));
+            let (turned, above) = (tool.angle, tool.distance.unwrap_or(0.));
+            let from = tool.lifted;
             let kind = asked.kind.unwrap_or(kind);
-            match self.editor.edit(|s| emboss::remake(s, id, kind, &settings, turned, lifted)) {
-                Ok(()) => tool.revision = self.editor.revision,
+            let slides = asked.slides && asked.kind.is_none();
+            match self.editor.stroke(slides, |s| emboss::remake(s, id, kind, &settings, turned, [from, above])) {
+                Ok(()) => {
+                    tool.revision = self.editor.revision;
+                    tool.lifted = above;
+                }
                 Err(e) => {
                     self.message = self.tr(&e);
                     tool.revision = 0;
@@ -373,10 +387,10 @@ impl App {
                 let text = format!("{value:.2} {unit}");
                 let before = value;
                 let hint = self.tr("Distance of the center of the SVG to the model surface.");
-                ui.scope(|ui| bar(ui, "From surface", &mut tool.typing, &mut value, -limit..=limit, &text))
-                    .response
-                    .tip(hint);
+                let held = ui.scope(|ui| bar(ui, "From surface", &mut tool.typing, &mut value, -limit..=limit, &text));
+                held.response.tip(hint);
                 if value != before {
+                    asked.slides = held.inner;
                     tool.distance = (value != 0.).then_some(value * per);
                     asked.rebuild = true;
                 }
@@ -400,8 +414,10 @@ impl App {
             let mut value = tool.angle;
             let text = format!("{value:.2} °");
             let hint = self.tr("Rotate text Clockwise.");
-            ui.scope(|ui| bar(ui, "Rotation", &mut tool.typing, &mut value, -180.0..=180.0, &text)).response.tip(hint);
+            let held = ui.scope(|ui| bar(ui, "Rotation", &mut tool.typing, &mut value, -180.0..=180.0, &text));
+            held.response.tip(hint);
             if value != tool.angle {
+                asked.slides = held.inner;
                 tool.angle = value;
                 asked.rebuild = true;
             }
@@ -439,8 +455,9 @@ impl App {
                 let text = format!("{w:.2} x {h:.2} {unit}");
                 let before = w;
                 let range = if per == 1. { 5.0..=100. } else { 0.1..=4. };
-                bar(ui, "Size", &mut tool.typing, &mut w, range, &text);
+                let held = bar(ui, "Size", &mut tool.typing, &mut w, range, &text);
                 if w != before && w > 0. {
+                    asked.slides = held;
                     let ratio = f64::from(w / before);
                     tool.factor = tool.factor.map(|f| f * ratio);
                     asked.rebuild = true;

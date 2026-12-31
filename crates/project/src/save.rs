@@ -583,6 +583,20 @@ fn cover_links(p: &Project, has_covers: bool, has_picture: bool) -> String {
     out
 }
 
+/// `create_fix`: loading moves the middle of a mesh to the origin. The place with the inverse of this is the one before.
+fn create_fix(previous: Option<Transformation>, v: &orca_model::ModelVolume) -> Transformation {
+    let (min, max) = v.mesh.bounds();
+    let center: [f64; 3] = std::array::from_fn(|i| (f64::from(max[i]) + f64::from(min[i])) / 2.);
+    let mut fix = Transformation::default();
+    fix.set_offset(center);
+    match previous {
+        None => fix,
+        // `isApprox` with 1e-5 relative to an identity of 4 by 4, whose square is 4.
+        Some(previous) if center.iter().map(|x| x * x).sum::<f64>() <= 4e-10 => previous,
+        Some(previous) => previous.compose(fix),
+    }
+}
+
 fn details(s: &mut String, v: &orca_model::ModelVolume, flags: SaveStrategy) {
     use orca_model::{FontSource, HorizontalAlign, VerticalAlign};
     use std::fmt::Write;
@@ -609,7 +623,7 @@ fn details(s: &mut String, v: &orca_model::ModelVolume, flags: SaveStrategy) {
         if e.use_surface {
             *s += "use_surface=\"1\" "
         }
-        writeln!(s, "transform=\"{}\" />", transform(e.fix_3mf_transform.unwrap_or_default(), 17)).unwrap();
+        writeln!(s, "transform=\"{}\" />", transform(create_fix(e.fix_3mf_transform, v), 17)).unwrap();
     }
     if let Some(t) = &v.text_configuration {
         let ty = match t.source {
@@ -923,4 +937,38 @@ fn native_emboss_descriptor_survives_xml_attribute_normalization() {
     assert_eq!(loaded.properties.face_name.as_deref(), Some("A & B"));
     assert_eq!(loaded.properties.style.as_deref(), Some("italic"));
     assert_eq!(loaded.properties.weight.as_deref(), Some("bold"));
+}
+
+#[test]
+fn a_shape_is_saved_with_the_middle_of_its_mesh() {
+    let mut model = Model::default();
+    let mesh = |by: [f32; 3]| {
+        let points = [[0_f32, 0., 0.], [4., 0., 0.], [0., 6., 0.], [0., 0., 8.]];
+        let points = points.map(|p| std::array::from_fn(|i| p[i] + by[i])).to_vec();
+        IndexedTriangleSet::new(points, vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]]).unwrap()
+    };
+    let part = model.add_object().add_volume(mesh([0.; 3]), orca_model::ModelVolumeType::ModelPart);
+    part.mesh = mesh([1., -5.75, -3.5]).into();
+    part.emboss_shape = Some(Default::default());
+    let read = |part: &mut orca_model::ModelVolume| {
+        let mut text = "<part xmlns:slic3rpe=\"http://schemas.slic3r.org/3mf/2017/06\">\n".to_owned();
+        details(&mut text, part, SaveStrategy::empty());
+        text.push_str("</part>");
+        let tree = xml(text.as_bytes()).unwrap();
+        crate::extras::details(tree.root_element(), part, &Default::default(), &mut 0).unwrap();
+        (text, part.emboss_shape.as_ref().unwrap().fix_3mf_transform.unwrap())
+    };
+    let (text, fix) = read(part);
+    assert!(text.contains(r#"transform="1 0 0 0 1 0 0 0 1 3 -2.75 0.5""#), "{text}");
+    assert_eq!(fix.offset(), [3., -2.75, 0.5]);
+    // Loading moved the middle of the mesh to the origin. Saved again it keeps the first place.
+    part.mesh = mesh([-2., -3., -4.]).into();
+    let mut turned = orca_geometry::rotation_z(std::f64::consts::FRAC_PI_2);
+    turned.set_offset(fix.offset());
+    part.emboss_shape.as_mut().unwrap().fix_3mf_transform = Some(turned);
+    assert_eq!(read(part).1, turned);
+    // A mesh that was moved since is moved in the frame of the first place.
+    part.mesh = mesh([-1., -3., -4.]).into();
+    let moved = read(part).1.offset();
+    assert!(moved.iter().zip([3., -1.75, 0.5]).all(|(a, b)| (a - b).abs() < 1e-9), "{moved:?}");
 }
