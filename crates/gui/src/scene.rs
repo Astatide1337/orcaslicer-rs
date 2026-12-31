@@ -92,6 +92,14 @@ pub struct Editor {
     pub landing: Option<(crate::manipulation::Places, Tool)>,
 }
 
+impl Scene {
+    /// A copy is where it stands in the assembly view until it is moved there.
+    pub fn start_assembly(&mut self) {
+        for i in self.model.objects.iter_mut().flat_map(|o| &mut o.instances) {
+            i.assemble.get_or_insert((i.transform, [0.; 3]));
+        }
+    }
+}
 impl Editor {
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
@@ -283,6 +291,7 @@ impl Editor {
                         });
                         p.parts.retain(|name, _| name.starts_with("Auxiliaries/"));
                         s.original = Some(std::sync::Arc::new(p));
+                        s.start_assembly();
                         return Ok(());
                     }
                     if s.calibration.is_some() {
@@ -302,6 +311,7 @@ impl Editor {
                 o.translate_instances([x - cx, y - cy, 0.]);
                 o.ensure_on_bed(false);
             }
+            s.start_assembly();
             s.selected = (index..s.model.objects.len()).collect();
             Ok(())
         })?;
@@ -786,6 +796,7 @@ impl Editor {
                     o.translate_instances([x, y, 0.]);
                 }
             }
+            s.start_assembly();
             s.selected = (first..s.model.objects.len()).collect();
             Ok(())
         })?;

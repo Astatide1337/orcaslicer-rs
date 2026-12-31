@@ -1,6 +1,11 @@
 struct Camera {
     projection: mat4x4f,
     section: vec4f,
+    // The axes of the view. They end with whether the window is dark, whether the grid shows, and
+    // how far down a marked face looks.
+    right: vec4f,
+    up: vec4f,
+    back: vec4f,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var artwork: texture_2d<f32>;
@@ -12,7 +17,19 @@ struct Vertex {
     @location(1) world: vec3f,
     @location(2) bed: f32,
 }
+// gouraud_light.vs: the light falls from places beside the eye.
+fn lit(color: vec3f, normal: vec3f) -> vec3f {
+    let n = vec3f(dot(normal, camera.right.xyz), dot(normal, camera.up.xyz), dot(normal, camera.back.xyz));
+    let top = vec3f(-0.4574957, 0.4574957, 0.7624929);
+    let intensity = 0.3 + max(dot(n, top), 0.) * 0.48 + max(dot(n, vec3f(0.6985074, 0.1397015, 0.6985074)), 0.) * 0.18;
+    let glance = 0.075 * pow(max(reflect(-top, n).z, 0.), 20.);
+    return color * intensity + glance;
+}
 @vertex fn vs(@location(0) p: vec3f, @location(1) color: vec4f, @location(2) uv: vec2f) -> Vertex {
+    if (color.a == 0.) {
+        let model = mix(vec3f(0.3255, 0.337, 0.337), vec3f(0.255, 0.255, 0.283), camera.right.w);
+        return Vertex(uv, camera.projection * vec4f(p, 1.), lit(model, color.rgb), p, 1.4);
+    }
     return Vertex(uv, camera.projection * vec4f(p, 1.), color.rgb, p, color.a);
 }
 // A part of a mesh, placed by its own matrix. The normals belong to whole triangles.
@@ -26,15 +43,23 @@ struct Part {
     let world = (part.place * vec4f(p, 1.)).xyz;
     let turned = part.turn * n;
     let normal = turned / max(length(turned), 1e-30);
-    let light = 0.46 + 0.54 * max(dot(normal, vec3f(-0.35, -0.45, 0.82)), 0.);
     let corner = vec2f(f32(i % 3u == 1u), f32(i % 3u == 2u));
-    return Vertex(corner, camera.projection * vec4f(world, 1.), part.color.rgb * light, world, part.color.a);
+    // gouraud.fs: the first layer is light blue, overhangs are red.
+    var color = part.color.rgb;
+    let below = camera.projection * vec4f(world, 1.);
+    if (camera.back.w > -1.5 && normal.z < camera.back.w - 0.0001) { color = color * 0.5 + vec3f(0.39, 0., 0.); }
+    return Vertex(corner, below, lit(color, normal), world, part.color.a);
 }
 @fragment fn fs(v: Vertex) -> @location(0) vec4f {
-    let uv = v.world.xy / 10.;
-    let d = abs(fract(uv - 0.5) - 0.5) / max(fwidth(uv), vec2f(0.00001));
-    let grid = 1. - min(min(d.x,d.y),1.);
-    let tex = textureSample(artwork, filtering, v.uv) * v.bed;
+    // Lines of one pixel, and each fifth of two
+    let width = max(fwidth(v.color.xy), vec2f(0.00001));
+    let line = round(v.color.xy);
+    let away = abs(v.color.xy - line) / width;
+    let bold = vec2f(abs(line - 5. * round(line / 5.)) < vec2f(0.5));
+    let cover = clamp(vec2f(1.) + 0.5 * bold - away, vec2f(0.), vec2f(1.));
+    let edge = min(v.uv, 1. - v.uv) / max(fwidth(v.uv), vec2f(0.00001));
+    let grid = max(max(cover.x, cover.y), clamp(1.5 - min(edge.x, edge.y), 0., 1.));
+    let tex = textureSample(artwork, filtering, v.uv);
     let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
     let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
     // Interpolation may miss the exact number.
@@ -46,5 +71,26 @@ struct Part {
         let interior = smoothstep(0., 1., min(distance.x, min(distance.y, distance.z)));
         return vec4f(mix(vec3f(0.04), v.color, interior), 1.);
     }
-    return vec4f(tex.rgb + v.color * (1. - tex.a) + vec3f(grid * v.bed * 0.23), 1.);
+    if (v.bed <= 0. && camera.back.w > -1.5 && abs(v.world.z) < 0.1) {
+        let flat = normalize(cross(dpdx(v.world), dpdy(v.world)));
+        let light = lit(vec3f(0.73, 1., 1.), flat * sign(dot(flat, camera.back.xyz)));
+        return vec4f(light, 1.);
+    }
+    if (v.bed <= 0. || v.bed > 1.3) { return vec4f(v.color, 1.); }
+    if (v.bed > 1.2) {
+        if (tex.a < 0.01) { discard; }
+        return vec4f(tex.rgb / tex.a, tex.a);
+    }
+    let dark = camera.right.w;
+    let chosen = v.color.z;
+    let usual = mix(vec3f(0.82), vec3f(0.384, 0.384, 0.412), dark);
+    let model = mix(vec3f(0.3255, 0.337, 0.337), vec3f(0.255, 0.255, 0.283), dark) * 0.8;
+    let plate = mix(usual, model, chosen);
+    let lines = mix(
+        mix(vec3f(0.89), vec3f(0.431, 0.431, 0.463), dark),
+        mix(vec3f(0.5294, 0.5451, 0.5333), vec3f(0.298, 0.298, 0.3333), dark),
+        chosen,
+    );
+    let ground = select(plate, tex.rgb + plate * (1. - tex.a), v.bed < 1.05);
+    return vec4f(mix(ground, lines, grid * camera.up.w), 1.);
 }

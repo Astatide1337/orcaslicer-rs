@@ -11,7 +11,7 @@ use std::{
 };
 
 mod browser;
-mod pages;
+pub(crate) mod pages;
 use browser::Browser;
 
 const LIBRARY: &str = "OrcaFilamentLibrary";

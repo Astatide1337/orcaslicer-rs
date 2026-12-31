@@ -279,7 +279,7 @@ impl Model {
 impl ModelObject {
     /// ModelObject::get_object_stl_stats accumulates in float and uses
     /// only the first instance, with the volume transform on the left.
-    fn stl_volume(&self) -> f64 {
+    pub fn stl_volume(&self) -> f64 {
         let mut sum = 0_f32;
         for part in self.volumes.iter().filter(|v| v.is_model_part()) {
             let transform = self.instances.first().map_or(part.transform, |i| part.transform.compose(i.matrix(false)));

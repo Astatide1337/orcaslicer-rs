@@ -24,6 +24,9 @@ pub struct Settings {
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,
     pub page: &'static str,
+    /// The page of the process while the settings of the printer or a filament are open.
+    pub process_page: &'static str,
+    pub searching: bool,
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
     pub bed: Option<crate::bed_shape::Dialog>,
@@ -49,6 +52,8 @@ impl Settings {
             bundle: None,
             tab: "Process",
             page: "Quality",
+            process_page: "Quality",
+            searching: false,
             draft: None,
             renamed_modes: vec![],
             question: None,
@@ -166,7 +171,17 @@ pub fn artwork(root: &Path, b: &PresetBundle, c: &DynamicConfig) -> Option<std::
         preset = p.config.string("inherits").and_then(|name| printers.find(name));
     }
     let custom = |key| c.string(key).unwrap_or_default();
-    let art = crate::bed::Artwork::load(&root.join("profiles").join(vendor), model, known);
+    let mut art = crate::bed::Artwork::load(&root.join("profiles").join(vendor), model, known);
+    if vendor == "BBL" {
+        let kind = c.get("curr_bed_type").and_then(|v| crate::fields::text(v, 0)).unwrap_or_default();
+        let extruders = c.floats("nozzle_diameter").map_or(1, <[f64]>::len);
+        let points = area;
+        let span = |axis: usize| {
+            let values = points.iter().map(|p| p[axis] as f32);
+            values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
+        };
+        art = art.with_type(&root.join("images"), model, extruders, &kind, [span(0), span(1)]);
+    }
     Some(std::sync::Arc::new(art.with_custom(custom("bed_custom_model"), custom("bed_custom_texture"))))
 }
 
