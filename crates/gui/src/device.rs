@@ -678,6 +678,16 @@ impl Monitor {
         Ok(())
     }
 }
+/// The sliced file, if the checks let the current plate be printed.
+pub(super) fn printable<'a>(
+    output: &'a Option<((u64, usize), job::Output)>,
+    editor: &Editor,
+) -> Option<&'a job::Output> {
+    let ((revision, _), out) = output.as_ref()?;
+    let scene = &editor.scene;
+    (*revision == editor.revision && scene.calibration.is_none() && out.ready(scene.current)).then_some(out)
+}
+
 impl App {
     fn compatible_monitor(&self) -> Option<&Monitor> {
         self.monitor.as_ref().filter(|monitor| {
@@ -776,16 +786,7 @@ impl App {
             self.printer_buttons(ui);
             return;
         };
-        let job = self
-            .output
-            .as_ref()
-            .filter(|((revision, _), o)| {
-                compatible
-                    && self.editor.scene.calibration.is_none()
-                    && *revision == self.editor.revision
-                    && o.contains(self.editor.scene.current)
-            })
-            .map(|(_, out)| (out, &self.editor));
+        let job = printable(&self.output, &self.editor).filter(|_| compatible).map(|out| (out, &self.editor));
         let settings = &mut self.desktop.config.settings;
         ScrollArea::vertical().show(ui, |ui| {
             if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref(), settings) {
