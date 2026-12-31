@@ -16,6 +16,14 @@ fn width(ui: &Ui) -> f32 {
     ui.data(|d| d.get_temp(width_key())).unwrap_or(210.)
 }
 
+fn focus_key() -> Id {
+    Id::new("calibration focus")
+}
+/// Gives the keyboard to the first field drawn from now on.
+pub(super) fn focus_first(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(focus_key(), ()));
+}
+
 /// The dialog, as wide as its widest group. `true` is its cross or Escape.
 pub(super) fn show(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut Ui)) -> bool {
     let id = Id::new(("calibration", &title));
@@ -87,6 +95,9 @@ pub(super) fn row<R>(ui: &mut Ui, column: f32, label: &str, add: impl FnOnce(&mu
 /// `TextInput` with its unit inside.
 pub(super) fn text(ui: &mut Ui, value: &mut String, unit: &str) -> Response {
     let response = crate::controls::field(ui, value, FIELD);
+    if !ui.is_sizing_pass() && ui.is_enabled() && ui.data_mut(|d| d.remove_temp::<()>(focus_key())).is_some() {
+        crate::controls::select_all(ui, &response, value);
+    }
     let at = response.rect.right_center() - vec2(6., 0.);
     let color = Look::of(ui).menu_disabled();
     ui.painter().text(at, Align2::RIGHT_CENTER, unit, FontId::proportional(TEXT - 1.), color);

@@ -2,6 +2,7 @@
 mod form;
 mod vfa;
 use super::*;
+use crate::look;
 use orca_calibration::{
     Mode::{self, *},
     Params, Project,
@@ -33,6 +34,7 @@ impl Forms {
             .map(|i| self.0.swap_remove(i))
             .unwrap_or_else(|| Dialog::new(mode, c));
         d.cached = true;
+        d.opened = true;
         if mode == Some(PressureTower) {
             // PA_Calibration_Dlg::on_show resets only the numeric range and
             // print numbers, after applying the belt method restriction.
@@ -54,6 +56,8 @@ impl Forms {
 }
 
 pub(super) struct Dialog {
+    /// Just opened: the first field takes the keyboard.
+    opened: bool,
     cached: bool,
     mode: Option<Mode>,
     p: Params,
@@ -77,6 +81,7 @@ impl Dialog {
 
     pub(super) fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
         Self {
+            opened: true,
             cached: false,
             mode,
             p: mode.map(|m| m.defaults(c, false)).unwrap_or_default(),
@@ -118,7 +123,7 @@ impl Dialog {
             Some(Frequency | Damping) => "https://www.orcaslicer.com/wiki/input_shaping_calib",
         }
     }
-    fn flow(&mut self, ui: &mut Ui, cat: &Language) {
+    fn flow(&mut self, ui: &mut Ui, cat: &Language, icons: &[Option<Image<'_>>; 2]) {
         let passes = [Pass::Coarse, Pass::Fine, Pass::Yolo, Pass::Perfectionist];
         let names = ["Pass 1 (Coarse)", "Pass 2 (Fine)", "YOLO (Recommended)", "YOLO (Perfectionist)"];
         let kind = std::mem::discriminant(&self.pass);
@@ -136,19 +141,22 @@ impl Dialog {
                     Pattern::Monotonic => "Monotonic",
                     _ => "Archimedean Chords",
                 };
-                crate::controls::ComboBox::from_id_salt("pattern").width(150.).selected_text(cat.tr(name)).show_ui(
-                    ui,
-                    |ui| {
-                        for (pattern, name) in
-                            [(Pattern::ArchimedeanChords, "Archimedean Chords"), (Pattern::Monotonic, "Monotonic")]
-                        {
-                            let on = std::mem::discriminant(&self.pattern) == std::mem::discriminant(&pattern);
-                            if crate::controls::row(ui, on, cat.tr(name)).clicked() {
-                                self.pattern = pattern;
-                            }
+                const PATTERNS: [(Pattern, &str); 2] =
+                    [(Pattern::ArchimedeanChords, "Archimedean Chords"), (Pattern::Monotonic, "Monotonic")];
+                let now = usize::from(matches!(self.pattern, Pattern::Monotonic));
+                let box_ = look::choice(ui, vec2(120., 27.), 0, "", None);
+                let at = look::choice_text(ui, &box_, cat.tr(name), icons[now].is_some());
+                if let Some(picture) = &icons[now] {
+                    picture.paint_at(ui, at);
+                }
+                crate::controls::list(&box_, |ui| {
+                    for (i, (pattern, name)) in PATTERNS.into_iter().enumerate() {
+                        let icon = icons[i].clone();
+                        if crate::controls::picture_row(ui, i == now, cat.tr(name), icon).clicked() {
+                            self.pattern = pattern;
                         }
-                    },
-                );
+                    }
+                });
             });
         });
     }
@@ -200,9 +208,9 @@ impl Dialog {
             });
         });
     }
-    fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
+    fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language, icons: &[Option<Image<'_>>; 2]) {
         let Some(mode) = self.mode else {
-            return self.flow(ui, cat);
+            return self.flow(ui, cat, icons);
         };
         match mode {
             PressureTower | PressureLine | PressurePattern => self.pa(ui, c, cat),
@@ -556,9 +564,13 @@ impl App {
         let hint = self.tr("Wiki Guide");
         let wiki = (d.wiki(), hint.as_str());
         let title = self.tr(d.title());
+        let patterns = ["param_archimedeanchords", "param_monotonic"].map(|name| self.icon(name));
+        if std::mem::take(&mut d.opened) {
+            form::focus_first(ctx);
+        }
         let closed = form::show(ctx, &title, |ui| {
             ui.add_enabled_ui(!blocked, |ui| {
-                d.fields(ui, &self.editor.scene.config, &self.cat);
+                d.fields(ui, &self.editor.scene.config, &self.cat, &patterns);
                 submit = form::footer(ui, wiki, icon, (self.job.is_none(), &self.tr("OK")));
             });
         });
@@ -741,6 +753,19 @@ mod tests {
         s.replace_range(i..end, "");
         s
     }
+    #[test]
+    fn the_first_field_takes_the_keyboard_when_a_test_opens() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        app.calibration = Some(Dialog::new(Some(Temperature), &app.editor.scene.config));
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+        }
+        assert!(ctx.memory(|m| m.focused()).is_some());
+        assert!(!app.calibration.unwrap().opened);
+    }
+
     #[test]
     fn calibration_waits_for_unsaved_objects_and_opens_a_separate_project() {
         let root = tempfile::tempdir().unwrap();
