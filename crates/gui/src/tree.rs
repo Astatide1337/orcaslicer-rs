@@ -439,12 +439,64 @@ impl Tree {
         }
     }
 }
+/// The height of a line of `ObjectList`.
+pub(super) const ROW: f32 = 28.;
+/// The middles of the columns, counted from the right.
+pub(super) const PRINT: f32 = 55.;
+pub(super) const FILAMENT: f32 = 95.;
+/// A line of the list: the whole width takes the colour of the selection.
+pub(super) fn line(ui: &mut Ui, left: f32, text: &str, chosen: bool) -> Response {
+    let size = vec2(ui.available_width(), ROW);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let look = crate::look::Look::of(ui);
+    let mut ink = look.text;
+    if chosen {
+        ui.painter().rect_filled(rect, 0., Color32::from_rgb(0x35, 0x84, 0xE4));
+        ink = Color32::WHITE;
+    }
+    let font = FontId::proportional(40. / 3.);
+    let mut job = text::LayoutJob::simple_singleline(text.into(), font, ink);
+    job.wrap = text::TextWrapping::truncate_at_width((rect.width() - left - FILAMENT - 14.).max(20.));
+    let text_ = ui.fonts_mut(|f| f.layout_job(job));
+    ui.painter().galley(pos2(rect.left() + left, rect.center().y - text_.size().y / 2.), text_, ink);
+    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, chosen, text));
+    r
+}
+/// The place of a column in a line.
+pub(super) fn cell(ui: &mut Ui, line: Rect, column: f32) -> Ui {
+    let place = Rect::from_center_size(line.right_center() - vec2(column, 0.), vec2(26., ROW));
+    ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::centered_and_justified(Direction::LeftToRight)))
+}
+/// The mark that folds the lines below. Returns whether they show.
+pub(super) fn fold(ui: &mut Ui, line: Rect, left: f32, id: Id) -> bool {
+    let folded = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or_default();
+    let center = pos2(line.left() + left, line.center().y);
+    let r = ui.interact(Rect::from_center_size(center, Vec2::splat(18.)), id, Sense::click());
+    let points = if folded {
+        [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]
+    } else {
+        [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
+    };
+    let ink = crate::look::Look::of(ui).text;
+    ui.painter().add(Shape::line(points.map(|v| center + v).to_vec(), Stroke::new(2., ink)));
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(id, !folded));
+    }
+    !folded
+}
 #[derive(Default)]
-pub(super) struct Choices(Option<Action>, Option<[Image<'static>; 2]>);
+pub(super) struct Choices(Option<Action>, Option<[Image<'static>; 2]>, [Option<Image<'static>>; 5]);
 impl Choices {
     pub fn new(app: &mut App) -> Self {
         let icons = app.icon("check_off_focused").zip(app.icon("check_on")).map(|(off, on)| [off, on]);
-        Self(None, icons)
+        let kinds = [
+            "menu_add_part",
+            "menu_add_negative",
+            "menu_add_modifier",
+            "menu_support_blocker",
+            "menu_support_enforcer",
+        ];
+        Self(None, icons, kinds.map(|name| app.icon(name)))
     }
     pub fn printable(&mut self, ui: &mut Ui, cat: &Language, i: usize, k: Option<usize>, value: bool) {
         let response = if let Some(icons) = &self.1 {
@@ -553,16 +605,9 @@ impl Choices {
                 if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
                     continue;
                 }
-                let r = ui
-                    .horizontal(|ui| {
-                        let r = ui.selectable_label(
-                            s.picks(inst.id),
-                            cat.tr("Instance %d").replace("%d", &(k + 1).to_string()),
-                        );
-                        self.printable(ui, cat, i, Some(k), inst.printable);
-                        r
-                    })
-                    .inner;
+                let name = cat.tr("Instance %d").replace("%d", &(k + 1).to_string());
+                let r = line(ui, 57., &name, s.picks(inst.id));
+                self.printable(&mut cell(ui, r.rect, PRINT), cat, i, Some(k), inst.printable);
                 if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
@@ -588,13 +633,19 @@ impl Choices {
                 if !rows::visible(o, j) {
                     continue;
                 }
-                let label = KINDS.iter().find(|x| x.1 == v.kind).map_or("Part", |x| &x.0[4..]);
-                let r = ui
-                    .selectable_label(
-                        s.picks(v.id),
-                        format!("{} · {} [{}]", v.name, cat.tr(label), v.config.int("extruder").unwrap_or(0)),
-                    )
-                    .interact(Sense::drag());
+                let kind = KINDS.iter().position(|x| x.1 == v.kind);
+                let r = line(ui, 77., &v.name, s.picks(v.id));
+                if let Some(icon) = kind.and_then(|k| self.2[k].as_ref()) {
+                    let place = Rect::from_center_size(r.rect.left_center() + vec2(66., 0.), Vec2::splat(16.));
+                    icon.clone().paint_at(ui, place);
+                }
+                let r = r.on_hover_text(cat.tr(kind.map_or("Part", |k| &KINDS[k].0[4..])));
+                if s.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
+                    let slot = v.config.int("extruder").unwrap_or(0);
+                    self.slot(&mut cell(ui, r.rect, FILAMENT), cat, s, slot, |_| {
+                        focus = Some(Some(v.id));
+                    });
+                }
                 self.drag_row(ui, &r, Row::Part(o.id, v.id), s);
                 if r.clicked() || r.secondary_clicked() && !s.picks(v.id) {
                     *scope = fields::Scope::Part(o.id, v.id);
@@ -609,6 +660,8 @@ impl Choices {
         for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate() {
             let target = fields::Scope::Layer(o.id, n);
             ui.horizontal(|ui| {
+                ui.set_min_height(ROW);
+                ui.add_space(57.);
                 let r = ui.selectable_label(*scope == target, cat.tr("Range"));
                 if r.clicked() || r.secondary_clicked() {
                     *scope = target;
@@ -660,13 +713,32 @@ impl Choices {
         }
         focus
     }
+    /// The number of the filament in its colour, with the list of filaments below it.
+    pub fn slot(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, slot: i32, pressed: impl FnOnce(&mut Ui)) {
+        let colors = s.config.strings("filament_colour").unwrap_or_default();
+        let (rect, r) = ui.allocate_exact_size(vec2(24., 20.), Sense::click());
+        if let Some(color) = usize::try_from(slot - 1).ok().and_then(|i| colors.get(i)) {
+            let [red, green, blue, _] = orca_config::flush::parse_color4(color);
+            let light = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) > 128_000;
+            let ink = if light { Color32::BLACK } else { Color32::WHITE };
+            ui.painter().rect_filled(rect, 0., Color32::from_rgb(red, green, blue));
+            let font = FontId::proportional(crate::look::TEXT);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, slot, font, ink);
+        }
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, slot.to_string()));
+        if r.clicked() {
+            pressed(ui);
+        }
+        crate::look::list(&r, |ui| self.filaments(ui, cat, s));
+    }
+    fn filaments(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
+        self.item(ui, cat.tr("Default").into(), true, Action::Filament(0));
+        for (n, color) in s.config.strings("filament_colour").unwrap_or_default().iter().enumerate() {
+            self.item(ui, format!("{}  {color}", n + 1), true, Action::Filament(n as i32 + 1));
+        }
+    }
     pub fn filament(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
-        ui.menu_button(cat.tr("Change Filament"), |ui| {
-            self.item(ui, cat.tr("Default").into(), true, Action::Filament(0));
-            for (n, color) in s.config.strings("filament_colour").unwrap_or_default().iter().enumerate() {
-                self.item(ui, format!("{}  {color}", n + 1), true, Action::Filament(n as i32 + 1));
-            }
-        });
+        ui.menu_button(cat.tr("Change Filament"), |ui| self.filaments(ui, cat, s));
     }
 }
 impl App {
@@ -936,7 +1008,9 @@ mod tests {
             app.editor.scene.model.objects[0].volumes.iter().map(|v| v.mesh.indices().len()).collect::<Vec<_>>()
         };
         let apply = |app: &mut App| {
-            let _ = ctx.run(Default::default(), |ctx| app.tree_dialog(ctx, Choices(Some(Action::Repair), None)));
+            let _ = ctx.run(Default::default(), |ctx| {
+                app.tree_dialog(ctx, Choices(Some(Action::Repair), None, Default::default()))
+            });
             let start = std::time::Instant::now();
             while app.prepare.pending.is_some() {
                 let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));

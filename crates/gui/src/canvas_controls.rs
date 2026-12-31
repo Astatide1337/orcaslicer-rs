@@ -19,8 +19,10 @@ pub struct Menu {
     normal: Vec3,
     /// The pointer was on an icon of a plate in the last frame.
     pub over: bool,
-    split: Option<((u64, Option<usize>, Option<orca_model::ObjectId>), [bool; 2])>,
+    split: Option<(Chosen, [bool; 2])>,
 }
+/// The revision, the object and the part that the answers about splitting belong to.
+type Chosen = (u64, Option<usize>, Option<orca_model::ObjectId>);
 /// What a click on the canvas meant.
 struct Icon {
     id: &'static str,

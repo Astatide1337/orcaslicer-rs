@@ -236,7 +236,12 @@ impl App {
                 let mut last = "";
                 let frequent = self.settings.page == "Frequent" && query.is_empty();
                 ui.spacing_mut().item_spacing.y = 0.;
-                for (index, (page, group, key)) in settings::fields(tab).enumerate() {
+                let mut rows: Vec<_> = settings::fields(tab).enumerate().collect();
+                if frequent {
+                    ui.add_space(7.);
+                    rows.sort_by_key(|row| FREQUENT.iter().position(|key| *key == row.1.2));
+                }
+                for (index, (page, group, key)) in rows {
                     if !scope.allows(key)
                         || !rules.visible(key)
                         || PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode)

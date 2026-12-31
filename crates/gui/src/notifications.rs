@@ -269,8 +269,8 @@ impl App {
                 manager.push(Level::PrintInfo, lines, Action::Object(errors, repair), None);
             }
         }
-        let preview = self.preview.active;
-        let shown = |n: &Notice| !preview || !matches!(n.action, Action::Object(..));
+        let (preview, home) = (self.preview.active, self.home);
+        let shown = |n: &Notice| !(preview || home) || !matches!(n.action, Action::Object(..));
         if !manager.items.iter().any(shown) && self.job.is_none() {
             return;
         }
@@ -305,7 +305,7 @@ impl App {
                                 _ => ("", TEAL),
                             };
                             let look = Look::of(ui);
-                            let margin = Margin { left: 18, right: 32, top: 9, bottom: 9 };
+                            let margin = Margin { left: 18, right: 32, top: 9, bottom: 7 };
                             let frame = Frame::NONE.fill(look.panel).stroke(Stroke::new(1., color)).corner_radius(4);
                             let card = frame.inner_margin(margin).show(ui, |ui| {
                                 ui.set_width(450. - 52.);

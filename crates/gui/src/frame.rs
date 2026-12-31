@@ -103,7 +103,7 @@ impl App {
             ("undo", "topbar_undo", "Undo"),
             ("redo", "topbar_redo", "Redo"),
         ] {
-            let on = self.enabled(id);
+            let on = self.enabled(id) && (id == "save_project" || !self.home && !self.preview.active);
             // `EnableUndoRedoItems` switches both together.
             let icon = if on || !self.home && !self.preview.active || id == "save_project" {
                 icon.to_owned()
@@ -239,7 +239,7 @@ impl App {
             let rect = Rect::from_min_size(pos2(left, bar.top()), vec2(width, bar.height()));
             left += width;
             let r = ui.interact(rect, Id::new(("tab", name)), Sense::click());
-            if name == current && name != "Home" || name == current {
+            if name == current {
                 ui.painter().rect_filled(rect, 0., TEAL);
             } else if r.hovered() {
                 ui.painter().rect_filled(rect, 0., HOVER);
@@ -260,6 +260,9 @@ impl App {
             if r.on_hover_text(word).clicked() {
                 self.open_tab(name, &ctx);
             }
+        }
+        if self.home && self.pages.selected.is_none() {
+            return;
         }
         let mut right = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
         self.pills(&mut right);

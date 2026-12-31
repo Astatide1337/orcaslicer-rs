@@ -163,7 +163,9 @@ impl Field<'_> {
                 }
             } else {
                 let id = ui.id().with("value");
-                let mut text = draft.as_ref().filter(|d| d.0 == id).map_or_else(|| original.clone(), |d| d.1.clone());
+                let percents = matches!(self.option.value, Value::Percent(_) | Value::Percents(_));
+                let shown = if percents { original.trim_end_matches('%') } else { &original };
+                let mut text = draft.as_ref().filter(|d| d.0 == id).map_or_else(|| shown.to_owned(), |d| d.1.clone());
                 let percent = original.ends_with('%');
                 let either = matches!(self.option.value, Value::FloatOrPercent(_) | Value::FloatsOrPercents(_));
                 let unit = match either {
@@ -187,7 +189,26 @@ impl Field<'_> {
                         format!("{original}%")
                     }));
                 }
-                let entry = Rect::from_min_max(field.min + vec2(4., 0.), pos2(place.left() - 2., field.max.y));
+                let mut left = 4.;
+                // `SpinInput`: two arrows with a line between them
+                if let (Value::Int(_) | Value::Ints(_), Ok(number)) = (&self.option.value, original.parse::<i32>()) {
+                    left = 25.;
+                    let middle = field.left_center() + vec2(12., 0.);
+                    ui.painter().hline(middle.x - 7.0..=middle.x + 7., middle.y, Stroke::new(1., look.line));
+                    for (step, name) in [(1, "up"), (-1, "down")] {
+                        let center = middle - vec2(0., 8. * step as f32);
+                        let r =
+                            ui.interact(Rect::from_center_size(center, vec2(20., 15.)), id.with(name), Sense::click());
+                        let ink = if r.hovered() { look::TEAL } else { look.soft };
+                        let points = [vec2(-4., 1.), vec2(0., -1.5), vec2(4., 1.)].map(|v| center + v * step as f32);
+                        ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1.2, ink)));
+                        let next = number.saturating_add(step);
+                        if r.clicked() && (def.min..=def.max).contains(&(next as f32)) {
+                            commit = Some(Edit::Text(next.to_string()));
+                        }
+                    }
+                }
+                let entry = Rect::from_min_max(field.min + vec2(left, 0.), pos2(place.left() - 2., field.max.y));
                 let input = TextEdit::singleline(&mut text).id(id).frame(false).font(FontId::proportional(look::TEXT));
                 let response = ui.put(entry, input.vertical_align(Align::Center).margin(Margin::ZERO));
                 if response.changed() {

@@ -722,7 +722,7 @@ fn bed_triangles_leave_the_notch_empty() {
     };
     let plate = PartPlate::new(0, [0.; 3], [100., 100., 200.], &shape);
     let mut data = vec![];
-    plate_vertices(&mut data, &plate, &shape.bed, None);
+    plate_vertices(&mut data, &plate, &shape.bed, None, true);
     let area: f32 = data
         .chunks_exact(3)
         .map(|t| {
