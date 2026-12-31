@@ -2,7 +2,8 @@
 """native.py OFFICIAL OURS OUT SEED COUNT [JOBS [corpus.py options...]]: slices random cases with the official program and ours on this computer.
 
 Both run with the same arguments, one after the other, and have to agree in exit code, result.json and every other
-byte they write apart from the time of slicing. When they do not, the official program runs up to 12 more times, and
+byte they write apart from the time of slicing. When they do not, the official program runs up to 12 more times,
+half of them on one core, and
 one of those runs has to agree with ours in everything; these cases are listed. The official releases for ARM differ from the ones for x86-64 with the
 same settings, since their compilers join multiplications and additions there. So with ORCA_KEEP=DIR the files of the
 official program are stored, and with OFFICIAL=DIR ours is compared with such files from another computer. ORCA_ROOT/reference is a checkout of the original with resources/profiles
@@ -46,7 +47,7 @@ def peak(process, seen):
         pass
 
 
-def slice_with(program, out, arguments):
+def slice_with(program, out, arguments, one_core=False):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     home = out.parent / (out.name + '_home')
@@ -56,7 +57,8 @@ def slice_with(program, out, arguments):
     seen, start = [0], time.monotonic()
     with open(out.parent / (out.name + '.log'), 'wb') as log:
         process = subprocess.Popen([program, '--arrange', '0', '--slice', '0', '--outputdir', out, *arguments],
-                                   stdout=log, stderr=log, stdin=subprocess.DEVNULL, cwd=out, env=env)
+                                   stdout=log, stderr=log, stdin=subprocess.DEVNULL, cwd=out, env=env,
+                                   preexec_fn=(lambda: os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})) if one_core else None)
         watch = threading.Thread(target=peak, args=(process, seen))
         watch.start()
         try:
@@ -124,7 +126,9 @@ def compare(item):
     # Some answers of the original depend on which of its threads is first. Ours has to be one that it really gives.
     if bad and not official.is_dir():
         for again in range(2, 2 + AGAIN):
-            other = slice_with(official, folder / 'official', arguments)
+            # Its threads add warnings to a list without a lock (g_slicing_warnings) and lose some of them, or crash on
+            # Windows. On one core they do not meet, so every second run has only one where the system can do that.
+            other = slice_with(official, folder / 'official', arguments, again % 2 == 1 and hasattr(os, 'sched_setaffinity'))
             if other[0] == b[0] and contents(folder / 'official') == y:
                 print(f's{seed}_{n} varies: run {again} of the original is the same as ours; its first differed in',
                       *bad, sep='\n  ', flush=True)
