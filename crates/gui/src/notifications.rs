@@ -53,6 +53,13 @@ enum Action {
     Object(String, bool),
     VendorUpdate,
 }
+impl Jump {
+    fn text(&self, cat: &Language, objects: &[orca_model::ModelObject]) -> String {
+        let object = self.object.and_then(|i| objects.get(i)).map(|o| format!(" [{}]", o.name)).unwrap_or_default();
+        let setting = if self.setting.is_empty() { String::new() } else { format!(" ({})", self.setting) };
+        format!("{}{object}{setting}", cat.tr("Jump to"))
+    }
+}
 /// `m_ErrorColor` and `m_WarnColor`
 const ERROR: Color32 = Color32::from_rgb(0xE1, 0x47, 0x47);
 const WARNING: Color32 = Color32::from_rgb(0xF5, 0x9B, 0x16);
@@ -64,6 +71,8 @@ struct Notice {
     revision: Option<u64>,
     /// Only the first two lines are shown.
     short: bool,
+    /// Found by a check before slicing.
+    check: bool,
 }
 /// Between two pictures of something that moves.
 const FRAME: Duration = Duration::from_millis(32);
@@ -95,7 +104,7 @@ impl Manager {
             !((n.text == text && n.action == action)
                 || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
-        self.items.push(Notice { level, text, action, revision, age: 0., short: false });
+        self.items.push(Notice { level, text, action, revision, age: 0., short: false, check: false });
         self.items.sort_by_key(|n| n.level);
     }
     pub fn exported(&mut self, path: &Path) {
@@ -224,16 +233,23 @@ impl Manager {
                     Some(revision),
                 );
             } else {
-                self.issue(revision, line.into(), jump, true);
+                let action = if jump == Jump::default() { Action::None } else { Action::Jump(jump) };
+                self.push(Level::Warning, line.into(), action, Some(revision));
             }
         }
     }
+    /// What the checks before slicing say about a plate.
     pub fn issue(&mut self, revision: u64, text: String, jump: Jump, warning: bool) {
         let action = if jump == Jump::default() { Action::None } else { Action::Jump(jump) };
-        self.push(if warning { Level::Warning } else { Level::Error }, text, action, Some(revision));
+        self.push(if warning { Level::Warning } else { Level::Error }, text.clone(), action, Some(revision));
+        self.items.iter_mut().filter(|n| n.text == text).for_each(|n| n.check = true);
+    }
+    /// A check found an error in this state of the project.
+    pub fn refused(&self, revision: u64) -> bool {
+        self.items.iter().any(|n| n.check && n.level == Level::Error && n.revision == Some(revision))
     }
     pub fn failed(&mut self, text: String, revision: u64) {
-        self.issue(revision, text, Jump::default(), false);
+        self.push(Level::Error, text, Action::None, Some(revision));
     }
 }
 pub(super) fn validate(s: &scene::Scene) -> Result<Vec<(String, Jump)>, (String, Jump)> {
@@ -325,8 +341,11 @@ impl App {
         let mut close = None;
         let (mut fold, unfolded) = (None, self.desktop.flag("show_hints"));
         let mut eject = None;
+        let signs = ["error", "close", "close_hover"].map(|n| self.icon(&format!("block_notification_{n}")));
         let cat = &self.cat;
+        let objects = &self.editor.scene.model.objects;
         let job = &self.job;
+        let manager = &mut self.notices;
         let response = Area::new("notifications".into())
             .order(Order::Foreground)
             .movable(false)
@@ -343,9 +362,16 @@ impl App {
                     for (i, n) in manager.items.iter_mut().enumerate().rev().filter(|(_, n)| shown(n)) {
                         ui.push_id(i, |ui| {
                             ui.multiply_opacity(n.opacity());
+                            if let Level::Error | Level::SeriousWarning = n.level {
+                                let event = block(ui, cat, n, &signs, objects);
+                                close = close.or(event.close.then_some(i));
+                                if event.jump {
+                                    action = n.action.clone();
+                                }
+                                return;
+                            }
                             let (heading, color) = match n.level {
-                                Level::Error => ("Error:", ERROR),
-                                Level::SeriousWarning => ("Serious warning:", ERROR),
+                                Level::Warning if n.check => ("WARNING:", WARNING),
                                 Level::Warning => ("Warning:", WARNING),
                                 _ if matches!(n.action, Action::Object(_, true)) => ("", WARNING),
                                 _ => ("", TEAL),
@@ -398,8 +424,8 @@ impl App {
                                                     action = n.action.clone();
                                                 }
                                             }
-                                            Action::Jump(_) => {
-                                                if ui.link(cat.tr("Jump to")).clicked() {
+                                            Action::Jump(jump) => {
+                                                if ui.link(jump.text(cat, objects)).clicked() {
                                                     action = n.action.clone();
                                                 }
                                             }
@@ -496,6 +522,63 @@ impl App {
             Action::None => {}
         }
     }
+}
+#[derive(Default)]
+struct Clicked {
+    close: bool,
+    jump: bool,
+}
+/// `PopNotification::bbl_render_block_notification`: white words on a filled card.
+fn block(
+    ui: &mut Ui,
+    cat: &Language,
+    n: &Notice,
+    [sign, cross, crossed]: &[Option<Image<'static>>; 3],
+    objects: &[orca_model::ModelObject],
+) -> Clicked {
+    const LINE: f32 = 18.;
+    let serious = n.level == Level::SeriousWarning;
+    let fill = if serious { WARNING } else { ERROR };
+    let heading = cat.tr(if serious { "Serious warning:" } else { "Error:" });
+    let words = format!("{heading}\n{}", n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n"));
+    let font = FontId::proportional(crate::look::TEXT);
+    let mut job = text::LayoutJob::simple(words, font.clone(), Color32::WHITE, 450. - 90.);
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
+    let words = ui.fonts_mut(|f| f.layout_job(job));
+    let link = match &n.action {
+        Action::Jump(jump) => Some(jump.text(cat, objects)),
+        _ => None,
+    };
+    let rows = words.rows.len() + usize::from(link.is_some());
+    let height = rows as f32 * LINE;
+    let (rect, _) = ui.allocate_exact_size(vec2(450., height.max(2. * LINE) + LINE), Sense::hover());
+    ui.painter().rect_filled(rect, 4., fill);
+    if let Some(sign) = sign {
+        let place = Rect::from_min_size(pos2(rect.left() + 6., rect.center().y - 16.), Vec2::splat(32.));
+        sign.paint_at(ui, place);
+    }
+    let top = pos2(rect.left() + 50., rect.center().y - height / 2.);
+    ui.painter().galley(top, words.clone(), Color32::WHITE);
+    let mut clicked = Clicked::default();
+    if let Some(link) = link {
+        let place = top + vec2(0., words.rows.len() as f32 * LINE);
+        let line = ui.painter().layout_no_wrap(link.clone(), font, Color32::PLACEHOLDER);
+        let r = ui.interact(Rect::from_min_size(place, line.size()).expand(3.), ui.id().with("jump"), Sense::click());
+        let green = if r.hovered() { 68 } else { 43 };
+        let color = if serious { Color32::from_black_alpha(102) } else { Color32::from_rgb(135, green, 43) };
+        ui.painter().hline(place.x..=place.x + line.size().x, place.y + line.size().y - 2., Stroke::new(1., color));
+        ui.painter().galley(place, line, color);
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, &link));
+        clicked.jump = r.clicked();
+    }
+    let place = Rect::from_center_size(pos2(rect.right() - 18., rect.center().y), Vec2::splat(32.));
+    let r = ui.interact(place, ui.id().with("close"), Sense::click());
+    if let Some(cross) = if r.hovered() { crossed } else { cross } {
+        cross.paint_at(ui, Rect::from_center_size(place.center(), Vec2::splat(16.)));
+    }
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "×"));
+    clicked.close = r.clicked();
+    clicked
 }
 /// A small grey button with a cross or a line on it.
 fn corner_button(ui: &mut Ui, place: Rect, sign: &str) -> bool {

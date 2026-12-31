@@ -582,6 +582,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pictures_equal_those_of_the_original() {
+        use orca_project::thumbnails::{Scene as Pictures, View};
+        let mut editor = crate::Editor::default();
+        editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        let colors = orca_config::Value::Strings(vec!["#26A69A".into()]);
+        editor.scene.config.set("filament_colour", colors).unwrap();
+        let mut scene = Pictures::default();
+        scene.add(&editor.scene.model.objects[0], 0, &editor.scene.config, false);
+        for size in [48, 96, 160] {
+            let file = std::fs::read(format!("../../oracle/thumbnails/cube_{size}.png")).unwrap();
+            let ours = scene.render(size, size, View::Plate, [[0.; 3]; 2]).to_png();
+            let [ours, theirs] = [ours, file].map(|png| image::load_from_memory(&png).unwrap().into_rgba8());
+            let differs = ours.enumerate_pixels().filter(|&(x, y, p)| p != theirs.get_pixel(x, y)).collect::<Vec<_>>();
+            assert!(differs.is_empty(), "{size}: {differs:?}");
+        }
+    }
+
+    #[test]
     fn sidebar_switch_uses_finished_toolpaths() {
         use eframe::egui;
         let root = tempfile::tempdir().unwrap();

@@ -780,8 +780,15 @@ impl App {
         let multi = self.pages.multi || !self.fleet.others.is_empty();
         let design = self.design.enabled;
         let tabs = include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t'));
-        let tabs =
-            tabs.filter(|(n, _)| *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi));
+        // `MainFrame::show_device` keeps some tabs for printers with the native device tab.
+        let native = self.desktop.flag("use_printer_agents") || self.printer_kind(&self.editor.scene.config).0;
+        let tabs = tabs.filter(|(n, _)| match *n {
+            "Device (Web)" => false,
+            "Design" => design,
+            "Multi-device" => multi && native,
+            "Calibration" => native,
+            _ => true,
+        });
         std::iter::once(("Home", "tab_home_active")).chain(tabs).collect()
     }
     fn open_tab(&mut self, name: &str, ctx: &Context) {

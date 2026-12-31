@@ -359,7 +359,19 @@ BTT_TFT and COLPIC blocks with the pinned writer. Build CPP from
 `cargo build --release -p orca-project --example thumb_replay`.
 `oracle/thumbnails/projects.py PROGRAM RUST RESOURCES OUTPUT` compares saved
 pictures and reports pixel differences. All three pick buffers matched in
-the shipped pressure-advance projects. Lit and unlit views still differ.
+the shipped pressure-advance projects. Lit and unlit views still differed when
+that was last measured, before the renderer took over the sample grid, edge rule,
+clipping and rounding of Mesa. The pictures of a cube in G-code now equal those of
+the official window under Mesa's software renderer, see `oracle/thumbnails/cube_*.png`.
+Other graphics drivers round in their own way.
+
+### Two windows, one plate
+
+`oracle/gui/twins.py OFFICIAL OURS PROFILES MODEL OUT SEED COUNT JOBS` picks printers at random, slices a model in
+the windows of both programs and compares the G-code, its settings and its decoded pictures. In the first 20 printers
+the moves were equal wherever both start with the same presets. Open: the start position of the prime tower, the
+process that a vendor's preset falls back to, and the filaments of printers with several extruders.
+Finished results survive an edit that does not touch their plate.
 
 ### Toolpaths as OBJ
 
