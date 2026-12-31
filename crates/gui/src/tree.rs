@@ -38,7 +38,6 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
 }
 #[derive(Clone, Copy)]
 pub(super) enum Action {
-    Command(&'static str),
     Move(Row, Row),
     Printable(usize, Option<usize>, bool),
     Rename(Option<ObjectId>),
@@ -414,7 +413,11 @@ impl Scene {
             _ => unreachable!(),
         }
         if !self.model.objects[i].volumes.iter().any(|v| v.is_model_part()) {
-            return Err("The last solid part cannot be removed".into());
+            return Err(match a {
+                Action::Type(_) => "The type of the last solid object part cannot be changed.",
+                _ => "The last solid part cannot be removed",
+            }
+            .into());
         }
         Ok(())
     }
@@ -517,7 +520,13 @@ pub(super) fn fold(ui: &mut Ui, line: Rect, left: f32, id: Id) -> bool {
     !folded
 }
 #[derive(Default)]
-pub(super) struct Choices(Option<Action>, Option<[Image<'static>; 2]>, [Option<Image<'static>>; 5]);
+pub(super) struct Choices(
+    Option<Action>,
+    Option<[Image<'static>; 2]>,
+    [Option<Image<'static>>; 5],
+    /// The lines that have a menu on the right button.
+    Vec<Response>,
+);
 impl Choices {
     pub fn new(app: &mut App) -> Self {
         let icons = app.icon("check_off_focused").zip(app.icon("check_on")).map(|(off, on)| [off, on]);
@@ -528,11 +537,14 @@ impl Choices {
             "menu_support_blocker",
             "menu_support_enforcer",
         ];
-        Self(None, icons, kinds.map(|name| app.icon(name)))
+        Self(None, icons, kinds.map(|name| app.icon(name)), vec![])
     }
     /// What another menu has picked.
     pub fn of(action: Action) -> Self {
-        Self(Some(action), None, Default::default())
+        Self(Some(action), None, Default::default(), vec![])
+    }
+    pub fn take_rows(&mut self) -> Vec<Response> {
+        std::mem::take(&mut self.3)
     }
     pub fn printable(&mut self, ui: &mut Ui, cat: &Language, i: usize, k: Option<usize>, value: bool) {
         let response = if let Some(icons) = &self.1 {
@@ -551,49 +563,6 @@ impl Choices {
             self.0 = Some(a);
             ui.close();
         }
-    }
-    fn part(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, o: &ModelObject, j: usize, part: bool) {
-        let v = &o.volumes[j];
-        let leaves = |p: &&orca_model::ModelVolume| p.is_model_part() && !(part && s.picks(p.id));
-        let can_remove = o.volumes.iter().any(|p| leaves(&p));
-        let several = part && s.chosen().len() > 1;
-        if part {
-            self.item(ui, cat.tr("Rename").into(), !several, Action::Rename(Some(v.id)));
-            ui.menu_button(cat.tr("Change Type"), |ui| {
-                for (name, k) in KINDS {
-                    self.item(ui, cat.tr(&name[4..]).into(), v.kind != k && can_remove, Action::Type(k));
-                }
-            });
-            self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
-        }
-        if several {
-            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
-            return;
-        }
-        ui.menu_button(cat.tr("Split"), |ui| {
-            let split = v.mesh.is_splittable();
-            self.item(
-                ui,
-                cat.tr("To Objects").into(),
-                object_rules::split(part, o.volumes.len(), split, true),
-                Action::Split(true),
-            );
-            self.item(
-                ui,
-                cat.tr("To Parts").into(),
-                object_rules::split(part, o.volumes.len(), split, false),
-                Action::Split(false),
-            );
-        });
-        let single = part || o.volumes.len() == 1;
-        self.item(ui, cat.tr("Replace 3D file").into(), single, Action::Replace);
-        self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
-        let len = v.mesh.indices().len();
-        let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
-        self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
-        let closed = o.volumes.iter().all(|v| closed(ui, v));
-        let label = cat.tr("Subdivision mesh (Lost color)").into();
-        self.item(ui, label, closed, Action::Subdivide(part.then_some(v.id)));
     }
     pub fn children(
         &mut self,
@@ -618,20 +587,7 @@ impl Choices {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
                 }
-                r.context_menu(|ui| {
-                    self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate);
-                    for (id, label, key) in shortcuts().filter(|(id, _, _)| {
-                        matches!(
-                            *id,
-                            "copy" | "cut" | "clone_selected" | "toggle_printable" | "add_instance" | "delete_selected"
-                        )
-                    }) {
-                        if ui.add(Button::new(cat.tr(label)).shortcut_text(key)).clicked() {
-                            self.0 = Some(Action::Command(id));
-                            ui.close();
-                        }
-                    }
-                });
+                self.3.push(r);
             }
         }
         if o.volumes.len() > 1 {
@@ -657,10 +613,7 @@ impl Choices {
                     *scope = fields::Scope::Part(o.id, v.id);
                     focus = Some(Some(v.id))
                 }
-                r.context_menu(|ui| {
-                    self.part(ui, cat, s, o, j, true);
-                    self.filament(ui, cat, s);
-                });
+                self.3.push(r);
             }
         }
         for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate() {
@@ -743,16 +696,9 @@ impl Choices {
             self.item(ui, format!("{}  {color}", n + 1), true, Action::Filament(n as i32 + 1));
         }
     }
-    pub fn filament(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
-        ui.menu_button(cat.tr("Change Filament"), |ui| self.filaments(ui, cat, s));
-    }
 }
 impl App {
     pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
-        if let Some(Action::Command(id)) = choice.0 {
-            self.action(id, ctx);
-            return;
-        }
         if let Some(Action::Repair) = choice.0 {
             if self.prepare.pending.is_none() {
                 match crate::edit_worker::Pending::repair(&self.editor, ctx, self.desktop.flag("keep_painting")) {
@@ -1070,7 +1016,7 @@ mod tests {
         };
         let apply = |app: &mut App| {
             let _ = ctx.run(Default::default(), |ctx| {
-                app.tree_dialog(ctx, Choices(Some(Action::Repair), None, Default::default()))
+                app.tree_dialog(ctx, Choices::of(Action::Repair))
             });
             let start = std::time::Instant::now();
             while app.prepare.pending.is_some() {

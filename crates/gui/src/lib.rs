@@ -55,6 +55,7 @@ mod mode;
 mod modes_editor;
 mod navigator;
 mod notifications;
+mod object_ops;
 mod nozzle_cards;
 mod nozzle_warning;
 mod nozzles;
@@ -1218,6 +1219,7 @@ impl App {
         let choice = std::mem::take(&mut self.prepare.tree.choice);
         if !self.home && !self.preview.active {
             self.tree_dialog(ctx, choice);
+            self.list_dialog(ctx);
         }
         self.arrange_notices();
         self.tower_notices();

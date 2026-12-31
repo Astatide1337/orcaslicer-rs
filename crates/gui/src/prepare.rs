@@ -10,6 +10,7 @@ pub(super) struct Prepare {
     pub imex_picker: Option<imex_picker::Picker>,
     pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
+    pub list_dialog: Option<object_ops::Dialog>,
     /// The process settings copied from an object.
     pub copied_settings: Option<orca_config::DynamicConfig>,
     /// What the menu of the right button in the 3D view is about.
@@ -264,6 +265,7 @@ impl App {
                 });
             }
         });
+        rows_with_menus.extend(choices.take_rows().into_iter().map(|r| (r, Target::Objects)));
         self.prepare.tree.choice = choices;
         for (row, target) in rows_with_menus {
             self.context_menu(&row, target);
