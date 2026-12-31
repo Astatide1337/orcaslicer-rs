@@ -1,6 +1,8 @@
-//! Monitor.cpp and StatusPanel.cpp. LAN I/O belongs to the caller.
+//! Monitor.cpp and StatusPanel.cpp. The transport queues LAN I/O.
 use super::*;
+use orca_device::lan;
 use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, PrintParams, Transport};
+use serde_json::json;
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
 mod camera;
@@ -14,6 +16,7 @@ mod moonraker;
 mod motion;
 mod options;
 mod picker;
+pub(super) use picker::Bambu;
 mod preferences;
 pub(super) use moonraker::Moonraker;
 mod wizard;
@@ -45,9 +48,27 @@ pub struct LanSession {
     agent: Option<Box<dyn LanAgent>>,
     printer: Discovery,
     reports: Receiver<String>,
-    transport: Box<dyn Transport<Error = String> + Send>,
+    transport: LanTransport,
 }
+enum LanTransport {
+    Injected(Box<dyn Transport<Error = String> + Send>),
+    Native(lan::Session),
+}
+
 impl LanSession {
+    fn native(printer: lan::Printer, dir: PathBuf) -> Result<Self, String> {
+        let identity = printer.identity();
+        let (session, reports) = lan::Session::connect(printer, dir, lan::Ports::default())?;
+        Ok(Self { agent: None, printer: identity, reports, transport: LanTransport::Native(session) })
+    }
+
+    fn transport(&mut self) -> &mut dyn Transport<Error = String> {
+        match &mut self.transport {
+            LanTransport::Injected(transport) => transport.as_mut(),
+            LanTransport::Native(session) => session,
+        }
+    }
+
     pub fn with_agent(mut self, agent: impl LanAgent + 'static) -> Self {
         self.agent = Some(Box::new(agent));
         self
@@ -60,16 +81,16 @@ impl LanSession {
         if printer.connect_type != "lan" || printer.dev_id.is_empty() {
             return Err("Expected a LAN printer".into());
         }
-        Ok(Self { agent: None, printer, reports, transport: Box::new(transport) })
+        Ok(Self { agent: None, printer, reports, transport: LanTransport::Injected(Box::new(transport)) })
     }
 }
 impl Transport for LanSession {
     type Error = String;
     fn publish(&mut self, mode: ConnectionMode, id: &str, json: &str, qos: i32, flags: i32) -> Result<(), String> {
-        self.transport.publish(mode, id, json, qos, flags)
+        self.transport().publish(mode, id, json, qos, flags)
     }
     fn start_print(&mut self, mode: ConnectionMode, p: &PrintParams) -> Result<(), String> {
-        self.transport.start_print(mode, p)
+        self.transport().start_print(mode, p)
     }
 }
 pub(super) struct Monitor {
@@ -79,6 +100,9 @@ pub(super) struct Monitor {
     live: bool,
     disconnected: bool,
     submitted: bool,
+    connection: String,
+    network_notice: String,
+    uploading_only: Option<String>,
     errors: errors::Errors,
     controls: controls::Controls,
     dialogs: dialogs::Dialogs,
@@ -157,6 +181,9 @@ impl Monitor {
             live: false,
             disconnected: false,
             submitted: false,
+            connection: String::new(),
+            network_notice: String::new(),
+            uploading_only: None,
             errors: Default::default(),
             stop: false,
             ams: Default::default(),
@@ -170,6 +197,38 @@ impl Monitor {
         }
     }
     fn poll(&mut self) -> Result<(), String> {
+        if let LanTransport::Native(session) = &mut self.link.transport {
+            for _ in 0..32 {
+                match session.event() {
+                    Some(lan::Event::Online) => {
+                        self.connection.clear();
+                        self.disconnected = false;
+                    }
+                    Some(lan::Event::Offline(message)) => {
+                        self.connection = message;
+                        self.live = false;
+                        self.device.status.print_state.clear();
+                        self.submitted = false;
+                    }
+                    Some(lan::Event::Notice(message)) => self.network_notice = message,
+                    Some(lan::Event::TransferFinished(result)) => {
+                        let uploaded = self.uploading_only.take();
+                        self.network_notice = match result {
+                            Ok(()) => uploaded.map_or_else(
+                                || "Printer accepted the print request.".into(),
+                                |filename| format!("File uploaded. {filename}"),
+                            ),
+                            Err(error) => {
+                                self.submitted = false;
+                                error
+                            }
+                        };
+                    }
+                    None => break,
+                }
+            }
+        }
+
         if let Some(agent) = self.link.agent.as_mut() {
             for _ in 0..16 {
                 let Some(packet) = agent.next_media() else { break };
@@ -193,7 +252,7 @@ impl Monitor {
                     self.device.status.apply(&json).map_err(|e| e.to_string())?;
                     self.adapt();
                     self.controls.observe(&self.device.status);
-                    self.live = !self.device.status.print_state.is_empty();
+                    self.live = self.connection.is_empty() && !self.device.status.print_state.is_empty();
                     if self.dialogs.parts.as_mut().is_some_and(|parts| !parts.observe(&self.device.status)) {
                         self.dialogs.parts = None;
                     }
@@ -308,6 +367,7 @@ impl Monitor {
         bundle: Option<&orca_presets::PresetBundle>,
         settings: &mut serde_json::Value,
     ) -> Result<(), String> {
+        let native = matches!(self.link.transport, LanTransport::Native(_));
         let s = &self.device.status;
         let page_was_firmware = self.controls.page == controls::Page::Firmware;
         ui.horizontal(|ui| {
@@ -318,8 +378,39 @@ impl Monitor {
             picker::button(ui, cat);
         });
         ui.separator();
+        if !self.network_notice.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(&self.network_notice);
+                if ui.button(cat.tr("Clear")).clicked() {
+                    self.network_notice.clear();
+                }
+            });
+        }
+        let mut transferring = false;
+        if let LanTransport::Native(session) = &self.link.transport
+            && let Some((sent, total, canceled)) = session.progress()
+        {
+            transferring = true;
+            ui.horizontal(|ui| {
+                let text = if sent < total {
+                    format!("Uploading {sent} / {total} bytes")
+                } else if self.uploading_only.is_some() {
+                    "Finishing upload…".into()
+                } else {
+                    "Waiting for printer confirmation…".into()
+                };
+                ui.add(ProgressBar::new(sent as f32 / total.max(1) as f32).desired_width(360.).text(text));
+                if ui.add_enabled(!canceled && sent < total, Button::new(cat.tr("Cancel"))).clicked() {
+                    session.cancel();
+                }
+            });
+        }
         if !self.live {
-            ui.label(cat.tr(if self.disconnected { "Printer offline" } else { "Connecting…" }));
+            if self.connection.is_empty() {
+                ui.label(cat.tr(if self.disconnected { "Printer offline" } else { "Connecting…" }));
+            } else {
+                ui.label(&self.connection);
+            }
             self.mapping = None;
             return Ok(());
         }
@@ -405,7 +496,10 @@ impl Monitor {
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.submitted && job.is_some(), Button::new(cat.tr("Print"))).clicked() {
+                    if ui
+                        .add_enabled(!self.submitted && !transferring && job.is_some(), Button::new(cat.tr("Print")))
+                        .clicked()
+                    {
                         request = true;
                     }
                     if ui
@@ -417,7 +511,7 @@ impl Monitor {
                     {
                         cmd = Some(if paused { Command::Resume } else { Command::Pause });
                     }
-                    if self.submitted {
+                    if self.submitted && !transferring {
                         ui.label(cat.tr("Sent"));
                     }
                     if ui.add_enabled(running, Button::new(cat.tr("Stop"))).clicked() {
@@ -425,7 +519,7 @@ impl Monitor {
                     }
                 });
             });
-            bed = self.controls.show(&mut cols[0], cat, s, &mut cmd, self.link.agent.is_some());
+            bed = self.controls.show(&mut cols[0], cat, s, &mut cmd, native || self.link.agent.is_some());
             let ready = !self.submitted && !matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "SLICING");
             motion = self.motion.show(&mut cols[0], cat, s, core_xy, ready);
             cols[1].group(|ui| {
@@ -509,12 +603,16 @@ impl Monitor {
         if self.stop {
             self.stop = release_dialogs::cancel_print(ui.ctx(), cat, running, &mut cmd);
         }
-        if let Some(target) = bed
-            && let Some(agent) = &mut self.link.agent
-        {
+        if let Some(target) = bed {
             let sequence = self.sequence;
             self.sequence = sequence.wrapping_add(1);
-            agent.set_bed(target, sequence)?;
+            if let Some(agent) = &mut self.link.agent {
+                agent.set_bed(target, sequence)?;
+            } else if native {
+                let message = json!({"print":{"command":"gcode_line","param":format!("M140 S{target} \n"),
+                    "sequence_id":sequence.to_string()}});
+                self.link.publish(ConnectionMode::Lan, &self.device.id, &message.to_string(), 0, 0)?;
+            }
         }
         if let Some(c) = cmd {
             self.send(c)?;
@@ -522,8 +620,8 @@ impl Monitor {
         if let Some(motion) = motion {
             self.run_motion(motion, core_xy)?;
         }
-        if job.is_none() {
-            self.mapping = None;
+        if job.is_none() && self.mapping.take().is_some() {
+            self.device.status.rack_mapping.clear();
         }
         let mut action = None;
         if let Some((out, e)) = job {
@@ -531,25 +629,51 @@ impl Monitor {
             if request {
                 let mut dialog = mapping::Dialog::new(e, bundle, s, out, &self.root, &self.link.printer.dev_type);
                 dialog.load(s, settings);
+                self.device.status.rack_mapping.clear();
                 self.mapping = Some(dialog);
             }
             if let Some(mut dialog) = self.mapping.take() {
+                let s = &self.device.status;
                 if !dialog.current(e, s) {
                     return Err("Plate or AMS changed. Review the mapping again.".into());
                 }
+                dialog.sync_rack(ui.ctx(), &mut self.device, &mut self.link, &mut self.sequence)?;
+                let s = &self.device.status;
                 let open;
-                (open, action) = dialog.show(ui.ctx(), cat, s, &self.blacklist, settings);
-                if matches!(action, Some(mapping::Action::Print)) {
-                    self.start(dialog.params(&self.link.printer, out, e, s)?)?;
+                (open, action) = dialog.show(ui.ctx(), cat, s, &self.blacklist, settings, native);
+                if let Some(mapping::Action::RackPosition(filament, position)) = action {
+                    dialog.set_rack_position(&mut self.device.status, filament, position);
+                }
+                if matches!(action, Some(mapping::Action::Print | mapping::Action::Upload)) {
+                    let upload = matches!(action, Some(mapping::Action::Upload));
+                    let mut params = if upload {
+                        dialog.archive_params(out, e)?
+                    } else {
+                        dialog.params(&self.link.printer, out, e, &self.device.status)?
+                    };
+                    let archive = dialog.all_plates().then(|| out.all_printer_archive(e.scene.current)).transpose()?;
+                    if let Some(archive) = &archive {
+                        params.filename = archive.path().to_str().ok_or("Invalid filename")?.to_owned();
+                    }
+                    self.network_notice.clear();
+                    if upload {
+                        if let LanTransport::Native(session) = &mut self.link.transport {
+                            self.uploading_only = Some(session.upload(&params, false)?);
+                        }
+                    } else {
+                        self.start(params)?;
+                    }
                 } else if open {
                     self.mapping = Some(dialog);
+                } else {
+                    self.device.status.rack_mapping.clear();
                 }
             }
         }
         match action {
             Some(mapping::Action::Command(command)) => self.send(command)?,
             Some(mapping::Action::Files) => self.controls.page = controls::Page::Media,
-            Some(mapping::Action::Print) | None => {}
+            Some(mapping::Action::Print | mapping::Action::Upload | mapping::Action::RackPosition(..)) | None => {}
         }
         Ok(())
     }
@@ -598,15 +722,57 @@ impl App {
         }))
     }
 
+    pub(super) fn can_print_all(&self) -> bool {
+        !self.preview.external()
+            && self.editor.scene.calibration.is_none()
+            && self.compatible_monitor().is_some_and(|m| m.live && !m.submitted)
+            && self.output.as_ref().is_some_and(|((revision, _), out)| {
+                *revision == self.editor.revision && out.all && out.contains(self.editor.scene.current)
+            })
+    }
+
+    pub(super) fn print_all(&mut self, ctx: &Context) {
+        if !self.can_print_all() {
+            return;
+        }
+        let Some((_, out)) = &self.output else { return };
+        let Some(monitor) = &mut self.monitor else { return };
+        let status = &monitor.device.status;
+        let mut dialog = mapping::Dialog::new(
+            &self.editor,
+            self.settings.bundle.as_ref(),
+            status,
+            out,
+            &monitor.root,
+            &monitor.link.printer.dev_type,
+        );
+        let project = self
+            .files
+            .project
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|name| name.to_string_lossy().into_owned())
+            .or_else(|| self.editor.scene.model.objects.first().map(|o| o.name.clone()))
+            .unwrap_or_else(|| self.cat.tr("Untitled").to_owned());
+        dialog.select_all(project);
+        dialog.load(status, &self.desktop.config.settings);
+        monitor.controls.page = controls::Page::Status;
+        monitor.device.status.rack_mapping.clear();
+        monitor.mapping = Some(dialog);
+        self.device(ctx);
+    }
+
     pub(super) fn device_page(&mut self, ui: &mut Ui) {
         self.lan_picker(ui);
-        if self.monitor.is_none() && self.show_moonraker(ui) {
-            return;
+        if self.monitor.is_none() {
+            picker::button(ui, &self.cat);
+            if self.show_moonraker(ui) {
+                return;
+            }
         }
         let compatible = self.compatible_monitor().is_some();
         let Some(monitor) = &mut self.monitor else {
             ui.heading(self.tr("Device"));
-            ui.label("No LAN transport connected. The proprietary network plugin is not loaded.");
             self.printer_buttons(ui);
             return;
         };

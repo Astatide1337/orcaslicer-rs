@@ -738,6 +738,39 @@ mod tests {
             ["Generic ABS", "3D-Fuel PET CF @System", "Genericity"]
         );
     }
+
+    /// test_config_variant_expansion.cpp: loading a preset keeps one value per filament variant.
+    #[test]
+    fn loading_keeps_one_value_per_filament_variant() -> Result<()> {
+        let settings = [
+            ("enable_pressure_advance", "0,1,0,1"),
+            ("pressure_advance", "0.04,0.02,0.04,0.02"),
+            ("fan_min_speed", "15,10,15,10"),
+            ("fan_max_speed", "15,60,15,60"),
+            ("additional_cooling_fan_speed", "70,0,70,0"),
+            ("filament_minimal_purge_on_wipe_tower", "0,15,0,15"),
+            ("filament_multitool_ramming", "0,1,0,1"),
+            ("filament_multitool_ramming_volume", "0,5,0,5"),
+            ("filament_multitool_ramming_flow", "10,30,10,30"),
+            ("nozzle_temperature_range_low", "190,210,190,210"),
+            ("nozzle_temperature_range_high", "255,280,255,280"),
+        ];
+        let mut context = SubstitutionContext::new(orca_config::SubstitutionRule::Disable);
+        let base = DynamicConfig::full_print_config();
+        for (key, values) in settings {
+            let mut filament = DynamicConfig::default();
+            filament.set_deserialize(
+                "filament_extruder_variant",
+                "Direct Drive Standard;Direct Drive High Flow;Bowden Standard;Bowden High Flow",
+                &mut context,
+            )?;
+            filament.set_deserialize(key, values, &mut context)?;
+            let loaded = filament.get(key).unwrap().serialize()?;
+            extend(&mut filament, &base)?;
+            assert_eq!(filament.get(key).unwrap().serialize()?, loaded, "{key}");
+        }
+        Ok(())
+    }
 }
 
 #[test]

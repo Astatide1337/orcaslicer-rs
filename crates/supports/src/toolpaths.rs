@@ -819,6 +819,24 @@ fn tree_width(q: &Params) -> f32 {
     if q.width > 0. { q.width as f32 } else { q.base.width }
 }
 
+// TreeSupport::draw_circles tests each boundary separately. A shared edge can
+// require a second wall even when the intersection has no area.
+fn tree_overlaps(base: &ExPolygon, regions: &[ExPolygon]) -> bool {
+    let bounds = base.extents();
+    regions.iter().any(|region| bounds.overlap(region.extents()) && base.overlaps(region))
+}
+
+#[test]
+fn tree_wall_reinforcement_on_a_shared_edge() {
+    let square = |x| ExPolygon {
+        contour: BoundingBox::new(Point::new(x, 0), Point::new(x + 1000, 1000)).polygon(),
+        holes: vec![],
+    };
+    let base = square(0);
+    assert!(tree_overlaps(&base, &[square(1000)]));
+    assert!(!tree_overlaps(&base, &[square(1001)]));
+}
+
 pub(crate) fn tree_columns(
     print: &orca_slicer::print::PrintSettings,
     o: &orca_slicer::print::PrintObject,
@@ -1070,7 +1088,7 @@ pub(crate) fn tree_columns(
             let trim = offset(&o.layers[0].lslices, SCALE.scale(q.first_gap) as f32, Join::SQUARE);
             let mut expanded = vec![];
             for ex in base {
-                if intersection_ex(std::slice::from_ref(&ex), &columns).is_empty() {
+                if !tree_overlaps(&ex, &columns) {
                     expanded.push(ex);
                     continue;
                 }
@@ -1167,22 +1185,15 @@ pub(crate) fn tree_columns(
             if bottom && q.belt.is_none() && !o.slicing.has_raft() {
                 filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
             } else {
-                let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(ex), &columns).is_empty();
+                let column = tree_overlaps(ex, &columns);
                 let infill = match c.support_base_pattern {
                     Base::Default => hybrid && column,
                     Base::None | Base::Lightning => false,
                     _ => true,
                 };
                 if !infill {
-                    let threshold = if count == 0
-                        && !column
-                        && !extra.is_empty()
-                        && !intersection_ex(std::slice::from_ref(ex), &extra).is_empty()
-                    {
-                        0.1
-                    } else {
-                        q.double_wall_area
-                    };
+                    let threshold =
+                        if count == 0 && !column && tree_overlaps(ex, &extra) { 0.1 } else { q.double_wall_area };
                     organic_paths(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), flow, threshold)?;
                 } else {
                     let walls = if count > 0 {

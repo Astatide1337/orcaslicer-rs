@@ -14,6 +14,8 @@ pub struct Scene<'a> {
     /// Model triangles in plate coordinates.
     pub shells: &'a [[[f32; 3]; 3]],
     pub show_marker: bool,
+    /// Nozzle-local basis vectors in plate coordinates, when tilted.
+    pub marker_orientation: Option<[[f32; 3]; 3]>,
 }
 pub struct Renderer {
     clear: gpu::Color,
@@ -88,10 +90,9 @@ impl Scene<'_> {
         }
         let options_end = data.len() as u32;
         if self.show_marker
-            && f.visible[1] != f.enabled[1]
             && let Some(v) = vertices.get(f.visible[1])
         {
-            tool_marker(&mut data, v.position);
+            tool_marker(&mut data, v.position, self.marker_orientation);
         }
         for &[a, b, c] in self.shells {
             data.push([vector(a, 0.), vector(b, 2.), vector(c, 0.), [0.8, 0.8, 0.8, 0.25], [0.; 4], [0.; 4], [0.; 4]]);
@@ -101,19 +102,22 @@ impl Scene<'_> {
 }
 // ToolMarker::init and ViewerImpl::render_tool_marker. The last three
 // instance attributes hold per-vertex normals for the arrow.
-fn tool_marker(data: &mut Vec<Instance>, [x, y, z]: [f32; 3]) {
+fn tool_marker(data: &mut Vec<Instance>, position: [f32; 3], orientation: Option<[[f32; 3]; 3]>) {
     const RESOLUTION: usize = 32;
-    let up = [0., 0., 1., 0.];
-    let tip = [x, y, z + 0.5, 0.];
-    let center = [x, y, z + 12.5, 0.];
+    let rotate = |p: [f32; 3]| {
+        orientation.map_or(p, |[x, y, z]| std::array::from_fn(|i| p[0] * x[i] + p[1] * y[i] + p[2] * z[i]))
+    };
+    let point = |p| {
+        let [x, y, z] = rotate(p);
+        vector([position[0] + x, position[1] + y, position[2] + z], 0.)
+    };
+    let up = vector(rotate([0., 0., 1.]), 0.);
+    let down = vector(rotate([0., 0., -1.]), 0.);
+    let tip = point([0., 0., 0.5]);
+    let center = point([0., 0., 12.5]);
     let ring = |i: usize| {
         let (s, c) = (std::f32::consts::TAU / RESOLUTION as f32 * i as f32).sin_cos();
-        (
-            [x - 2. * s, y + 2. * c, z + 4.5, 0.],
-            [x - s, y + c, z + 4.5, 0.],
-            [x - s, y + c, z + 12.5, 0.],
-            [-s, c, 0., 0.],
-        )
+        (point([-2. * s, 2. * c, 4.5]), point([-s, c, 4.5]), point([-s, c, 12.5]), vector(rotate([-s, c, 0.]), 0.))
     };
     let mut triangle = |a, mut b: [f32; 4], c, na, nb, nc| {
         b[3] = 3.;
@@ -122,13 +126,23 @@ fn tool_marker(data: &mut Vec<Instance>, [x, y, z]: [f32; 3]) {
     for i in 0..RESOLUTION {
         let (a, b, c, n) = ring(i);
         let (d, e, f, m) = ring((i + 1) % RESOLUTION);
-        triangle(tip, a, d, [0., 0., -1., 0.], n, m);
+        triangle(tip, a, d, down, n, m);
         triangle(a, e, d, up, up, up);
         triangle(a, b, e, up, up, up);
         triangle(b, f, e, n, m, m);
         triangle(b, c, f, n, n, m);
         triangle(center, c, f, up, up, up);
     }
+}
+
+#[test]
+fn tilted_marker_offsets_along_the_nozzle_axis() {
+    let mut instances = Vec::new();
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    tool_marker(&mut instances, [10., 20., 30.], Some([[1., 0., 0.], [0., q, -q], [0., q, q]]));
+    assert_eq!(instances[0][0], [10., 20. + 0.5 * q, 30. + 0.5 * q, 0.]);
+    assert_eq!(instances[5][0], [10., 20. + 12.5 * q, 30. + 12.5 * q, 0.]);
+    assert_eq!(instances[0][4], [0., -q, -q, 0.]);
 }
 impl Renderer {
     pub fn new(device: &gpu::Device, format: gpu::TextureFormat) -> Self {

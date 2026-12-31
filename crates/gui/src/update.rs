@@ -7,6 +7,7 @@ pub struct Prompt {
     pub text: &'static str,
     pub note: &'static str,
     pub choice: &'static str,
+    pub limit: Option<f64>,
 }
 #[derive(Default)]
 pub struct Answers {
@@ -17,7 +18,7 @@ impl Answers {
     fn ask(&mut self, text: &'static str, note: &'static str, choice: &'static str) -> Result<bool, Prompt> {
         let index = self.cursor;
         self.cursor += 1;
-        self.history.get(index).copied().ok_or(Prompt { text, note, choice })
+        self.history.get(index).copied().ok_or(Prompt { text, note, choice, limit: None })
     }
     fn warn(&mut self, text: &'static str) -> Result<(), Prompt> {
         self.ask(text, "", "").map(|_| ())
@@ -56,6 +57,30 @@ pub struct Context<'a> {
     pub variable: bool,
     pub wrapping: bool,
 }
+const HEIGHT_LIMITS: &str = "Layer height is outside the limits set in Printer Settings -> Extruder -> Layer height limits, this may cause printing quality issues.";
+const ADJUST_HEIGHT: &str = "Adjust it to the limit (%g mm) automatically?";
+const HEIGHT_TOO_SMALL: &str = "Layer height is too small. It will be set to the minimum (%g mm).";
+
+fn layer_height_limit(config: &DynamicConfig, a: &mut Answers) -> Result<Option<f64>, Prompt> {
+    let floor = config.floats("min_layer_height").unwrap_or_default().iter().copied().reduce(f64::min).unwrap_or(0.);
+    let ceiling = config.floats("max_layer_height").unwrap_or_default().iter().copied().reduce(f64::max).unwrap_or(0.);
+    let height = config.float("layer_height").unwrap_or_default();
+    let warn = |p: Prompt, limit| Prompt { limit: Some(limit), ..p };
+    if floor > 1e-6 && height < 1e-6 {
+        a.warn(HEIGHT_TOO_SMALL).map_err(|p| warn(p, floor))?;
+        return Ok(Some(floor));
+    }
+    let limit = if ceiling > 1e-6 && height > ceiling + 1e-6 {
+        ceiling
+    } else if floor > 1e-6 && height < floor - 1e-6 {
+        floor
+    } else {
+        return Ok(None);
+    };
+    let adjust = a.ask(HEIGHT_LIMITS, ADJUST_HEIGHT, "Adjust").map_err(|p| warn(p, limit))?;
+    Ok(adjust.then_some(limit))
+}
+
 pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Result<(), Prompt> {
     a.cursor = 0;
     if c.bool("belt_printer") == Some(true) && (number(c, "raft_layers", 0) > 0. || number(c, "draft_shield", 0) != 0.)
@@ -63,6 +88,12 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
         a.warn("Raft and draft shield are not available on belt printers.\nThey have been disabled.")?;
         put(c, "raft_layers", Value::Int(0));
         put(c, "draft_shield", Value::Enum(DraftShield::Disabled as i32));
+    }
+    if !ctx.global
+        && c.float("layer_height") != ctx.previous.float("layer_height")
+        && let Some(limit) = layer_height_limit(c, a)?
+    {
+        put(c, "layer_height", Value::Float(limit));
     }
     let height = number(c, "layer_height", 0);
     for (k, min, reset, text) in [
@@ -219,3 +250,18 @@ const SPIRAL_WARNING: &str = "Spiral mode only works when wall loops is 1, suppo
 const SPIRAL_QUESTION: &str = "Change these settings automatically?\nYes - Change these settings and enable spiral/vase mode automatically\nNo  - Cancel enabling spiral mode";
 const ALTERNATE_QUESTION: &str = "Change these settings automatically?\nYes - Change ensure vertical shell thickness to Moderate and enable alternate extra wall\nNo  - Don't use alternate extra wall";
 const FUZZY_QUESTION: &str = "Change these settings automatically?\nYes - Enable Arachne Wall Generator\nNo  - Disable Arachne Wall Generator and set [Displacement] mode of the Fuzzy Skin";
+
+#[test]
+fn layer_height_limit_can_be_adjusted_or_ignored() {
+    let mut config = DynamicConfig::default();
+    config.insert("min_layer_height", Value::Floats(vec![0.1, 0.12]));
+    config.insert("max_layer_height", Value::Floats(vec![0.25, 0.28]));
+    config.insert("layer_height", Value::Float(0.3));
+    let prompt = layer_height_limit(&config, &mut Answers::default()).unwrap_err();
+    assert_eq!(prompt.limit, Some(0.28));
+    assert_eq!(prompt.choice, "Adjust");
+    for (answer, result) in [(true, Some(0.28)), (false, None)] {
+        let mut answers = Answers { history: vec![answer], cursor: 0 };
+        assert_eq!(layer_height_limit(&config, &mut answers).unwrap(), result);
+    }
+}

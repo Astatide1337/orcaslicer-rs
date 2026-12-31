@@ -77,7 +77,7 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
     }
     let mut bytes = Vec::new();
     let mut ranges = vec![];
-    let mut budget = 128usize << 20;
+    let mut budget = LIMIT as usize;
     for (i, buffer) in buffers.iter().enumerate() {
         let len = index(&buffer["byteLength"])?;
         if len > budget {
@@ -98,7 +98,7 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
         };
         ranges.push((bytes.len(), len));
         bytes.extend_from_slice(raw.get(..len).ok_or_else(bad)?);
-        budget = budget.min((128 << 20) - bytes.len());
+        budget = budget.min((LIMIT as usize).saturating_sub(bytes.len()));
     }
     for view in doc["bufferViews"].as_array_mut().ok_or_else(bad)? {
         let &(base, len) = ranges.get(index(&view["buffer"])?).ok_or_else(bad)?;
@@ -273,7 +273,7 @@ impl<'a> Accessor<'a> {
             _ => return Err(bad()),
         };
         let count = index(&a["count"])?;
-        if !(1..=6_000_000).contains(&count) {
+        if !(1..=3 * MANY).contains(&count) {
             return Err(bad());
         }
         let stride = if let Some(id) = a.get("bufferView") {
@@ -597,14 +597,14 @@ pub(super) fn read_scene(
 ) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut samples = vec![];
     let mut textures = std::collections::HashMap::new();
-    let mut budget = 128usize << 20;
+    let mut budget = LIMIT as usize;
     let mut data = Vec::new();
-    std::fs::File::open(path)?.take((32 << 20) + 1).read_to_end(&mut data)?;
-    if data.len() > 32 << 20 {
+    std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > LIMIT {
         return Err(bad());
     }
     let (doc, bin) = parse(path, &data)?;
-    let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
+    let mut sparse = SparseCache { remaining: LIMIT as usize, entries: HashMap::new() };
     // Asset::Load retrieves all skins. A node's out-of-range lazy reference
     // evaluates false, while an invalid joint or accessor fails retrieval.
     let skins = doc["skins"].as_array().map_or(0, Vec::len);
@@ -616,7 +616,7 @@ pub(super) fn read_scene(
     let mut checked_meshes = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
-    let mut corners_left = 6_000_000usize;
+    let mut corners_left = 3 * MANY;
     for (mesh, m) in world_meshes(&doc)? {
         let apply = super::scene_transform(m);
         let [a, b, c, _] = m;

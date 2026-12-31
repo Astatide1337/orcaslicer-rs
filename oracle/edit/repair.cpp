@@ -6,7 +6,36 @@
 #include <cstring>
 #include <iostream>
 using namespace Slic3r;
-int main(){
+int main(int argc, char **argv){
+    if (argc == 2 && std::string(argv[1]) == "--mesh") {
+        boost::log::core::get()->set_logging_enabled(false);
+        size_t nv, nf;
+        while (std::cin >> nv >> nf) {
+            indexed_triangle_set its;
+            its.vertices.resize(nv);
+            its.indices.resize(nf);
+            for (auto &p : its.vertices)
+                for (float &v : p) std::cin >> v;
+            for (auto &f : its.indices)
+                for (int &v : f) std::cin >> v;
+            TriangleMesh mesh(std::move(its));
+            MeshRepairStats s;
+            bool ok = repair_mesh(mesh, &s);
+            std::cout << ok << ' ' << s.modified << ' ' << s.welded_vertices << ' ' << s.removed_triangles
+                      << ' ' << s.reversed_shells << ' ' << s.filled_holes << ' ' << s.removed_shells
+                      << ' ' << s.self_intersections << ' ' << mesh.its.vertices.size() << ' ' << mesh.its.indices.size();
+            for (auto &p : mesh.its.vertices)
+                for (float v : p) {
+                    uint32_t bits;
+                    std::memcpy(&bits, &v, sizeof(bits));
+                    std::cout << ' ' << bits;
+                }
+            for (auto &f : mesh.its.indices)
+                for (int i : f) std::cout << ' ' << i;
+            std::cout << '\n';
+        }
+        return 0;
+    }
     boost::log::core::get()->set_logging_enabled(false);
     double x,y,z;
     int mode,face;

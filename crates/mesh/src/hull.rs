@@ -241,6 +241,10 @@ impl crate::TriangleMesh {
 }
 pub fn its_convex_hull(points: &[Vec3f]) -> Result<IndexedTriangleSet, HullMergeRequired> {
     let pts: Vec<_> = points.iter().map(|p| p.map(f64::from)).collect();
+    // Qhull reports an error for such points, and the original answers that with an empty hull.
+    if pts.iter().flatten().any(|v| !v.is_finite()) {
+        return Ok(IndexedTriangleSet::default());
+    }
     let Some((ids, round)) = simplex(&pts) else {
         return Ok(IndexedTriangleSet::default());
     };
@@ -250,6 +254,10 @@ pub fn its_convex_hull(points: &[Vec3f]) -> Result<IndexedTriangleSet, HullMerge
         let mut ids = ids.to_vec();
         ids.remove(i);
         hull.append(Facet::new(ids.try_into().unwrap(), &pts, inside));
+    }
+    // "Initial simplex is flat", an error in Qhull.
+    if hull.faces.iter().any(|f| f.distance(inside) > -round) {
+        return Ok(IndexedTriangleSet::default());
     }
     for (i, &p) in pts.iter().enumerate() {
         if ids.contains(&i) {
@@ -339,6 +347,10 @@ pub fn its_convex_hull(points: &[Vec3f]) -> Result<IndexedTriangleSet, HullMerge
                 cone.push(f);
             }
             pending.push((std::mem::take(&mut hull.faces[i].outside), ridge_seed.or(seed).unwrap_or(first)));
+        }
+        // Every facet faces the point, which only rounding can do. Also an error in Qhull.
+        if cone.is_empty() {
+            return Ok(IndexedTriangleSet::default());
         }
         for i in visible {
             hull.register(i);

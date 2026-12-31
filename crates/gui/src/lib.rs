@@ -83,7 +83,10 @@ mod update;
 mod viewport;
 mod widgets;
 
-use eframe::{egui::*, egui_wgpu::RenderState};
+use eframe::{
+    egui::{self, *},
+    egui_wgpu::RenderState,
+};
 use glam::{Vec2 as V2, Vec3};
 use orca_i18n::Language;
 use scene::{Editor, Tool};
@@ -214,6 +217,7 @@ struct App {
     preview: preview::Tab,
     home: bool,
     monitor: Option<device::Monitor>,
+    bambu: device::Bambu,
     moonraker: Option<device::Moonraker>,
     fleet: device::Fleet,
     pages: pages::Pages,
@@ -221,6 +225,7 @@ struct App {
     v_pressed: bool,
     files: files::Files,
     prepare: prepare::Prepare,
+    emboss_fonts: operations::FontTools,
     grouping: Option<filament_grouping::Grouping>,
     publish: publish::Publish,
     message: String,
@@ -262,6 +267,7 @@ impl App {
             preview: Default::default(),
             home: false,
             monitor: None,
+            bambu: Default::default(),
             moonraker: None,
             fleet: Default::default(),
             pages: Default::default(),
@@ -269,6 +275,7 @@ impl App {
             v_pressed: false,
             files: Default::default(),
             prepare: Default::default(),
+            emboss_fonts: Default::default(),
             grouping: None,
             publish: Default::default(),
             message: String::new(),
@@ -399,6 +406,9 @@ impl App {
         }
         if id == "print_plate" {
             return self.can_send();
+        }
+        if id == "reload_gcode" {
+            return !self.home && self.preview.external() && self.preview.external_path().is_some_and(files::is_gcode);
         }
         if id == "print_host_queue" {
             return true;
@@ -565,12 +575,18 @@ impl App {
             "print_host_queue" => self.queue(),
             "print_plate" if self.monitor.is_some() => self.device(ctx),
             "print_plate" => self.print(),
+            "reload_gcode" => {
+                if let Some(path) = self.preview.external_path().filter(|p| files::is_gcode(p)).map(Path::to_owned) {
+                    self.load(&path);
+                }
+            }
             "quit" => self.request(files::Next::Close, ctx),
             "new_project" => self.confirm_new_project(ctx),
             "search" => {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "reload_device_page" if self.enabled("reload_gcode") => self.action("reload_gcode", ctx),
             "reload_device_page" => self.device(ctx),
             "preferences" => self.desktop.preferences = true,
             "publish_3mf" => self.open_publish(),
@@ -866,6 +882,12 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.enabled("reload_gcode") {
+                        if ui.button(self.tr("Reload from disk")).on_hover_text("F5").clicked() {
+                            self.action("reload_gcode", ctx);
+                        }
+                        return;
+                    }
                     for (id, label) in [
                         if self.enabled("export_gcode") {
                             ("export_gcode", "Export G-code")

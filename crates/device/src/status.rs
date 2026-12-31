@@ -86,6 +86,8 @@ pub struct MachineStatus {
     pub track_switch: crate::TrackSwitch,
     pub supports_remote_dry: bool,
     pub supports_filament_edit_during_print: bool,
+    #[serde(skip)]
+    external_change_assist: [bool; 2],
     pub external_trays: Value,
     pub nozzles: Vec<NozzleReading>,
     pub nozzle_holder: Value,
@@ -245,6 +247,10 @@ impl MachineStatus {
         Ok(())
     }
 
+    pub fn supports_external_change_assist(&self) -> bool {
+        self.external_change_assist.contains(&true)
+    }
+
     fn push_status(&mut self, print: &Value) {
         self.received_status = true;
         self.axis.apply(print);
@@ -257,6 +263,7 @@ impl MachineStatus {
         if let Some(flags) = print["fun"].as_str().filter(|flags| !flags.is_empty()) {
             let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
             self.supports_modern_calibration = bits & (1 << 40) != 0;
+            self.external_change_assist[0] = bits & (1 << 48) != 0;
             self.supports_nozzle_rack = bits & (1 << 60) != 0;
         }
         if let Some(flags) = print["fun2"].as_str().filter(|flags| !flags.is_empty()) {
@@ -277,6 +284,7 @@ impl MachineStatus {
         }
         if let Some(flags) = int(&print["flag3"]) {
             self.supports_filament_edit_during_print = flags & (1 << 3) != 0;
+            self.external_change_assist[1] = flags & (1 << 16) != 0;
         }
         self.track_switch.installed = self.has_filament_track_switch;
         self.track_switch.apply(print);
@@ -444,6 +452,17 @@ impl MachineStatus {
                 self.job.insert(key.into(), value.clone());
             }
         }
+    }
+}
+
+#[test]
+fn both_firmware_flags_enable_external_spool_changes() {
+    for (fun, flag3, supported) in [("1000000000000", 0, true), ("0", 1 << 16, true), ("0", 0, false)] {
+        let mut status = MachineStatus::default();
+        status
+            .apply(&serde_json::json!({"print":{"command":"push_status","fun":fun,"flag3":flag3}}).to_string())
+            .unwrap();
+        assert_eq!(status.supports_external_change_assist(), supported);
     }
 }
 

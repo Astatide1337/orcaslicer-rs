@@ -161,7 +161,7 @@ fn no_internal_subset(declaration: &str) -> bool {
 
 /// Parses the XML and refuses oversized, deeply nested and unsupported documents.
 fn document(data: &[u8], model: bool) -> Result<usvg::roxmltree::Document<'_>> {
-    if data.len() > 8 << 20 {
+    if data.len() as u64 > LIMIT {
         return Err(bad());
     }
     // NanoSVG ignores an SVG DOCTYPE. roxmltree never fetches the
@@ -169,7 +169,7 @@ fn document(data: &[u8], model: bool) -> Result<usvg::roxmltree::Document<'_>> {
     // disabled, and preserve the stricter emboss parser.
     let text = std::str::from_utf8(data).map_err(|_| bad())?;
     let allow_dtd = model && !text.contains("<!ENTITY") && text.split("<!DOCTYPE").skip(1).all(no_internal_subset);
-    let doc = Document::parse_with_options(text, roxmltree::ParsingOptions { nodes_limit: 4_000_000, allow_dtd })
+    let doc = Document::parse_with_options(text, roxmltree::ParsingOptions { allow_dtd, ..Default::default() })
         .map_err(|_| bad())?;
     if doc
         .descendants()
@@ -211,7 +211,7 @@ pub fn load_svg_exact(path: &Path) -> Result<Model> {
 }
 fn read_svg(path: &Path, strict: bool) -> Result<Model> {
     let mut data = vec![];
-    std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
+    std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
     let doc = document(&data, true)?;
     if let Some(model) = super::nano::parse(&doc, path) {
         return Ok(model);

@@ -1,23 +1,23 @@
 path	loc	status	rust	evidence
 src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py; oracle/cli/slicedata.py
 src/OrcaSlicer.hpp	99	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py; oracle/cli/slicedata.py
-src/OrcaSlicer_app_msvc.cpp	321	todo		
+src/OrcaSlicer_app_msvc.cpp	321	na		Windows launcher that loads the DLL and picks an OpenGL fallback; the Rust binary is the program and wgpu picks the backend
 src/dev-utils/BaseException.cpp	412	todo		
 src/dev-utils/BaseException.h	33	todo		
-src/dev-utils/OrcaSlicer_profile_validator.cpp	759	todo		
+src/dev-utils/OrcaSlicer_profile_validator.cpp	759	na		developer tool, only built with ORCA_TOOLS=ON (default OFF)
 src/dev-utils/StackWalker.cpp	553	todo		
 src/dev-utils/StackWalker.h	285	todo		
-src/dev-utils/encoding-check.cpp	165	todo		
-src/dev-utils/generate_system_cache.cpp	108	todo		
+src/dev-utils/encoding-check.cpp	165	na		build or developer tool (dev-utils/CMakeLists.txt), not installed with the program
+src/dev-utils/generate_system_cache.cpp	108	na		build or developer tool (dev-utils/CMakeLists.txt), not installed with the program
 src/dev-utils/platform/msw/OrcaSlicer-gcodeviewer.rc.in	25	todo		
 src/dev-utils/platform/msw/OrcaSlicer.manifest.in	38	todo		
 src/dev-utils/platform/msw/OrcaSlicer.rc.in	25	todo		
 src/dev-utils/platform/osx/Info.plist.in	139	todo		
 src/dev-utils/platform/unix/build_appimage.sh.in	51	partial	scripts/appimage.sh,scripts/com.orcaslicer.OrcaSlicer.desktop	oracle/platforms/compare.py
-src/dev-utils/platform/unix/build_linux_image.sh.in	467	todo		
-src/dev-utils/platform/unix/fhs.hpp.in	2	todo		
-src/dev-utils/profile_include_dump.cpp	222	todo		
-src/dev-utils/texture_unwrap_dump.cpp	292	todo		
+src/dev-utils/platform/unix/build_linux_image.sh.in	467	partial	scripts/appimage.sh	oracle/platforms/compare.py; AppImage recipe exists, library bundling differs
+src/dev-utils/platform/unix/fhs.hpp.in	2	na		CMake configure header for the C++ build
+src/dev-utils/profile_include_dump.cpp	222	na		build or developer tool (dev-utils/CMakeLists.txt), not installed with the program
+src/dev-utils/texture_unwrap_dump.cpp	292	na		build or developer tool (dev-utils/CMakeLists.txt), not installed with the program
 src/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/glad/include/glad/gl.h	5393	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/glad/src/gl.c	2660	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
@@ -112,10 +112,10 @@ src/libslic3r/CAD/SketchSolver.hpp	44	partial	crates/cad/src/solver.rs	crates/ca
 src/libslic3r/CAD/ThreadStandards.cpp	97	partial	crates/cad/src/standards.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
 src/libslic3r/CAD/ThreadStandards.hpp	41	partial	crates/cad/src/standards.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
 src/libslic3r/CSGMesh/CSGMesh.hpp	125	todo		
-src/libslic3r/CSGMesh/CSGMeshCopy.hpp	84	todo		
+src/libslic3r/CSGMesh/CSGMeshCopy.hpp	84	na		only user is MeshClipper::set_mesh(csgrange) in MeshUtils, which no file calls (all set_mesh calls pass a plain mesh)
 src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	partial	crates/edit/src/export.rs	oracle/export_stl/compare.py
 src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	partial	crates/edit/src/export.rs	oracle/export_stl/compare.py
-src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	todo		
+src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	na		only user is MeshClipper::set_mesh(csgrange) in MeshUtils, which no file calls (all set_mesh calls pass a plain mesh)
 src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo		
 src/libslic3r/Channel.hpp	104	na		std::sync::mpsc
 src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/arcs.sh
@@ -124,11 +124,11 @@ src/libslic3r/ClipperUtils.cpp	1578	ported	crates/geometry/src/clip.rs,crates/ge
 src/libslic3r/ClipperUtils.hpp	618	ported	crates/geometry/src/clip.rs,crates/geometry	oracle/clip/run.sh,oracle/geometry/regions.sh
 src/libslic3r/ClipperZUtils.cpp	80	verified	orca-geometry	oracle/utils/clipz seed 73857: exact Z-labelled paths, signed areas and intersection visitation
 src/libslic3r/ClipperZUtils.hpp	160	verified	orca-geometry	Label conversion, repeat-start behavior and intersection visitor compared by oracle/utils/clipz seed 73857
-src/libslic3r/Color.cpp	436	todo		
-src/libslic3r/Color.hpp	188	todo		
+src/libslic3r/Color.cpp	436	partial	crates/config/src/flush.rs,crates/project/src/color.rs,crates/gcode-viewer/src/color.rs	colour parsing and ramps live in their callers; the class as a whole is not compared
+src/libslic3r/Color.hpp	188	partial	crates/config/src/flush.rs,crates/project/src/color.rs,crates/gcode-viewer/src/color.rs	colour parsing and ramps live in their callers; the class as a whole is not compared
 src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs; crates/gui/src/colour/decompose.rs	oracle/gui/color_decompose.py; seed 42, 500 exact recipes
 src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.rs; crates/gui/src/colour/decompose.rs	oracle/gui/color_decompose.py; seed 42, 500 exact recipes
-src/libslic3r/CommonDefs.hpp	22	todo		
+src/libslic3r/CommonDefs.hpp	22	ported	crates/config/src/enums.rs	NozzleType only
 src/libslic3r/Config.cpp	2204	partial	crates/config	oracle/config/run.sh; plugin manifest and diff report missing
 src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh; includes set_with_restore_2
 src/libslic3r/ConnectedBodies.cpp	325	partial	crates/slicer/src/print	oracle/print/run.sh; crates/export/src/masses.rs oracle/cli/options.py 3
@@ -150,12 +150,12 @@ src/libslic3r/Emboss.hpp	481	partial	crates/edit/src/emboss.rs	oracle/edit/run.s
 src/libslic3r/EmbossShape.hpp	145	partial	crates/model	metadata only
 src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/ExPolygonCollection.cpp	136	todo		
-src/libslic3r/ExPolygonCollection.hpp	44	todo		
-src/libslic3r/ExPolygonSerialize.hpp	29	todo		
+src/libslic3r/ExPolygonCollection.cpp	136	na		plain Vec wrapper around ExPolygons; only caller PerimeterGenerator.cpp:2158 uses it as a list
+src/libslic3r/ExPolygonCollection.hpp	44	na		plain Vec wrapper around ExPolygons; only caller PerimeterGenerator.cpp:2158 uses it as a list
+src/libslic3r/ExPolygonSerialize.hpp	29	na		cereal serialisation templates; Rust has no cereal undo stack
 src/libslic3r/ExPolygonsIndex.cpp	89	verified	orca-geometry	oracle/utils/expolygon/run.sh seed 72329 matched 258 ordinary and empty-ring vertex-index sequences
 src/libslic3r/ExPolygonsIndex.hpp	76	verified	orca-geometry	oracle/utils/expolygon/run.sh seed 72329 matched 258 ordinary and empty-ring vertex-index sequences
-src/libslic3r/Exception.hpp	55	todo		
+src/libslic3r/Exception.hpp	55	na		C++ exception types; Rust returns Result
 src/libslic3r/ExclusionVolumeGeometry.cpp	186	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
 src/libslic3r/ExclusionVolumeGeometry.hpp	63	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
 src/libslic3r/Execution/Execution.hpp	129	na		rayon
@@ -184,7 +184,7 @@ src/libslic3r/FilamentGroupUtils.hpp	116	ported	crates/toolorder	oracle/toolorde
 src/libslic3r/FilamentMixer.cpp	908	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FilamentMixer.hpp	187	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FilamentMixerModel.hpp	819	done	crates/config/src/mixer	oracle/config/run.sh
-src/libslic3r/FileParserError.hpp	54	todo		
+src/libslic3r/FileParserError.hpp	54	na		C++ exception types; Rust returns Result
 src/libslic3r/Fill/AdaptiveInfillField.cpp	823	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/AdaptiveInfillField.hpp	143	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/Fill.cpp	1942	ported	crates/slicer/src/print/fills.rs	oracle/layer_fill/run.sh
@@ -259,7 +259,7 @@ src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.p
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
-src/libslic3r/Format/bbs_3mf.cpp	10221	partial	crates/project/src/bbs.rs,crates/project/src/extras.rs,crates/project/src/save.rs	cargo test -p orca-gui surface_text_edit_and_reopen
+src/libslic3r/Format/bbs_3mf.cpp	10221	partial	crates/project/src/bbs.rs,crates/project/src/extras.rs,crates/project/src/save.rs	cargo test -p orca-gui surface_text_edit_and_reopen,cargo test -p orca-project native_emboss_descriptor
 src/libslic3r/Format/bbs_3mf.hpp	308	partial	crates/project	cargo test -p orca-project --example project_replay reference_split_project
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
@@ -288,7 +288,7 @@ src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	partial	crates/export/
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics; oracle/cli/slicedata.py
+src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics; oracle/cli/slicedata.py; pressure_advance_is_local_to_the_processed_job
 src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
@@ -372,20 +372,20 @@ src/libslic3r/IMEXZones.hpp	94	ported	crates/config	cargo test -p orca-config --
 src/libslic3r/InstanceLock.cpp	170	partial	orca-presets,orca-gui	App config save and GUI ownership use std File::lock/try_lock; oracle/app_config/window.py; reentrant timeout/deferred writes and preset operation locks remain open
 src/libslic3r/InstanceLock.hpp	60	partial	orca-presets,orca-gui	App config save and GUI ownership use std File::lock/try_lock; oracle/app_config/window.py; reentrant timeout/deferred writes and preset operation locks remain open
 src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/IntersectionPoints.cpp	51	todo		
-src/libslic3r/IntersectionPoints.hpp	28	todo		
+src/libslic3r/IntersectionPoints.cpp	51	partial	crates/edit/src/emboss.rs,crates/geometry	used by emboss outline healing and triangulation; healing of self-intersections not found in emboss.rs
+src/libslic3r/IntersectionPoints.hpp	28	partial	crates/edit/src/emboss.rs,crates/geometry	used by emboss outline healing and triangulation; healing of self-intersections not found in emboss.rs
 src/libslic3r/KDTreeIndirect.hpp	409	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
 src/libslic3r/LayOnFace.cpp	244	partial	crates/cli/src/inspect.rs,crates/edit/src/face.rs	oracle/cli/options.py 3 oracle/edit/run.sh
 src/libslic3r/LayOnFace.hpp	55	partial	crates/cli/src/inspect.rs,crates/edit/src/face.rs	oracle/cli/options.py 3 oracle/edit/run.sh
 src/libslic3r/Layer.cpp	718	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/Layer.hpp	373	partial	crates/slicer/src/print/layer.rs	oracle/export/compare.py s7; SupportLayer tree contours and branch bases
 src/libslic3r/LayerRegion.cpp	1139	partial	crates/slicer/src/print	oracle/print/run.sh
-src/libslic3r/LifecycleEvents.hpp	249	todo		
+src/libslic3r/LifecycleEvents.hpp	249	partial	crates/gui/src/job.rs,crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py; only some events are fired (slice, export, object added)
 src/libslic3r/Line.cpp	150	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Line.hpp	342	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/LocalesUtils.cpp	157	partial	orca-config,orca-project	Rust numeric parsing and formatting require no C locale guard; upstream permissive prefix parse and default %g precision not yet compared
 src/libslic3r/LocalesUtils.hpp	60	partial	orca-config,orca-project	Rust numeric parsing and formatting require no C locale guard; upstream permissive prefix parse and default %g precision not yet compared
-src/libslic3r/MTUtils.hpp	143	todo		
+src/libslic3r/MTUtils.hpp	143	na		small container helpers (linspace, grid) with no behaviour of their own; Rust iterators
 src/libslic3r/MacUtils.hpp	10	na		macOS toolkit
 src/libslic3r/MacUtils.mm	23	na		macOS toolkit
 src/libslic3r/MarchingSquares.hpp	657	partial	crates/fill,crates/sla/src/reconstruct.rs	oracle/fill/run.sh,oracle/sla/stats.sh
@@ -396,8 +396,8 @@ src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run
 src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs,crates/edit/src/boolean/mcut.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
 src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs,crates/edit/src/boolean/mcut.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
-src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
-src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
+src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh --broken SEED 200: 7,197/7,200 across seeds 491, 134 and 917; general constrained triangulation and region expansion remain open
+src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh --broken SEED 200: 7,197/7,200 across seeds 491, 134 and 917; general constrained triangulation and region expansion remain open
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
@@ -424,16 +424,16 @@ src/libslic3r/ObjColorUtils.cpp	17	partial	crates/project	oracle/formats/compare
 src/libslic3r/ObjColorUtils.hpp	275	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/ObjectID.cpp	25	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
 src/libslic3r/ObjectID.hpp	218	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
-src/libslic3r/OpenVDBUtils.cpp	151	todo		
-src/libslic3r/OpenVDBUtils.hpp	51	todo		
-src/libslic3r/Optimize/BruteforceOptimizer.hpp	145	todo		
-src/libslic3r/Optimize/NLoptOptimizer.hpp	239	todo		
-src/libslic3r/Optimize/Optimizer.hpp	184	todo		
+src/libslic3r/OpenVDBUtils.cpp	151	na		include search: only SLA/Hollowing.cpp; TreeSupport3D use is under #ifndef TREE_SUPPORT_ORGANIC_NUDGE_NEW, which is defined
+src/libslic3r/OpenVDBUtils.hpp	51	na		include search: only SLA/Hollowing.cpp; TreeSupport3D use is under #ifndef TREE_SUPPORT_ORGANIC_NUDGE_NEW, which is defined
+src/libslic3r/Optimize/BruteforceOptimizer.hpp	145	na		include search: only SLA/Rotfinder.cpp and SLA/SupportTreeBuildsteps.cpp
+src/libslic3r/Optimize/NLoptOptimizer.hpp	239	na		include search: only SLA/Rotfinder.cpp and SLA/SupportTreeBuildsteps.cpp
+src/libslic3r/Optimize/Optimizer.hpp	184	na		include search: only SLA/Rotfinder.cpp and SLA/SupportTreeBuildsteps.cpp
 src/libslic3r/Orient.cpp	740	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/libslic3r/Orient.hpp	129	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/PNGReadWrite.cpp	416	partial	orca-project	picture.rs PNG plate decoding and encoding; remaining image operations still open
 src/libslic3r/PNGReadWrite.hpp	112	partial	orca-project	picture.rs PNG plate decoding and encoding; remaining image operations still open
-src/libslic3r/ParallelResolve.hpp	65	todo		
+src/libslic3r/ParallelResolve.hpp	65	na		thread helper for preset inheritance (Preset.cpp, PresetBundle.cpp); no behaviour of its own
 src/libslic3r/ParameterUtils.cpp	143	partial	orca-plates,orca-config	Other-layer grouping settings and per-extruder option index covered. Process column creation remains to reconcile.
 src/libslic3r/ParameterUtils.hpp	22	partial	orca-plates,orca-config	Other-layer grouping settings and per-extruder option index covered. Process column creation remains to reconcile.
 src/libslic3r/PerimeterGenerator.cpp	3231	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
@@ -469,53 +469,53 @@ src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	ge
 src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh oracle/curled/run.sh oracle/contour_z/run.sh oracle/export/compare.py s7; crates/supports/src/generate.rs; oracle/export/compare.py s9302_
 src/libslic3r/PrintObjectSlice.cpp	1821	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintRegion.cpp	120	partial	crates/slicer/src/print	oracle/print/run.sh
-src/libslic3r/PrinterBedAssets.hpp	20	todo		
-src/libslic3r/ProjectTask.cpp	198	todo		
-src/libslic3r/ProjectTask.hpp	350	todo		
+src/libslic3r/PrinterBedAssets.hpp	20	ported	crates/presets/src/archive.rs	BED_FILES: custom bed texture and model in exported bundles; oracle/presets/bundles.py
+src/libslic3r/ProjectTask.cpp	198	partial	crates/device/src/job.rs,crates/device/src/mapping.rs	oracle/device/run.sh; cloud project, subtask and rating structures are missing
+src/libslic3r/ProjectTask.hpp	350	partial	crates/device/src/job.rs,crates/device/src/mapping.rs	oracle/device/run.sh; cloud project, subtask and rating structures are missing
 src/libslic3r/PublishSettings.cpp	628	ported	crates/presets/src/publish.rs,crates/presets/src/publish/apply.rs,crates/presets/src/publish/metadata.rs	oracle/publish/compare.py,cargo test -p orca-presets --test publish
 src/libslic3r/PublishSettings.hpp	161	ported	crates/presets/src/publish.rs	oracle/publish/compare.py,cargo test -p orca-presets --test publish
 src/libslic3r/QuadricEdgeCollapse.cpp	983	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/QuadricEdgeCollapse.hpp	30	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/SLA/AGGRaster.hpp	233	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
-src/libslic3r/SLA/BoostAdapter.hpp	146	todo		
-src/libslic3r/SLA/Clustering.cpp	160	todo		
-src/libslic3r/SLA/Clustering.hpp	86	todo		
-src/libslic3r/SLA/ConcaveHull.cpp	155	todo		
-src/libslic3r/SLA/ConcaveHull.hpp	57	todo		
-src/libslic3r/SLA/Concurrency.hpp	72	todo		
-src/libslic3r/SLA/Hollowing.cpp	582	todo		
-src/libslic3r/SLA/Hollowing.hpp	114	todo		
-src/libslic3r/SLA/IndexedMesh.cpp	470	todo		
-src/libslic3r/SLA/IndexedMesh.hpp	159	todo		
-src/libslic3r/SLA/JobController.hpp	32	todo		
-src/libslic3r/SLA/Pad.cpp	532	todo		
-src/libslic3r/SLA/Pad.hpp	97	todo		
+src/libslic3r/SLA/BoostAdapter.hpp	146	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Clustering.cpp	160	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Clustering.hpp	86	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/ConcaveHull.cpp	155	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/ConcaveHull.hpp	57	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Concurrency.hpp	72	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Hollowing.cpp	582	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Hollowing.hpp	114	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/IndexedMesh.cpp	470	partial	crates/mesh,crates/slicer/src/print/contour_z.rs	oracle/geometry/queries.sh, oracle/contour_z/run.sh; FFF still uses the ray queries (ContourZ, FaceDetector); face detection is missing
+src/libslic3r/SLA/IndexedMesh.hpp	159	partial	crates/mesh,crates/slicer/src/print/contour_z.rs	oracle/geometry/queries.sh, oracle/contour_z/run.sh; FFF still uses the ray queries (ContourZ, FaceDetector); face detection is missing
+src/libslic3r/SLA/JobController.hpp	32	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Pad.cpp	532	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/Pad.hpp	97	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
 src/libslic3r/SLA/RasterBase.cpp	98	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/RasterBase.hpp	123	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/RasterToPolygons.cpp	98	na		not used by the program
 src/libslic3r/SLA/RasterToPolygons.hpp	16	na		not used by the program
-src/libslic3r/SLA/ReprojectPointsOnMesh.hpp	48	todo		
-src/libslic3r/SLA/Rotfinder.cpp	490	todo		
-src/libslic3r/SLA/Rotfinder.hpp	73	todo		
-src/libslic3r/SLA/SpatIndex.cpp	169	todo		
-src/libslic3r/SLA/SpatIndex.hpp	100	todo		
-src/libslic3r/SLA/SupportPoint.hpp	71	todo		
-src/libslic3r/SLA/SupportPointGenerator.cpp	682	todo		
-src/libslic3r/SLA/SupportPointGenerator.hpp	245	todo		
-src/libslic3r/SLA/SupportTree.cpp	105	todo		
-src/libslic3r/SLA/SupportTree.hpp	175	todo		
-src/libslic3r/SLA/SupportTreeBuilder.cpp	243	todo		
-src/libslic3r/SLA/SupportTreeBuilder.hpp	456	todo		
-src/libslic3r/SLA/SupportTreeBuildsteps.cpp	1300	todo		
-src/libslic3r/SLA/SupportTreeBuildsteps.hpp	397	todo		
-src/libslic3r/SLA/SupportTreeMesher.cpp	279	todo		
-src/libslic3r/SLA/SupportTreeMesher.hpp	133	todo		
-src/libslic3r/SLAPrint.cpp	1289	todo		
-src/libslic3r/SLAPrint.hpp	616	todo		
+src/libslic3r/SLA/ReprojectPointsOnMesh.hpp	48	na		include search: Plater.cpp and EmbossJob.cpp; it only moves SLA support points and drain holes, which nothing can create (SLA gizmos commented out)
+src/libslic3r/SLA/Rotfinder.cpp	490	na		only caller RotoptimizeJob, started only from the RotoptimzeWindow popup that is commented out (GLGizmoRotate.cpp:261)
+src/libslic3r/SLA/Rotfinder.hpp	73	na		only caller RotoptimizeJob, started only from the RotoptimzeWindow popup that is commented out (GLGizmoRotate.cpp:261)
+src/libslic3r/SLA/SpatIndex.cpp	169	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SpatIndex.hpp	100	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportPoint.hpp	71	na		SLA support point type; only filled from SLA gizmos (commented out). The 3MF/AMF readers that carry it are tracked on their own rows
+src/libslic3r/SLA/SupportPointGenerator.cpp	682	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportPointGenerator.hpp	245	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTree.cpp	105	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTree.hpp	175	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTreeBuilder.cpp	243	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTreeBuilder.hpp	456	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTreeBuildsteps.cpp	1300	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTreeBuildsteps.hpp	397	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTreeMesher.cpp	279	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLA/SupportTreeMesher.hpp	133	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; include search finds only SLA/, SLAPrint*, Format/SL1 and pass-through data types
+src/libslic3r/SLAPrint.cpp	1289	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; only GUI users are the SLA technology branches and BackgroundSlicingProcess::process_sla
+src/libslic3r/SLAPrint.hpp	616	na		SLA unreachable: CLI exits CLI_INVALID_PRINTER_TECH (OrcaSlicer.cpp:4304-4314), SLA tabs, gizmos and default preset are commented out (MainFrame.cpp:1927, GLGizmosManager.cpp:260, PresetBundle.cpp:735), no shipped profile is SLA; only GUI users are the SLA technology branches and BackgroundSlicingProcess::process_sla
 src/libslic3r/SLAPrintSteps.cpp	1172	partial	crates/sla/src/statistics.rs	oracle/sla/stats.sh
 src/libslic3r/SLAPrintSteps.hpp	75	partial	crates/sla/src/statistics.rs	oracle/sla/stats.sh
-src/libslic3r/SVG.cpp	453	todo		
-src/libslic3r/SVG.hpp	190	todo		
+src/libslic3r/SVG.cpp	453	na		debug drawing: callers are debug-macro blocks, export_*_to_svg debug dumps and commented code; no menu or CLI option writes it
+src/libslic3r/SVG.hpp	190	na		debug drawing: callers are debug-macro blocks, export_*_to_svg debug dumps and commented code; no menu or CLI option writes it
 src/libslic3r/Semver.cpp	8	na	Cargo	Only defines global SLIC3R_VERSION. Rust consumers use Cargo package version or a supplied profile version.
 src/libslic3r/Semver.hpp	222	partial	semver,orca-presets	semver versions plus profile_version for Bambu four-component stamps
 src/libslic3r/ShortEdgeCollapse.cpp	191	ported	crates/seams/src/visibility.rs	oracle/seams/run.sh
@@ -550,13 +550,13 @@ src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridg
 src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceCollection.cpp	174	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/SurfaceCollection.hpp	92	ported	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/SurfaceMesh.hpp	168	todo		
+src/libslic3r/SurfaceMesh.hpp	168	partial	crates/edit/src/measure.rs	oracle/edit/measure.py; only used by Measure.cpp, which is itself partial
 src/libslic3r/Technologies.hpp	54	na		compile switches
 src/libslic3r/Tesselate.cpp	260	ported	crates/geometry/src/tessellate.rs	oracle/geometry/tess.sh oracle/geometry/caps.sh
 src/libslic3r/Tesselate.hpp	26	ported	crates/geometry/src/tessellate.rs	oracle/geometry/tess.sh oracle/geometry/caps.sh
 src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
-src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	todo		
-src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	todo		
+src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	na		stage snapshots for the debugger behind SHOW_PIPELINE_DEV_CONTROLS = false (GLGizmoTextureDisplacement.cpp:8609)
+src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	na		stage snapshots for the debugger behind SHOW_PIPELINE_DEV_CONTROLS = false (GLGizmoTextureDisplacement.cpp:8609)
 src/libslic3r/TextureBake/TextureBakeDecimate.cpp	572	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeDecimate.hpp	76	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeDisplace.cpp	292	partial	crates/edit/src/bake	oracle/texture/bake.py
@@ -571,8 +571,8 @@ src/libslic3r/TextureBake/TextureBakePipeline.cpp	403	partial	crates/edit/src/ba
 src/libslic3r/TextureBake/TextureBakePipeline.hpp	175	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeRegularize.cpp	400	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeRegularize.hpp	74	partial	crates/edit/src/bake	oracle/texture/bake.py
-src/libslic3r/TextureBake/TextureBakeRelocate.cpp	211	todo		
-src/libslic3r/TextureBake/TextureBakeRelocate.hpp	73	todo		
+src/libslic3r/TextureBake/TextureBakeRelocate.cpp	211	na		RelocateSettings off by default; its only checkbox is behind SHOW_PIPELINE_DEV_CONTROLS = false
+src/libslic3r/TextureBake/TextureBakeRelocate.hpp	73	na		RelocateSettings off by default; its only checkbox is behind SHOW_PIPELINE_DEV_CONTROLS = false
 src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo		
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	partial	crates/edit/src/bake	oracle/texture/bake.py
@@ -581,11 +581,11 @@ src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,cr
 src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh,oracle/texture/uv.py
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
-src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
-src/libslic3r/TextureToColor/CgalUtils.hpp	175	todo		
+src/libslic3r/TextureToColor/Callbacks.hpp	15	partial	crates/project/src/color_split.rs,crates/gui/src/job.rs	progress and cancel only between steps
+src/libslic3r/TextureToColor/CgalUtils.hpp	175	partial	crates/project/src/color_split.rs,crates/edit/src/repair	oracle/texture/color.py split; CGAL-based cleanup of the split mesh is not reproduced
 src/libslic3r/TextureToColor/ColorUtils.cpp	1669	partial	crates/project	oracle/texture/color.py
 src/libslic3r/TextureToColor/ColorUtils.hpp	208	partial	crates/project	oracle/texture/color.py
-src/libslic3r/TextureToColor/Repair.hpp	258	todo		
+src/libslic3r/TextureToColor/Repair.hpp	258	partial	crates/project/src/color_split.rs,crates/edit/src/repair	oracle/texture/color.py split; CGAL-based cleanup of the split mesh is not reproduced
 src/libslic3r/TextureToColor/TextureToColor.cpp	1056	partial	crates/project	oracle/texture/color.py split
 src/libslic3r/TextureToColor/TextureToColor.hpp	110	partial	crates/project	oracle/texture/color.py split
 src/libslic3r/TextureToColor/TriMesh.hpp	31	partial	crates/project	oracle/texture/color.py split
@@ -605,8 +605,8 @@ src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.
 src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
 src/libslic3r/TriangleSetSampling.cpp	76	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangleSetSampling.hpp	22	ported	crates/seams	oracle/seams/run.sh
-src/libslic3r/TriangulateWall.cpp	158	todo		
-src/libslic3r/TriangulateWall.hpp	156	todo		
+src/libslic3r/TriangulateWall.cpp	158	na		include search: only SLA/Pad.cpp
+src/libslic3r/TriangulateWall.hpp	156	na		include search: only SLA/Pad.cpp
 src/libslic3r/Triangulation.cpp	346	partial	crates/geometry	oracle/geometry/cdt.sh
 src/libslic3r/Triangulation.hpp	74	partial	crates/geometry	oracle/geometry/cdt.sh
 src/libslic3r/TryCatchSignal.cpp	5	na		Only used around upstream in-process CGAL booleans; Rust boolean code in orca-edit does not call CGAL
@@ -625,34 +625,34 @@ src/libslic3r/enum_bitmask.hpp	91	na		bitflags
 src/libslic3r/format.hpp	58	na		format!
 src/libslic3r/libslic3r.cpp	3	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/libslic3r.h	437	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/libslic3r_version.h.in	13	todo		
-src/libslic3r/miniz_extension.cpp	314	todo		
-src/libslic3r/miniz_extension.hpp	43	todo		
+src/libslic3r/libslic3r_version.h.in	13	na		CMake version template; Rust uses CARGO_PKG_VERSION
+src/libslic3r/miniz_extension.cpp	314	na		UTF-8 open/close wrappers for miniz; the zip crate opens Rust paths
+src/libslic3r/miniz_extension.hpp	43	na		UTF-8 open/close wrappers for miniz; the zip crate opens Rust paths
 src/libslic3r/pchheader.cpp	1	na	rustc	Translation unit only includes pchheader.hpp for CMake precompiled C++ headers. No runtime code.
 src/libslic3r/pchheader.hpp	129	na	rustc	C++ precompiled-header list for reference builds. Rust modules import names directly.
-src/libslic3r/utils.cpp	2405	todo		
+src/libslic3r/utils.cpp	2405	partial	crates/presets,crates/gui/src/files.rs,crates/gui/src/logging.rs	file, path and logging helpers were rewritten where needed; not audited function by function
 src/libvgcode/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libvgcode/glad/include/glad/gles2.h	1637	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libvgcode/glad/src/gles2.c	877	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
-src/libvgcode/include/ColorPrint.hpp	24	todo		
+src/libvgcode/include/ColorPrint.hpp	24	ported	crates/gcode-viewer/src/color.rs	oracle/gcode_viewer/compare.py
 src/libvgcode/include/ColorRange.hpp	110	partial	crates/gcode-viewer,crates/gui/src/preview.rs	oracle/gcode_viewer/compare.py
 src/libvgcode/include/GCodeInputData.hpp	38	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/PathVertex.hpp	142	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/Types.hpp	241	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/Viewer.hpp	493	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
-src/libvgcode/src/Bitset.cpp	8	todo		
-src/libvgcode/src/Bitset.hpp	106	todo		
+src/libvgcode/src/Bitset.cpp	8	na		internal containers and math helpers of the GL viewer; Vec<bool> and glam
+src/libvgcode/src/Bitset.hpp	106	na		internal containers and math helpers of the GL viewer; Vec<bool> and glam
 src/libvgcode/src/CogMarker.cpp	173	todo		
 src/libvgcode/src/CogMarker.hpp	77	todo		
-src/libvgcode/src/ColorPrint.cpp	8	todo		
+src/libvgcode/src/ColorPrint.cpp	8	ported	crates/gcode-viewer/src/color.rs	oracle/gcode_viewer/compare.py
 src/libvgcode/src/ColorRange.cpp	144	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/ExtrusionRoles.cpp	44	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/ExtrusionRoles.hpp	39	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/GCodeInputData.cpp	8	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Layers.cpp	112	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Layers.hpp	72	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
-src/libvgcode/src/OpenGLUtils.cpp	99	todo		
-src/libvgcode/src/OpenGLUtils.hpp	52	todo		
+src/libvgcode/src/OpenGLUtils.cpp	99	na		OpenGL and GLES plumbing; wgpu with crates/gcode-viewer/src/preview.wgsl
+src/libvgcode/src/OpenGLUtils.hpp	52	na		OpenGL and GLES plumbing; wgpu with crates/gcode-viewer/src/preview.wgsl
 src/libvgcode/src/OptionTemplate.cpp	132	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
 src/libvgcode/src/OptionTemplate.hpp	56	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
 src/libvgcode/src/PathVertex.cpp	53	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
@@ -663,12 +663,12 @@ src/libvgcode/src/SegmentTemplate.hpp	52	partial	crates/gcode-viewer	oracle/gcod
 src/libvgcode/src/Settings.cpp	9	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Settings.hpp	85	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Shaders.hpp	700	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
-src/libvgcode/src/ShadersES.hpp	641	todo		
+src/libvgcode/src/ShadersES.hpp	641	na		OpenGL and GLES plumbing; wgpu with crates/gcode-viewer/src/preview.wgsl
 src/libvgcode/src/ToolMarker.cpp	173	partial	crates/gcode-viewer/src/render.rs	oracle/gui/flow.py
 src/libvgcode/src/ToolMarker.hpp	75	partial	crates/gcode-viewer/src/render.rs	oracle/gui/flow.py
 src/libvgcode/src/Types.cpp	43	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
-src/libvgcode/src/Utils.cpp	71	todo		
-src/libvgcode/src/Utils.hpp	33	todo		
+src/libvgcode/src/Utils.cpp	71	na		internal containers and math helpers of the GL viewer; Vec<bool> and glam
+src/libvgcode/src/Utils.hpp	33	na		internal containers and math helpers of the GL viewer; Vec<bool> and glam
 src/libvgcode/src/ViewRange.cpp	40	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/ViewRange.hpp	57	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Viewer.cpp	499	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
@@ -676,8 +676,8 @@ src/libvgcode/src/ViewerImpl.cpp	2782	partial	crates/gcode-viewer	oracle/gcode_v
 src/libvgcode/src/ViewerImpl.hpp	655	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/Config/Snapshot.cpp	620	na		Included, but nothing in the program calls it
 src/slic3r/Config/Snapshot.hpp	143	na		Included, but nothing in the program calls it
-src/slic3r/Config/Version.cpp	345	todo		
-src/slic3r/Config/Version.hpp	95	todo		
+src/slic3r/Config/Version.cpp	345	na		vendor index used by config snapshots and the old updater: Index::load_db is commented out (PresetUpdater.cpp:315) and no snapshot call remains
+src/slic3r/Config/Version.hpp	95	na		vendor index used by config snapshots and the old updater: Index::load_db is commented out (PresetUpdater.cpp:315) and no snapshot call remains
 src/slic3r/GUI/2DBed.cpp	288	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape
 src/slic3r/GUI/2DBed.hpp	44	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape
 src/slic3r/GUI/3DBed.cpp	877	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -696,11 +696,11 @@ src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo te
 src/slic3r/GUI/AboutDialog.hpp	90	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/ActionRegistry.cpp	1070	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/ActionRegistry.hpp	261	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
-src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/AmsMappingPopup.hpp	583	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
-src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	todo		
-src/slic3r/GUI/AmsWidgets.cpp	204	todo		
-src/slic3r/GUI/AmsWidgets.hpp	105	todo		
+src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/mapping/rack.rs	ORCA_GUI_RACK=1 and ORCA_GUI_EXTERNAL_ASSIST=1; native popup layout open
+src/slic3r/GUI/AmsWidgets.cpp	204	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/AmsWidgets.hpp	105	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/AnimatedTexture.cpp	240	todo		
 src/slic3r/GUI/AnimatedTexture.hpp	75	todo		
 src/slic3r/GUI/AuiMgr.cpp	114	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -711,20 +711,20 @@ src/slic3r/GUI/Auxiliary.cpp	1257	partial	crates/gui/src/pages/project.rs	oracle
 src/slic3r/GUI/Auxiliary.hpp	259	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/AuxiliaryDataViewModel.cpp	513	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/AuxiliaryDataViewModel.hpp	158	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
-src/slic3r/GUI/AuxiliaryDialog.cpp	44	todo		
-src/slic3r/GUI/AuxiliaryDialog.hpp	34	todo		
-src/slic3r/GUI/BBLStatusBar.cpp	269	todo		
-src/slic3r/GUI/BBLStatusBar.hpp	77	todo		
-src/slic3r/GUI/BBLStatusBarBind.cpp	220	todo		
-src/slic3r/GUI/BBLStatusBarBind.hpp	84	todo		
-src/slic3r/GUI/BBLStatusBarPrint.cpp	440	todo		
-src/slic3r/GUI/BBLStatusBarPrint.hpp	103	todo		
-src/slic3r/GUI/BBLStatusBarSend.cpp	388	todo		
-src/slic3r/GUI/BBLStatusBarSend.hpp	105	todo		
-src/slic3r/GUI/BBLTopbar.cpp	815	todo		
-src/slic3r/GUI/BBLTopbar.hpp	116	todo		
-src/slic3r/GUI/BackgroundSlicingProcess.cpp	1055	todo		
-src/slic3r/GUI/BackgroundSlicingProcess.hpp	331	todo		
+src/slic3r/GUI/AuxiliaryDialog.cpp	44	na		AuxiliaryDialog is never constructed and is the only user of AuxiliaryList
+src/slic3r/GUI/AuxiliaryDialog.hpp	34	na		AuxiliaryDialog is never constructed and is the only user of AuxiliaryList
+src/slic3r/GUI/BBLStatusBar.cpp	269	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBar.hpp	77	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBarBind.cpp	220	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBarBind.hpp	84	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBarPrint.cpp	440	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBarPrint.hpp	103	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBarSend.cpp	388	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLStatusBarSend.hpp	105	na		progress bar widgets inside dialogs; the jobs behind them are tracked on their own rows
+src/slic3r/GUI/BBLTopbar.cpp	815	partial	crates/gui/src/lib.rs	actions reachable by menu and shortcut; the custom title bar with its buttons is missing
+src/slic3r/GUI/BBLTopbar.hpp	116	partial	crates/gui/src/lib.rs	actions reachable by menu and shortcut; the custom title bar with its buttons is missing
+src/slic3r/GUI/BackgroundSlicingProcess.cpp	1055	partial	crates/gui/src/job.rs,crates/gui/src/send.rs	ORCA_GUI_ARCHIVE=1 oracle/gui/flow.py; results are not kept across unaffected scene edits
+src/slic3r/GUI/BackgroundSlicingProcess.hpp	331	partial	crates/gui/src/job.rs,crates/gui/src/send.rs	ORCA_GUI_ARCHIVE=1 oracle/gui/flow.py; results are not kept across unaffected scene edits
 src/slic3r/GUI/BaseTransparentDPIFrame.cpp	307	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/BaseTransparentDPIFrame.hpp	89	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/BedShapeDialog.cpp	664	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape,oracle/gui/flow.py
@@ -737,18 +737,18 @@ src/slic3r/GUI/BitmapCache.cpp	637	na		Toolkit code with no behaviour of its own
 src/slic3r/GUI/BitmapCache.hpp	73	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/BitmapComboBox.cpp	288	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/BitmapComboBox.hpp	66	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/BonjourDialog.cpp	297	todo		
-src/slic3r/GUI/BonjourDialog.hpp	75	todo		
-src/slic3r/GUI/BuildCommit.cpp	9	todo		
-src/slic3r/GUI/BuildCommit.hpp	15	todo		
+src/slic3r/GUI/BonjourDialog.cpp	297	ported	crates/gui/src/send.rs,crates/hosts/src/bonjour.rs	host replay in docs/STATUS.md
+src/slic3r/GUI/BonjourDialog.hpp	75	ported	crates/gui/src/send.rs,crates/hosts/src/bonjour.rs	host replay in docs/STATUS.md
+src/slic3r/GUI/BuildCommit.cpp	9	ported	crates/gui/src/help.rs,crates/gui/src/help/data.rs	
+src/slic3r/GUI/BuildCommit.hpp	15	ported	crates/gui/src/help.rs,crates/gui/src/help/data.rs	
 src/slic3r/GUI/CAD/DesignCanvas.cpp	1704	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignCanvas.hpp	470	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignInteraction.hpp	59	todo		
 src/slic3r/GUI/CAD/DesignOffer.hpp	212	todo		
 src/slic3r/GUI/CAD/DesignPanel.cpp	12677	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignPanel.hpp	1059	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
-src/slic3r/GUI/CAD/DesignRowList.cpp	397	todo		
-src/slic3r/GUI/CAD/DesignRowList.hpp	126	todo		
+src/slic3r/GUI/CAD/DesignRowList.cpp	397	partial	crates/gui/src/design.rs	feature and body list with show/hide; per-row action icons and linked selection are missing
+src/slic3r/GUI/CAD/DesignRowList.hpp	126	partial	crates/gui/src/design.rs	feature and body list with show/hide; per-row action icons and linked selection are missing
 src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
@@ -761,8 +761,8 @@ src/slic3r/GUI/CaliHistoryDialog.cpp	1037	partial	crates/gui/src/device/wizard.r
 src/slic3r/GUI/CaliHistoryDialog.hpp	122	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Calibration.cpp	374	todo		
 src/slic3r/GUI/Calibration.hpp	73	todo		
-src/slic3r/GUI/CalibrationPanel.cpp	739	todo		
-src/slic3r/GUI/CalibrationPanel.hpp	143	todo		
+src/slic3r/GUI/CalibrationPanel.cpp	739	partial	crates/gui/src/device/wizard.rs	multi-tray and dual nozzle wizard flows are missing
+src/slic3r/GUI/CalibrationPanel.hpp	143	partial	crates/gui/src/device/wizard.rs	multi-tray and dual nozzle wizard flows are missing
 src/slic3r/GUI/CalibrationWizard.cpp	1833	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/CalibrationWizard.hpp	208	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/CalibrationWizardCaliPage.cpp	555	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -779,8 +779,8 @@ src/slic3r/GUI/Camera.cpp	778	partial	crates/gui	oracle/gui/tables.py,cargo test
 src/slic3r/GUI/Camera.hpp	208	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/CameraPopup.cpp	657	partial	crates/gui/src/device/camera.rs	oracle/gui/flow.py
 src/slic3r/GUI/CameraPopup.hpp	148	partial	crates/gui/src/device/camera.rs	oracle/gui/flow.py
-src/slic3r/GUI/CameraUtils.cpp	143	todo		
-src/slic3r/GUI/CameraUtils.hpp	71	todo		
+src/slic3r/GUI/CameraUtils.cpp	143	ported	crates/gui/src/camera.rs	oracle/gui/tables.py camera cases
+src/slic3r/GUI/CameraUtils.hpp	71	ported	crates/gui/src/camera.rs	oracle/gui/tables.py camera cases
 src/slic3r/GUI/CapsuleButton.cpp	136	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/CapsuleButton.hpp	37	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/CloneDialog.cpp	167	ported	crates/gui/src/clone.rs	cargo test -p orca-gui copies_go; ORCA_GUI_CLONE flow
@@ -793,14 +793,14 @@ src/slic3r/GUI/ColorPickerDialog.cpp	1675	partial	crates/gui	oracle/gui/colors.p
 src/slic3r/GUI/ColorPickerDialog.hpp	109	partial	crates/gui	oracle/gui/colors.py,cargo test -p orca-gui
 src/slic3r/GUI/ConfigManipulation.cpp	1487	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
 src/slic3r/GUI/ConfigManipulation.hpp	129	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
-src/slic3r/GUI/ConfigValueFormatter.cpp	273	todo		
-src/slic3r/GUI/ConfigValueFormatter.hpp	26	todo		
+src/slic3r/GUI/ConfigValueFormatter.cpp	273	partial	crates/gui/src/publish/choices.rs	oracle/publish/compare.py; value text for vector and enum options in diff dialogs not compared
+src/slic3r/GUI/ConfigValueFormatter.hpp	26	partial	crates/gui/src/publish/choices.rs	oracle/publish/compare.py; value text for vector and enum options in diff dialogs not compared
 src/slic3r/GUI/ConfigWizard.cpp	2868	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConfigWizard.hpp	50	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConfigWizardTypes.hpp	25	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConfigWizard_private.hpp	634	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
-src/slic3r/GUI/ConnectPrinter.cpp	199	todo		
-src/slic3r/GUI/ConnectPrinter.hpp	59	todo		
+src/slic3r/GUI/ConnectPrinter.cpp	199	partial	crates/gui/src/device/picker.rs	Manual IP, serial and masked code entry and saved LAN printers. The device simulator checks authentication.
+src/slic3r/GUI/ConnectPrinter.hpp	59	partial	crates/gui/src/device/picker.rs	Native connection dialog state and controls.
 src/slic3r/GUI/CrealityDiscoveryDialog.cpp	128	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.hpp	51	todo		
 src/slic3r/GUI/CreatePresetsDialog.cpp	5191	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
@@ -818,26 +818,26 @@ src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed tempera
 src/slic3r/GUI/DeviceCore/DevBed.h	29	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	orca-device	PA history and remapping, flow results; calibration workflow remains open
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	partial	orca-device	PA history and remapping, flow results; calibration workflow remains open
-src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
-src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
-src/slic3r/GUI/DeviceCore/DevChamberCtrl.cpp	20	todo		
-src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	todo		
-src/slic3r/GUI/DeviceCore/DevConfig.h	85	todo		
+src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	partial	crates/device/src/status.rs,crates/gui/src/device/controls.rs	oracle/device/run.sh; heating-switch capability is not read
+src/slic3r/GUI/DeviceCore/DevChamber.h	44	partial	crates/device/src/status.rs,crates/gui/src/device/controls.rs	oracle/device/run.sh; heating-switch capability is not read
+src/slic3r/GUI/DeviceCore/DevChamberCtrl.cpp	20	ported	crates/device/src/command.rs	SetChamber sends set_ctt
+src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	partial	crates/device/src/print_options.rs,crates/gui/src/device/controls.rs	oracle/device/run.sh; several capability flags are not read
+src/slic3r/GUI/DeviceCore/DevConfig.h	85	partial	crates/device/src/print_options.rs,crates/gui/src/device/controls.rs	oracle/device/run.sh; several capability flags are not read
 src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	ported	crates/device/src/command.rs,crates/gui/src/device/motion.rs	oracle/device/run.sh
 src/slic3r/GUI/DeviceCore/DevCtrl.h	54	ported	crates/device/src/command.rs,crates/gui/src/device/motion.rs	oracle/device/run.sh
-src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
-src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
-src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
+src/slic3r/GUI/DeviceCore/DevDefs.h	199	ported	crates/device/src	enums carried by the device crate
+src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	ported	crates/device/src/readiness.rs	oracle/device/preprint.py
+src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	ported	crates/device/src/readiness.rs	oracle/device/preprint.py
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
-src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	ported	crates/gui/src/device.rs	cargo test -p orca-gui motion_buttons
+src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	ported	crates/gui/src/device.rs,crates/gui/src/device/errors.rs	cargo test -p orca-gui motion_buttons; AmsControl resume and abort
 src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFan.h	164	partial	Codex	crates/device; legacy fan status replay
-src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
-src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
-src/slic3r/GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp	34	todo		
+src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	ported	crates/device/src/lan_controls.rs,crates/gui/src/device/preferences.rs	oracle/device/run.sh AMS packet sequences
+src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	ported	crates/device/src/lan_controls.rs,crates/gui/src/device/preferences.rs	oracle/device/run.sh AMS packet sequences
+src/slic3r/GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp	34	ported	crates/device/src/lan_controls.rs,crates/gui/src/device/preferences.rs	oracle/device/run.sh AMS packet sequences
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	partial	orca-device	Track switch reset, packet decoding and readiness matched pinned oracle seed 88377; slot and extruder lookups open
@@ -849,41 +849,41 @@ src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmwar
 src/slic3r/GUI/DeviceCore/DevFirmware.h	69	partial	Codex	crates/device; firmware module fields in device state
 src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	partial	Codex	crates/device; HMS decode and malformed input handling
 src/slic3r/GUI/DeviceCore/DevHMS.h	85	partial	Codex	crates/device; HMS decode and malformed input handling
-src/slic3r/GUI/DeviceCore/DevInfo.cpp	6	todo		
-src/slic3r/GUI/DeviceCore/DevInfo.h	39	todo		
+src/slic3r/GUI/DeviceCore/DevInfo.cpp	6	ported	crates/device/src/lib.rs	LAN or cloud mode of a device
+src/slic3r/GUI/DeviceCore/DevInfo.h	39	ported	crates/device/src/lib.rs	LAN or cloud mode of a device
 src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	partial	Codex	crates/device; chamber light state replay
 src/slic3r/GUI/DeviceCore/DevLamp.h	44	partial	Codex	crates/device; chamber light state replay
-src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp	65	todo		
+src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp	65	ported	crates/device/src/command.rs	ledctrl packets; oracle/device/run.sh
 src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevManager.h	186	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	partial	Codex	crates/device; decoded AMS tray mapping replay
-src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397
+src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	partial	orca-device	Rust rack request, reply and position types; remaining methods open
-src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
+src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	partial	Codex	crates/device; rack states and validation replay
-src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	partial	crates/device/src/command.rs	only rack read; move, home and nozzle confirm are missing
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	partial	Codex	crates/device; legacy and modern nozzle readings
 src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	partial	crates/device/src/print_options.rs	Reported detection settings and wire packets; idle-heating control open
 src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	partial	crates/device/src/print_options.rs	Print option capabilities and values
-src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.cpp	1	todo		
-src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.h	27	todo		
-src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo		
-src/slic3r/GUI/DeviceCore/DevStatus.h	41	todo		
+src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.cpp	1	na		empty class and a rating struct that nothing fills
+src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.h	27	na		empty class and a rating struct that nothing fills
+src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	ported	crates/device/src/status.rs	job_state bits
+src/slic3r/GUI/DeviceCore/DevStatus.h	41	ported	crates/device/src/status.rs	job_state bits
 src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevStorage.h	46	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	orca-device	Firmware state, error captions and progress; legacy acknowledgement workflow open
 src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	partial	orca-device	Firmware state, error captions and progress; legacy acknowledgement workflow open
 src/slic3r/GUI/DeviceCore/DevUpgradeCtrl.cpp	60	partial	Codex	orca-device publishes start and both upgrade confirmations; retry and UI workflow open
-src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	todo		
-src/slic3r/GUI/DeviceCore/DevUtil.h	216	todo		
-src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	todo		
-src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	todo		
+src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	ported	crates/device/src	JSON and flag parsing helpers inside the decoders; oracle/device/run.sh
+src/slic3r/GUI/DeviceCore/DevUtil.h	216	ported	crates/device/src	JSON and flag parsing helpers inside the decoders; oracle/device/run.sh
+src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	partial	crates/gui/src/device/dialogs.rs,crates/device/src/rack_mapping.rs	drying presets and nozzle info; nozzle group result not compared
+src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	partial	crates/gui/src/device/dialogs.rs,crates/device/src/rack_mapping.rs	drying presets and nozzle info; nozzle group result not compared
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	ported	crates/gui/src/device/errors.rs,crates/device/src/errors.rs	unit tests; oracle/gui/flow.py ERRORS; no cloud snapshot
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	ported	crates/gui/src/device/errors.rs,crates/device/src/errors.rs	unit tests; oracle/gui/flow.py ERRORS; no cloud snapshot
-src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
-src/slic3r/GUI/DeviceManager.hpp	1016	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
+src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open; native LAN MQTT uses the same status and command paths
+src/slic3r/GUI/DeviceManager.hpp	1016	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open; native LAN MQTT uses the same status and command paths
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	partial	crates/gui/src/device/{ams_position,mapping}.rs	oracle/gui/ams_position.py (256 placement and timing cases); native artwork and live popup replay open
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	partial	crates/gui/src/device/{ams_position,mapping}.rs	oracle/gui/ams_position.py (256 placement and timing cases); native artwork and live popup replay open
 src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.cpp	202	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -892,30 +892,30 @@ src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.cpp	123	partial	crates/gui/src/de
 src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.h	51	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRack.cpp	1057	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRack.h	262	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRackUpdate.cpp	725	todo		
-src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRackUpdate.h	170	todo		
+src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRackUpdate.cpp	725	partial	crates/device/src/upgrade.rs	no rack nozzle firmware update window
+src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRackUpdate.h	170	partial	crates/device/src/upgrade.rs	no rack nozzle firmware update window
 src/slic3r/GUI/DeviceTab/wgtDeviceNozzleSelect.cpp	303	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/wgtDeviceNozzleSelect.h	76	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/DeviceTab/wgtMsgBox.cpp	48	todo		
-src/slic3r/GUI/DeviceTab/wgtMsgBox.h	32	todo		
-src/slic3r/GUI/DeviceTab/wgtMsgPanel.cpp	169	todo		
-src/slic3r/GUI/DeviceTab/wgtMsgPanel.h	75	todo		
+src/slic3r/GUI/DeviceTab/wgtMsgBox.cpp	48	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/DeviceTab/wgtMsgBox.h	32	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/DeviceTab/wgtMsgPanel.cpp	169	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/DeviceTab/wgtMsgPanel.h	75	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
 src/slic3r/GUI/DockPanel.cpp	107	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/DockPanel.hpp	57	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/DownloadProgressDialog.cpp	230	todo		
 src/slic3r/GUI/DownloadProgressDialog.hpp	66	todo		
-src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/DownloaderFileGet.cpp	454	todo		
-src/slic3r/GUI/DownloaderFileGet.hpp	45	todo		
+src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/DownloaderFileGet.cpp	454	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/DownloaderFileGet.hpp	45	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/DragCanvas.cpp	265	partial	crates/gui/src/filament_order.rs	oracle/gui/flow.py ORCA_GUI_ORDER; a horizontal row in place of the zigzag
 src/slic3r/GUI/DragCanvas.hpp	80	partial	crates/gui/src/filament_order.rs	oracle/gui/flow.py ORCA_GUI_ORDER; a horizontal row in place of the zigzag
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/DragDropPanel.hpp	124	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/EditGCodeDialog.cpp	929	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EditGCodeDialog.hpp	273	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
-src/slic3r/GUI/EncodedFilament.cpp	247	todo		
-src/slic3r/GUI/EncodedFilament.hpp	243	todo		
+src/slic3r/GUI/EncodedFilament.cpp	247	partial	crates/gui/src/colour/decompose_dialog.rs	official colour codes used for decomposition only; no vendor colour catalogue in the AMS picker
+src/slic3r/GUI/EncodedFilament.hpp	243	partial	crates/gui/src/colour/decompose_dialog.rs	official colour codes used for decomposition only; no vendor colour catalogue in the AMS picker
 src/slic3r/GUI/Event.hpp	116	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/ExportPresetBundleDialog.cpp	525	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/ExportPresetBundleDialog.hpp	89	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
@@ -925,8 +925,8 @@ src/slic3r/GUI/ExtrusionCalibration.cpp	835	partial	Codex	Legacy LAN single-tray
 src/slic3r/GUI/ExtrusionCalibration.hpp	154	partial	Codex	Legacy LAN single-tray calibration and K result; upstream example image and model-specific preset filtering remain open.
 src/slic3r/GUI/Field.cpp	3029	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Field.hpp	739	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/FilamentBitmapUtils.cpp	1021	todo		
-src/slic3r/GUI/FilamentBitmapUtils.hpp	177	todo		
+src/slic3r/GUI/FilamentBitmapUtils.cpp	1021	partial	crates/gui/src/colour	solid and gradient swatches; multi-colour split swatches not compared
+src/slic3r/GUI/FilamentBitmapUtils.hpp	177	partial	crates/gui/src/colour	solid and gradient swatches; multi-colour split swatches not compared
 src/slic3r/GUI/FilamentGroupPopup.cpp	518	todo		
 src/slic3r/GUI/FilamentGroupPopup.hpp	92	todo		
 src/slic3r/GUI/FilamentMapDialog.cpp	480	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; scope and Linux pre-slice dialog, non-Linux hover path open
@@ -935,11 +935,11 @@ src/slic3r/GUI/FilamentMapPanel.cpp	773	partial	crates/gui/src/filament_grouping
 src/slic3r/GUI/FilamentMapPanel.hpp	131	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; manual and auto modes, nozzle-count setup link and live match replay open
 src/slic3r/GUI/FilamentPickerDialog.cpp	856	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FilamentPickerDialog.hpp	126	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/FileArchiveDialog.cpp	425	todo		
-src/slic3r/GUI/FileArchiveDialog.hpp	137	todo		
+src/slic3r/GUI/FileArchiveDialog.cpp	425	partial	crates/gui/src/import.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/FileArchiveDialog.hpp	137	partial	crates/gui/src/import.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/FrameProfiler.cpp	157	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/FrameProfiler.hpp	66	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py; ORCA_GUI_RELOAD_GCODE=1 covers the belt marker and raw/designed views
 src/slic3r/GUI/GCodeViewer.hpp	565	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/GLCanvas3D.cpp	13255	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GLCanvas3D.hpp	1698	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -953,49 +953,49 @@ src/slic3r/GUI/GLShadersManager.cpp	147	na		Toolkit code with no behaviour of it
 src/slic3r/GUI/GLShadersManager.hpp	31	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GLTexture.cpp	1147	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GLTexture.hpp	159	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/GLToolbar.cpp	1702	todo		
-src/slic3r/GUI/GLToolbar.hpp	471	todo		
-src/slic3r/GUI/GUI.cpp	705	todo		
-src/slic3r/GUI/GUI.hpp	96	todo		
+src/slic3r/GUI/GLToolbar.cpp	1702	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/GLToolbar.hpp	471	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/GUI.cpp	705	na		wx helper functions (message boxes, option widgets, value setters); the settings and dialogs that use them are tracked on their own rows
+src/slic3r/GUI/GUI.hpp	96	na		wx helper functions (message boxes, option widgets, value setters); the settings and dialogs that use them are tracked on their own rows
 src/slic3r/GUI/GUI_App.cpp	10613	partial	orca-cloud,crates/gui/src/import.rs,crates/gui/src/dialog.rs	Application release query and selection replayed; cargo test -p orca-gui import::tests
 src/slic3r/GUI/GUI_App.hpp	943	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo		
-src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		
-src/slic3r/GUI/GUI_Colors.cpp	39	todo		
-src/slic3r/GUI/GUI_Colors.hpp	46	todo		
+src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	na		AuxiliaryDialog is never constructed and is the only user of AuxiliaryList
+src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	na		AuxiliaryDialog is never constructed and is the only user of AuxiliaryList
+src/slic3r/GUI/GUI_Colors.cpp	39	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/GUI_Colors.hpp	46	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
 src/slic3r/GUI/GUI_Factories.cpp	2878	partial	crates/gui	oracle/gui/tables.py,oracle/gui/objects.py
 src/slic3r/GUI/GUI_Factories.hpp	218	partial	crates/gui	oracle/gui/tables.py,oracle/gui/objects.py
-src/slic3r/GUI/GUI_Geometry.cpp	8	todo		
-src/slic3r/GUI/GUI_Geometry.hpp	78	todo		
-src/slic3r/GUI/GUI_Init.cpp	91	todo		
-src/slic3r/GUI/GUI_Init.hpp	45	todo		
-src/slic3r/GUI/GUI_ObjectLayers.cpp	483	todo		
-src/slic3r/GUI/GUI_ObjectLayers.hpp	116	todo		
+src/slic3r/GUI/GUI_Geometry.cpp	8	ported	crates/gui/src/manipulation.rs	oracle/gui/gizmos.py
+src/slic3r/GUI/GUI_Geometry.hpp	78	ported	crates/gui/src/manipulation.rs	oracle/gui/gizmos.py
+src/slic3r/GUI/GUI_Init.cpp	91	ported	crates/cli/src/run.rs,crates/gui/src/lib.rs	file arguments open the desktop
+src/slic3r/GUI/GUI_Init.hpp	45	ported	crates/cli/src/run.rs,crates/gui/src/lib.rs	file arguments open the desktop
+src/slic3r/GUI/GUI_ObjectLayers.cpp	483	partial	crates/gui/src/tree.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
+src/slic3r/GUI/GUI_ObjectLayers.hpp	116	partial	crates/gui/src/tree.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.hpp	556	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
-src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		
+src/slic3r/GUI/GUI_ObjectSettings.cpp	460	partial	crates/gui/src/parameters.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
+src/slic3r/GUI/GUI_ObjectSettings.hpp	79	partial	crates/gui/src/parameters.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
 src/slic3r/GUI/GUI_ObjectTable.cpp	3603	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectTable.hpp	658	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	todo		
-src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	todo		
+src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	partial	crates/gui/src/parameters.rs,crates/gui/src/object_table.tsv	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
+src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	partial	crates/gui/src/parameters.rs,crates/gui/src/object_table.tsv	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
 src/slic3r/GUI/GUI_Preview.cpp	861	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
 src/slic3r/GUI/GUI_Preview.hpp	213	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
 src/slic3r/GUI/GUI_Utils.cpp	747	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/GUI_Utils.hpp	546	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
+src/slic3r/GUI/GUI_UtilsMac.mm	127	na		macOS widget shim; egui draws the widgets
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
+src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs,crates/gui/src/operations.rs,crates/gui/src/ears.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs,crates/gui/src/operations/fonts.rs,crates/gui/src/operations/styles.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py,oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS)
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs,crates/gui/src/operations/fonts.rs,crates/gui/src/operations/styles.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py,oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS)
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
@@ -1032,8 +1032,8 @@ src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	partial	crates/gui/src/gizmo.rs	o
 src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GizmoObjectManipulation.cpp	1559	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
 src/slic3r/GUI/Gizmos/GizmoObjectManipulation.hpp	207	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
-src/slic3r/GUI/GradientCurveEditor.cpp	524	todo		
-src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
+src/slic3r/GUI/GradientCurveEditor.cpp	524	partial	crates/gui/src/mixed_dialog.rs,crates/config/src/mixer/mod.rs	oracle/config/run.sh; curve points are edited without the plotted drag editor
+src/slic3r/GUI/GradientCurveEditor.hpp	124	partial	crates/gui/src/mixed_dialog.rs,crates/config/src/mixer/mod.rs	oracle/config/run.sh; curve points are edited without the plotted drag editor
 src/slic3r/GUI/GuiColor.cpp	46	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GuiColor.hpp	20	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; locale and code lookup replay
@@ -1046,8 +1046,8 @@ src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth cal
 src/slic3r/GUI/HttpServer.hpp	182	partial	Codex	crates/hosts; loopback OAuth callback server
 src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/I18N.hpp	99	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
-src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo		
-src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
+src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	ported	crates/gui/src/imex_picker.rs	
+src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	ported	crates/gui/src/imex_picker.rs	
 src/slic3r/GUI/IMEXModesCtrl.cpp	908	partial	gui	Mode table, roles, names, reset, plate choice and warnings before slicing with unit tests; the placeholder browser and the zones drawn on the plate are open
 src/slic3r/GUI/IMEXModesCtrl.hpp	269	partial	gui	Mode table, roles, names, reset, plate choice and warnings before slicing with unit tests; the placeholder browser and the zones drawn on the plate are open
 src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
@@ -1067,8 +1067,8 @@ src/slic3r/GUI/ImageGrid.cpp	792	partial	crates/gui/src/device/media.rs	oracle/g
 src/slic3r/GUI/ImageGrid.h	164	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheck.hpp	113	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/InstanceCheckMac.h	12	todo		
-src/slic3r/GUI/InstanceCheckMac.mm	102	todo		
+src/slic3r/GUI/InstanceCheckMac.h	12	ported	crates/gui/src/desktop.rs	cargo test -p orca-gui forwarded_project_waits_for_the_unsaved_work_decision; not run on a Mac
+src/slic3r/GUI/InstanceCheckMac.mm	102	ported	crates/gui/src/desktop.rs	cargo test -p orca-gui forwarded_project_waits_for_the_unsaved_work_decision; not run on a Mac
 src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
 src/slic3r/GUI/Jobs/ArrangeJob.hpp	124	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
 src/slic3r/GUI/Jobs/BindJob.cpp	174	todo		
@@ -1076,8 +1076,8 @@ src/slic3r/GUI/Jobs/BindJob.hpp	53	todo
 src/slic3r/GUI/Jobs/BoostThreadWorker.cpp	193	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/BoostThreadWorker.hpp	168	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/BusyCursorJob.hpp	55	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	todo		
-src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	todo		
+src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	partial	crates/gui/src/operations/fonts.rs	oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS). Raster previews use ab_glyph
+src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	partial	crates/gui/src/operations/fonts.rs	oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS). Raster previews use ab_glyph
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.cpp	166	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.hpp	36	todo		
 src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
@@ -1085,39 +1085,39 @@ src/slic3r/GUI/Jobs/EmbossJob.hpp	269	partial	crates/edit/src/emboss/surface.rs,
 src/slic3r/GUI/Jobs/FillBedJob.cpp	439	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
 src/slic3r/GUI/Jobs/FillBedJob.hpp	52	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
 src/slic3r/GUI/Jobs/Job.hpp	70	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/NotificationProgressIndicator.cpp	49	todo		
-src/slic3r/GUI/Jobs/NotificationProgressIndicator.hpp	30	todo		
+src/slic3r/GUI/Jobs/NotificationProgressIndicator.cpp	49	ported	crates/gui/src/notifications.rs	oracle/gui/tables.py
+src/slic3r/GUI/Jobs/NotificationProgressIndicator.hpp	30	ported	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/Jobs/OAuthJob.cpp	133	partial	Codex	crates/hosts; loopback OAuth callback and token replay
 src/slic3r/GUI/Jobs/OAuthJob.hpp	72	partial	Codex	crates/hosts; loopback OAuth callback and token replay
-src/slic3r/GUI/Jobs/OrientJob.cpp	332	todo		
-src/slic3r/GUI/Jobs/OrientJob.hpp	68	todo		
+src/slic3r/GUI/Jobs/OrientJob.cpp	332	ported	crates/gui/src/arranging.rs,crates/arrange/src/orient.rs	oracle/arrange/run.sh
+src/slic3r/GUI/Jobs/OrientJob.hpp	68	ported	crates/gui/src/arranging.rs,crates/arrange/src/orient.rs	oracle/arrange/run.sh
 src/slic3r/GUI/Jobs/PlaterWorker.hpp	171	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/PrintJob.cpp	796	todo		
-src/slic3r/GUI/Jobs/PrintJob.hpp	151	todo		
+src/slic3r/GUI/Jobs/PrintJob.cpp	796	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/lan.rs	Mapped project_file and send-only implicit FTPS with progress and cancellation on a loopback printer. ORCA_GUI_PRINT_ALL=1 retains the injected two-plate replay. Cloud and hardware remain open.
+src/slic3r/GUI/Jobs/PrintJob.hpp	151	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/lan.rs	Mapped project_file and send-only implicit FTPS with progress and cancellation on a loopback printer. ORCA_GUI_DEVICE=1 retains the injected desktop replay. Cloud and hardware remain open.
 src/slic3r/GUI/Jobs/ProgressIndicator.hpp	32	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/RotoptimizeJob.cpp	130	todo		
-src/slic3r/GUI/Jobs/RotoptimizeJob.hpp	84	todo		
-src/slic3r/GUI/Jobs/SLAImportDialog.hpp	107	todo		
-src/slic3r/GUI/Jobs/SLAImportJob.cpp	166	todo		
-src/slic3r/GUI/Jobs/SLAImportJob.hpp	45	todo		
-src/slic3r/GUI/Jobs/SendJob.cpp	477	todo		
-src/slic3r/GUI/Jobs/SendJob.hpp	77	todo		
+src/slic3r/GUI/Jobs/RotoptimizeJob.cpp	130	na		only queued from GLGizmoRotate3D::RotoptimzeWindow, whose construction is commented out (GLGizmoRotate.cpp:261)
+src/slic3r/GUI/Jobs/RotoptimizeJob.hpp	84	na		only queued from GLGizmoRotate3D::RotoptimzeWindow, whose construction is commented out (GLGizmoRotate.cpp:261)
+src/slic3r/GUI/Jobs/SLAImportDialog.hpp	107	na		only user is Plater::import_sl1_archive, which has no caller in src
+src/slic3r/GUI/Jobs/SLAImportJob.cpp	166	na		only user is Plater::import_sl1_archive, which has no caller in src
+src/slic3r/GUI/Jobs/SLAImportJob.hpp	45	na		only user is Plater::import_sl1_archive, which has no caller in src
+src/slic3r/GUI/Jobs/SendJob.cpp	477	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/job.rs	ORCA_GUI_DEVICE=1 oracle/gui/flow.py; LAN session only: no cloud print, access code check or transfer progress
+src/slic3r/GUI/Jobs/SendJob.hpp	77	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/job.rs	ORCA_GUI_DEVICE=1 oracle/gui/flow.py; LAN session only: no cloud print, access code check or transfer progress
 src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.cpp	372	partial	crates/gui/src/painting.rs,crates/model/src/selector.rs	oracle/gui/gizmos.py,cargo test -p orca-gui color_bake
 src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.hpp	112	partial	crates/gui/src/edit_worker.rs	cargo test -p orca-gui texture_on_painted_cube
-src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.cpp	135	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.hpp	93	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.cpp	156	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.hpp	95	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementPreviewJob.cpp	85	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementPreviewJob.hpp	98	todo		
+src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.cpp	135	na		developer stage debugger behind SHOW_PIPELINE_DEV_CONTROLS = false (GLGizmoTextureDisplacement.cpp:8609)
+src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.hpp	93	na		developer stage debugger behind SHOW_PIPELINE_DEV_CONTROLS = false (GLGizmoTextureDisplacement.cpp:8609)
+src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.cpp	156	partial	crates/gui/src/painting.rs,crates/edit/src/bake	oracle/texture/bake.py; live displaced preview is missing
+src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.hpp	95	partial	crates/gui/src/painting.rs,crates/edit/src/bake	oracle/texture/bake.py; live displaced preview is missing
+src/slic3r/GUI/Jobs/TextureDisplacementPreviewJob.cpp	85	partial	crates/gui/src/painting.rs,crates/edit/src/bake	oracle/texture/bake.py; live displaced preview is missing
+src/slic3r/GUI/Jobs/TextureDisplacementPreviewJob.hpp	98	partial	crates/gui/src/painting.rs,crates/edit/src/bake	oracle/texture/bake.py; live displaced preview is missing
 src/slic3r/GUI/Jobs/ThreadSafeQueue.hpp	127	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/UpgradeNetworkJob.cpp	149	todo		
 src/slic3r/GUI/Jobs/UpgradeNetworkJob.hpp	64	todo		
 src/slic3r/GUI/Jobs/Worker.hpp	122	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/KBShortcutsDialog.cpp	577	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/KBShortcutsDialog.hpp	140	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/KeyChord.cpp	363	todo		
-src/slic3r/GUI/KeyChord.hpp	71	todo		
+src/slic3r/GUI/KeyChord.cpp	363	partial	crates/gui/src/lib.rs,crates/gui/src/shortcuts.tsv	oracle/gui/tables.py; fixed table only, shortcuts cannot be rebound
+src/slic3r/GUI/KeyChord.hpp	71	partial	crates/gui/src/lib.rs,crates/gui/src/shortcuts.tsv	oracle/gui/tables.py; fixed table only, shortcuts cannot be rebound
 src/slic3r/GUI/Lazy.cpp	30	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Lazy.hpp	199	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/LazyPage.cpp	14	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -1128,43 +1128,43 @@ src/slic3r/GUI/LinuxDisplayBackend.cpp	53	na		Toolkit code with no behaviour of 
 src/slic3r/GUI/LinuxDisplayBackend.hpp	19	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MacIME.hpp	26	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MacIME.mm	194	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui; ORCA_GUI_RELOAD_GCODE=1 exercises F5 and Reload from disk; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
 src/slic3r/GUI/MainFrame.hpp	604	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/MarkdownTip.cpp	360	todo		
-src/slic3r/GUI/MarkdownTip.hpp	77	todo		
+src/slic3r/GUI/MarkdownTip.cpp	360	na		MarkdownTip::ShowTip returns false under NDEBUG (MarkdownTip.cpp:316), so release builds never show it
+src/slic3r/GUI/MarkdownTip.hpp	77	na		MarkdownTip::ShowTip returns false under NDEBUG (MarkdownTip.cpp:316), so release builds never show it
 src/slic3r/GUI/MediaFilePanel.cpp	721	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MediaFilePanel.h	120	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MediaPlayCtrl.cpp	1138	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MediaPlayCtrl.h	153	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/MeshUtils.cpp	609	todo		
-src/slic3r/GUI/MeshUtils.hpp	260	todo		
+src/slic3r/GUI/MeshUtils.cpp	609	partial	crates/gui/src/section.rs,crates/gui/src/viewport.rs	cargo test -p orca-gui oblique_plane_caps_and_local_clip_agree; cap contour drawing not compared
+src/slic3r/GUI/MeshUtils.hpp	260	partial	crates/gui/src/section.rs,crates/gui/src/viewport.rs	cargo test -p orca-gui oblique_plane_caps_and_local_clip_agree; cap contour drawing not compared
 src/slic3r/GUI/MixedFilamentDialog.cpp	1855	partial	crates/gui/src/mixed_dialog.rs	ORCA_GUI_MIXED; project keys and slot deletion
 src/slic3r/GUI/MixedFilamentDialog.hpp	186	partial	crates/gui/src/mixed_dialog.rs	ORCA_GUI_MIXED; project keys and slot deletion
-src/slic3r/GUI/ModelMall.cpp	226	todo		
-src/slic3r/GUI/ModelMall.hpp	74	todo		
+src/slic3r/GUI/ModelMall.cpp	226	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/ModelMall.hpp	74	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/Monitor.cpp	624	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/Monitor.hpp	167	partial	crates/gui/src/device.rs	oracle/gui/flow.py
-src/slic3r/GUI/MonitorBasePanel.cpp	439	todo		
-src/slic3r/GUI/MonitorBasePanel.h	157	todo		
-src/slic3r/GUI/MonitorPage.cpp	31	todo		
-src/slic3r/GUI/MonitorPage.hpp	29	todo		
+src/slic3r/GUI/MonitorBasePanel.cpp	439	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/MonitorBasePanel.h	157	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/MonitorPage.cpp	31	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/MonitorPage.hpp	29	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/Mouse3DController.cpp	1448	todo		
 src/slic3r/GUI/Mouse3DController.hpp	255	todo		
 src/slic3r/GUI/Mouse3DHandlerMac.mm	225	todo		
-src/slic3r/GUI/MsgDialog.cpp	915	todo		
-src/slic3r/GUI/MsgDialog.hpp	477	todo		
-src/slic3r/GUI/MultiChoiceDialog.cpp	71	todo		
-src/slic3r/GUI/MultiChoiceDialog.hpp	43	todo		
+src/slic3r/GUI/MsgDialog.cpp	915	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/MsgDialog.hpp	477	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/MultiChoiceDialog.cpp	71	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/MultiChoiceDialog.hpp	43	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
 src/slic3r/GUI/MultiMachine.cpp	251	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MultiMachine.hpp	126	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MultiMachineManagerPage.cpp	776	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MultiMachineManagerPage.hpp	124	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs,crates/gui/src/device/multi.rs	oracle/gui/tables.py
 src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs,crates/gui/src/device/multi.rs	oracle/gui/tables.py
-src/slic3r/GUI/MultiPrintJob.cpp	7	todo		
-src/slic3r/GUI/MultiPrintJob.hpp	10	todo		
-src/slic3r/GUI/MultiSendMachineModel.cpp	38	todo		
-src/slic3r/GUI/MultiSendMachineModel.hpp	26	todo		
+src/slic3r/GUI/MultiPrintJob.cpp	7	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/MultiPrintJob.hpp	10	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/MultiSendMachineModel.cpp	38	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/MultiSendMachineModel.hpp	26	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/MultiTaskManagerPage.cpp	1557	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MultiTaskManagerPage.hpp	215	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/NativeCommands.cpp	680	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
@@ -1177,22 +1177,22 @@ src/slic3r/GUI/Notebook.cpp	327	na		Toolkit code with no behaviour of its own: e
 src/slic3r/GUI/Notebook.hpp	524	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/NotificationManager.cpp	3727	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/NotificationManager.hpp	1168	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
-src/slic3r/GUI/OAuthDialog.cpp	93	todo		
-src/slic3r/GUI/OAuthDialog.hpp	38	todo		
+src/slic3r/GUI/OAuthDialog.cpp	93	partial	crates/hosts/src/simplyprint.rs,crates/hosts/src/loopback_callback.rs	cloud host replays in docs/STATUS.md; no sign-in from the desktop
+src/slic3r/GUI/OAuthDialog.hpp	38	partial	crates/hosts/src/simplyprint.rs,crates/hosts/src/loopback_callback.rs	cloud host replays in docs/STATUS.md; no sign-in from the desktop
 src/slic3r/GUI/OG_CustomCtrl.cpp	1113	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/OG_CustomCtrl.hpp	145	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/ObjectDataViewModel.cpp	2533	partial	crates/gui	oracle/gui/rows.py,cargo test -p orca-gui
 src/slic3r/GUI/ObjectDataViewModel.hpp	569	partial	crates/gui	oracle/gui/rows.py,cargo test -p orca-gui
 src/slic3r/GUI/OpenGLManager.cpp	613	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/OpenGLManager.hpp	121	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/OptionStateRegistry.cpp	24	todo		
-src/slic3r/GUI/OptionStateRegistry.hpp	54	todo		
+src/slic3r/GUI/OptionStateRegistry.cpp	24	ported	crates/gui/src/settings.rs,crates/gui/src/sidebar.rs	system and modified label colours; oracle/gui/tables.py
+src/slic3r/GUI/OptionStateRegistry.hpp	54	ported	crates/gui/src/settings.rs,crates/gui/src/sidebar.rs	system and modified label colours; oracle/gui/tables.py
 src/slic3r/GUI/OptionsGroup.cpp	1474	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/OptionsGroup.hpp	421	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/ParamsDialog.cpp	137	todo		
-src/slic3r/GUI/ParamsDialog.hpp	54	todo		
-src/slic3r/GUI/ParamsPanel.cpp	907	todo		
-src/slic3r/GUI/ParamsPanel.hpp	198	todo		
+src/slic3r/GUI/ParamsDialog.cpp	137	partial	crates/gui/src/sidebar.rs	settings are edited in the sidebar; no floating dialog
+src/slic3r/GUI/ParamsDialog.hpp	54	partial	crates/gui/src/sidebar.rs	settings are edited in the sidebar; no floating dialog
+src/slic3r/GUI/ParamsPanel.cpp	907	partial	crates/gui/src/sidebar.rs,crates/gui/src/modes_editor.rs	oracle/gui/tables.py; mode switch and Compare presets exist elsewhere in the window, the panel tips are missing
+src/slic3r/GUI/ParamsPanel.hpp	198	partial	crates/gui/src/sidebar.rs,crates/gui/src/modes_editor.rs	oracle/gui/tables.py; mode switch and Compare presets exist elsewhere in the window, the panel tips are missing
 src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	partial	crates/gui/src/device/dialogs.rs	Selection and already-skipped IDs for local jobs; printer-side package retrieval open
@@ -1208,13 +1208,13 @@ src/slic3r/GUI/PluginPermissionValidation.cpp	374	partial	crates/gui/src/plugin_
 src/slic3r/GUI/PluginPermissionValidation.hpp	43	partial	crates/gui/src/plugin_permissions.rs	cargo test -p orca-gui plugin_permissions
 src/slic3r/GUI/PluginPickerDialog.cpp	230	todo		
 src/slic3r/GUI/PluginPickerDialog.hpp	64	todo		
-src/slic3r/GUI/PluginProgressDialog.cpp	139	todo		
-src/slic3r/GUI/PluginProgressDialog.hpp	76	todo		
+src/slic3r/GUI/PluginProgressDialog.cpp	139	partial	crates/gui/src/plugins.rs	no progress UI for plug-ins that ask for one
+src/slic3r/GUI/PluginProgressDialog.hpp	76	partial	crates/gui/src/plugins.rs	no progress UI for plug-ins that ask for one
 src/slic3r/GUI/PluginSort.hpp	211	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui reference_sort_and_status
-src/slic3r/GUI/PluginSource.hpp	31	todo		
+src/slic3r/GUI/PluginSource.hpp	31	partial	crates/gui/src/plugins.rs	local packages only; cloud and subscribed sources are missing
 src/slic3r/GUI/PluginStatus.hpp	49	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui reference_sort_and_status
-src/slic3r/GUI/PluginsConfigDialog.cpp	246	todo		
-src/slic3r/GUI/PluginsConfigDialog.hpp	58	todo		
+src/slic3r/GUI/PluginsConfigDialog.cpp	246	partial	crates/gui/src/plugins.rs	capability settings are edited as JSON from the plug-ins window; the dialog opened from a preset field is missing
+src/slic3r/GUI/PluginsConfigDialog.hpp	58	partial	crates/gui/src/plugins.rs	capability settings are edited as JSON from the plug-ins window; the dialog opened from a preset field is missing
 src/slic3r/GUI/PluginsDialog.cpp	1739	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/GUI/PluginsDialog.hpp	332	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/GUI/PostProcessor.cpp	538	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
@@ -1239,8 +1239,8 @@ src/slic3r/GUI/PrintOptionsDialog.hpp	227	partial	crates/gui/src/device/options.
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
 src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/PrinterCloudAuthDialog.cpp	119	todo		
-src/slic3r/GUI/PrinterCloudAuthDialog.hpp	55	todo		
+src/slic3r/GUI/PrinterCloudAuthDialog.cpp	119	partial	crates/hosts/src/printeros.rs	cloud host replays in docs/STATUS.md; no sign-in from the desktop
+src/slic3r/GUI/PrinterCloudAuthDialog.hpp	55	partial	crates/hosts/src/printeros.rs	cloud host replays in docs/STATUS.md; no sign-in from the desktop
 src/slic3r/GUI/PrinterWebView.cpp	393	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrinterWebView.hpp	85	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrinterWebViewHandler.cpp	333	todo		
@@ -1249,12 +1249,12 @@ src/slic3r/GUI/PrivacyUpdateDialog.cpp	211	todo
 src/slic3r/GUI/PrivacyUpdateDialog.hpp	62	todo		
 src/slic3r/GUI/ProcessRunner.cpp	259	todo		
 src/slic3r/GUI/ProcessRunner.hpp	92	todo		
-src/slic3r/GUI/ProgressStatusBar.cpp	201	todo		
-src/slic3r/GUI/ProgressStatusBar.hpp	72	todo		
+src/slic3r/GUI/ProgressStatusBar.cpp	201	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/ProgressStatusBar.hpp	72	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/Project.cpp	585	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/Project.hpp	119	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
-src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	todo		
-src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	todo		
+src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	ported	crates/gui/src/files.rs	ORCA_GUI_UNDO_SAVE=1 oracle/gui/flow.py
+src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	ported	crates/gui/src/files.rs	ORCA_GUI_UNDO_SAVE=1 oracle/gui/flow.py
 src/slic3r/GUI/PublishSettingsDialog.cpp	2488	partial	crates/gui/src/publish.rs,crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
 src/slic3r/GUI/PublishSettingsDialog.hpp	326	partial	crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
 src/slic3r/GUI/PurgeModeDialog.cpp	272	ported	crates/gui/src/purge_mode.rs	a_mode_needs_its_printer; ORCA_GUI_PURGE flow
@@ -1267,21 +1267,21 @@ src/slic3r/GUI/ReleaseNote.cpp	2313	partial	crates/gui/src/release_dialogs.rs	OR
 src/slic3r/GUI/ReleaseNote.hpp	394	partial	crates/gui/src/release_dialogs.rs	ReleaseNote.cpp coverage; PrintErrorDialog na: no constructor call. InputIpAddressDialog has upstream callers and is outside the Help port.
 src/slic3r/GUI/RemovableDriveManager.cpp	567	partial	crates/gui/src/drives.rs	unit tests; Linux and macOS only
 src/slic3r/GUI/RemovableDriveManager.hpp	145	partial	crates/gui/src/drives.rs	unit tests; Linux and macOS only
-src/slic3r/GUI/RemovableDriveManagerMM.h	12	todo		
-src/slic3r/GUI/RemovableDriveManagerMM.mm	163	todo		
+src/slic3r/GUI/RemovableDriveManagerMM.h	12	ported	crates/gui/src/drives.rs	diskutil on macOS; not run on a Mac
+src/slic3r/GUI/RemovableDriveManagerMM.mm	163	ported	crates/gui/src/drives.rs	diskutil on macOS; not run on a Mac
 src/slic3r/GUI/SafetyOptionsDialog.cpp	289	partial	crates/gui/src/device/options.rs	Door mode, idle heating and maintenance notice over loopback. Physical printer unverified
 src/slic3r/GUI/SafetyOptionsDialog.hpp	68	partial	crates/gui/src/device/options.rs	Door mode, idle heating and maintenance notice over loopback. Physical printer unverified
 src/slic3r/GUI/SavePresetDialog.cpp	562	ported	crates/gui/src/save_preset.rs	crates/gui/src/save_preset/tests.rs; oracle/gui/flow.py SAVE
 src/slic3r/GUI/SavePresetDialog.hpp	140	ported	crates/gui/src/save_preset.rs	crates/gui/src/save_preset/tests.rs; oracle/gui/flow.py SAVE
 src/slic3r/GUI/SceneBenchmark.cpp	579	partial	crates/gui/src/benchmark.rs	oracle/gui/flow.py BENCHMARK; no GPU timings
 src/slic3r/GUI/SceneBenchmark.hpp	27	partial	crates/gui/src/benchmark.rs	oracle/gui/flow.py BENCHMARK; no GPU timings
-src/slic3r/GUI/SceneCache.cpp	68	todo		
-src/slic3r/GUI/SceneCache.hpp	57	todo		
-src/slic3r/GUI/SceneRaycaster.cpp	347	todo		
-src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
+src/slic3r/GUI/SceneCache.cpp	68	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/SceneCache.hpp	57	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/SceneRaycaster.cpp	347	ported	crates/gui/src/viewport.rs	cargo test -p orca-gui
+src/slic3r/GUI/SceneRaycaster.hpp	138	ported	crates/gui/src/viewport.rs	cargo test -p orca-gui
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
@@ -1294,16 +1294,16 @@ src/slic3r/GUI/SendSystemInfoDialog.hpp	14	na	Codex	Declares show_send_system_in
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendToPrinter.hpp	243	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SequentialPrintClearance.hpp	63	ported	crates/gui/src/clearance.rs,crates/slicer/src/print/validate/clearance.rs	cargo test -p orca-gui height_limits
-src/slic3r/GUI/SettingsIndex.cpp	269	todo		
-src/slic3r/GUI/SettingsIndex.hpp	127	todo		
+src/slic3r/GUI/SettingsIndex.cpp	269	ported	crates/gui/src/parameters.rs,crates/gui/src/sidebar.rs	oracle/gui/tables.py; search across presets (matches_query)
+src/slic3r/GUI/SettingsIndex.hpp	127	ported	crates/gui/src/parameters.rs,crates/gui/src/sidebar.rs	oracle/gui/tables.py; search across presets (matches_query)
 src/slic3r/GUI/Shortcuts.cpp	412	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Shortcuts.hpp	134	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SingleChoiceDialog.cpp	55	todo		
-src/slic3r/GUI/SingleChoiceDialog.hpp	29	todo		
+src/slic3r/GUI/SingleChoiceDialog.cpp	55	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
+src/slic3r/GUI/SingleChoiceDialog.hpp	29	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this
 src/slic3r/GUI/SkipPartCanvas.cpp	719	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1 and picking_respects_crop_and_alpha; original image processing and canvas parity open
 src/slic3r/GUI/SkipPartCanvas.hpp	180	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1 and picking_respects_crop_and_alpha; original image processing and canvas parity open
-src/slic3r/GUI/SliceInfoPanel.cpp	360	todo		
-src/slic3r/GUI/SliceInfoPanel.hpp	104	todo		
+src/slic3r/GUI/SliceInfoPanel.cpp	360	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/SliceInfoPanel.hpp	104	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/SlicingProgressNotification.cpp	508	ported	crates/gui/src/notifications.rs	oracle/gui/flow.py
 src/slic3r/GUI/SlicingProgressNotification.hpp	92	ported	crates/gui/src/notifications.rs	oracle/gui/flow.py
 src/slic3r/GUI/SpeedDialDialog.cpp	547	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
@@ -1337,22 +1337,22 @@ src/slic3r/GUI/TextureProjectorFrame.cpp	106	todo
 src/slic3r/GUI/TextureProjectorFrame.hpp	61	todo		
 src/slic3r/GUI/ThermalPreconditioningDialog.cpp	129	todo		
 src/slic3r/GUI/ThermalPreconditioningDialog.hpp	49	todo		
-src/slic3r/GUI/TickCode.cpp	212	todo		
-src/slic3r/GUI/TickCode.hpp	62	todo		
+src/slic3r/GUI/TickCode.cpp	212	ported	crates/gui/src/preview.rs,crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
+src/slic3r/GUI/TickCode.hpp	62	ported	crates/gui/src/preview.rs,crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
 src/slic3r/GUI/TroubleshootDialog.cpp	1493	partial	crates/gui/src/help.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; profile JSON, local ZIP and Help actions. Cache is rebuilt from bundled profiles and requires manual restart. Hardware details use native renderer and current monitor.
 src/slic3r/GUI/TroubleshootDialog.hpp	216	partial	crates/gui/src/help.rs	TroubleshootDialog.cpp coverage.
 src/slic3r/GUI/UVEditorCanvas.cpp	2309	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UVEditorCanvas.hpp	460	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/UnsavedChangesDialog.hpp	506	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
-src/slic3r/GUI/UpdateDialogs.cpp	409	todo		
-src/slic3r/GUI/UpdateDialogs.hpp	143	todo		
+src/slic3r/GUI/UpdateDialogs.cpp	409	partial	crates/gui/src/help.rs	application update only; profile update and forced-upgrade dialogs are missing
+src/slic3r/GUI/UpdateDialogs.hpp	143	partial	crates/gui/src/help.rs	application update only; profile update and forced-upgrade dialogs are missing
 src/slic3r/GUI/UpgradePanel.cpp	1989	partial	crates/gui/src/device/dialogs.rs	LAN firmware versions, progress and confirmations; cloud release notes and model-specific accessory presentation open
 src/slic3r/GUI/UpgradePanel.hpp	334	partial	crates/gui/src/device/dialogs.rs	Firmware page and confirmation state
 src/slic3r/GUI/UserManager.cpp	82	todo		
 src/slic3r/GUI/UserManager.hpp	33	todo		
-src/slic3r/GUI/UserNotification.cpp	5	todo		
-src/slic3r/GUI/UserNotification.hpp	20	todo		
+src/slic3r/GUI/UserNotification.cpp	5	na		never constructed: a search of src/slic3r for its class names finds only declarations
+src/slic3r/GUI/UserNotification.hpp	20	na		never constructed: a search of src/slic3r for its class names finds only declarations
 src/slic3r/GUI/WebDialog.cpp	238	todo		
 src/slic3r/GUI/WebDialog.hpp	102	todo		
 src/slic3r/GUI/WebGuideDialog.cpp	2056	partial	orca-gui	guide: all pages, search, layouts, filament browser and installation; the online vendor check and editing a custom filament are open
@@ -1365,14 +1365,14 @@ src/slic3r/GUI/WebRtcMediaController.cpp	418	todo
 src/slic3r/GUI/WebRtcMediaController.hpp	102	todo		
 src/slic3r/GUI/WebUserLoginDialog.cpp	660	todo		
 src/slic3r/GUI/WebUserLoginDialog.hpp	102	todo		
-src/slic3r/GUI/WebViewDialog.cpp	1330	todo		
-src/slic3r/GUI/WebViewDialog.hpp	234	todo		
+src/slic3r/GUI/WebViewDialog.cpp	1330	partial	crates/gui/src/pages.rs	local home page only; no sign-in, online content or model store
+src/slic3r/GUI/WebViewDialog.hpp	234	partial	crates/gui/src/pages.rs	local home page only; no sign-in, online content or model store
 src/slic3r/GUI/Widgets/AMSControl.cpp	1827	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Widgets/AMSControl.hpp	243	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Widgets/AMSItem.cpp	4096	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Widgets/AMSItem.hpp	1000	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/Widgets/AnimaController.cpp	99	todo		
-src/slic3r/GUI/Widgets/AnimaController.hpp	36	todo		
+src/slic3r/GUI/Widgets/AnimaController.cpp	99	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/AnimaController.hpp	36	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
 src/slic3r/GUI/Widgets/AxisCtrlButton.cpp	385	todo		
 src/slic3r/GUI/Widgets/AxisCtrlButton.hpp	85	todo		
 src/slic3r/GUI/Widgets/Button.cpp	601	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -1407,8 +1407,8 @@ src/slic3r/GUI/Widgets/PopupWindow.cpp	174	na		Toolkit code with no behaviour of
 src/slic3r/GUI/Widgets/PopupWindow.hpp	46	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/ProgressBar.cpp	245	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/ProgressBar.hpp	70	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Widgets/ProgressDialog.cpp	947	todo		
-src/slic3r/GUI/Widgets/ProgressDialog.hpp	252	todo		
+src/slic3r/GUI/Widgets/ProgressDialog.cpp	947	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/ProgressDialog.hpp	252	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
 src/slic3r/GUI/Widgets/RadioBox.cpp	80	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/RadioBox.hpp	42	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/RadioGroup.cpp	198	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -1423,8 +1423,8 @@ src/slic3r/GUI/Widgets/SideButton.cpp	364	na		Toolkit code with no behaviour of 
 src/slic3r/GUI/Widgets/SideButton.hpp	103	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/SideMenuPopup.cpp	127	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/SideMenuPopup.hpp	39	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Widgets/SideTools.cpp	577	todo		
-src/slic3r/GUI/Widgets/SideTools.hpp	137	todo		
+src/slic3r/GUI/Widgets/SideTools.cpp	577	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/SideTools.hpp	137	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
 src/slic3r/GUI/Widgets/SpinInput.cpp	367	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/SpinInput.hpp	123	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/StateColor.cpp	331	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -1441,17 +1441,17 @@ src/slic3r/GUI/Widgets/SwitchButton.cpp	962	na		Toolkit code with no behaviour o
 src/slic3r/GUI/Widgets/SwitchButton.hpp	222	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/TabCtrl.cpp	381	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/TabCtrl.hpp	98	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Widgets/TempInput.cpp	695	todo		
-src/slic3r/GUI/Widgets/TempInput.hpp	172	todo		
+src/slic3r/GUI/Widgets/TempInput.cpp	695	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/TempInput.hpp	172	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
 src/slic3r/GUI/Widgets/TextCtrl.h	15	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/TextInput.cpp	371	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/TextInput.hpp	98	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Widgets/WebHosting.cpp	69	todo		
-src/slic3r/GUI/Widgets/WebHosting.hpp	25	todo		
-src/slic3r/GUI/Widgets/WebView.cpp	546	todo		
-src/slic3r/GUI/Widgets/WebView.hpp	50	todo		
-src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	todo		
-src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	todo		
+src/slic3r/GUI/Widgets/WebHosting.cpp	69	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/WebHosting.hpp	25	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/WebView.cpp	546	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/WebView.hpp	50	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
+src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	na		wx/ImGui widget or window plumbing with no behaviour of its own; egui does this (web views are replaced by native pages)
 src/slic3r/GUI/WipeTowerDialog.cpp	721	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/WipeTowerDialog.hpp	82	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp; dual-nozzle PA line and tower desktop fixtures
@@ -1462,33 +1462,33 @@ src/slic3r/GUI/dark_mode/dark_mode.hpp	276	na		Toolkit code with no behaviour of
 src/slic3r/GUI/dark_mode.cpp	824	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/dark_mode.hpp	50	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/format.hpp	86	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/fts_fuzzy_match.h	262	todo		
+src/slic3r/GUI/fts_fuzzy_match.h	262	partial	crates/gui/src/parameters.rs	every word must be contained (matches_query); no fuzzy ranking
 src/slic3r/GUI/wxExtensions.cpp	1279	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/wxExtensions.hpp	382	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/wxMediaCtrl3.cpp	656	todo		
 src/slic3r/GUI/wxMediaCtrl3.h	119	todo		
-src/slic3r/GeneratedConfig.hpp.in	6	todo		
+src/slic3r/GeneratedConfig.hpp.in	6	na		CMake template for the build commit; Rust takes ORCA_BUILD_COMMIT (crates/gui/src/help.rs)
 src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; login polling replay
 src/slic3r/Utils/3DPrinterOS.hpp	83	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ASCIIFolding.cpp	1975	verified	orca-i18n,orca-gui	oracle/utils/ascii_fold.py seed 74119 checks all Unicode scalars except line delimiters and 192 paths; GUI suggests folded sliced-export names
 src/slic3r/Utils/ASCIIFolding.hpp	19	verified	orca-i18n	character replacements and UTF-8 folding checked by oracle/utils/ascii_fold.py
-src/slic3r/Utils/AsioUtils.hpp	72	todo		
+src/slic3r/Utils/AsioUtils.hpp	72	na		Boost.Asio helper
 src/slic3r/Utils/AstroBox.cpp	176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/AstroBox.hpp	49	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BBLCloudServiceAgent.cpp	954	todo		
 src/slic3r/Utils/BBLCloudServiceAgent.hpp	143	todo		
 src/slic3r/Utils/BBLNetworkPlugin.cpp	972	todo		
 src/slic3r/Utils/BBLNetworkPlugin.hpp	571	todo		
-src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo		
-src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
+src/slic3r/Utils/BBLPrinterAgent.cpp	856	partial	crates/device/src/lan.rs	Native LAN discovery, MQTT status and commands, and FTPS print submission. Cloud, tunnels and proprietary agent methods remain open.
+src/slic3r/Utils/BBLPrinterAgent.hpp	132	partial	crates/device/src/lan.rs	Worker API for native LAN status, commands, uploads and print submission.
 src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loopback replay
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	ported	Codex	Boost header/version selection has no Rust equivalent; process creation uses std::process::Command. Original media and GUI process callers remain separate ports.
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended; oracle/calibration/compare.py DIR 9320 2 --multi-nozzle (140 setup matches; 116 G-code matches, 24 Bambu flow label-ID differences)
 src/slic3r/Utils/CalibUtils.hpp	110	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
-src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
-src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		
-src/slic3r/Utils/CloudProvider.hpp	11	todo		
+src/slic3r/Utils/CloudDeleteQueue.cpp	205	partial	crates/cloud/src/sync.rs	delete request exists; no persisted retry queue
+src/slic3r/Utils/CloudDeleteQueue.hpp	114	partial	crates/cloud/src/sync.rs	delete request exists; no persisted retry queue
+src/slic3r/Utils/CloudProvider.hpp	11	partial	crates/cloud	Orca cloud only; the Bambu provider is missing
 src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	crates/device,crates/edit/src/texture/palette.rs	orca-device mapping implements RGB to Lab and DeltaE76; DeltaE00 via oracle/edit/palette_source.py, other conversions open
 src/slic3r/Utils/ColorSpaceConvert.hpp	26	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
 src/slic3r/Utils/CrealityCfs.cpp	89	verified	orca-hosts	oracle/utils/creality/run.sh seed 63121 matched all 203 CFS reports
@@ -1505,33 +1505,33 @@ src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ElegooLink.cpp	1309	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ElegooLink.hpp	103	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
-src/slic3r/Utils/EmbossStyleManager.hpp	325	todo		
+src/slic3r/Utils/EmbossStyleManager.cpp	861	partial	crates/gui/src/operations/styles.rs	native AppConfig sections and visible style actions. Images, style placement and exact platform defaults open
+src/slic3r/Utils/EmbossStyleManager.hpp	325	partial	crates/gui/src/operations/styles.rs	native AppConfig sections and visible style actions. Images, style placement and exact platform defaults open
 src/slic3r/Utils/FileHelp.cpp	30	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileHelp.hpp	13	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileTransferUtils.cpp	231	todo		
 src/slic3r/Utils/FileTransferUtils.hpp	254	todo		
-src/slic3r/Utils/FixModelByCgal.cpp	118	todo		
-src/slic3r/Utils/FixModelByCgal.hpp	21	todo		
+src/slic3r/Utils/FixModelByCgal.cpp	118	partial	crates/gui/src/tree/repair.rs, crates/edit/src/repair.rs	oracle/cli/repair.sh; repair_object_changes_all_parts_in_one_undo_step; sphere_unchanged_and_progress_cancellable; complex repairs remain partial
+src/slic3r/Utils/FixModelByCgal.hpp	21	partial	crates/gui/src/tree/repair.rs, crates/edit/src/repair.rs	oracle/cli/repair.sh; repair_object_changes_all_parts_in_one_undo_step; sphere_unchanged_and_progress_cancellable; complex repairs remain partial
 src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, material slots, legacy and local API replay
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
-src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
+src/slic3r/Utils/FontConfigHelp.cpp	163	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
+src/slic3r/Utils/FontConfigHelp.hpp	26	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
 src/slic3r/Utils/HexFile.cpp	114	na	Codex	No production caller; only declared in the pinned CMake source list.
 src/slic3r/Utils/HexFile.hpp	35	na	Codex	No production importer; only included by HexFile.cpp, which has no production callers.
 src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
-src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
-src/slic3r/Utils/IPrinterAgent.hpp	499	todo		
-src/slic3r/Utils/InstanceID.cpp	212	todo		
-src/slic3r/Utils/InstanceID.hpp	20	todo		
+src/slic3r/Utils/ICloudServiceAgent.hpp	495	partial	crates/cloud	sync and login for Orca cloud only, not wired to the desktop
+src/slic3r/Utils/IPrinterAgent.hpp	499	partial	crates/hosts/src/moonraker_agent.rs	one agent; binding, discovery and camera methods are missing
+src/slic3r/Utils/InstanceID.cpp	212	na		only used by detect_updater_iid (GUI_App.cpp:6482) to tag update requests; no user-visible behaviour
+src/slic3r/Utils/InstanceID.hpp	20	na		only used by detect_updater_iid (GUI_App.cpp:6482) to tag update requests; no user-visible behaviour
 src/slic3r/Utils/MKS.cpp	141	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/MKS.hpp	40	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/MacDarkMode.hpp	31	todo		
-src/slic3r/Utils/MacDarkMode.mm	496	todo		
+src/slic3r/Utils/MacDarkMode.hpp	31	na		macOS window theme and scale shim; winit/egui do this
+src/slic3r/Utils/MacDarkMode.mm	496	na		macOS window theme and scale shim; winit/egui do this
 src/slic3r/Utils/MeshInspect.cpp	67	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/MeshInspect.hpp	21	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/Moonraker.cpp	338	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1541,16 +1541,16 @@ src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	partial	crates/hosts/src/moonrak
 src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	partial	crates/hosts/src/moonraker_agent.rs	Native LAN stream and job interface; plugin callbacks open
 src/slic3r/Utils/NetworkAgent.cpp	1146	partial	Codex	crates/device; open-source transport boundary
 src/slic3r/Utils/NetworkAgent.hpp	234	partial	Codex	crates/device; open-source transport boundary
-src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
-src/slic3r/Utils/NetworkAgentFactory.hpp	201	todo		
+src/slic3r/Utils/NetworkAgentFactory.cpp	513	partial	crates/gui/src/device/moonraker.rs,crates/hosts/src/moonraker_agent.rs	only the Moonraker agent; no agent choice for Bambu, Qidi or Creality
+src/slic3r/Utils/NetworkAgentFactory.hpp	201	partial	crates/gui/src/device/moonraker.rs,crates/hosts/src/moonraker_agent.rs	only the Moonraker agent; no agent choice for Bambu, Qidi or Creality
 src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud browser callback, locked refresh and logout, preset apply; legacy Windows Credential Manager and desktop orchestration open
 src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	orca-cloud sync and token exchange APIs; GUI and keychain integration open
-src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
-src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		
+src/slic3r/Utils/OrcaPrinterAgent.cpp	190	na		every method is a stub that returns success (OrcaPrinterAgent.cpp, "All Stubs")
+src/slic3r/Utils/OrcaPrinterAgent.hpp	94	na		every method is a stub that returns success (OrcaPrinterAgent.cpp, "All Stubs")
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	orca-cloud vendor version check, checksum, staged OPC and JSON installation and rollback; other updater products and discovery open
@@ -1562,12 +1562,12 @@ src/slic3r/Utils/Process.cpp	167	todo
 src/slic3r/Utils/Process.hpp	25	todo		
 src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo		Qidi box, external spool, dictionary and print mapping open
 src/slic3r/Utils/QidiPrinterAgent.hpp	101	todo		Qidi agent interface open
-src/slic3r/Utils/RaycastManager.cpp	395	todo		
-src/slic3r/Utils/RaycastManager.hpp	185	todo		
+src/slic3r/Utils/RaycastManager.cpp	395	partial	crates/mesh,crates/edit/src/emboss/surface.rs	ray casts exist; live surface picking for text and SVG is missing
+src/slic3r/Utils/RaycastManager.hpp	185	partial	crates/mesh,crates/edit/src/emboss/surface.rs	ray casts exist; live surface picking for text and SVG is missing
 src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Repetier.hpp	50	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/RetinaHelper.hpp	31	todo		
-src/slic3r/Utils/RetinaHelperImpl.mm	115	todo		
+src/slic3r/Utils/RetinaHelper.hpp	31	na		macOS window theme and scale shim; winit/egui do this
+src/slic3r/Utils/RetinaHelperImpl.mm	115	na		macOS window theme and scale shim; winit/egui do this
 src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; Linux PTY plus macOS and Windows type checks
 src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SerialMessage.hpp	22	ported	orca-hosts	console.rs ConsoleMessage carries command text and raw file chunks, used by Flashforge and MKS
@@ -1582,10 +1582,10 @@ src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential reques
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	partial	crates/gui	cargo test -p orca-gui
 src/slic3r/Utils/UndoRedo.hpp	196	partial	crates/gui	cargo test -p orca-gui
-src/slic3r/Utils/WebSocketClient.hpp	105	todo		
-src/slic3r/Utils/WxFontUtils.cpp	393	todo		
-src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
+src/slic3r/Utils/WebSocketClient.hpp	105	ported	crates/hosts/src/websocket.rs	host replays in docs/STATUS.md
+src/slic3r/Utils/WxFontUtils.cpp	393	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
+src/slic3r/Utils/WxFontUtils.hpp	78	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct; native LAN uses PrintParams to build project_file after FTPS
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	partial	Codex	orca-device PushDecoder covers full and delta printer status; remaining methods tracked on json_diff.cpp
 src/slic3r/Utils/minilzo_extension.cpp	55	na		No source callers of lzo_compress or lzo_decompress in the pinned src tree
@@ -1595,8 +1595,8 @@ src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.hpp	37	na		Declarations 
 src/slic3r/Utils/wxInspectorPlugins/DPIAwarePlugin.cpp	89	na		wxInspector adapter for inspecting and resizing wx DPIAware dialogs and frames; Rust GUI has no wx controls
 src/slic3r/Utils/wxInspectorPlugins/DPIAwarePlugin.hpp	21	na		Declarations of the wx-only DPIAware inspector adapter
 src/slic3r/Utils/wxInspectorPlugins/Registration.hpp	14	na		Registers the wx-only inspection adapters when wxInspector is included
-src/slic3r/pchheader.cpp	1	todo		
-src/slic3r/pchheader.hpp	200	todo		
+src/slic3r/pchheader.cpp	1	na		precompiled header
+src/slic3r/pchheader.hpp	200	na		precompiled header
 src/slic3r/plugin/CloudPluginService.cpp	329	todo		
 src/slic3r/plugin/CloudPluginService.hpp	47	todo		
 src/slic3r/plugin/PluginAuditManager.cpp	2263	partial	crates/gui/src/plugin_permissions.rs	HTTP grant normalization only, cargo test -p orca-gui reference_network_permissions
@@ -1607,8 +1607,8 @@ src/slic3r/plugin/PluginConfig.hpp	130	partial	crates/gui/src/plugins.rs,crates/
 src/slic3r/plugin/PluginDescriptor.hpp	219	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/PluginFsUtils.cpp	1584	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginFsUtils.hpp	181	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
-src/slic3r/plugin/PluginHooks.cpp	144	todo		
-src/slic3r/plugin/PluginHooks.hpp	22	todo		
+src/slic3r/plugin/PluginHooks.cpp	144	partial	crates/gui/src/plugin_worker.py,crates/gui/src/plugins.rs	oracle/plugins/check.py; only some lifecycle events, no slicing-pipeline steps before G-code
+src/slic3r/plugin/PluginHooks.hpp	22	partial	crates/gui/src/plugin_worker.py,crates/gui/src/plugins.rs	oracle/plugins/check.py; only some lifecycle events, no slicing-pipeline steps before G-code
 src/slic3r/plugin/PluginJsonPy.hpp	88	partial	crates/gui/src/plugin_worker.py	cargo test -p orca-gui reference_json_conversion_depth
 src/slic3r/plugin/PluginLoader.cpp	809	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginLoader.hpp	51	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
@@ -1616,10 +1616,10 @@ src/slic3r/plugin/PluginManager.cpp	2641	partial	crates/gui/src/plugins.rs,crate
 src/slic3r/plugin/PluginManager.hpp	539	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginResolver.cpp	495	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui plugin
 src/slic3r/plugin/PluginResolver.hpp	92	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui plugin
-src/slic3r/plugin/PyPluginPackage.hpp	27	todo		
-src/slic3r/plugin/PyPluginTrampoline.hpp	238	todo		
-src/slic3r/plugin/PythonInterpreter.cpp	1274	todo		
-src/slic3r/plugin/PythonInterpreter.hpp	234	todo		
+src/slic3r/plugin/PyPluginPackage.hpp	27	partial	crates/gui/src/plugin_worker.py,crates/gui/src/plugins.rs	oracle/plugins/check.py; system Python, script and G-code post-process capabilities only
+src/slic3r/plugin/PyPluginTrampoline.hpp	238	partial	crates/gui/src/plugin_worker.py,crates/gui/src/plugins.rs	oracle/plugins/check.py; system Python, script and G-code post-process capabilities only
+src/slic3r/plugin/PythonInterpreter.cpp	1274	partial	crates/gui/src/plugin_worker.py,crates/gui/src/plugins.rs	oracle/plugins/check.py; system Python, script and G-code post-process capabilities only
+src/slic3r/plugin/PythonInterpreter.hpp	234	partial	crates/gui/src/plugin_worker.py,crates/gui/src/plugins.rs	oracle/plugins/check.py; system Python, script and G-code post-process capabilities only
 src/slic3r/plugin/PythonPluginBridge.cpp	771	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/PythonPluginBridge.hpp	63	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/PythonPluginInterface.hpp	228	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
@@ -1654,18 +1654,18 @@ src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp	27	par
 src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.cpp	101	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.hpp	44	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapabilityTrampoline.hpp	30	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/win_platform.hpp	19	todo		
+src/slic3r/win_platform.hpp	19	na		Windows message and process setup shim; winit/eframe do this
 tests/fff_print/fff_print_tests.cpp	4	todo		
 tests/fff_print/test_adaptive_pressure_advance.cpp	143	todo		
 tests/fff_print/test_bridge.cpp	417	todo		
 tests/fff_print/test_calib.cpp	149	todo		
-tests/fff_print/test_cooling.cpp	160	todo		
+tests/fff_print/test_cooling.cpp	160	ported	orca-export	crates/export/tests/upstream_cooling.rs: all 4 scenarios
 tests/fff_print/test_exclusion_volumes.cpp	885	todo		
 tests/fff_print/test_extrusion_entity.cpp	242	todo		
 tests/fff_print/test_extrusion_processor.cpp	1105	ported	crates/export/src/overhang/upstream.rs,crates/export/tests/upstream_fff/extrusion_processor.rs	20 scenarios; three C++ precompute cases and one Catch2 benchmark (docs/STATUS.md)
 tests/fff_print/test_fan_mover.cpp	48	todo		
 tests/fff_print/test_fill.cpp	2802	verified	crates/export/tests/upstream_fff/fill.rs,crates/fill/src/adaptive/multi.rs	All 61 active cases compared with pinned fff_print_tests [Fill] (41109 assertions); 65 Rust integration tests and 2 adaptive cubic junction tests.
-tests/fff_print/test_flow.cpp	108	todo		
+tests/fff_print/test_flow.cpp	108	ported	orca-toolpath	crates/toolpath/tests/upstream_flow.rs: all scenarios (the #if 0 block left out)
 tests/fff_print/test_gcode.cpp	865	todo		
 tests/fff_print/test_gcode_processor.cpp	168	todo		
 tests/fff_print/test_gcode_statistics.cpp	124	todo		
@@ -1707,34 +1707,34 @@ tests/libnest2d/test_nfp.cpp	281	todo
 tests/libnest2d/test_nfp_placer.cpp	158	todo		
 tests/libslic3r/libslic3r_tests.cpp	49	todo		
 tests/libslic3r/test_3mf.cpp	2780	partial	crates/project	crates/project/src/bbs/dense.rs:malformed_paint_only_drops_the_damaged_facet
-tests/libslic3r/test_aabbindirect.cpp	65	todo		
-tests/libslic3r/test_adaptive_infill_field.cpp	292	todo		
-tests/libslic3r/test_amf.cpp	122	todo		
-tests/libslic3r/test_appconfig.cpp	349	todo		
-tests/libslic3r/test_arachne_walls.cpp	536	todo		
+tests/libslic3r/test_aabbindirect.cpp	65	ported	orca-mesh	crates/mesh/tests/upstream_aabbindirect.rs: the box scenario
+tests/libslic3r/test_adaptive_infill_field.cpp	292	ported	orca-fill	crates/fill/tests/upstream_adaptive_infill_field.rs (11 scenarios) and stepped shells in crates/fill/src/adaptive_tpms.rs: all 12
+tests/libslic3r/test_amf.cpp	122	ported	orca-project	crates/project/tests/upstream_amf.rs: all 3 scenarios; fixed untyped metadata and internal entities
+tests/libslic3r/test_appconfig.cpp	349	partial	orca-presets	crates/presets/tests/upstream_appconfig.rs and app.rs windows_backup_recovery cover the load/save scenarios. No Rust counterpart: skipped network versions, clear_local_machine_access_code, typed bool/speed-dial getters, peek_bool, stealth release on cloud sign-in
+tests/libslic3r/test_arachne_walls.cpp	536	ported	crates/arachne,crates/perimeters	crates/arachne/tests/upstream_walls.rs, crates/arachne/src/graph/segments.rs:interpolation_tolerates_a_thicker_side_with_fewer_insets, crates/perimeters/tests/upstream_fuzzy_width.rs; all scenarios
 tests/libslic3r/test_arrange.cpp	1175	todo		
-tests/libslic3r/test_assemble_list.cpp	272	todo		
+tests/libslic3r/test_assemble_list.cpp	272	ported	crates/project	crates/project/src/assemble.rs:upstream; all scenarios
 tests/libslic3r/test_bambu_networking.cpp	101	todo		
-tests/libslic3r/test_belt_brim.cpp	435	todo		
-tests/libslic3r/test_buildvolume.cpp	89	todo		
+tests/libslic3r/test_belt_brim.cpp	435	ported	crates/export	crates/export/src/belt_brim.rs:tests; all scenarios (degenerate pitch cannot occur: the pitch is clamped to 1)
+tests/libslic3r/test_buildvolume.cpp	89	ported	orca-plates	crates/plates/tests/upstream_buildvolume.rs: all 3 scenarios
 tests/libslic3r/test_caddocument.cpp	9305	partial	crates/cad/tests/document.rs	oracle/cad/cases.py
-tests/libslic3r/test_calib.cpp	115	todo		
-tests/libslic3r/test_clipper_offset.cpp	221	todo		
-tests/libslic3r/test_clipper_utils.cpp	813	todo		
+tests/libslic3r/test_calib.cpp	115	ported	orca-calibration	crates/calibration/tests/upstream_calib.rs: both scenarios, checked through refresh_pressure_pattern output
+tests/libslic3r/test_clipper_offset.cpp	221	ported	crates/geometry	crates/geometry/tests/upstream_clipper_offset.rs; all scenarios
+tests/libslic3r/test_clipper_utils.cpp	813	ported	crates/geometry	crates/geometry/tests/upstream_clipper_utils.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_config.cpp	2041	verified	crates/config/tests/upstream_config.rs; crates/presets/tests/upstream_config.rs	79 active cases ported, including Rust equivalents of C++ application and equality; 1 already covered, 2 C++-specific, 1 disabled.
-tests/libslic3r/test_config_variant_expansion.cpp	962	todo		
-tests/libslic3r/test_connected_bodies.cpp	214	todo		
-tests/libslic3r/test_cut_connectors.cpp	168	todo		
-tests/libslic3r/test_drc.cpp	80	todo		
+tests/libslic3r/test_config_variant_expansion.cpp	962	ported	crates/config,crates/presets	crates/config/tests/upstream_variant_expansion.rs, crates/presets/src/lib.rs:loading_keeps_one_value_per_filament_variant; all scenarios
+tests/libslic3r/test_connected_bodies.cpp	214	partial	crates/slicer,crates/export	crates/slicer/tests/upstream_connected_bodies.rs, crates/export/src/masses.rs:tests; 4 of 8 scenarios. solid_bodies (per-body mass properties for the GUI centre-of-mass markers) is not ported
+tests/libslic3r/test_cut_connectors.cpp	168	ported	crates/edit	crates/edit/tests/upstream_cut_connectors.rs; all scenarios
+tests/libslic3r/test_drc.cpp	80	ported	orca-project	crates/project/tests/upstream_drc.rs: all 3 scenarios
 tests/libslic3r/test_drop_oldest_queue.cpp	97	todo		
-tests/libslic3r/test_edge_grid.cpp	33	todo		
-tests/libslic3r/test_elephant_foot_compensation.cpp	614	todo		
+tests/libslic3r/test_edge_grid.cpp	33	ported	orca-geometry	crates/geometry/tests/upstream_edge_grid.rs: the signed distance scenario
+tests/libslic3r/test_elephant_foot_compensation.cpp	614	ported	crates/slices	crates/slices/tests/upstream_elephant.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_exclusion_volumes.cpp	601	todo		
-tests/libslic3r/test_filament_mixer.cpp	310	todo		
+tests/libslic3r/test_filament_mixer.cpp	310	ported	orca-config	crates/config/tests/upstream_filament_mixer.rs: all scenarios
 tests/libslic3r/test_fill_corner_smoothing.cpp	278	todo		
-tests/libslic3r/test_fill_plane_path.cpp	220	todo		
+tests/libslic3r/test_fill_plane_path.cpp	220	ported	orca-fill	crates/fill/src/plane.rs mod tests: all scenarios
 tests/libslic3r/test_frame_pacer.cpp	208	todo		
-tests/libslic3r/test_gcodereader.cpp	55	todo		
+tests/libslic3r/test_gcodereader.cpp	55	ported	orca-gcode	crates/gcode/tests/upstream_gcodereader.rs: both scenarios; the reader takes a PrintConfig only
 tests/libslic3r/test_geometry.cpp	879	todo		
 tests/libslic3r/test_hollowing.cpp	26	todo		
 tests/libslic3r/test_imex_arrange.cpp	287	ported	crates/arrange	crates/arrange/tests/imex_arrange.rs
@@ -1742,14 +1742,14 @@ tests/libslic3r/test_imex_helpers.cpp	1607	partial	crates/config,crates/export	c
 tests/libslic3r/test_imex_zones.cpp	579	ported	crates/config	crates/config/tests/imex_zones.rs
 tests/libslic3r/test_indexed_triangle_set.cpp	556	todo		
 tests/libslic3r/test_instance_lock.cpp	231	todo		
-tests/libslic3r/test_kdtree.cpp	72	todo		
+tests/libslic3r/test_kdtree.cpp	72	ported	orca-geometry	crates/geometry/tests/upstream_kdtree.rs: both scenarios
 tests/libslic3r/test_lay_on_face.cpp	233	todo		
 tests/libslic3r/test_lightning.cpp	48	todo		
 tests/libslic3r/test_locales_utils.cpp	144	todo		
 tests/libslic3r/test_logging.cpp	54	todo		
 tests/libslic3r/test_marchingsquares.cpp	583	todo		
 tests/libslic3r/test_measure.cpp	158	todo		
-tests/libslic3r/test_mesh_repair.cpp	255	todo		
+tests/libslic3r/test_mesh_repair.cpp	255	ported	orca-edit	crates/edit/src/repair/tests.rs: all 15 scenarios, including both winding sections
 tests/libslic3r/test_meshboolean.cpp	248	todo		
 tests/libslic3r/test_minimum_spanning_tree.cpp	70	todo		
 tests/libslic3r/test_miniz_extension.cpp	254	todo		
@@ -1777,7 +1777,7 @@ tests/libslic3r/test_preset_options.cpp	74	todo
 tests/libslic3r/test_preset_setting_id.cpp	44	todo		
 tests/libslic3r/test_publish_settings.cpp	661	todo		
 tests/libslic3r/test_seam_contour.cpp	400	todo		
-tests/libslic3r/test_semver.cpp	32	todo		
+tests/libslic3r/test_semver.cpp	32	ported	orca-cloud	crates/cloud/src/release.rs mod tests: both scenarios, on ReleaseVersion
 tests/libslic3r/test_shortest_path.cpp	202	todo		
 tests/libslic3r/test_sketchconstraints.cpp	404	todo		
 tests/libslic3r/test_sketchedit.cpp	837	todo		
@@ -1881,80 +1881,80 @@ tests/slic3rutils/test_web_media_controller.cpp	126	todo
 tests/test_utils.hpp	294	todo		
 deps_src/Shiny/	2655	na		Developer profiler, off in release builds
 deps_src/admesh/	2684	partial	crates/mesh	oracle/mesh/run.sh
-deps_src/agg/	13766	todo		
+deps_src/agg/	13766	partial	crates/supports/src/grid.rs,crates/sla/src/lib.rs	oracle/supports/run.sh
 deps_src/ankerl/	2101	na		Bundled library, replaced: std::collections::HashMap
 deps_src/clipper2/	10003	verified	crates/clipper2	oracle/clipper2/run.sh
-deps_src/earcut/	814	todo		
+deps_src/earcut/	814	na		only SkipPartCanvas.cpp triangulation for drawing; egui and crates/geometry tessellation
 deps_src/fast_float/	2449	na		Bundled library, replaced: std number parsing
 deps_src/glu-libtess/	6336	ported	crates/geometry/src/tessellate	oracle/geometry/tess.sh oracle/geometry/caps.sh
 deps_src/hidapi/	3397	todo		
-deps_src/hints/	84	todo		
+deps_src/hints/	84	na		HintsToPot.cpp is a translation build tool
 deps_src/imgui/	49975	na		Bundled library, replaced: egui draws the interface
 deps_src/imguizmo/	3482	todo		
-deps_src/libigl/	138706	todo		
-deps_src/libnest2d/	8649	todo		
+deps_src/libigl/	138706	partial	crates/mesh,crates/edit	oracle/geometry/queries.sh; Loop subdivision (TriangleMeshDeal) is missing
+deps_src/libnest2d/	8649	ported	crates/arrange	oracle/arrange/run.sh; nine known deviations in docs/STATUS.md
 deps_src/mcut/	38650	partial	crates/edit/src/boolean/mcut.rs,crates/edit/src/boolean/mcut/cdt.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
-deps_src/md4c/	9788	todo		
-deps_src/mdns/	3176	todo		
-deps_src/minilzo/	10340	todo		
+deps_src/md4c/	9788	partial	crates/gui/src/release_dialogs.rs	release notes show headings only, not full Markdown
+deps_src/mdns/	3176	partial	crates/hosts/src/bonjour.rs	only Creality discovery uses this library upstream, and it is missing
+deps_src/minilzo/	10340	na		only slic3r/Utils/minilzo_extension, which no other file calls
 deps_src/miniz/	9467	na		Bundled library, replaced: zip, flate2 and miniz_oxide
 deps_src/nanosvg/	4603	partial	crates/project/src/nano.rs	oracle/formats/svg_profiles.py
 deps_src/nlohmann/	26634	na		Bundled library, replaced: serde_json, with orca_config::nlohmann for the number format
 deps_src/pybind11/	24403	na		C++ binding generator: plug-ins run in a separate Python process (crates/gui/src/plugin_worker.py)
 deps_src/qhull/	76058	partial	crates/mesh	oracle/geometry/hulls.sh (linked 2020.2 Qt, 3D)
-deps_src/qoi/	677	todo		
-deps_src/semver/	768	todo		
-deps_src/stb_dxt/	1049	todo		
-deps/Assimp/	0	todo		
-deps/Blosc/	0	todo		
+deps_src/qoi/	677	na		Bundled library, replaced: QOI encoding in crates/project/src/thumbnails.rs
+deps_src/semver/	768	na		Bundled library, replaced: semver crate
+deps_src/stb_dxt/	1049	na		OpenGL texture compression (GLTexture.cpp); wgpu uploads plain textures
+deps/Assimp/	0	na		Bundled library, replaced: crates/project/src/fbx.rs and gltf.rs; behaviour on the AssimpImport rows
+deps/Blosc/	0	na		only needed by OpenVDB (SLA hollowing, unreachable)
 deps/Boost/	0	partial	crates/voronoi	oracle/voronoi/run.sh (Boost.Polygon Voronoi 1.84.0)
-deps/CGAL/	0	todo		
+deps/CGAL/	0	na		CGAL and its arithmetic; each use is tracked on the calling file
 deps/CURL/	0	na		Bundled library, replaced: ureq
-deps/Cereal/	0	todo		
+deps/Cereal/	0	na		C++ serialisation library; the CAD recipe format is handled in crates/cad
 deps/DataChannel/	0	todo		
-deps/Draco/	0	todo		
-deps/EXPAT/	0	todo		
+deps/Draco/	0	na		Bundled library, replaced: crates/project/src/draco.rs
+deps/EXPAT/	0	na		Bundled library, replaced: roxmltree
 deps/Eigen/	0	na		Bundled library, replaced: plain arrays and glam
 deps/FFMPEG/	0	todo		
 deps/GLFW/	0	na		Bundled library, replaced: winit through eframe
-deps/GMP/	2280	todo		
+deps/GMP/	2280	na		CGAL and its arithmetic; each use is tracked on the calling file
 deps/JPEG/	0	na		Bundled library, replaced: image
-deps/MPFR/	1085	todo		
-deps/NLopt/	0	todo		
-deps/NanoSVG/	0	todo		
+deps/MPFR/	1085	na		CGAL and its arithmetic; each use is tracked on the calling file
+deps/NLopt/	0	na		Bundled library, replaced: crates/arrange/src/subplex.rs; other users are SLA only
+deps/NanoSVG/	0	na		Bundled library, replaced: crates/project/src/nano.rs
 deps/OCCT/	0	partial	crates/occt	oracle/occt/compare.py
-deps/OpenCV/	0	todo		
-deps/OpenEXR/	0	todo		
+deps/OpenCV/	0	na		Bundled library, replaced: crates/project/src/quantize.rs and the image crate
+deps/OpenEXR/	0	na		only needed by OpenVDB (SLA hollowing, unreachable)
 deps/OpenSSL/	0	na		Bundled library, replaced: rustls
-deps/OpenVDB/	0	todo		
+deps/OpenVDB/	0	na		only needed by OpenVDB (SLA hollowing, unreachable)
 deps/PNG/	0	na		Bundled library, replaced: png and image
-deps/Qhull/	0	todo		
-deps/SLVS/	65	todo		
+deps/Qhull/	0	na		build recipe; the library is tracked on deps_src/qhull
+deps/SLVS/	65	partial	crates/cad/src/solver.rs	oracle/cad/compare.py; interactive SolveSpace solving is missing
 deps/TBB/	0	na		Bundled library, replaced: rayon and std threads
 deps/WebView2/	61838	na		Microsoft web view headers for the wxWidgets build
 deps/ZLIB/	0	na		Bundled library, replaced: flate2
-deps/libnoise/	0	todo		
-deps/python3/	0	todo		
+deps/libnoise/	0	na		Bundled library, replaced: crates/perimeters/src/fuzzy/noise.rs
+deps/python3/	0	partial	crates/gui/src/plugins.rs	uses the system Python; none is bundled
 deps/wxInspector/	0	na		Bundled library, replaced: debugging aid of wxWidgets
 deps/wxWidgets/	0	na		Bundled library, replaced: egui and eframe
-resources/Icon.icns	0	todo		
-resources/calib/	0	todo		
+resources/Icon.icns	0	partial	scripts/appimage.sh	macOS bundle icon; there is no macOS bundle
+resources/calib/	0	ported	crates/calibration/src/flow.rs,crates/calibration/src/model.rs	shipped data folder read unchanged; oracle/calibration/compare.py
 resources/cert/	0	todo		
 resources/check_access_code.txt	0	todo		
-resources/dailytip/	0	todo		
-resources/data/	0	todo		
-resources/filament_mixing/	0	todo		
-resources/flush/	0	todo		
-resources/fonts/	0	todo		
-resources/handy_models/	0	todo		
-resources/hms/	0	todo		
-resources/i18n/	0	todo		
-resources/images/	0	todo		
-resources/info/	0	todo		
-resources/printers/	0	todo		
-resources/profiles/	0	todo		
+resources/dailytip/	0	na		no source file opens resources/dailytip (DailyTips.cpp reads data/hints.ini and images/)
+resources/data/	0	partial	crates/gui/src/notifications/hints.rs	hints.ini is read; data/embossed_text.obj is not used
+resources/filament_mixing/	0	ported	crates/gui/src/colour/decompose_dialog.rs	shipped data folder read unchanged; docs/STATUS.md colour replays
+resources/flush/	0	ported	crates/config/src/flush.rs	shipped data folder read unchanged; oracle/config/run.sh
+resources/fonts/	0	ported	crates/gui/src/lib.rs	shipped data folder read unchanged; UI and Design fonts
+resources/handy_models/	0	ported	crates/gui/src/dial/commands.rs	shipped data folder read unchanged; oracle/cli/repair.sh --handy
+resources/hms/	0	ported	crates/device/src/resources.rs	shipped data folder read unchanged; oracle/device/run.sh
+resources/i18n/	0	ported	crates/i18n/src/lib.rs	shipped data folder read unchanged; oracle/gui/tables.py
+resources/images/	0	ported	crates/gui/src/lib.rs	shipped data folder read unchanged; icons
+resources/info/	0	partial	crates/presets/src/legacy.rs,crates/device/src/readiness.rs	nozzle_incompatibles.json is not read (plate warning missing)
+resources/printers/	0	ported	crates/device/src/resources.rs	shipped data folder read unchanged; oracle/device/run.sh
+resources/profiles/	0	ported	crates/presets	shipped data folder read unchanged; oracle/presets
 resources/profiles_template/	0	todo		
-resources/shaders/	0	todo		
-resources/textures/	0	todo		
-resources/tooltip/	0	todo		
-resources/web/	0	todo		
+resources/shaders/	0	na		GLSL for the OpenGL renderer; the port has its own wgpu shaders
+resources/textures/	0	partial	crates/gui/src/texture_library.rs	the displacement library is read; the other texture files were not checked
+resources/tooltip/	0	na		only MarkdownTip (disabled in release builds) and two web view templates replaced by egui windows
+resources/web/	0	partial	crates/gui/src/guide,crates/gui/src/dial	guide and Speed Dial are native; other web pages (sign-in, model store, plug-in pages) are missing

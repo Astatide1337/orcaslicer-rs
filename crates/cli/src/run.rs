@@ -191,6 +191,13 @@ pub fn main(args: Vec<String>) -> i32 {
         eprintln!("setup params error");
         return INVALID_PARAMS;
     };
+    let code = finish(&mut run);
+    // The program ends now, and taking thousands of presets apart takes a tenth of its time.
+    std::mem::forget(std::mem::take(&mut run.presets));
+    code
+}
+
+fn finish(run: &mut Run) -> i32 {
     match run.execute() {
         Ok(plate) => {
             run.pipe.progress(100, "All done, Success");
