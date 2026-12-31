@@ -43,8 +43,19 @@ slices random cases with the official release for that system and with ours
 and every output byte except the time stamp have to match. Tests whose results
 were recorded with glibc and depend on the last digit of its sine and cosine run
 on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
-systems on Linux. The AppImage recipe is in `scripts/appimage.sh`. The window has
-not been driven on Windows or macOS.
+systems on Linux. The AppImage recipe is in `scripts/appimage.sh`.
+
+On Windows Server 2025 all 240 random cases (seeds 7100 and 7101, 118 of them
+sliced) equalled the official Windows release in every byte. It took 365 s with up
+to 262 MiB, ours 211 s with up to 213 MiB. The same cases agree on x86-64 Linux.
+`oracle/platforms/window.py` drives the packaged window there: it opens a model,
+slices it and exports the G-code. On Intel macOS an earlier run agreed in 94 of 120
+cases, before the order of its C++ library was copied. The jobs for macOS run after
+a merge, since those machines are scarce. A window on macOS is not checked yet.
+
+When a case differs, the original runs up to 12 more times. Some of its messages
+name whichever object its threads reach first, for example the one in a path
+conflict, and ours has to be an answer that the original really gives.
 
 The original checks all objects at the same time whether they need support, and only the last warning reaches `result.json`.
 For two equal objects (seed 7101, case 109) 13 of 24 runs of the official program named the first one and 11 the second. So

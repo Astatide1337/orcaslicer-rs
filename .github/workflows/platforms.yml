@@ -28,9 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, ubuntu-24.04-arm]
+        os: [windows-2025, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &test
       # The fixtures are compared byte for byte.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
@@ -49,6 +49,14 @@ jobs:
       - run: cargo test --workspace --release --no-fail-fast
         env:
           RUSTFLAGS: --cfg orca_cxx="libstdcxx"
+
+  test-mac:
+    if: ${{ github.event_name != 'pull_request' }}
+    strategy:
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    steps: *test
 
   # Hash tables, sorting and random numbers against the C++ library of the system.
   library:
@@ -99,8 +107,9 @@ jobs:
             target/release/orca-slicer
             target/release/orca-slicer.exe
 
-  # On its own, since machines with macOS can take long to get.
+  # On their own and not for every change, since machines with macOS can take more than an hour to get.
   build-mac:
+    if: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -170,7 +179,7 @@ jobs:
 
   compare-mac:
     needs: build-mac
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -227,7 +236,7 @@ jobs:
 
   window-mac:
     needs: build-mac
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     strategy:
       matrix:
         os: [macos-15]
@@ -237,18 +246,34 @@ jobs:
   # Compilers for ARM fuse multiplications with additions, so the official releases for ARM and for x86-64 disagree.
   # Ours has to give the same as the one for x86-64.
   compare-arm:
-    needs: [compare, compare-mac]
+    needs: [build, compare]
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04-arm]
+        os: [ubuntu-24.04-arm]
+        shard: [0, 1]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+          - { os: ubuntu-24.04-arm, from: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    env:
+      ORCA_ROOT: ${{ github.workspace }}
+    steps: *steps
+
+  compare-arm-mac:
+    needs: [build-mac, compare-mac]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
         shard: [0, 1]
         include:
           - { shard: 0, options: "5" }
           - { shard: 1, options: "4 3 1 2" }
           - { os: macos-15, from: macos-15-intel }
-          - { os: ubuntu-24.04-arm, from: ubuntu-24.04 }
     runs-on: ${{ matrix.os }}
     env:
       ORCA_ROOT: ${{ github.workspace }}
