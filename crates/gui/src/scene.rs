@@ -243,11 +243,37 @@ impl Editor {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         self.load_project(path, false).map(|_| ())
     }
-    /// Returns the settings of a published project, which apply to the user's own presets.
+    #[cfg(test)]
     pub fn load_project(&mut self, path: &Path, geometry_only: bool) -> Result<Option<Import>, String> {
+        self.load_project_with(path, geometry_only, |_| false)
+    }
+    /// Reports the parsed archive before installing it and returns any published settings.
+    pub fn load_project_with(
+        &mut self,
+        path: &Path,
+        geometry_only: bool,
+        inspect: impl FnOnce(&mut project::Project) -> bool,
+    ) -> Result<Option<Import>, String> {
+        let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        let archive = if ext == "3mf" {
+            let mut project = project::read_archive(
+                path,
+                Load::LOAD_MODEL
+                    | Load::LOAD_AUXILIARY
+                    | Load::LOAD_CONFIG
+                    | Load::ADD_DEFAULT_INSTANCES
+                    | Load::CHECK_VERSION,
+            )
+            .map_err(|e| e.to_string())?;
+            if inspect(&mut project) {
+                return Ok(None);
+            }
+            Some(project)
+        } else {
+            None
+        };
         let mut import = None;
         self.edit(|s| {
-            let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
             if s.calibration.is_some() && ext != "3mf" {
                 return Err("Start a new project before importing into a calibration print".into());
             }
@@ -258,21 +284,14 @@ impl Editor {
                 }
                 "stl" => project::load_stl(&mut s.model, path, None, 80).map_err(|e| e.to_string())?,
                 "3mf" => {
-                    let mut p = project::read_archive(
-                        path,
-                        Load::LOAD_MODEL
-                            | Load::LOAD_AUXILIARY
-                            | Load::LOAD_CONFIG
-                            | Load::ADD_DEFAULT_INSTANCES
-                            | Load::CHECK_VERSION,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    if p.model.objects.is_empty() {
-                        return Err("Empty project".into());
-                    }
+                    let mut p = archive.unwrap();
                     let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
                     let published = publish::read(&p.metadata, &mut ctx).filter(|_| !geometry_only);
-                    if (p.native || published.is_some()) && !geometry_only {
+                    let has_cad = crate::project_load::has_recipe(&p);
+                    if p.model.objects.is_empty() && !has_cad {
+                        return Err("The file does not contain any geometry data.".into());
+                    }
+                    if (p.native && !p.config.is_empty() || published.is_some() || has_cad) && !geometry_only {
                         let config = std::mem::take(&mut s.config);
                         *s = Scene::default();
                         if published.is_some() {
@@ -804,13 +823,11 @@ impl Editor {
             for (id, material) in model.materials {
                 s.model.materials.entry(id).or_insert(material);
             }
-            s.model.objects.extend(model.objects);
-            if multipart && s.model.objects.len() > first + 1 {
-                let rest = s.model.objects.split_off(first + 1);
-                for object in rest {
-                    s.model.objects[first].volumes.extend(object.volumes);
-                }
+            let mut incoming = Model { objects: model.objects, ..Default::default() };
+            if multipart {
+                crate::import::preflight::combine_parts(&mut incoming);
             }
+            s.model.objects.append(&mut incoming.objects);
             let [x, y, _] = s.center();
             for o in &mut s.model.objects[first..] {
                 o.auto_drop = auto;

@@ -106,7 +106,24 @@ impl PresetCollection {
     pub fn by_alias<'a>(&'a self, alias: &'a str) -> impl Iterator<Item = &'a Preset> {
         self.ordered().filter(move |p| p.alias == alias)
     }
+    pub(crate) fn insert_default_filament(&mut self) {
+        self.default_filament.get_or_insert_with(|| Preset {
+            name: DEFAULT_FILAMENT.into(),
+            kind: Kind::Filament,
+            vendor: None,
+            alias: DEFAULT_FILAMENT.into(),
+            renamed_from: vec![],
+            filament_id: String::new(),
+            setting_id: String::new(),
+            description: String::new(),
+            config: Kind::Filament.defaults(),
+            excluded_from: BTreeSet::new(),
+        });
+    }
     pub fn find(&self, name: &str) -> Option<&Preset> {
+        if name == DEFAULT_FILAMENT && self.default_filament.is_some() {
+            return self.default_filament.as_ref();
+        }
         let mut current = name;
         for _ in 0..=self.renamed.len() {
             if let Some(p) = self.presets.get(current) {
@@ -137,7 +154,7 @@ impl PresetCollection {
         self.edited
             .as_ref()
             .and_then(|e| {
-                self.presets.get(&e.name).map(|p| {
+                self.find(&e.name).map(|p| {
                     let mut keys = p.config.diff(&e.config);
                     for k in ["compatible_prints", "compatible_printers"] {
                         if p.config.has(k) != e.config.has(k) {
@@ -151,7 +168,7 @@ impl PresetCollection {
     }
     /// `current_dirty_options(true)`: lists report each changed element as `key#index`.
     pub fn dirty_elements(&self) -> Vec<String> {
-        let Some((now, saved)) = self.edited.as_ref().and_then(|e| Some((e, self.presets.get(&e.name)?))) else {
+        let Some((now, saved)) = self.edited.as_ref().and_then(|e| Some((e, self.find(&e.name)?))) else {
             return vec![];
         };
         let keys: BTreeSet<_> = now.config.keys().chain(saved.config.keys()).collect();

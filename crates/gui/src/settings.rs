@@ -1,5 +1,5 @@
 //! Tab.cpp page, group and field order. ConfigManipulation.cpp dependencies.
-use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
+use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
 use orca_presets::{Kind, PresetBundle};
 use std::path::Path;
 
@@ -36,6 +36,7 @@ pub struct Settings {
     pub renamed_modes: Vec<[String; 2]>,
     pub question: Option<crate::modes_editor::Question>,
     pub string_hell: Option<u64>,
+    pub preset_load: Option<(crate::update::PresetLoad, crate::update::Prompt)>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
     /// `tool_head_display_names` of the models that have them: the left nozzle and the right one.
@@ -84,6 +85,7 @@ impl Settings {
             ramming: None,
             code: None,
             string_hell: None,
+            preset_load: None,
             pending: None,
             wrapping_models,
             tool_heads,
@@ -171,13 +173,37 @@ impl Settings {
         let b = self.bundle.get_or_insert_with(PresetBundle::default);
         b.reset_project_embedded_presets();
         b.load_project_embedded_presets(&project.presets)?;
-        b.load_config(&scene.config)?;
+        restore_project_colours(&mut scene.config);
+        b.load_project_config(&mut scene.config, &project.config)?;
         if b.limit_purge_mode() {
             scene.config.set("prime_volume_mode", orca_config::Value::Enum(0))?;
         }
         scene.artwork = artwork(root, b, &scene.config);
         Ok(())
     }
+}
+
+/// Plater::sync_loaded_project_filament_config treats the saved slot colour as
+/// authoritative. A default or stale multi-colour entry cannot replace it.
+fn restore_project_colours(config: &mut DynamicConfig) {
+    let Some(primary) = config.strings("filament_colour") else { return };
+    let mut multi = config.strings("filament_multi_colour").unwrap_or_default().to_vec();
+    multi.resize(primary.len(), String::new());
+    for (multi, primary) in multi.iter_mut().zip(primary) {
+        if multi.split_whitespace().next() != Some(primary.as_str()) {
+            multi.clone_from(primary);
+        }
+    }
+    config.insert("filament_multi_colour", Value::Strings(multi));
+}
+
+#[test]
+fn project_colour_overrules_stale_multi_colour() {
+    let mut config = DynamicConfig::default();
+    config.insert("filament_colour", Value::Strings(vec!["#FF6600".into(), "#123456".into()]));
+    config.insert("filament_multi_colour", Value::Strings(vec!["#26A69A".into(), "#123456 #000000".into()]));
+    restore_project_colours(&mut config);
+    assert_eq!(config.strings("filament_multi_colour").unwrap(), ["#FF6600", "#123456 #000000"]);
 }
 
 pub fn artwork(root: &Path, b: &PresetBundle, c: &DynamicConfig) -> Option<std::sync::Arc<crate::bed::Artwork>> {
