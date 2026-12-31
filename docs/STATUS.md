@@ -371,8 +371,13 @@ Other graphics drivers round in their own way.
 
 `oracle/gui/twins.py OFFICIAL OURS PROFILES MODEL OUT SEED COUNT JOBS` picks printers at random, slices a model in
 the windows of both programs and compares the G-code, its settings and its decoded pictures. For four
-chosen printers and the 24 of the seeds 11 to 13 the moves and settings were equal in 24 of 28. Two sizes of the FELIX Food Switch prime with
-another length, the E3NG v1.2S is refused by our slicer alone, and the Dremel 3D45 gives no G-code in either window.
+chosen printers and the 24 of the seeds 11 to 13 the moves and settings were equal in 24 of 28. Of the other four, the two sizes
+of the FELIX Food Switch and the E3NG v1.2S - 0.5 nozzle are equal since then, and the Dremel 3D45 gives no G-code in
+either window.
+
+Custom G-code sees the retraction of the filament in the original only until something changes the settings of the
+plate again, so its text depends on what was edited in between. Ours follows it for a plate that is sliced as loaded.
+After an edit of a setting the original can print the retraction of the printer there.
 
 ### Toolpaths as OBJ
 

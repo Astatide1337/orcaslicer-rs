@@ -625,7 +625,7 @@ pub fn slice(
             print.settings.no_check = limits.no_check;
             // The window of the original first applies these settings to an empty plate. If the objects then change
             // them, it fills in the values for custom G-code again and leaves out those of the filaments.
-            let changed = |key| before.get(key) != print.settings.full_config.get(key);
+            let changed = |key| before.bool(key) != print.settings.full_config.bool(key);
             if std::env::var_os("ORCA_GUI_PROGRESS").is_some()
                 && (changed("enable_prime_tower") || changed("independent_support_layer_height"))
             {
