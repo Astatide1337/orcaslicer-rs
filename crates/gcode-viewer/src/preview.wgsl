@@ -1,5 +1,5 @@
 // libvgcode Shaders.hpp, SegmentTemplate.cpp and OptionTemplate.cpp
-struct Camera { view: mat4x4f, projection: mat4x4f, eye: vec4f }
+struct Camera { view: mat4x4f, projection: mat4x4f, eye: vec4f, section: vec4f }
 @group(0) @binding(0) var<uniform> camera: Camera;
 struct In {
  @location(0) a:vec4f, @location(1) b:vec4f, @location(2) hw:vec4f,
@@ -85,6 +85,7 @@ fn bisector(delta:vec3f,dir:vec3f,valid:f32)->vec3f {
  return o;
 }
 @fragment fn fragment(i:Out)->@location(0) vec4f {
+ if dot(camera.section.xyz,i.world)>camera.section.w {discard;}
  let delta=i.world-i.a;
  if -dot(i.start,delta)>0.02||dot(i.end,delta-i.line)>0.02 {discard;}
  let len2=dot(i.line,i.line);

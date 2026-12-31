@@ -2,6 +2,8 @@
 use crate::desktop::Desktop;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
+pub(crate) const BED_FIT_MARGIN: f32 = 2.;
+
 #[derive(Clone)]
 pub struct Camera {
     pub target: Vec3,
@@ -68,7 +70,7 @@ impl Camera {
         let [w, h, _] = scene.plates.size;
         let size = Vec2::new(rect.width(), rect.height());
         let span = Vec3::new(w as f32, h as f32, 0.);
-        let fit = self.fit_box(size, span, 1.25);
+        let fit = self.fit_box(size, span, BED_FIT_MARGIN);
         let cam = self;
         if *reset || r.double_clicked() {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
@@ -79,7 +81,7 @@ impl Camera {
         {
             // Preserve the user's zoom relative to the available canvas when
             // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
+            cam.zoom *= fit / cam.fit_box(previous, span, BED_FIT_MARGIN);
         }
         *previous_size = Some(size);
         cam.drag(r, desktop);

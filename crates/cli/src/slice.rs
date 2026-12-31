@@ -476,6 +476,7 @@ fn slice_plate(
         // is available. The GUI keeps this suggestion separate from the spool path.
         let name = orca_export::finished_output_filename(print, &export, &base).map_err(|e| e.to_string());
         eprintln!("ORCA_FILENAME {}", serde_json::to_string(&(number, name)).unwrap());
+        eprintln!("ORCA_SEAMS {}", json!([number, export.result.seam_gap + export.result.seam_scarf]));
     }
     for warning in export.notices.iter().chain(export.precise_seam_warning.iter()) {
         run.pipe.warning(warning);
