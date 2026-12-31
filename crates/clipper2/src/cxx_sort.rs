@@ -122,8 +122,8 @@ pub fn pop_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
 
 /// `std::partial_sort`: the `middle` smallest elements, sorted, come first.
 pub fn partial_sort_by<T>(a: &mut [T], middle: usize, mut cmp: impl FnMut(&T, &T) -> Ordering) {
-    // An empty front still gets the smallest element in libstdc++, but not in libc++.
-    if middle == 0 && LIBRARY == Library::Llvm {
+    // An empty front still gets the smallest element in libstdc++, but not in the other libraries.
+    if middle == 0 && LIBRARY != Library::Gnu {
         return;
     }
     make_heap_by(&mut a[..middle], &mut cmp);
