@@ -38,6 +38,7 @@ serde_json.workspace = true
 serde = { workspace = true, features = ["derive"] }
 semver = "1"
 resvg = { version = "0.45", default-features = false }
+orca-gcode = { path = "../gcode" }
 orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
 url = "2"
 percent-encoding = "2"

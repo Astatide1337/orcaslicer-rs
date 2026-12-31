@@ -16,6 +16,7 @@ mod controls;
 mod device;
 mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
+mod dependencies;
 mod design;
 mod desktop;
 mod dial;
@@ -38,6 +39,7 @@ mod hints;
 mod import;
 mod job;
 mod layers;
+mod lines;
 mod links;
 mod logging;
 mod look;
@@ -237,6 +239,7 @@ struct App {
     vendor_updates: vendor_updates::Updates,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
+    value_icons: std::rc::Rc<HashMap<&'static str, Image<'static>>>,
     thumbnails: HashMap<PathBuf, Option<TextureHandle>>,
     buttons: frame::Buttons,
     languages: Vec<(&'static str, &'static str)>,
@@ -309,6 +312,7 @@ impl App {
             vendor_updates: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
+            value_icons: Default::default(),
             thumbnails: Default::default(),
             buttons: Default::default(),
             languages,

@@ -10,6 +10,8 @@ pub(super) struct Prepare {
     pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
     pub collapsed: bool,
+    /// The printer and the filaments, folded with a click on their bar.
+    pub folded: [bool; 2],
     /// The sidebar shows the objects and their settings.
     pub object_settings: bool,
     pub menu: canvas_controls::Menu,

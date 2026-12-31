@@ -331,7 +331,7 @@ impl App {
         }
         if lines.is_empty() || columns.len() < 2 {
             let text = self.tr("No modifications need to be copied.");
-            self.settings.profiles.modal = Some(Dialog::Note { title: "Copy parameters", text, then: None });
+            self.settings.profiles.modal = Some(Dialog::Note { title: "Copy parameters".into(), text, then: None });
             return;
         }
         let heads = self.tool_heads(c).filter(|_| kind != Kind::Filament && c.support_different_extruders().1 == 2);

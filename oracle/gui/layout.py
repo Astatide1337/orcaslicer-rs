@@ -66,13 +66,18 @@ void append_ironing_option(std::string k, int) { row(k); }
         unit += f'kind="{kind}"; page.clear(); group.clear();\n'
         # Keep the original range loops, expressions and lists. Strip only wx
         # construction, callbacks and visibility conditions (union across printers).
+        groups = {}
         for line in code.splitlines():
             line = line.strip()
             if m := re.search(r'add_options_page\(L\("([^"]+)"', line):
                 unit += f'page="{m[1]}"; group.clear();\n'
-            if m := re.search(r'new_optgroup\(L\("([^"]+)"', line):
-                unit += f'group="{m[1]}";\n'
-            for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"'
+            if m := re.search(r'(\w+)\s*=\s*page->new_optgroup\(L\("([^"]+)"', line):
+                groups[m[1]] = m[2]
+                unit += f'group="{m[2]}";\n'
+            # A group stays open in its own variable while others are added after it.
+            elif (m := re.search(r'(\w+)(?:->|\.get\(\))', line)) and m[1] in groups:
+                unit += f'group="{groups[m[1]]}";\n'
+            for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"(?!\)\.opt\.tooltip)'
                                   r'|create_line_with_widget\(optgroup.get\(\),\s*"(\w+)"'
                                   r'|set_key_value\("(imex_mode_\w+)"', line):
                 unit += f'row("{"".join(key)}");\n'
@@ -98,6 +103,18 @@ void append_ironing_option(std::string k, int) { row(k); }
         binary = Path(tmp) / 'layout'
         subprocess.run(['c++', '-std=c++17', '-x', 'c++', '-', '-o', binary], input=unit+'}', text=True, check=True)
         rows = [line.split('\t') for line in subprocess.check_output([binary], text=True).splitlines()]
+    # A page draws its groups in the order in which they were made.
+    first = {}
+    for row in rows:
+        first.setdefault(tuple(row[:3]), len(first))
+    pages = {}
+    for row in rows:
+        pages.setdefault(tuple(row[:2]), len(pages))
+    rows.sort(key=lambda row: (pages[tuple(row[:2])], first[tuple(row[:3])]))
+    # `build_unregular_pages` puts its pages between the others.
+    printer = ['Basic information', 'Machine G-code', 'Multimaterial', 'Extruder', 'Motion ability', 'Notes']
+    kinds = list(builders)
+    rows.sort(key=lambda row: (kinds.index(row[0]), printer.index(row[1]) if row[0] == 'Printer' else 0))
     for kind, shown in required.items():
         actual = {key for tab, _, _, key in rows if tab == kind}
         if missing := shown - actual:

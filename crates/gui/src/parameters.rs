@@ -164,6 +164,7 @@ impl App {
         }
     }
     pub(super) fn parameter_table(&mut self, ctx: &Context, bambu: bool, wrapping: bool) {
+        let extra = if self.prepare.parameters.table { self.extra() } else { Default::default() };
         let params = &mut self.prepare.parameters;
         if !params.table {
             return;
@@ -312,6 +313,7 @@ impl App {
                                         single_gantry: false,
                                         hint: crate::hints::text(cat, "Process", def, None),
                                         wiki: "",
+                                        extra: &extra,
                                     };
                                     if let Some(edit) =
                                         ui.push_id((scope, key), |ui| field.draw(ui, &mut self.settings.draft)).inner

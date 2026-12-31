@@ -55,7 +55,7 @@ pub enum Dialog {
     Copy(crate::tool_switch::Copy),
     /// A message with a single button.
     Note {
-        title: &'static str,
+        title: std::borrow::Cow<'static, str>,
         text: String,
         /// What was open before the note.
         then: Option<Box<Dialog>>,
@@ -196,6 +196,9 @@ impl App {
         self.tower_notices();
         if self.editor.scene.plates.shapes.bed != before {
             self.fit = Some(crate::camera::Fit::Bed);
+        }
+        if self.settings.tab != "Printer" {
+            self.normalize_beds();
         }
         self.settings.persist(&mut self.desktop)
     }
@@ -469,7 +472,8 @@ impl App {
                     let text = "Switching to a printer with different extruder types or numbers will discard or reset changes to extruder or multi-nozzle-related parameters.";
                     let text = self.tr(text);
                     let then = self.settings.profiles.modal.take().map(Box::new);
-                    self.settings.profiles.modal = Some(Dialog::Note { title: "Use Modified Value", text, then });
+                    self.settings.profiles.modal =
+                        Some(Dialog::Note { title: "Use Modified Value".into(), text, then });
                 }
             }
             (Dialog::Unsaved(s, k, table), "Save") => self.request_save(k, Some((s, table.keys(false))))?,

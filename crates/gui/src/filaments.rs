@@ -10,7 +10,7 @@ use orca_presets::{PresetBundle, Result};
 
 pub fn resize(b: &mut PresetBundle, add: bool) -> Result<()> {
     let n = b.filament_names.len();
-    let machine = &b.printers.selected()?.config;
+    let machine = &b.printers.edited.as_ref().ok_or("No preset selected")?.config;
     let nozzles = machine.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
     let required = if machine.bool("single_extruder_multi_material") == Some(false) { nozzles } else { 1 };
     if add {
@@ -185,6 +185,36 @@ impl App {
         if let Err(e) = result {
             self.message = e.to_string();
         }
+    }
+    /// `TabPrinter::extruders_count_changed`: a printer with several tools has a filament for each.
+    pub fn change_extruders(&mut self, count: usize) {
+        if let Err(e) = self.set_extruders(count) {
+            self.message = e.to_string();
+        }
+    }
+    fn set_extruders(&mut self, count: usize) -> Result<()> {
+        let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
+        let machine = &mut b.printers.edited.as_mut().ok_or("No preset selected")?.config;
+        machine.set_num_extruders(count)?;
+        let shared = machine.bool("single_extruder_multi_material") == Some(true);
+        if let Some(volumes) = machine.get("default_nozzle_volume_type").cloned() {
+            b.project_config.insert("nozzle_volume_type", volumes);
+        }
+        b.resize_flush(count, None);
+        self.refresh_profiles()?;
+        let physical = |app: &Self| app.settings.bundle.as_ref().map_or(0, physical_end);
+        while !shared && physical(self) != count {
+            let before = physical(self);
+            if before < count {
+                self.change_filaments(true);
+            } else {
+                self.delete_filament(before - 1, None);
+            }
+            if physical(self) == before {
+                break;
+            }
+        }
+        Ok(())
     }
     pub fn filament_controls(&mut self, ui: &mut Ui) {
         let Some(b) = self.settings.bundle.as_mut() else { return };

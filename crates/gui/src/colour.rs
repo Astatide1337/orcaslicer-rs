@@ -188,7 +188,14 @@ fn palette(root: &Path) -> Vec<Entry> {
 }
 fn swatch(ui: &mut Ui, colors: &[Rgba], size: Vec2) -> Response {
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-    let painter = ui.painter();
+    paint(ui, rect, colors);
+    if size.y > 20. {
+        ui.painter().rect_stroke(rect, 2., ui.style().interact(&r).fg_stroke, StrokeKind::Outside);
+    }
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+fn paint(ui: &Ui, rect: Rect, colors: &[Rgba]) {
+    let (painter, size) = (ui.painter(), rect.size());
     let parts = (colors.len() - 1).max(1);
     for i in 0..parts {
         let mut mesh = Mesh::default();
@@ -206,10 +213,6 @@ fn swatch(ui: &mut Ui, colors: &[Rgba], size: Vec2) -> Response {
         mesh.add_triangle(2, 1, 3);
         painter.add(mesh);
     }
-    if size.y > 20. {
-        painter.rect_stroke(rect, 2., ui.style().interact(&r).fg_stroke, StrokeKind::Outside);
-    }
-    r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub(crate) struct Picker {
@@ -553,13 +556,17 @@ pub fn ink([red, green, blue]: [u8; 3]) -> Color32 {
     if light { Color32::BLACK } else { Color32::WHITE }
 }
 pub fn numbered(ui: &mut Ui, c: &DynamicConfig, slot: usize) -> Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(20.), Sense::click());
+    paint_numbered(ui, rect, c, slot);
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+pub fn paint_numbered(ui: &Ui, rect: Rect, c: &DynamicConfig, slot: usize) {
     let colours = initial(c, slot).0;
-    let r = swatch(ui, &colours, Vec2::splat(20.));
+    paint(ui, rect, &colours);
     let [red, green, blue, _] = colours.first().copied().unwrap_or([255; 4]);
     let colour = ink([red, green, blue]);
     let font = FontId::proportional(13.);
-    ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, slot + 1, font, colour);
-    r
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, slot + 1, font, colour);
 }
 #[test]
 fn gradient_round_trip_through_native_project() -> orca_presets::Result<()> {

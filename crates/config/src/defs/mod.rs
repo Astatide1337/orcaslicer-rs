@@ -92,7 +92,7 @@ impl DefaultValue {
 }
 
 /// Definition of an option (`ConfigOptionDef`). Texts are English message ids.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct OptionDef {
     pub key: &'static str,
     pub option_type: OptionType,

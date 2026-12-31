@@ -121,8 +121,9 @@ impl VendorUpdater {
     ) -> orca_presets::Result<StagedVendor> {
         validate_vendor(vendor)?;
         let url = update_url(&offer.download_url)?;
-        let checksum = offer.sha256.as_deref().ok_or("Missing vendor update checksum")?;
-        if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        // The public server gives no checksum, and the original does not ask for one.
+        let checksum = offer.sha256.as_deref();
+        if checksum.is_some_and(|sum| sum.len() != 64 || !sum.bytes().all(|byte| byte.is_ascii_hexdigit())) {
             return Err("Invalid vendor update checksum".into());
         }
         fs::create_dir_all(root)?;
@@ -183,9 +184,19 @@ impl VendorUpdater {
         Ok(StagedVendor { stage, vendor: vendor.into(), version, description, forced, opc: is_opc })
     }
 
-    fn download(&self, url: &url::Url, checksum: &str, file: &mut fs::File) -> orca_presets::Result<()> {
+    fn download(&self, url: &url::Url, checksum: Option<&str>, file: &mut fs::File) -> orca_presets::Result<()> {
         const LIMIT: u64 = 128 * 1024 * 1024;
-        let response = self.agent.get(url.as_str()).call().map_err(|_| "Vendor archive download failed")?;
+        const REDIRECTS: usize = 8;
+        let get = |url: &url::Url| self.agent.get(url.as_str()).call().map_err(|_| "Vendor archive download failed");
+        let (mut url, mut response) = (url.clone(), get(url)?);
+        // The packages are on GitHub, which sends every download on to another address.
+        for _ in 0..REDIRECTS {
+            let Some(next) = response.header("Location").filter(|_| (300..400).contains(&response.status())) else {
+                break;
+            };
+            url = update_url(url.join(next)?.as_str())?;
+            response = get(&url)?;
+        }
         if response.status() != 200 {
             return Err("Unexpected vendor archive HTTP status".into());
         }
@@ -207,7 +218,7 @@ impl VendorUpdater {
         let actual: String = hash.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
         if input.limit() == 0
             || content_length.is_some_and(|length| length != LIMIT + 1 - input.limit())
-            || !actual.eq_ignore_ascii_case(checksum)
+            || checksum.is_some_and(|checksum| !actual.eq_ignore_ascii_case(checksum))
         {
             return Err("Vendor archive checksum or size mismatch".into());
         }
@@ -375,16 +386,17 @@ mod tests {
         let old = br#"{"name":"Demo","version":"02.05.05.00"}"#;
         fs::write(&manifest, old)?;
         let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Disable);
-        for (file, truncated, bad_hash, expected) in [
-            ("Demo/asset", true, false, false),
-            ("Demo/asset", false, true, false),
-            ("Demo/../outside", false, false, false),
-            ("Demo/asset", false, false, true),
+        for (file, truncated, hash, expected) in [
+            ("Demo/asset", true, "good", false),
+            ("Demo/asset", true, "none", false),
+            ("Demo/asset", false, "bad", false),
+            ("Demo/../outside", false, "good", false),
+            ("Demo/asset", false, "good", true),
         ] {
             let body = bytes(file)?;
             let mut sha256 =
                 digest::digest(&digest::SHA256, &body).as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>();
-            if bad_hash {
+            if hash == "bad" {
                 sha256 = "0".repeat(64);
             }
             let (url, server) = response("200 OK", body.len() + usize::from(truncated), body);
@@ -393,12 +405,12 @@ mod tests {
                 vendor_version: "02.05.05.01".into(),
                 download_url: url,
                 changelog: String::new(),
-                sha256: Some(sha256),
+                sha256: (hash != "none").then_some(sha256),
             };
             let staged = updater.stage(root.path(), "Demo", &offer, &mut ctx);
             server.join().unwrap();
             assert_eq!(fs::read(&manifest)?, old);
-            assert_eq!(staged.is_ok(), expected, "{file} truncated={truncated} bad_hash={bad_hash}");
+            assert_eq!(staged.is_ok(), expected, "{file} truncated={truncated} hash={hash}");
             if let Ok(staged) = staged {
                 assert!(staged.forced);
                 staged.install(root.path(), &mut ctx)?;
@@ -407,6 +419,49 @@ mod tests {
             }
         }
         assert!(!root.path().join("outside").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn follows_a_redirect_and_needs_no_checksum() -> orca_presets::Result<()> {
+        use std::net::TcpListener;
+        let (target, server) = response("200 OK", 7, b"package".to_vec());
+        let hops = TcpListener::bind(("127.0.0.1", 0))?;
+        let first = url::Url::parse(&format!("http://{}/vendor", hops.local_addr()?))?;
+        let redirect = std::thread::spawn(move || {
+            for target in [target.as_str(), "http://example.test/vendor"] {
+                let (mut peer, _) = hops.accept().unwrap();
+                let mut request = [0; 4096];
+                assert!(peer.read(&mut request).unwrap() > 0);
+                write!(
+                    peer,
+                    "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+        let updater = VendorUpdater::new(first.as_str())?;
+        let mut file = tempfile::NamedTempFile::new()?;
+        updater.download(&first, None, file.as_file_mut())?;
+        assert_eq!(fs::read(file.path())?, b"package");
+        server.join().unwrap();
+        // A redirect may not leave the encrypted connection.
+        assert!(updater.download(&first, None, &mut tempfile::tempfile()?).is_err());
+        redirect.join().unwrap();
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "asks the public update server"]
+    fn installs_what_the_public_server_offers() -> orca_presets::Result<()> {
+        let updater = VendorUpdater::new("https://check-version.orcaslicer.com/profile")?;
+        let vendor = "OrcaFilamentLibrary";
+        let offer = updater.check(vendor, "2.5.5", "02.00.00.00")?.ok_or("nothing offered")?;
+        let root = tempfile::tempdir()?;
+        let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+        updater.install(root.path(), vendor, &offer, &mut ctx)?;
+        let installed = active_version(root.path(), vendor, &mut ctx)?.ok_or("nothing installed")?;
+        assert_eq!(version_key(&installed)?, version_key(&offer.vendor_version)?);
         Ok(())
     }
 

@@ -2425,6 +2425,7 @@ dependencies = [
  "orca-device",
  "orca-edit",
  "orca-export",
+ "orca-gcode",
  "orca-gcode-viewer",
  "orca-geometry",
  "orca-hosts",

@@ -3,12 +3,26 @@ use crate::controls::Tip;
 use crate::{
     App,
     fields::{Change, Scope},
+    lines,
     look::{self, Look},
     rules, settings, tool_switch, widgets,
 };
 use eframe::egui::*;
-use orca_config::defs::{Mode, PRINT_CONFIG};
-use orca_presets::Kind;
+use orca_config::{
+    ConfigOption, Value,
+    defs::{Mode, OptionDef, PRINT_CONFIG},
+};
+use orca_presets::{Kind, Preset};
+/// The line that `TabPrinter::build_unregular_pages` makes for the number of extruders.
+static EXTRUDERS: std::sync::LazyLock<OptionDef> = std::sync::LazyLock::new(|| OptionDef {
+    key: "extruders_count",
+    label: "Extruders",
+    tooltip: "Number of extruders of the printer.",
+    min: 1.,
+    max: 64.,
+    mode: Mode::Advanced,
+    ..PRINT_CONFIG.get("imex_gantry_count").unwrap().clone()
+});
 impl App {
     /// Bambu Lab printers with two nozzles group the filaments for each of them.
     pub fn groups_filaments(&self) -> bool {
@@ -46,6 +60,7 @@ impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
         let edit_icon = self.icon("edit");
+        let extra = self.extra();
         let signs = [self.icon("multi_extruder"), self.icon("extruder_sync")];
         let mut pictures = std::collections::HashMap::new();
         for (_, group, _) in settings::fields(self.settings.tab) {
@@ -177,7 +192,7 @@ impl App {
                 .map(|p| ui.painter().layout_no_wrap(self.cat.tr(p).into(), bold.clone(), look.text))
                 .collect();
             let used: f32 = texts.iter().map(|t| t.size().x).sum();
-            let gap = ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., 28.);
+            let gap = ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., 26.);
             ui.add_space(14. - gap / 2.);
             for (page, text) in pages.iter().zip(texts) {
                 let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 26.), Sense::click());
@@ -252,6 +267,12 @@ impl App {
         let first = crate::changes::first_column(c, kind, selected_slot);
         let mut action = None;
         let mut modes = None;
+        let mut depends = None;
+        if self.settings.page != "Dependencies" {
+            self.settings.unlisted = None;
+            self.settings.locked.clear();
+        }
+        let mut extruders = None;
         let mut warnings = None;
         let saved = self.settings.bundle.as_ref().and_then(|b| {
             let collection = b.collection(kind);
@@ -265,11 +286,60 @@ impl App {
             let text = crate::hints::text(cat, tab, def, process.map(|p| &p.config));
             if why.is_empty() { text } else { format!("{why}\n\n{text}") }
         };
-        ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
+        let frequent = self.settings.page == "Frequent" && query.is_empty();
+        let (page_now, all) = (self.settings.page, !query.is_empty() || frequent);
+        let saved_or_parent = |key: &str| match scope {
+            Scope::Global => saved.and_then(|p| p.config.get(key)),
+            _ => parent.get(key),
+        };
+        let defaults: std::collections::HashMap<_, _> = settings::fields(tab)
+            .filter(|f| (all || f.0 == page_now) && saved_or_parent(f.2).is_none())
+            .filter_map(|f| Some((f.2, PRINT_CONFIG.get(f.2)?.default_option())))
+            .collect();
+        let field_of = |key: &'static str, page: &str| {
+            let (def, option) = (PRINT_CONFIG.get(key)?, c.get(key)?);
+            let slot = if option.is_vector() && page != "Motion ability" {
+                let column = if columns.pairs.contains(&key) {
+                    variant * 2
+                } else if columns.keys.contains(&key) {
+                    variant
+                } else if kind == Kind::Filament {
+                    selected_slot
+                } else {
+                    ids.get(variant).map_or(variant, |id| id.saturating_sub(1).max(0) as usize)
+                };
+                column.min(option.len().unwrap_or_default().saturating_sub(1))
+            } else {
+                0
+            };
+            Some(widgets::Field {
+                labels,
+                system: if scope == Scope::Global { system.and_then(|p| p.config.get(key)) } else { None },
+                cat,
+                def,
+                option,
+                base: saved_or_parent(key).or_else(|| defaults.get(key))?,
+                slot,
+                own: if columns.keys.contains(&key) { slot.saturating_sub(first) } else { slot },
+                enabled: rules.enabled(key),
+                single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
+                hint: hint(key, def),
+                wiki: crate::hints::DETAILS.get(&(tab, key)).map_or("", |d| d.wiki),
+                extra: &extra,
+            })
+        };
+        let sidebar = kind == Kind::Process;
+        // A hidden setting hides its whole row.
+        let shown = |key: &str| match lines::shared(tab, key) {
+            Some(line) if !all => line.options.iter().all(|o| rules.visible(o.0)),
+            _ => rules.visible(key),
+        };
+        // The pages share the position of the original's window, whose wheel moves 60 at a time.
+        let area = ScrollArea::vertical().id_salt(("fields", tab, scope)).auto_shrink([false, false]);
+        area.wheel_scroll_multiplier(vec2(1., 0.75)).show(
             ui,
             |ui| {
                 let mut last = "";
-                let frequent = self.settings.page == "Frequent" && query.is_empty();
                 ui.spacing_mut().item_spacing.y = 0.;
                 let mut rows: Vec<_> = settings::fields(tab).enumerate().collect();
                 if frequent {
@@ -278,7 +348,7 @@ impl App {
                 }
                 for (index, (page, group, key)) in rows {
                     if !scope.allows(key)
-                        || !rules.visible(key)
+                        || !shown(key)
                         || PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode)
                     {
                         continue;
@@ -315,6 +385,20 @@ impl App {
                         ui.painter().hline(line, y, Stroke::new(1., look.header));
                         last = group;
                     }
+                    if page == "Dependencies" {
+                        let own = self.settings.bundle.as_ref().and_then(|b| b.collection(kind).edited.as_ref());
+                        if let Some(own) = own {
+                            let configs = (&own.config, saved.map(|p| &p.config));
+                            let rest = (labels, &extra, (self.settings.unlisted, &self.settings.locked[..]));
+                            let done = ui.push_id(key, |ui| {
+                                crate::dependencies::row(ui, key, configs, cat, rest, &mut self.settings.draft)
+                            });
+                            if done.inner.is_some() {
+                                depends = done.inner;
+                            }
+                        }
+                        continue;
+                    }
                     let Some(def) = PRINT_CONFIG.get(key) else {
                         ui.add_enabled(false, Label::new(key));
                         continue;
@@ -332,29 +416,14 @@ impl App {
                         }
                         continue;
                     }
-                    let Some(option) = c.get(key) else {
+                    let line = lines::shared(tab, key).filter(|_| !all);
+                    // The first of the settings in a row draws all of them.
+                    if line.is_some_and(|line| line.options[0].0 != key) {
+                        continue;
+                    }
+                    let Some(field) = field_of(key, page) else {
                         ui.add_enabled(false, Label::new(cat.tr(def.label)));
                         continue;
-                    };
-                    let fallback = def.default_option();
-                    let base = if scope == Scope::Global {
-                        saved.and_then(|p| p.config.get(key)).unwrap_or(&fallback)
-                    } else {
-                        parent.get(key).unwrap_or(&fallback)
-                    };
-                    let slot = if option.is_vector() && page != "Motion ability" {
-                        let column = if columns.pairs.contains(&key) {
-                            variant * 2
-                        } else if columns.keys.contains(&key) {
-                            variant
-                        } else if kind == Kind::Filament {
-                            selected_slot
-                        } else {
-                            ids.get(variant).map_or(variant, |id| id.saturating_sub(1).max(0) as usize)
-                        };
-                        column.min(option.len().unwrap_or_default().saturating_sub(1))
-                    } else {
-                        0
                     };
                     if let Some((_, since)) = show.filter(|s| s.0 == key) {
                         let place = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.));
@@ -364,56 +433,82 @@ impl App {
                             ui.scroll_to_rect(place, Some(Align::Center));
                         }
                     }
-                    ui.push_id((tab, index, key, scope, slot), |ui| {
-                        let field = widgets::Field {
-                            labels,
-                            system: if scope == Scope::Global { system.and_then(|p| p.config.get(key)) } else { None },
-                            cat,
-                            def,
-                            option,
-                            base,
-                            slot,
-                            own: if columns.keys.contains(&key) { slot.saturating_sub(first) } else { slot },
-                            enabled: rules.enabled(key),
-                            single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
-                            hint: hint(key, def),
-                            wiki: crate::hints::DETAILS.get(&(tab, key)).map_or("", |d| d.wiki),
-                        };
-                        let state = (tab == "Filament" && page == "Setting Overrides")
-                            .then(|| crate::overrides::Override::new(c, key, slot))
-                            .flatten();
-                        if let Some(edit) = field.draw_inherited(
-                            ui,
-                            &mut self.settings.draft,
-                            state.as_ref(),
-                            saved.map_or("", |p| p.name.as_str()),
-                        ) {
-                            action = Some((
-                                Change {
-                                    key,
-                                    value: option.clone(),
-                                    scope,
-                                    index: slot,
-                                    kind,
-                                    bambu,
-                                    wrapping,
-                                    simple: self.settings.mode == Mode::Simple,
-                                    answers: Default::default(),
-                                    revision: self.editor.revision,
-                                },
-                                edit,
-                            ));
+                    let width = lines::width(tab, page);
+                    let draft = &mut self.settings.draft;
+                    let edited = ui.push_id((tab, index, key, scope, field.slot), |ui| {
+                        if let Some(line) = line {
+                            let fields: Vec<_> = line.options.iter().filter_map(|o| field_of(o.0, page)).collect();
+                            let edit = lines::draw(ui, cat, line, (sidebar, width), &fields, draft);
+                            return edit.map(|(i, edit)| (fields[i].def.key, fields[i].option.clone(), fields[i].slot, edit));
                         }
+                        let state = (tab == "Filament" && page == "Setting Overrides")
+                            .then(|| crate::overrides::Override::new(c, key, field.slot))
+                            .flatten();
+                        let name = saved.map_or("", |p| p.name.as_str());
+                        let edit = field.draw_inherited(ui, draft, state.as_ref(), (name, sidebar, width));
+                        edit.map(|edit| (key, field.option.clone(), field.slot, edit))
                     });
+                    // The number of extruders is no setting of its own.
+                    if key == "single_extruder_multi_material" && self.settings.mode >= Mode::Advanced {
+                        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)) as i32;
+                        let whole = |n: usize| ConfigOption { value: Value::Int(n as i32), ..EXTRUDERS.default_option() };
+                        let of = |p: Option<&Preset>| p.and_then(|p| Some(p.config.floats("nozzle_diameter")?.len()));
+                        let base = of(saved).map_or(whole(1), whole);
+                        let parent = of(system).map(whole);
+                        let field = widgets::Field {
+                            def: &EXTRUDERS,
+                            option: &whole(count as usize),
+                            base: &base,
+                            system: parent.as_ref(),
+                            slot: 0,
+                            own: 0,
+                            enabled: rules.enabled("extruders_count"),
+                            hint: hint("extruders_count", &EXTRUDERS),
+                            wiki: "printer_multimaterial_setup#extruders",
+                            ..field
+                        };
+                        let edit = ui.push_id("extruders_count", |ui| field.draw_inherited(ui, draft, None, ("", sidebar, width)));
+                        let next = match edit.inner {
+                            Some(widgets::Edit::Text(text)) => text.trim().parse().ok(),
+                            Some(widgets::Edit::Reset(option)) => match option.value {
+                                Value::Int(n) => Some(n),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        extruders = next.map(|n: i32| n.clamp(1, 64)).filter(|n| *n != count);
+                    }
+                    if let Some((key, value, index, edit)) = edited.inner {
+                        let change = Change {
+                            key,
+                            value,
+                            scope,
+                            index,
+                            kind,
+                            bambu,
+                            wrapping,
+                            simple: self.settings.mode == Mode::Simple,
+                            answers: Default::default(),
+                            revision: self.editor.revision,
+                        };
+                        action = Some((change, edit));
+                    }
                 }
+                ui.add_space(20.);
             },
         );
         self.parameter_table(ui.ctx(), bambu, wrapping);
         if let Some((change, edit)) = action {
             self.apply_field(change, edit);
         }
+        if let Some(count) = extruders {
+            self.change_extruders(count as usize);
+        }
         if let Some(on) = warnings {
             self.desktop.config.settings["app"]["imex_pre_slice_warnings"] = if on { "true" } else { "false" }.into();
+        }
+        if let Some(action) = depends {
+            self.change_dependency(kind, action);
         }
         if let Some(action) = modes {
             self.change_modes(action);

@@ -1194,6 +1194,17 @@ pub fn filament(c: &DynamicConfig, i: usize, bambu: bool) -> Rules {
     let mut r = Rules::default();
     let b = |key| number(c, key, i) != 0.;
     let cooling = |key| number(c, key, 0) != 0.;
+    let long = c.int("enable_long_retraction_when_cut") == Some(2);
+    r.line(
+        "filament_long_retractions_when_cut",
+        long,
+        "The printer profile must allow filament overrides for long retraction when cutting.",
+    );
+    r.line(
+        "filament_retraction_distances_when_cut",
+        long && b("filament_long_retractions_when_cut"),
+        "Allow long retraction when cutting in the printer profile and enable it in the filament profile to use this setting.",
+    );
     for key in ["overhang_fan_speed", "overhang_fan_threshold", "internal_bridge_fan_speed"] {
         r.field(
             key,
