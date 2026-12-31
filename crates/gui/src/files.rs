@@ -447,11 +447,6 @@ impl App {
         if self.menu_item(ui, "Export Preset Bundle...", "", "menu_export_config", self.settings.bundle.is_some()) {
             self.export_bundle();
         }
-        if self.menu_item(ui, "Export Config", "", "menu_export_config", self.enabled("export_config"))
-            && let Err(e) = self.save_file("export_config")
-        {
-            self.message = e;
-        }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Some(mut notice) = self.files.notices.pop_front() {
