@@ -47,7 +47,7 @@ pub struct Before {
 #[derive(Default)]
 pub struct History {
     seen: Option<(u64, usize)>,
-    /// The last two different settings of each plate that was the current one.
+    /// The last two different settings of each plate that was the current one, by its print.
     plates: BTreeMap<usize, (Applied, Option<Applied>)>,
 }
 impl History {
@@ -59,9 +59,11 @@ impl History {
             return;
         }
         self.seen = Some(at);
-        self.plates.retain(|plate, _| *plate < scene.plates.plates.len());
+        let plates = &scene.plates.plates;
+        self.plates.retain(|print, _| plates.iter().any(|p| p.print() == *print));
         let Some(now) = Applied::new(scene, scene.current) else { return };
-        let (last, older) = self.plates.entry(scene.current).or_insert_with(|| (now.before_objects(), None));
+        let (last, older) =
+            self.plates.entry(plates[scene.current].print()).or_insert_with(|| (now.before_objects(), None));
         if last.same(&now) {
             last.empty = now.empty;
         } else {
@@ -69,8 +71,9 @@ impl History {
         }
     }
     /// What the slicer needs to know about the past, by the index of the plate.
-    pub fn before(&self) -> BTreeMap<usize, Before> {
-        let text = |(plate, (last, older)): (&usize, &(Applied, Option<Applied>))| {
+    pub fn before(&self, scene: &Scene) -> BTreeMap<usize, Before> {
+        let text = |(index, plate): (usize, &orca_plates::PartPlate)| {
+            let (last, older) = self.plates.get(&plate.print())?;
             let older = older.as_ref()?;
             let mut keys = older.config.diff(&last.config);
             keys.extend(TOWER.map(String::from));
@@ -78,9 +81,9 @@ impl History {
                 let value = older.config.get(&key)?.serialize().ok()?;
                 Some((key, value))
             });
-            Some((*plate, Before { empty: older.empty, settings: settings.collect() }))
+            Some((index, Before { empty: older.empty, settings: settings.collect() }))
         };
-        self.plates.iter().filter_map(text).collect()
+        scene.plates.plates.iter().enumerate().filter_map(text).collect()
     }
 }
 
@@ -93,26 +96,44 @@ fn only_a_change_of_the_settings_makes_older_ones() -> Result<(), String> {
     config.insert("enable_prime_tower", Value::Bool(false));
     config.insert("wipe_tower_x", Value::Floats(vec![15., 15.]));
     history.note(&app.editor);
-    assert!(history.before().is_empty());
+    assert!(history.before(&app.editor.scene).is_empty());
 
     app.editor.load(std::path::Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
     history.note(&app.editor);
-    assert!(history.before().is_empty(), "objects alone change nothing");
+    assert!(history.before(&app.editor.scene).is_empty(), "objects alone change nothing");
 
     let mut set = |key: &str, value: Value| {
         app.editor.scene.config.insert(key, value);
         app.editor.revision += 1;
         history.note(&app.editor);
-        history.before().remove(&0)
+        history.before(&app.editor.scene).remove(&0)
     };
     assert_eq!(set("wipe_tower_x", Value::Floats(vec![15., 99.])), None, "the tower of another plate");
     let before = set("layer_height", Value::Float(0.12)).ok_or("the first edit")?;
-    assert_eq!(before.settings.keys().collect::<Vec<_>>(), ["enable_prime_tower", "layer_height"]);
+    let tower = |key| [TOWER[0], TOWER[1], key];
+    assert_eq!(before.settings.keys().collect::<Vec<_>>(), tower("layer_height"));
     assert!(!before.empty);
     let again = set("layer_height", Value::Float(0.12)).ok_or("the same value again")?;
     assert_eq!(again, before);
     let before = set("wall_loops", Value::Int(5)).ok_or("the second edit")?;
-    assert_eq!(before.settings.keys().collect::<Vec<_>>(), ["enable_prime_tower", "wall_loops"]);
+    assert_eq!(before.settings.keys().collect::<Vec<_>>(), tower("wall_loops"));
+
+    // A plate takes its settings along when another one goes, and a new project starts without any.
+    app.editor.command("add_plate")?;
+    app.editor.scene.current = 1;
+    history.note(&app.editor);
+    assert_eq!(history.before(&app.editor.scene).into_keys().collect::<Vec<_>>(), [0]);
+    app.editor.scene.config.insert("layer_height", Value::Float(0.16));
+    app.editor.revision += 1;
+    history.note(&app.editor);
+    let second = history.before(&app.editor.scene).remove(&1).ok_or("the second plate")?;
+    app.editor.scene.current = 0;
+    app.editor.command("delete_plate")?;
+    history.note(&app.editor);
+    assert_eq!(history.before(&app.editor.scene), BTreeMap::from([(0, second)]));
+    app.editor.command("new_project")?;
+    history.note(&app.editor);
+    assert!(history.before(&app.editor.scene).is_empty());
 
     // One filament needs no tower, which the print finds out when an object comes to an empty plate.
     let mut app = crate::App::new(std::path::Path::new("."));
@@ -120,7 +141,7 @@ fn only_a_change_of_the_settings_makes_older_ones() -> Result<(), String> {
     app.editor.scene.config.insert("enable_prime_tower", Value::Bool(true));
     app.editor.load(std::path::Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
     history.note(&app.editor);
-    let before = history.before().remove(&0).ok_or("the empty plate")?;
+    let before = history.before(&app.editor.scene).remove(&0).ok_or("the empty plate")?;
     assert!(before.empty);
     assert_eq!(before.settings["enable_prime_tower"], "1");
     Ok(())
