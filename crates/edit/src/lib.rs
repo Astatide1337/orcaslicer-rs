@@ -97,5 +97,6 @@ pub use boolean::*;
 pub mod bake;
 pub mod emboss;
 pub mod measure;
+pub mod smooth;
 pub mod texture;
 pub mod uv;

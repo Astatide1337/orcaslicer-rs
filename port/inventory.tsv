@@ -597,8 +597,8 @@ src/libslic3r/Timer.cpp	23	na		Only caller is PrintObject diagnostic timing behi
 src/libslic3r/Timer.hpp	94	na		Only caller is PrintObject diagnostic timing behind PRINT_OBJECT_TIMING, disabled in the pinned production build
 src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/solids.sh oracle/geometry/hulls.sh
 src/libslic3r/TriangleMesh.hpp	423	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/solids.sh
-src/libslic3r/TriangleMeshDeal.cpp	43	todo		
-src/libslic3r/TriangleMeshDeal.hpp	11	todo		
+src/libslic3r/TriangleMeshDeal.cpp	43	verified	crates/edit/src/smooth.rs	oracle/smooth seed 7071
+src/libslic3r/TriangleMeshDeal.hpp	11	verified	crates/edit/src/smooth.rs	oracle/smooth seed 7071
 src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
