@@ -131,11 +131,83 @@ impl Body {
             &self.vertices
         }
     }
+    /// The corners of an upright prism: the bottom and the top of each upright edge.
+    pub(crate) fn corners(&self) -> Vec<[[f64; 3]; 2]> {
+        let ring = self.end_rings();
+        let n = ring.len() / 2;
+        let upright = |i: usize| ring[i][..2] == ring[n + i][..2] && ring[i][2] != ring[n + i][2];
+        if n < 3 || !ring.len().is_multiple_of(2) || !(0..n).all(upright) {
+            return vec![];
+        }
+        // One outline and nothing else: a bore ends at another height, and one that goes
+        // through takes four triangles more than its corners alone would.
+        let level = (0..n).all(|i| ring[i][2] == ring[0][2] && ring[n + i][2] == ring[n][2]);
+        let walls = if ring.len() == self.vertices.len() { 2 * n } else { 4 * n };
+        if !level || self.triangles.len() != 2 * (n - 2) + walls {
+            return vec![];
+        }
+        (0..n).map(|i| [ring[i], ring[n + i]]).collect()
+    }
+    /// A rounding or a bevel on some of the upright edges of a prism.
+    fn dress_corners(&self, f: &Feature, ids: &[i32]) -> Result<Self> {
+        let corners = self.corners();
+        let n = corners.len();
+        let picked: Vec<bool> = (0..n).map(|k| ids.contains(&(topology::upright_id(k) as i32))).collect();
+        if n == 0 || picked.iter().filter(|&&p| p).count() != ids.len() {
+            return Err("Only the upright edges of an extrusion can be dressed");
+        }
+        let [[_, _, lo], [_, _, hi]] = self.bounds();
+        let r = f.dressup_size;
+        if !r.is_finite() || r <= 0.001 {
+            return Err("Corner radius exceeds rectangle");
+        }
+        let at: Vec<V> = corners.iter().map(|c| V::new(c[0][0], c[0][1])).collect();
+        let turn = (0..n).map(|i| at[i].perp_dot(at[(i + 1) % n])).sum::<f64>().signum();
+        let mut ring = Vec::new();
+        let mut loss = 0.;
+        // What each corner takes from its two sides.
+        let mut cut = vec![0.; n];
+        for i in 0..n {
+            if !picked[i] {
+                ring.push(at[i]);
+                continue;
+            }
+            let (back, ahead) = (at[(i + n - 1) % n] - at[i], at[(i + 1) % n] - at[i]);
+            let angle = back.normalize().dot(ahead.normalize()).clamp(-1., 1.).acos();
+            // How far from the corner the rounding or the bevel starts.
+            let d = if f.kind == CadFeatureType::Fillet { r / (angle / 2.).tan() } else { r };
+            cut[i] = d;
+            let (from, to) = (at[i] + back.normalize() * d, at[i] + ahead.normalize() * d);
+            let convex = (-back).perp_dot(ahead) * turn > 0.;
+            let sign = if convex { 1. } else { -1. };
+            if f.kind == CadFeatureType::Fillet {
+                let center = at[i] + (back.normalize() + ahead.normalize()).normalize() * (r / (angle / 2.).sin());
+                let start = (from - center).to_angle();
+                let sweep = (from - center).angle_to(to - center);
+                let count = steps(r, sweep.abs());
+                ring.extend((0..=count).map(|k| center + r * V::from_angle(start + sweep * k as f64 / count as f64)));
+                loss += sign * (r * d - r * r * (PI - angle) / 2.);
+            } else {
+                ring.extend([from, to]);
+                loss += sign * d * d * angle.sin() / 2.;
+            }
+        }
+        if (0..n).any(|i| cut[i] + cut[(i + 1) % n] >= at[i].distance(at[(i + 1) % n])) {
+            return Err("Corner radius exceeds rectangle");
+        }
+        prism(vec![ring], lo, hi, self.volume - loss * (hi - lo))
+    }
     pub(crate) fn dress(&self, f: &Feature) -> Result<Self> {
         let mut ids = f.dressup_edges.clone();
         ids.sort_unstable();
         let all =
             f.kind == CadFeatureType::Fillet && ids.is_empty() && f.dressup_edge < 0 && f.face_group == FaceGroup::All;
+        if ids.is_empty() && f.dressup_edge >= 0 {
+            ids.push(f.dressup_edge);
+        }
+        if !all && !ids.is_empty() && (ids != [0, 1, 4, 7] || self.end_rings().len() != 8) {
+            return self.dress_corners(f, &ids);
+        }
         if (!all && ids != [0, 1, 4, 7]) || self.end_rings().len() != 8 {
             return Err("Pick all four vertical edges of a rectangular extrusion");
         }
@@ -361,6 +433,27 @@ impl Body {
         Ok(result)
     }
 }
+/// How far apart the solver may leave two ends that meet.
+const JOINT: f64 = 1e-6;
+
+/// The lines and arcs of one loop in the order they follow each other, all running the same way.
+fn end_to_end(edges: &[&SketchEntity]) -> Option<Vec<SketchEntity>> {
+    let near = |a: [f64; 2], b: [f64; 2]| V::from(a).distance(b.into()) < JOINT;
+    let mut left = edges.to_vec();
+    let mut chain = vec![left.remove(0).clone()];
+    while !left.is_empty() {
+        let end = chain.last()?.p1;
+        let found = left.iter().position(|e| near(e.p0, end)).or_else(|| left.iter().position(|e| near(e.p1, end)))?;
+        let mut next = left.remove(found).clone();
+        if !near(next.p0, end) {
+            std::mem::swap(&mut next.p0, &mut next.p1);
+            std::mem::swap(&mut next.start_angle, &mut next.end_angle);
+        }
+        chain.push(next);
+    }
+    near(chain.last()?.p1, chain[0].p0).then_some(chain)
+}
+
 pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
     let circles: Vec<_> = sk.entities.iter().filter(|e| !e.construction && e.kind == EntityType::Circle).collect();
     if sk.imported_regions.is_empty()
@@ -384,12 +477,10 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
         if lines.len() < 2 {
             return Err("disjoint regions require a closed outer polygon");
         }
+        let lines = end_to_end(&lines).ok_or("Outer loop must be closed")?;
         let mut outer = Vec::new();
         let mut exact = 0.;
-        for (i, line) in lines.iter().enumerate() {
-            if V::from(line.p1).distance(lines[(i + 1) % lines.len()].p0.into()) > 1e-7 {
-                return Err("Outer loop must be closed");
-            }
+        for line in &lines {
             let a = V::from(line.p0);
             let b = V::from(line.p1);
             exact += 0.5 * a.perp_dot(b);
@@ -400,7 +491,7 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
                     let sweep = line.end_angle - line.start_angle;
                     let r = line.radius;
                     let at = |t: f64| V::from(line.center) + r * V::from_angle(line.start_angle + sweep * t);
-                    if !(sweep.abs() <= TAU && r > 0. && a.distance(at(0.)) < 1e-7 && b.distance(at(1.)) < 1e-7) {
+                    if !(sweep.abs() <= TAU && r > 0. && a.distance(at(0.)) < JOINT && b.distance(at(1.)) < JOINT) {
                         return Err("Invalid circular arc");
                     }
                     let n = steps(r, sweep.abs()).max(2);
@@ -716,5 +807,38 @@ fn linear_box_pattern_retains_fuse_seams() {
     for (&(a, b), &count) in &edges {
         assert_eq!(count, 1);
         assert_eq!(edges.get(&(b, a)), Some(&1));
+    }
+}
+
+#[test]
+fn lines_and_arcs_close_in_any_order_and_direction() {
+    let line = |p0, p1| SketchEntity { p0, p1, ..Default::default() };
+    let arc = |start_angle: f64, end_angle: f64| {
+        let at = |t: f64| [8. + 2. * t.cos(), 8. + 2. * t.sin()];
+        SketchEntity {
+            kind: EntityType::Arc,
+            center: [8., 8.],
+            radius: 2.,
+            start_angle,
+            end_angle,
+            p0: at(start_angle),
+            p1: at(end_angle),
+            ..Default::default()
+        }
+    };
+    let sides = [line([0., 0.], [10., 0.]), line([8., 10.], [0., 10.]), line([0., 0.], [0., 10.])];
+    for (edge, round) in
+        [(line([10., 0.], [10., 8.]), arc(0., FRAC_PI_2)), (line([10., 8.], [10., 0.]), arc(FRAC_PI_2, 0.))]
+    {
+        let mut doc = Document::default();
+        doc.recipe.features = vec![
+            Feature { entities: [&sides[..], &[edge, round]].concat(), ..Default::default() },
+            Feature { kind: CadFeatureType::Extrude, sketch_ref: 0, distance: 5., ..Default::default() },
+        ];
+        let body = doc.recompute().unwrap().remove(0);
+        assert!((body.volume - 5. * (100. - 4. + PI)).abs() < 1e-9, "{}", body.volume);
+        assert!((body.signed_mesh_volume() - body.volume).abs() < 0.1);
+        doc.recipe.features[0].entities.remove(1);
+        assert_eq!(doc.recompute().unwrap_err(), "Outer loop must be closed");
     }
 }

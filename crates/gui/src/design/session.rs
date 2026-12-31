@@ -22,11 +22,31 @@ pub(super) enum Mode {
     Ellipse,
     Spline,
     Point,
+    ObliqueRect,
+    RoundedRect,
+    TwoPointCircle,
+    ThreePointCircle,
+    TangentArc,
+    CenterArc,
+    ArcSlot,
+    EllipseArc,
+    Trim,
+    Extend,
+    Fillet,
+    Chamfer,
+    Offset,
+    Mirror,
+    Move,
+    Rotate,
+    Scale,
+    Array,
+    PolarArray,
+    Dimension,
 }
 
 impl Mode {
     /// The letters that arm the tools while a sketch is open.
-    pub const KEYS: [(Key, Self); 8] = [
+    pub const KEYS: [(Key, Self); 15] = [
         (Key::L, Self::Line),
         (Key::R, Self::Rect),
         (Key::C, Self::Circle),
@@ -35,15 +55,38 @@ impl Mode {
         (Key::E, Self::Ellipse),
         (Key::B, Self::Spline),
         (Key::P, Self::Point),
+        (Key::D, Self::Dimension),
+        (Key::T, Self::Trim),
+        (Key::X, Self::Extend),
+        (Key::O, Self::Offset),
+        (Key::M, Self::Mirror),
+        (Key::F, Self::Fillet),
+        (Key::H, Self::Chamfer),
     ];
     /// How many clicks make the shape. A spline takes as many as it gets.
     fn needs(self) -> usize {
         match self {
-            Self::Select => 0,
             Self::Point => 1,
-            Self::Line | Self::Polyline | Self::Rect | Self::CenterRect | Self::Circle | Self::Polygon => 2,
-            Self::Arc | Self::Slot | Self::Ellipse => 3,
+            Self::Line
+            | Self::Polyline
+            | Self::Rect
+            | Self::CenterRect
+            | Self::Circle
+            | Self::Polygon
+            | Self::TwoPointCircle
+            | Self::TangentArc => 2,
+            Self::Arc
+            | Self::Slot
+            | Self::Ellipse
+            | Self::ObliqueRect
+            | Self::RoundedRect
+            | Self::ThreePointCircle
+            | Self::CenterArc => 3,
+            Self::ArcSlot => 4,
+            Self::EllipseArc => 5,
             Self::Spline => usize::MAX,
+            // The editing tools take entities, not points.
+            _ => 0,
         }
     }
     /// `sketch_step_prompt`
@@ -81,6 +124,63 @@ impl Mode {
                 "Spline — click the next control point  ·  right-click, double-click or Enter finishes the curve"
             }
             (Self::Point, _) => "Point — click to place one; the tool stays armed for more",
+            (Self::ObliqueRect, 0) => "Oblique rectangle — click the start of the base edge",
+            (Self::ObliqueRect, 1) => "Oblique rectangle — click the end of the base edge (this sets the angle)",
+            (Self::ObliqueRect, _) => "Oblique rectangle — click to set the width",
+            (Self::RoundedRect, 0) => "Rounded rectangle — click one corner",
+            (Self::RoundedRect, 1) => "Rounded rectangle — click the opposite corner",
+            (Self::RoundedRect, _) => "Rounded rectangle — click to set the corner radius",
+            (Self::TwoPointCircle, 0) => "Circle (2 points) — click one end of the diameter",
+            (Self::TwoPointCircle, _) => "Circle (2 points) — click the other end of the diameter",
+            (Self::ThreePointCircle, 0) => "Circle (3 points) — click the first point on the circle",
+            (Self::ThreePointCircle, 1) => "Circle (3 points) — click the second point",
+            (Self::ThreePointCircle, _) => "Circle (3 points) — click the third point",
+            (Self::TangentArc, 0) => "Tangent arc — click the endpoint it leaves from",
+            (Self::TangentArc, _) => "Tangent arc — click its far end",
+            (Self::CenterArc, 0) => "Center arc — click the center",
+            (Self::CenterArc, 1) => "Center arc — click the start point (this sets the radius)",
+            (Self::CenterArc, _) => "Center arc — click the end point",
+            (Self::ArcSlot, 0) => "Arc slot — click the center the slot curves about",
+            (Self::ArcSlot, 1) => "Arc slot — click the start of the centerline (this sets the radius)",
+            (Self::ArcSlot, 2) => "Arc slot — click the end of the centerline",
+            (Self::ArcSlot, _) => "Arc slot — click to set the width",
+            (Self::EllipseArc, 0) => "Elliptical arc — click the center",
+            (Self::EllipseArc, 1) => "Elliptical arc — click the end of the major axis",
+            (Self::EllipseArc, 2) => "Elliptical arc — click a point on the minor axis",
+            (Self::EllipseArc, 3) => "Elliptical arc — click where the arc starts",
+            (Self::EllipseArc, _) => "Elliptical arc — click where the arc ends",
+            (Self::Dimension, 0) => "Dimension — click an entity, or the first of two points",
+            (Self::Dimension, _) => "Dimension — click the second point",
+            (Self::Trim, _) => "Trim — click a segment where it crosses another entity  ·  Esc to exit",
+            (Self::Extend, _) => "Extend — click a line or arc to grow it out to the nearest entity  ·  Esc to exit",
+            (Self::Fillet, 0) => "Fillet — click the first of two lines that meet",
+            (Self::Fillet, 1) => "Fillet — click the second line",
+            (Self::Fillet, _) => {
+                "Fillet — drag the arrow, or click the number to type the radius  ·  Enter applies  ·  Esc cancels"
+            }
+            (Self::Chamfer, 0) => "Chamfer — click the first of two lines that meet",
+            (Self::Chamfer, 1) => "Chamfer — click the second line",
+            (Self::Chamfer, _) => {
+                "Chamfer — drag the arrow, or click the number to type the setback  ·  Enter applies  ·  Esc cancels"
+            }
+            (Self::Offset, 0) => "Offset — click a curve; its whole outline is offset",
+            (Self::Offset, _) => {
+                "Offset — drag the arrow to either side, or click the number to type the distance  ·  Enter applies  ·  Esc cancels"
+            }
+            (Self::Mirror, 0) => "Mirror — first click the LINE to mirror about (a construction line works)",
+            (Self::Mirror, _) => "Mirror — axis set  ·  now click the entities to mirror  ·  Esc cancels",
+            (Self::Move, 0) => "Move — click the entities to move",
+            (Self::Move, _) => "Move — drag the handle, or click the number to type the distance  ·  Enter applies",
+            (Self::Rotate, 0) => "Rotate — click the entities to rotate",
+            (Self::Rotate, _) => "Rotate — drag the handle, or click the number to type the angle  ·  Enter applies",
+            (Self::Scale, 0) => "Scale — click the entities to scale",
+            (Self::Scale, _) => "Scale — drag the handle, or click the number to type the factor  ·  Enter applies",
+            (Self::Array, 0) => "Array — click the entities to repeat",
+            (Self::Array, _) => "Array — drag the handle to set the step, click the count to type it  ·  Enter applies",
+            (Self::PolarArray, 0) => "Polar array — click the entities to repeat",
+            (Self::PolarArray, _) => {
+                "Polar array — drag the handle to set the sweep, click the count to type it  ·  Enter applies"
+            }
         }
     }
 }
@@ -120,6 +220,10 @@ pub(super) enum Target {
     Quote(Quote),
     /// The value of a constraint that asks for one.
     Constraint(Vec<Relation>),
+    /// The number of the armed tool.
+    Op,
+    /// The copies of an array.
+    Count,
 }
 
 #[derive(Default)]
@@ -129,6 +233,11 @@ pub(super) struct Session {
     /// The planes are up and one is to be clicked.
     pub choosing: bool,
     pub construction: bool,
+    /// What the card calls the face that the sketch is on.
+    pub face: Option<String>,
+    pub op: op::Op,
+    /// The handle of the armed tool is held.
+    pub pulling: bool,
     /// The feature that is edited, and not a new one.
     pub index: Option<usize>,
     pub quotes: Vec<Quote>,
@@ -191,9 +300,38 @@ fn closed(corners: &[V], out: &mut Vec<SketchEntity>, relations: &mut Vec<Relati
     }
 }
 
+/// What a shape takes besides its points.
+#[derive(Default)]
+pub(super) struct With<'a> {
+    /// Sides of a polygon, 0 for the hexagon; measured to its flats when `around`.
+    pub sides: u32,
+    pub around: bool,
+    /// The entity a tangent arc leaves.
+    pub last: Option<&'a SketchEntity>,
+}
+
+/// The arc about `center` from `a` to `b` the way that passes `via`.
+fn arc_via(center: V, radius: f64, a: V, b: V, via: V) -> SketchEntity {
+    let angle = |p: V| (p - center).to_angle();
+    let turn = |to: V| (angle(to) - angle(a)).rem_euclid(TAU);
+    let sweep = if turn(via) < turn(b) { turn(b) } else { turn(b) - TAU };
+    arc(center, radius, angle(a), sweep)
+}
+
+fn open_arc(center: V, start: V, toward: V) -> Option<SketchEntity> {
+    let radius = center.distance(start);
+    let sweep = ((toward - center).to_angle() - (start - center).to_angle()).rem_euclid(TAU);
+    (radius > 1e-9).then(|| arc(center, radius, (start - center).to_angle(), sweep))
+}
+
 /// The geometry of one finished shape, with the constraints that hold it together.
 /// `base` is the number of the entities that are there already.
-pub(super) fn shape(mode: Mode, points: &[[f64; 2]], base: usize) -> Option<(Vec<SketchEntity>, Vec<Relation>)> {
+pub(super) fn shape(
+    mode: Mode,
+    points: &[[f64; 2]],
+    base: usize,
+    with: &With,
+) -> Option<(Vec<SketchEntity>, Vec<Relation>)> {
     let p: Vec<V> = points.iter().copied().map(V::from).collect();
     let (mut out, mut relations) = (vec![], vec![]);
     let apart = |a: V, b: V| (a.distance(b) > 1e-9).then_some(());
@@ -239,8 +377,114 @@ pub(super) fn shape(mode: Mode, points: &[[f64; 2]], base: usize) -> Option<(Vec
         }
         (Mode::Polygon, &[c, at]) => {
             apart(c, at)?;
-            let corners: Vec<V> = (0..6).map(|i| c + V::from_angle(f64::from(i) * PI / 3.).rotate(at - c)).collect();
+            let sides = if with.sides < 3 { 6 } else { with.sides };
+            let half = PI / f64::from(sides);
+            // Measured to its flats, the click is the middle of an edge.
+            let (radius, first) = if with.around {
+                (c.distance(at) / half.cos(), (at - c).to_angle() - half)
+            } else {
+                (c.distance(at), (at - c).to_angle())
+            };
+            let corners: Vec<V> =
+                (0..sides).map(|i| c + radius * V::from_angle(first + f64::from(i) * 2. * half)).collect();
             closed(&corners, &mut out, &mut relations, base);
+        }
+        (Mode::ObliqueRect, &[a, b, at]) => {
+            apart(a, b)?;
+            let side = (b - a).normalize().perp();
+            let width = side.dot(at - a);
+            apart(a, a + side * width)?;
+            closed(&[a, b, b + side * width, a + side * width], &mut out, &mut relations, base);
+        }
+        (Mode::RoundedRect, &[a, b, at]) => {
+            let (low, high) = (a.min(b), a.max(b));
+            let size = high - low;
+            if size.min_element() < 1e-6 {
+                return None;
+            }
+            let corners = [low, V::new(high.x, low.y), high, V::new(low.x, high.y)];
+            let nearest = corners.iter().map(|c| at.distance(*c)).fold(f64::MAX, f64::min);
+            let r = nearest.min(size.min_element() / 2.);
+            if r < 1e-6 {
+                closed(&corners, &mut out, &mut relations, base);
+            } else {
+                for (i, &corner) in corners.iter().enumerate() {
+                    let ahead = (corners[(i + 1) % 4] - corner).normalize();
+                    let next = (corners[(i + 2) % 4] - corners[(i + 1) % 4]).normalize();
+                    let end = corners[(i + 1) % 4];
+                    out.push(line(corner + ahead * r, end - ahead * r));
+                    let center = end - ahead * r + next * r;
+                    out.push(arc(center, r, (-next).to_angle(), PI / 2.));
+                }
+            }
+        }
+        (Mode::TwoPointCircle, &[a, b]) => {
+            apart(a, b)?;
+            return shape(Mode::Circle, &[((a + b) / 2.).to_array(), points[1]], base, with);
+        }
+        (Mode::ThreePointCircle, &[a, b, c]) => {
+            let round = arc_through(a, b, c)?;
+            out.push(SketchEntity {
+                kind: EntityType::Circle,
+                center: round.center,
+                radius: round.radius,
+                ..Default::default()
+            });
+        }
+        (Mode::TangentArc, &[a, b]) => {
+            apart(a, b)?;
+            let tangent = with.last.and_then(|e| match e.kind {
+                EntityType::Line => (V::from(e.p1) - V::from(e.p0)).try_normalize(),
+                EntityType::Arc => {
+                    let out = (V::from(e.p1) - V::from(e.center)).try_normalize()?;
+                    Some(if e.end_angle >= e.start_angle { out.perp() } else { -out.perp() })
+                }
+                _ => None,
+            });
+            // With nothing to leave from, or straight ahead, it is a line.
+            match tangent.map(|t| (t.perp(), 2. * t.perp().dot(b - a))) {
+                Some((normal, under)) if under.abs() > 1e-9 => {
+                    let radius = (b - a).length_squared() / under;
+                    let center = a + normal * radius;
+                    let via = center + ((a + b) / 2. - center).normalize_or(normal) * radius.abs();
+                    out.push(arc_via(center, radius.abs(), a, b, via));
+                }
+                _ => out.push(line(a, b)),
+            }
+        }
+        (Mode::CenterArc, &[c, start, toward]) => out.push(open_arc(c, start, toward)?),
+        (Mode::ArcSlot, &[c, start, toward, at]) => {
+            let radius = c.distance(start);
+            let width = (at.distance(c) - radius).abs();
+            if radius < 1e-6 || width < 1e-6 || width >= radius {
+                return None;
+            }
+            let (from, to) = ((start - c).normalize(), (toward - c).try_normalize()?);
+            let sweep = (to.to_angle() - from.to_angle()).rem_euclid(TAU);
+            out.push(arc(c, radius + width, from.to_angle(), sweep));
+            out.push(arc(c + radius * to, width, to.to_angle(), PI));
+            out.push(arc(c, radius - width, from.to_angle() + sweep, -sweep));
+            out.push(arc(c + radius * from, width, from.to_angle() + PI, PI));
+        }
+        (Mode::EllipseArc, &[c, major, minor, start, end]) => {
+            let (ellipse, _) = shape(Mode::Ellipse, &[c.to_array(), major.to_array(), minor.to_array()], base, with)?;
+            let mut e = ellipse.into_iter().next()?;
+            let turn = V::from_angle(-e.rotation);
+            let param = |q: V| {
+                let d = turn.rotate(q - c);
+                (d.y / e.rminor).atan2(d.x / e.radius)
+            };
+            let from = param(start);
+            let mut to = param(end);
+            while to <= from {
+                to += TAU;
+            }
+            let point = |t: f64| {
+                (c + V::from_angle(e.rotation).rotate(V::new(e.radius * t.cos(), e.rminor * t.sin()))).to_array()
+            };
+            (e.kind, e.start_angle, e.end_angle) = (EntityType::EllipseArc, from, to);
+            (e.p0, e.p1) = (point(from), point(to));
+            out.push(e);
         }
         (Mode::Ellipse, &[c, major, minor]) => {
             apart(c, major)?;
@@ -289,7 +533,7 @@ pub(super) fn fixture(mode: Mode, a: [f64; 2], b: [f64; 2]) -> Option<Feature> {
         Mode::Arc | Mode::Ellipse => vec![a, b, through],
         _ => vec![a, b],
     };
-    f.entities = shape(mode, &points, 0)?.0;
+    f.entities = shape(mode, &points, 0, &With::default())?.0;
     Some(f)
 }
 
@@ -387,7 +631,9 @@ impl Design {
         let points = std::mem::take(&mut self.session.points);
         let Some(f) = &self.draft else { return };
         let base = f.entities.len();
-        let Some((mut entities, mut relations)) = shape(mode, &points, base) else { return };
+        let (sides, around) = self.polygon;
+        let with = With { sides, around, last: f.entities.last() };
+        let Some((mut entities, mut relations)) = shape(mode, &points, base, &with) else { return };
         self.keep();
         let Some(f) = &mut self.draft else { return };
         for e in &mut entities {
@@ -395,6 +641,13 @@ impl Design {
         }
         let count = entities.len();
         f.entities.append(&mut entities);
+        // Curves and slots are held where their ends meet.
+        if matches!(
+            mode,
+            Mode::Arc | Mode::TangentArc | Mode::CenterArc | Mode::Slot | Mode::ArcSlot | Mode::RoundedRect
+        ) {
+            relations.extend(inference::relations(&f.entities, base, tolerance.max(1e-7)));
+        }
         if matches!(mode, Mode::Line | Mode::Polyline) {
             let axis = inference::axis(points[0], points[1]);
             relations.extend(inference::relations(&f.entities, base, tolerance.max(1e-7)));
@@ -413,7 +666,7 @@ impl Design {
         let quotes = match mode {
             Mode::Rect | Mode::CenterRect => vec![Quote::Length(base), Quote::Length(base + 1)],
             Mode::Line => vec![Quote::Length(base)],
-            Mode::Circle => vec![Quote::Diameter(base)],
+            Mode::Circle | Mode::TwoPointCircle | Mode::ThreePointCircle => vec![Quote::Diameter(base)],
             Mode::Arc => vec![Quote::Radius(base)],
             _ => vec![],
         };
@@ -429,7 +682,7 @@ impl Design {
     pub(super) fn finish_chain(&mut self) -> bool {
         if self.session.mode == Mode::Spline && self.session.points.len() >= 2 {
             let points = std::mem::take(&mut self.session.points);
-            if let Some((mut entities, _)) = shape(Mode::Spline, &points, 0) {
+            if let Some((mut entities, _)) = shape(Mode::Spline, &points, 0, &With::default()) {
                 self.keep();
                 if let Some(f) = &mut self.draft {
                     entities[0].construction = self.session.construction;
@@ -460,9 +713,14 @@ impl Design {
     /// Takes the typed value. An unchanged one adds no constraint.
     pub(super) fn accept_entry(&mut self) -> Result<(), &'static str> {
         let Some(entry) = self.session.entry.take() else { return Ok(()) };
+        if let Target::Op | Target::Count = entry.target {
+            // An offset, a move and a turn take a sign.
+            return tools::parse(&entry.text)
+                .map_or(Ok(()), |v| self.accept_op(matches!(entry.target, Target::Count), v));
+        }
         let value = tools::parse(&entry.text).filter(|v| *v > 0.);
         let result = match (value, entry.target) {
-            (None, _) => Ok(()),
+            (None, _) | (_, Target::Op | Target::Count) => Ok(()),
             (Some(v), Target::Quote(q)) => {
                 // The answered value becomes a driving dimension, changed or not.
                 self.keep();
@@ -499,6 +757,15 @@ impl Design {
         Ok(true)
     }
 
+    /// Lets go of what the armed tool holds: its numbers name entities that may be gone.
+    pub(super) fn drop_op(&mut self) {
+        if self.session.mode.edits() {
+            self.selection.clear();
+        }
+        self.session.op = Default::default();
+        self.session.pulling = false;
+    }
+
     pub(super) fn delete_picked(&mut self) {
         if self.selection.is_empty() {
             return;
@@ -507,6 +774,7 @@ impl Design {
         if let Some(f) = &mut self.draft {
             remove(f, &self.selection);
         }
+        self.drop_op();
         self.selection.clear();
         self.session.quotes.clear();
         self.cancel_entry();
@@ -539,6 +807,7 @@ impl Design {
     pub(super) fn undo_sketch(&mut self) {
         if let Some(f) = self.session.undo.pop() {
             self.draft = Some(f);
+            self.drop_op();
             self.selection.clear();
             self.session.quotes.clear();
             self.session.points.clear();
@@ -678,6 +947,49 @@ mod tests {
         }
         let arc = drawn(Mode::Arc, &[[5., 0.], [-5., 0.], [0., 5.]]).draft.unwrap().entities[0].clone();
         assert!((arc.radius - 5.).abs() < 1e-9 && (arc.end_angle - arc.start_angle - PI).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_variant_draws_its_shape() {
+        use EntityType::{Arc, Circle, EllipseArc, Line};
+        for (mode, points, kinds) in [
+            (Mode::ObliqueRect, &[[0., 0.], [10., 10.], [0., 4.]][..], vec![Line; 4]),
+            (Mode::RoundedRect, &[[0., 0.], [20., 10.], [2., 0.]][..], [Line, Arc].repeat(4)),
+            (Mode::TwoPointCircle, &[[0., 0.], [10., 0.]][..], vec![Circle]),
+            (Mode::ThreePointCircle, &[[5., 0.], [-5., 0.], [0., 5.]][..], vec![Circle]),
+            (Mode::CenterArc, &[[0., 0.], [5., 0.], [0., 9.]][..], vec![Arc]),
+            (Mode::ArcSlot, &[[0., 0.], [10., 0.], [0., 10.], [12., 0.]][..], vec![Arc; 4]),
+            (Mode::EllipseArc, &[[0., 0.], [9., 0.], [0., 4.], [9., 0.], [0., 4.]][..], vec![EllipseArc]),
+        ] {
+            let e = drawn(mode, points).draft.unwrap().entities;
+            assert_eq!(e.iter().map(|e| e.kind).collect::<Vec<_>>(), kinds, "{mode:?}");
+            // A closed outline meets itself end to end.
+            if e.len() > 1 {
+                for (i, a) in e.iter().enumerate() {
+                    let b = &e[(i + 1) % e.len()];
+                    assert!(V::from(a.p1).distance(b.p0.into()) < 1e-6, "{mode:?} {i}");
+                }
+            }
+        }
+        let round = drawn(Mode::TwoPointCircle, &[[0., 0.], [10., 0.]]).draft.unwrap().entities[0].clone();
+        assert_eq!((round.center, round.radius), ([5., 0.], 5.));
+        // A tangent arc leaves along the line before it.
+        let mut d = drawn(Mode::Line, &[[0., 0.], [10., 0.]]);
+        d.session.mode = Mode::TangentArc;
+        d.place([10., 0.], 0.1);
+        d.place([15., 5.], 0.1);
+        let arc = d.draft.unwrap().entities[1].clone();
+        assert!(V::from(arc.center).distance(V::new(10., 5.)) < 1e-6 && (arc.radius - 5.).abs() < 1e-6);
+        for (sides, around, reach) in [(3, false, 8.), (8, true, 8. / (PI / 8.).cos())] {
+            let mut d = Design { polygon: (sides, around), ..Default::default() };
+            d.open_sketch(Feature::default(), None);
+            d.session.mode = Mode::Polygon;
+            d.place([0., 0.], 0.1);
+            d.place([8., 0.], 0.1);
+            let e = d.draft.unwrap().entities;
+            assert_eq!(e.len(), sides as usize);
+            assert!((V::from(e[0].p0).length() - reach).abs() < 1e-6, "{sides}");
+        }
     }
 
     #[test]
