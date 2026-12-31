@@ -542,7 +542,7 @@ impl App {
             if self.cloud_account.confirm_force {
                 ui.heading(self.tr("Resolve cloud sync conflict"));
                 ui.label(self.tr("Force push will overwrite the cloud copy of preset \"%s\" with your local changes.\nDo you want to continue?").replace("%s", name));
-                return crate::release_dialogs::confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No")).map(|yes| if yes { 3 } else { 4 });
+                return crate::release_dialogs::caution_buttons(ui, &self.tr("Yes"), &self.tr("No")).map(|yes| if yes { 3 } else { 4 });
             }
             ui.heading(self.tr("Cloud sync conflict for preset \"%s\":").replace("%s", name));
             ui.label(match conflict.code {

@@ -79,6 +79,11 @@ pub fn confirmation_buttons(ui: &mut Ui, confirm: &str, cancel: &str) -> Option<
     dialog_buttons(ui, &[(confirm, true), (cancel, true)], 0).map(|i| i == 0)
 }
 
+/// For what cannot be undone (`wxNO_DEFAULT`): Enter declines.
+pub fn caution_buttons(ui: &mut Ui, confirm: &str, cancel: &str) -> Option<bool> {
+    dialog_buttons(ui, &[(confirm, true), (cancel, true)], 1).map(|i| i == 0)
+}
+
 const UPDATE_TITLE: &str = "New version of Orca Slicer";
 const DOWNLOAD_PROMPT: &str = "Click to download new version in default browser: %s";
 const NEW_PROJECT: &str = "%s will be closed before creating a new model. Do you want to continue?";
@@ -226,10 +231,32 @@ pub fn cancel_print(ctx: &Context, cat: &Language, running: bool, command: &mut 
         ui.heading(cat.tr("Cancel print"));
         ui.set_width(330.);
         ui.label(cat.tr(STOP_PRINT));
-        confirmation_buttons(ui, cat.tr("Yes"), cat.tr("No"))
+        caution_buttons(ui, cat.tr("Yes"), cat.tr("No"))
     });
     if response.inner == Some(true) {
         *command = Some(orca_device::Command::Stop);
     }
     response.inner.is_none() && !response.should_close()
+}
+
+/// Enter answers a question whose answer cannot be taken back with "No".
+#[test]
+fn enter_does_not_stop_a_print() {
+    let (ctx, mut command) = (Context::default(), None);
+    let cat = Language::load(std::path::Path::new("/"), "en").unwrap();
+    let mut open = true;
+    for frame in 0..4 {
+        let press = egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let events = if frame == 2 { vec![press] } else { vec![] };
+        let input = RawInput { events, focused: true, ..Default::default() };
+        let _ = ctx.run(input, |ctx| open = open && cancel_print(ctx, &cat, true, &mut command));
+        assert_eq!(open, frame < 2);
+    }
+    assert!(command.is_none());
 }

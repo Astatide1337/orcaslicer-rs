@@ -432,10 +432,7 @@ impl App {
             return false;
         }
         if matches!(id, "save_project" | "save_project_as") {
-            return !self.preview.external()
-                && self.prepare.brush.is_none()
-                && self.prepare.operation.is_none()
-                && (id == "save_project_as" || self.dirty());
+            return !self.preview.external() && (id == "save_project_as" || self.dirty());
         }
         if id == "deselect_all" {
             return !self.home && !self.preview.active && !self.editor.scene.selected.is_empty();

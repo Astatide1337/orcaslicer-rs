@@ -68,7 +68,7 @@ impl App {
         };
         match key {
             "sync_presets" => {
-                if self.cloud_name().is_none() {
+                if self.cloud_name().is_none() || self.desktop.flag("stealth_mode") {
                     return Some("Sign in to sync presets.");
                 }
                 self.cloud_sync(ctx);
