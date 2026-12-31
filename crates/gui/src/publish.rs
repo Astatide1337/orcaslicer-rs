@@ -46,7 +46,7 @@ pub(crate) fn chip(ui: &mut Ui, color: Color32, text: &str) -> Response {
     response
 }
 /// `mixed_gradient_ramp`: the colours from the bottom to the top of the model.
-fn ramp(c: &DynamicConfig, slot: usize, steps: usize) -> Vec<Color32> {
+pub(crate) fn ramp(c: &DynamicConfig, slot: usize, steps: usize) -> Vec<Color32> {
     let ids = choices::components(c, slot);
     let [a, b] = ids[..] else { return vec![] };
     let text = |key: &str| c.strings(key).and_then(|v| v.get(slot)).map_or("", String::as_str);
@@ -61,10 +61,12 @@ fn ramp(c: &DynamicConfig, slot: usize, steps: usize) -> Vec<Color32> {
         let color = choices::color(c, (id as usize).wrapping_sub(1));
         if color.is_empty() { "#D9D9D9" } else { color }
     };
+    let colors = [hex(a).to_owned(), hex(b).to_owned()];
     (0..steps)
         .map(|i| {
             let share = mixer::sample_gradient_curve(&curve, (i as f64 + 0.5) / steps as f64);
-            rgb(&mixer::blend_color(hex(a), hex(b), 1. - share as f32))
+            let weights = [(share * 10_000.).round() as i32, ((1. - share) * 10_000.).round() as i32];
+            rgb(&mixer::blend_color_multi(&colors, &weights))
         })
         .collect()
 }
