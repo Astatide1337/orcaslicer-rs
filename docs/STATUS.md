@@ -486,15 +486,15 @@ preserve opacity on the active stop. The search field remains visible in the
 expanded sidebar and palette names use tooltips in the native grid. Exercise
 this with `ORCA_GUI_COLOR=1 python3 oracle/gui/flow.py OUTPUT`. Native slider
 layout, the extra save button and right-click deletion differ from the web dialog.
-Prepare can create, edit and remove mixed slots and open color decomposition from a
-filament swatch. Custom G-code fields share a searchable placeholder tree with
+Prepare can create, edit and remove mixed slots from the Mixed Filament section.
+Open Decompose Color from a physical filament action menu. Custom G-code fields share a searchable placeholder tree with
 names, types, explanations and insertion at the text cursor. Run `oracle/gui/flow.py OUTPUT` with
 `ORCA_GUI_MIXED`, `ORCA_GUI_DECOMPOSE` or `ORCA_GUI_GCODE_EDITOR` set to 1.
 The headless C++ comparison matched 500 recipes exactly (seed 42), and
 `oracle/gui/placeholders.py` compares 216 built-in and contextual entries with
 the definitions compiled into the original.
-Native gradient tangent handles, mixing recommendations, cross-program
-screenshots and end-to-end standard filament provisioning remain uncovered.
+Native gradient tangent handles and end-to-end standard filament provisioning remain
+uncovered.
 
 The desktop now migrates legacy INI and Flatpak data, writes rotating logs,
 shows About and system information, and supports explicit Linux desktop

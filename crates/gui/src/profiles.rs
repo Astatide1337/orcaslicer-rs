@@ -29,7 +29,7 @@ pub struct Profiles {
     pub picker: Option<crate::colour::Picker>,
     pub mix: Option<crate::mixed_dialog::Mixed>,
     pub decompose: Option<crate::colour::decompose_dialog::Decompose>,
-    pub remove_mix: Option<usize>,
+    pub question: Option<crate::filaments::Question>,
     /// Filament presets whose temperature warning is off until the program ends.
     pub silenced: BTreeSet<String>,
 }
@@ -143,6 +143,7 @@ impl App {
     pub fn refresh_profiles(&mut self) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         b.limit_purge_mode();
+        crate::filaments::blend_mixes(b);
         let mut next = b.full_config_secure()?;
         let switched = self.editor.scene.config.string("printer_settings_id") != next.string("printer_settings_id");
         if !switched && let Some(stats) = self.editor.scene.config.get("extruder_nozzle_stats") {

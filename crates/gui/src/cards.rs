@@ -167,9 +167,11 @@ impl App {
         let names = b.filament_names.clone();
         let mut action = None;
         let mut edit = None;
+        let mut gone = None;
         // Two columns with several filaments, as in `Sidebar::on_filaments_change`.
-        let columns = if names.len() > 1 { 2 } else { 1 };
         let physical: Vec<_> = (0..names.len().max(1)).filter(|&i| !b.is_mixed_filament(i)).collect();
+        let columns = if physical.len() > 1 { 2 } else { 1 };
+        let action_menu = physical.len() > 1 && self.changes_filaments();
         ui.add_space(13.);
         let width = (ui.available_width() - 13. - 10. * (columns - 1) as f32) / columns as f32;
         for row in physical.chunks(columns) {
@@ -206,7 +208,31 @@ impl App {
                             ui.separator();
                             self.tools_menu(ui);
                         });
-                        if self.picture(ui, "edit", 16., "Click to edit preset").clicked() {
+                        let icon = if action_menu { "menu_filament" } else { "edit" };
+                        let button = self.picture(ui, icon, 16., "Click to edit preset");
+                        if action_menu {
+                            let targets = self.merge_targets(slot);
+                            Popup::menu(&button).show(|ui| {
+                                if ui.button(self.cat.tr("Edit")).clicked() {
+                                    edit = Some((slot, name.to_owned()));
+                                    ui.close();
+                                }
+                                if let Some(target) = self.merge_menu(ui, &targets) {
+                                    gone = Some((slot, Some(target)));
+                                }
+                                if ui.button(self.cat.tr("Decompose Color")).clicked() {
+                                    let b = self.settings.bundle.as_ref().unwrap();
+                                    self.settings.profiles.decompose =
+                                        Some(crate::colour::decompose_dialog::Decompose::new(slot, b, &self.root));
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui.button(self.cat.tr("Delete")).clicked() {
+                                    gone = Some((slot, None));
+                                    ui.close();
+                                }
+                            });
+                        } else if button.clicked() {
                             edit = Some((slot, name.to_owned()));
                         }
                         ui.add_space(9.);
@@ -223,7 +249,13 @@ impl App {
                 self.grouping_menu(ui);
             });
         });
+        self.mixed_section(ui);
         ui.add_space(8.);
+        match gone {
+            Some((slot, None)) => return self.delete_filament(slot, None),
+            Some((slot, Some(target))) => return self.merge_filament(slot, target),
+            None => {}
+        }
         if let Some((slot, name)) = edit {
             if slot < names.len() {
                 action = Some(Switch { kind: Kind::Filament, name, physical: None, slot });
@@ -388,6 +420,16 @@ impl App {
                     }
                     if free && n > 1 && ui.button(app.tr("Flushing volumes")).clicked() {
                         app.settings.profiles.flush = true;
+                    }
+                    if let Some(b) = app.settings.bundle.as_ref()
+                        && b.purge_modes().contains(&true)
+                        && ui.button(app.tr("Purge mode")).clicked()
+                    {
+                        app.settings.profiles.purge_mode = Some(
+                            b.project_config
+                                .enumeration("prime_volume_mode")
+                                .unwrap_or(orca_config::enums::PrimeVolumeMode::Default),
+                        );
                     }
                 });
             });
