@@ -10,6 +10,8 @@ mod live;
 mod object_info;
 mod progress;
 
+/// `SlicingProgressNotification::get_duration`
+const SLICED_SECONDS: u32 = 3;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     ProgressBar,
@@ -26,7 +28,7 @@ enum Level {
 impl Level {
     fn seconds(self) -> u32 {
         match self {
-            Self::ProgressBar => 3,
+            Self::ProgressBar => 2,
             Self::Hint => 300,
             Self::Regular => 10,
             Self::PrintInfo => 10,
@@ -106,7 +108,8 @@ const FRAME: Duration = Duration::from_millis(32);
 impl Notice {
     /// How long it stays, or `None` until it is closed.
     fn lifetime(&self) -> Option<f32> {
-        let duration = self.level.seconds();
+        // The only progress cards are those of a slice that finished or was cancelled.
+        let duration = if self.level == Level::ProgressBar { SLICED_SECONDS } else { self.level.seconds() };
         let stays = duration == 0
             || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..) | Action::VendorUpdate);
         (!stays).then_some(duration as f32)
