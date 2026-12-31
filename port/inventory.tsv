@@ -396,8 +396,8 @@ src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run
 src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs,crates/edit/src/boolean/mcut.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
 src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs,crates/edit/src/boolean/mcut.rs	oracle/edit/boolean.py,cargo test -p orca-edit --example boolean_replay
-src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
-src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
+src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh --broken SEED 200: 7,197/7,200 across seeds 491, 134 and 917; general constrained triangulation and region expansion remain open
+src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh --broken SEED 200: 7,197/7,200 across seeds 491, 134 and 917; general constrained triangulation and region expansion remain open
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
@@ -1511,8 +1511,8 @@ src/slic3r/Utils/FileHelp.cpp	30	partial	Codex	orca-presets bed asset size and s
 src/slic3r/Utils/FileHelp.hpp	13	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileTransferUtils.cpp	231	todo		
 src/slic3r/Utils/FileTransferUtils.hpp	254	todo		
-src/slic3r/Utils/FixModelByCgal.cpp	118	partial	crates/edit/src/repair	oracle/cli/repair.sh; complex non-manifold repair is missing
-src/slic3r/Utils/FixModelByCgal.hpp	21	partial	crates/edit/src/repair	oracle/cli/repair.sh; complex non-manifold repair is missing
+src/slic3r/Utils/FixModelByCgal.cpp	118	partial	crates/gui/src/tree/repair.rs, crates/edit/src/repair.rs	oracle/cli/repair.sh; repair_object_changes_all_parts_in_one_undo_step; sphere_unchanged_and_progress_cancellable; complex repairs remain partial
+src/slic3r/Utils/FixModelByCgal.hpp	21	partial	crates/gui/src/tree/repair.rs, crates/edit/src/repair.rs	oracle/cli/repair.sh; repair_object_changes_all_parts_in_one_undo_step; sphere_unchanged_and_progress_cancellable; complex repairs remain partial
 src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, material slots, legacy and local API replay
@@ -1749,7 +1749,7 @@ tests/libslic3r/test_locales_utils.cpp	144	todo
 tests/libslic3r/test_logging.cpp	54	todo		
 tests/libslic3r/test_marchingsquares.cpp	583	todo		
 tests/libslic3r/test_measure.cpp	158	todo		
-tests/libslic3r/test_mesh_repair.cpp	255	todo		
+tests/libslic3r/test_mesh_repair.cpp	255	ported	orca-edit	crates/edit/src/repair/tests.rs: all 15 scenarios, including both winding sections
 tests/libslic3r/test_meshboolean.cpp	248	todo		
 tests/libslic3r/test_minimum_spanning_tree.cpp	70	todo		
 tests/libslic3r/test_miniz_extension.cpp	254	todo		

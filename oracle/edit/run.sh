@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+if [[ ${1:-} == --broken ]]; then
+    export ORCA_AGENT_TASK=mesh-repair
+    work=$(mktemp -d "${TMPDIR:-/tmp}/repair.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    oracle/reference_program.sh oracle/edit/repair.cpp "$work/repair"
+    cargo build --release -p orca-edit --example repair_replay
+    python3 oracle/edit/broken.py "$work/repair" "${CARGO_TARGET_DIR:-target}/release/examples/repair_replay" "${2:-491}" "${3:-20}"
+    exit
+fi
 export ORCA_AGENT_TASK=edit ORCA_MEMORY=4G
 work=$(mktemp -d "${TMPDIR:-/tmp}/edit.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
