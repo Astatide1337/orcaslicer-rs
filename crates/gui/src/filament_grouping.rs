@@ -226,6 +226,10 @@ impl App {
         self.grouping = Some(Grouping::new(&self.editor, scope, None));
     }
 
+    pub(super) fn open_plate_grouping(&mut self) {
+        self.open_grouping(Scope::Plate(self.editor.scene.current));
+    }
+
     pub(super) fn before_grouped_slice(&mut self, action: &'static str) -> bool {
         let s = &self.editor.scene;
         let c = &s.config;

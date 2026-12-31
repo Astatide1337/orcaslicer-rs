@@ -504,7 +504,11 @@ impl App {
             return false;
         }
         if matches!(id, "slice_plate" | "slice_all") {
-            return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
+            let scene = &self.editor.scene;
+            return self.job.is_none()
+                && !self.notices.mixed_broken(self.editor.revision, scene.current)
+                && (id == "slice_all"
+                    || !self.sliced() && scene.plates.plates[scene.current].has_printable_instances(&scene.model));
         }
         if id == "fit_print_volume" {
             return !self.preview.active && !self.home && self.editor.scene.can_fit();
@@ -575,6 +579,7 @@ impl App {
                     id == "slice_all",
                     self.grouping_inventory(),
                     self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
+                    self.desktop.flag("enable_high_low_temp_mixed_printing"),
                 );
                 let scene = &self.editor.scene;
                 let plates =
@@ -894,33 +899,22 @@ impl App {
         if self.preview.external() {
             return;
         }
-        let (revision, current) = (self.editor.revision, self.editor.scene.current);
         if let Some(job) = &self.job {
-            if job.revision.0 == revision
+            if job.revision.0 == self.editor.revision
                 && let Some((plate, ..)) = job.progress
             {
                 self.editor.scene.current = plate - 1;
             }
-            return;
-        }
-        let model = &self.editor.scene.model;
-        let printable = self.editor.scene.plates.plates[current]
-            .instances()
-            .any(|(o, i)| model.objects[o].printable && model.objects[o].instances[i].printable);
-        let sliced = self.output.as_ref().is_some_and(|(rev, out)| rev.0 == revision && out.contains(current));
-        if printable && !sliced && !self.notices.refused(revision) {
+        } else if self.enabled("slice_plate") {
             self.action("slice_plate", ctx);
         }
     }
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Issue(text, jump, warning)) => {
+            Ok(job::Event::Postprocess(text)) => {
                 if job.revision.0 == self.editor.revision {
-                    self.notices.issue(job.revision.0, text, jump, warning);
-                }
-                if !warning {
-                    self.job = None;
+                    self.notices.postprocess(text, job.revision.0);
                 }
             }
             Ok(job::Event::Lifecycle(name)) => self.plugins.event(&name, ""),
@@ -1021,6 +1015,7 @@ impl App {
         self.file_input(ctx);
         #[cfg(unix)]
         self.poll_control(ctx);
+        self.check_plate(ctx);
         if self.settings.profiles.modal.is_none()
             && self.settings.profiles.wizard.is_none()
             && !self.settings.profiles.tools.active()
@@ -1124,6 +1119,7 @@ impl App {
         self.arrange_notices();
         self.tower_notices();
         self.nozzle_notice();
+        self.check_plate(ctx);
         self.vendor_update_tick(ctx);
         self.cloud_tick(ctx);
         self.notifications(ctx);
@@ -1157,6 +1153,7 @@ impl App {
         self.bed_shape(ctx);
         self.ramming_dialog(ctx);
         self.purge_mode_dialog(ctx);
+        self.check_plate(ctx);
     }
 }
 impl eframe::App for App {

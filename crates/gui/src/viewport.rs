@@ -195,7 +195,8 @@ impl App {
         let scene = &mut self.editor.scene;
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         // A tool that is being dragged leaves them as they are until it lets go.
-        if !tool && crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some()) {
+        let settled = self.notices.clearance(self.editor.revision, scene.current);
+        if !tool && crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some(), settled) {
             self.view = None;
         }
         if let Some(rs) = rs {

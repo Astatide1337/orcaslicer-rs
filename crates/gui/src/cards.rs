@@ -367,13 +367,15 @@ impl App {
                         app.open_ams_sync(trays);
                     }
                     let n = app.settings.bundle.as_ref().map_or(0, |b| b.filament_names.len());
-                    if app.picture(ui, "add_filament", 16., "Add one filament").clicked() {
+                    // Other printers with several nozzles have one filament for each.
+                    let free = app.changes_filaments();
+                    if free && app.picture(ui, "add_filament", 16., "Add one filament").clicked() {
                         app.change_filaments(true);
                     }
-                    if n > 1 && app.picture(ui, "delete_filament", 16., "Remove last filament").clicked() {
+                    if free && n > 1 && app.picture(ui, "delete_filament", 16., "Remove last filament").clicked() {
                         app.change_filaments(false);
                     }
-                    if n > 1 && ui.button(app.tr("Flushing volumes")).clicked() {
+                    if free && n > 1 && ui.button(app.tr("Flushing volumes")).clicked() {
                         app.settings.profiles.flush = true;
                     }
                 });

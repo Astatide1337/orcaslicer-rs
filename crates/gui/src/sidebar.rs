@@ -9,13 +9,16 @@ use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
 use orca_presets::Kind;
 impl App {
-    /// Printers with two nozzles group the filaments for each of them.
+    /// Bambu Lab printers with two nozzles group the filaments for each of them.
+    pub fn groups_filaments(&self) -> bool {
+        let c = &self.editor.scene.config;
+        c.floats("nozzle_diameter").is_some_and(|v| v.len() == 2) && self.printer_kind(c).0
+    }
     pub fn grouping_menu(&mut self, ui: &mut Ui) {
-        let scene = &self.editor.scene;
-        if scene.config.floats("nozzle_diameter").is_none_or(|v| v.len() != 2) {
+        if !self.groups_filaments() {
             return;
         }
-        let plate = scene.current;
+        let plate = self.editor.scene.current;
         ui.menu_button(self.tr("Filament grouping"), |ui| {
             for (label, scope) in [
                 ("Global settings", crate::filament_grouping::Scope::Global),
@@ -43,6 +46,11 @@ impl App {
                 .any(|model| self.settings.wrapping_models.contains(&model.model_id))
         });
         (bambu, wrapping)
+    }
+    /// `Sidebar::should_show_SEMM_buttons`
+    pub fn changes_filaments(&self) -> bool {
+        let c = &self.editor.scene.config;
+        c.bool("single_extruder_multi_material") == Some(true) || self.printer_kind(c).0
     }
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
@@ -125,8 +133,14 @@ impl App {
             self.settings.variant = ids.iter().position(|&id| id == selected_slot as i32 + 1).unwrap_or(selected_slot);
         }
         self.settings.variant = self.settings.variant.min(count - 1);
-        if count > 1 && (kind != Kind::Filament || ids.iter().filter(|&&id| id == selected_slot as i32 + 1).count() > 1)
-        {
+        // `Tab::update_extruder_variants`
+        let (different, nozzles) = c.support_different_extruders();
+        let switch = match kind {
+            Kind::Process => nozzles > 1 && different,
+            Kind::Machine => nozzles > 1,
+            Kind::Filament => ids.iter().filter(|&&id| id == selected_slot as i32 + 1).count() > 1,
+        };
+        if switch {
             ui.horizontal_wrapped(|ui| {
                 ui.label(self.cat.tr("Extruder"));
                 for i in 0..count {
