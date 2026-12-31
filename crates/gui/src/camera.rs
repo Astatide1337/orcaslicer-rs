@@ -14,6 +14,15 @@ pub(crate) enum Fit {
     Plates,
 }
 
+/// How far the pointer went since the last frame. egui leaves out the first pixels, which tell a drag from a click.
+pub(crate) fn drag(r: &eframe::egui::Response) -> eframe::egui::Vec2 {
+    let start = r.drag_started().then(|| r.ctx.input(|i| i.pointer.press_origin()));
+    match start.flatten().zip(r.interact_pointer_pos()) {
+        Some((from, to)) => to - from,
+        None => r.drag_delta(),
+    }
+}
+
 #[derive(Clone)]
 pub struct Camera {
     pub target: Vec3,
@@ -83,6 +92,11 @@ impl Camera {
         self.turning = (left > 1).then_some((goal, left - 1));
         true
     }
+    /// `PartPlateList::select_plate_view`: from the usual side, with the zoom that it has.
+    pub fn look_at_plate(&mut self, scene: &crate::scene::Scene, desktop: &mut Desktop) {
+        self.target = Vec3::from_array(scene.center().map(|x| x as f32));
+        self.select_view("view_plate", desktop);
+    }
     pub fn set_type(&mut self, perspective: bool, desktop: &mut Desktop) {
         if self.perspective != perspective {
             self.perspective = perspective;
@@ -146,7 +160,7 @@ impl Camera {
     /// Orbits or pans with the action that Preferences gives to the held button.
     pub fn drag(&mut self, r: &eframe::egui::Response, desktop: &mut Desktop) {
         use eframe::egui::PointerButton;
-        let d = r.drag_delta();
+        let d = drag(r);
         let action = if r.dragged_by(PointerButton::Primary) {
             desktop.number("left_mouse_drag_action", 2)
         } else if r.dragged_by(PointerButton::Middle) {

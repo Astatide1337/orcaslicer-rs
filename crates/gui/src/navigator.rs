@@ -100,7 +100,7 @@ impl App {
                 ui.ctx().request_repaint();
             }
         } else if r.dragged() {
-            self.camera.turn_by(r.drag_delta(), &mut self.desktop);
+            self.camera.turn_by(camera::drag(&r), &mut self.desktop);
         }
     }
 }

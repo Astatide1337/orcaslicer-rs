@@ -578,10 +578,7 @@ impl App {
                     return;
                 }
                 self.preview.invalidate_slice();
-                self.preview.all = id == "slice_all";
                 if id == "slice_all" {
-                    self.preview.active = true;
-                    self.home = false;
                     self.output = None;
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
@@ -602,6 +599,11 @@ impl App {
                 job.labels = job::labels(scene);
                 self.job = Some(job);
                 self.message.clear();
+                // `Plater::priv::on_action_slice_plate`
+                self.home = false;
+                self.pages.selected = None;
+                self.preview.enter();
+                self.preview.all = id == "slice_all";
             }
             Err(e) => self.message = e.to_string(),
         }
@@ -928,8 +930,13 @@ impl App {
             self.action("slice_plate", ctx);
         }
     }
+    /// The slicer reports every layer, which is more often than the window draws.
     fn poll_job(&mut self) {
-        let Some(job) = &mut self.job else { return };
+        while self.poll_event() {}
+    }
+    /// Takes one message of the slicer. False if there is no other one.
+    fn poll_event(&mut self) -> bool {
+        let Some(job) = &mut self.job else { return false };
         match job.events.try_recv() {
             Ok(job::Event::Postprocess(text)) => {
                 if job.revision.0 == self.editor.revision {
@@ -951,7 +958,10 @@ impl App {
                         && job.revision.0 == self.editor.revision
                         && self.editor.scene.plates.plates.get(n.wrapping_sub(1)).is_some()
                     {
-                        self.editor.scene.current = n - 1;
+                        if self.editor.scene.current != n - 1 {
+                            self.editor.scene.current = n - 1;
+                            self.camera.look_at_plate(&self.editor.scene, &mut self.desktop);
+                        }
                     }
                     job.progress = Some((n, p, msg));
                 }
@@ -1007,12 +1017,13 @@ impl App {
                 }
                 self.job = None;
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(_) => {
                 self.message = "Slicing worker stopped".into();
                 self.job = None;
             }
         }
+        true
     }
     fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
         // egui-winit consumes Ctrl+V and only emits Paste for nonempty text.

@@ -146,7 +146,7 @@ pub(super) fn card(
     if r.hovered() {
         paint.hline(r.rect.x_range(), place.bottom() - 2., Stroke::new(1., colour));
     }
-    pictures.paint(ui, icon, pos2(place.right() + 12., middle), vec2(14., 16.), Color32::WHITE);
+    pictures.paint(ui, icon, pos2(place.right() + 12., middle), vec2(14., 16.), colour);
     paint.galley(place.min, words, colour);
     clicked.fold = r.clicked().then_some(!unfolded);
     if unfolded {

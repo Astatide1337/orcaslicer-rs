@@ -1,6 +1,6 @@
 //! GCodeViewer::render_legend and SequentialView::GCodeWindow.
 use super::*;
-use egui::{FontFamily, FontId, Pos2, RichText, Sense, Stroke, StrokeKind, Vec2, WidgetInfo, WidgetType};
+use egui::{FontFamily, FontId, Id, Pos2, Sense, Stroke, StrokeKind, Vec2, WidgetInfo, WidgetType};
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 204);
 const INK: Color32 = Color32::from_gray(242);
@@ -32,14 +32,20 @@ fn style(ui: &mut Ui) {
     ui.visuals_mut().widgets.active.weak_bg_fill = TEAL;
     ui.visuals_mut().indent_has_left_vline = false;
     ui.visuals_mut().window_fill = Color32::from_gray(42);
-    ui.visuals_mut().extreme_bg_color = Color32::from_gray(31);
+    ui.visuals_mut().extreme_bg_color = Color32::from_black_alpha(122);
+    let widgets = &mut ui.visuals_mut().widgets;
+    (widgets.inactive.bg_fill, widgets.inactive.corner_radius) = (Color32::from_gray(107), 5.into());
+    for state in [&mut widgets.hovered, &mut widgets.active] {
+        (state.bg_fill, state.corner_radius) = (Color32::from_gray(237), 5.into());
+    }
     ui.spacing_mut().item_spacing = vec2(8., 4.);
     ui.spacing_mut().indent = 12.;
     let scroll = &mut ui.spacing_mut().scroll;
     scroll.floating = false;
-    scroll.bar_width = 10.;
-    scroll.bar_inner_margin = 2.;
-    scroll.bar_outer_margin = 2.;
+    scroll.foreground_color = false;
+    scroll.bar_width = 9.;
+    scroll.bar_inner_margin = 3.;
+    scroll.bar_outer_margin = 3.;
 }
 
 fn bold(ui: &Ui) -> FontId {
@@ -250,11 +256,12 @@ impl Table {
 
 /// Titles at their places over a rule.
 fn title<'a>(ui: &mut Ui, texts: impl Iterator<Item = (&'a str, f32)>) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.), Sense::hover());
     for (text, x) in texts {
         ui.painter().text(r.left_center() + vec2(x, 0.), Align2::LEFT_CENTER, text, bold(ui), INK);
     }
-    ui.separator();
+    ui.add(egui::Separator::default().spacing(0.));
+    ui.add_space(-1.);
 }
 
 /// `format_compact_weight`
@@ -379,7 +386,7 @@ impl Controls {
         };
         let commands = command_table(p, tr);
         // The width of the choice of views, or of the widest row.
-        let mut width = 313_f32;
+        let mut width = 298_f32;
         if feature {
             let mut widths = [122_f32, 47., 30., 52., 37.];
             for cells in rows.iter().map(|r| r.cells.as_slice()).chain(std::iter::once(headers.as_slice())) {
@@ -390,102 +397,109 @@ impl Controls {
             for (i, (width, gap)) in widths.into_iter().zip([5., 12., 12., 10., 5.]).enumerate() {
                 x[i + 1] = x[i] + width + gap;
             }
-            width = x[5] + 43.;
+            width = x[5] + 28.;
         } else {
-            width = table.iter().chain([&commands]).map(|t| t.width(ui) + 12.).fold(width, f32::max);
-            x[5] = width - 37.;
+            width = table.iter().chain([&commands]).map(|t| t.width(ui) - 3.).fold(width, f32::max);
+            x[5] = width - 22.;
         }
         let height = (0.75 * rect.height()).max(80.);
-        width = width.min((anchor.x - rect.left() - 6.).max(255.));
-        x[5] = x[5].min(width - 37.);
+        // The bar for scrolling makes the panel wider.
+        let bar = Id::new("the legend scrolls");
+        let scrolls = ui.data(|d| d.get_temp(bar).unwrap_or(false));
+        let beside = if scrolls { 15. } else { 0. };
+        width = width.min((anchor.x - rect.left() - 6.).max(255.) - beside);
+        x[5] = x[5].min(width - 22.);
         let result = Area::new("Legend".into())
             .pivot(Align2::RIGHT_TOP)
             .fixed_pos(anchor)
-            .default_size(vec2(width, height))
+            .default_size(vec2(width + beside, height))
             .movable(false)
             .constrain(false)
             .show(ui.ctx(), |ui| {
                 style(ui);
                 overlay().show(ui, |ui| {
-                    ui.set_width(width);
+                    ui.set_width(width + beside);
                     ui.set_max_height(height);
-                    ui.add_space(6.);
-                    ui.horizontal(|ui| {
+                    let visibility = egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded;
+                    let area = egui::ScrollArea::vertical().scroll_bar_visibility(visibility).max_height(height);
+                    let area = area.show(ui, |ui| {
+                        ui.set_width(width);
                         ui.add_space(8.);
-                        let fold = usize::from(self.collapsed);
-                        if icon_button(
-                            ui,
-                            self.icons[fold].as_ref(),
-                            if self.collapsed { "⌄" } else { "⌃" },
-                            "Legend".into(),
-                        ) {
-                            self.collapsed = !self.collapsed;
-                        }
-                        if icon_button(ui, self.icons[2].as_ref(), "‹/›", tr("G-code")) {
-                            self.show_text = !self.show_text;
-                        }
-                        self.view_choice(ui, (width - 72.).min(240.), tr);
-                    });
-                    if self.collapsed {
-                        return;
-                    }
-                    ui.add_space(6.);
-                    egui::ScrollArea::vertical()
-                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-                        .max_height(height - 42.)
-                        .show(ui, |ui| {
-                            ui.set_width(width - 14.);
-                            if feature {
-                                title(ui, headers.iter().map(String::as_str).zip([12., x[1], x[2], x[3]]));
-                                self.rows(ui, &rows, x);
-                            } else if let Some(table) = &table {
-                                table.show(ui);
-                            } else if view != View::Summary {
-                                let (name, digits) = range_style(view);
-                                title(ui, std::iter::once((tr(name).as_str(), 12.)));
-                                ui.indent("scale", |ui| {
-                                    for (value, color) in range.legend().into_iter().rev() {
-                                        ui.horizontal(|ui| {
-                                            swatch(ui, color);
-                                            ui.label(format!("{value:.digits$}"));
-                                        });
-                                    }
-                                });
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.);
+                            let fold = usize::from(self.collapsed);
+                            if icon_button(
+                                ui,
+                                self.icons[fold].as_ref(),
+                                if self.collapsed { "⌄" } else { "⌃" },
+                                "Legend".into(),
+                            ) {
+                                self.collapsed = !self.collapsed;
                             }
-                            let cost = (tr("Cost"), format!("{:.2}", p.total_cost()));
-                            if view == View::ColorPrint {
-                                let changes = [
-                                    (tr("Filament change times"), count(p.changes[0] as usize)),
-                                    (tr("Tool changes"), count(p.changes[1] as usize)),
-                                    cost,
-                                ];
-                                pairs(ui, "changes", &changes);
-                            } else if view == View::Summary {
-                                let [m, g] = sum(p, 0..4);
-                                let total = format!("{} / {}", metres(m, self.inches, " "), weight(g, self.inches));
-                                let time = duration(p.estimated_seconds(mode));
-                                pairs(ui, "summary", &[(tr("Total"), total), cost, (tr("Total time"), time)]);
-                            } else if !feature && !rows.is_empty() {
-                                self.options(ui, &rows, x, tr);
+                            if icon_button(ui, self.icons[2].as_ref(), "‹/›", tr("G-code")) {
+                                self.show_text = !self.show_text;
                             }
-                            if let Some(ids) =
-                                self.ids.as_ref().filter(|_| matches!(view, View::FeatureType | View::Tool))
-                            {
-                                ui.add_space(8.);
-                                title(ui, std::iter::once((tr("Settings").as_str(), 12.)));
-                                let rows: Vec<_> = ids.iter().map(|(label, name)| (tr(label), name.clone())).collect();
-                                pairs(ui, "settings", &rows);
-                            }
-                            if !commands.rows.is_empty() {
-                                ui.add_space(8.);
-                                commands.show(ui);
-                            }
-                            self.estimation(ui, p, mode, feature, tr);
-                            if view == View::ColorPrint {
-                                self.options(ui, &rows, x, tr);
-                            }
-                            ui.add_space(6.);
+                            self.view_choice(ui, (width - 57.).min(240.), tr);
                         });
+                        if self.collapsed {
+                            return;
+                        }
+                        ui.add_space(8.5);
+                        if feature {
+                            title(ui, headers.iter().map(String::as_str).zip([12., x[1], x[2], x[3]]));
+                            self.rows(ui, &rows, x);
+                        } else if let Some(table) = &table {
+                            table.show(ui);
+                        } else if view != View::Summary {
+                            let (name, digits) = range_style(view);
+                            title(ui, std::iter::once((tr(name).as_str(), 12.)));
+                            ui.indent("scale", |ui| {
+                                for (value, color) in range.legend().into_iter().rev() {
+                                    ui.horizontal(|ui| {
+                                        swatch(ui, color);
+                                        ui.label(format!("{value:.digits$}"));
+                                    });
+                                }
+                            });
+                        }
+                        let cost = (tr("Cost"), format!("{:.2}", p.total_cost()));
+                        if view == View::ColorPrint {
+                            let changes = [
+                                (tr("Filament change times"), count(p.changes[0] as usize)),
+                                (tr("Tool changes"), count(p.changes[1] as usize)),
+                                cost,
+                            ];
+                            pairs(ui, "changes", &changes);
+                        } else if view == View::Summary {
+                            let [m, g] = sum(p, 0..4);
+                            let total = format!("{} / {}", metres(m, self.inches, " "), weight(g, self.inches));
+                            let time = duration(p.estimated_seconds(mode));
+                            pairs(ui, "summary", &[(tr("Total"), total), cost, (tr("Total time"), time)]);
+                        } else if !feature && !rows.is_empty() {
+                            self.options(ui, &rows, x, tr);
+                        }
+                        if let Some(ids) = self.ids.as_ref().filter(|_| matches!(view, View::FeatureType | View::Tool))
+                        {
+                            ui.add_space(8.);
+                            title(ui, std::iter::once((tr("Settings").as_str(), 12.)));
+                            let rows: Vec<_> = ids.iter().map(|(label, name)| (tr(label), name.clone())).collect();
+                            pairs(ui, "settings", &rows);
+                        }
+                        if !commands.rows.is_empty() {
+                            ui.add_space(8.);
+                            commands.show(ui);
+                        }
+                        self.estimation(ui, p, mode, feature, tr);
+                        if view == View::ColorPrint {
+                            self.options(ui, &rows, x, tr);
+                        }
+                        ui.add_space(6.);
+                    });
+                    let needed = area.content_size.y > area.inner_rect.height() + 0.5;
+                    if needed != scrolls {
+                        ui.data_mut(|d| d.insert_temp(bar, needed));
+                        ui.ctx().request_repaint();
+                    }
                 });
             });
         result.response.rect
@@ -558,35 +572,34 @@ impl Controls {
         if mode == 0 && both {
             name.push_str(&format!(" [{}]", tr("Normal mode")));
         }
-        ui.add_space(8.);
-        ui.indent("estimation", |ui| ui.label(RichText::new(name).font(bold(ui))));
-        ui.separator();
+        ui.add_space(10.);
+        title(ui, std::iter::once((name.as_str(), 12.)));
+        let mut rows = vec![];
+        if feature {
+            let amount = |[m, g]: [f64; 2]| [metres(m, self.inches, " "), format!("  {}", weight(g, self.inches))];
+            rows.push(("Total Filament", amount(sum(p, 0..4))));
+            rows.push(("Model Filament", amount(sum(p, 0..1))));
+            rows.push(("Cost", [format!("{:.2}", p.total_cost()), String::new()]));
+        }
+        if prepare != 0. {
+            rows.push(("Prepare time", [duration(prepare), String::new()]));
+        }
+        rows.push(("Model printing time", [duration(total - prepare), String::new()]));
+        rows.push(("Total time", [duration(total), String::new()]));
+        let size = |text: String| ui.painter().layout_no_wrap(text, FontId::proportional(TEXT), INK).size().x;
+        // The original leaves the colons out here.
+        let values = 20. + rows.iter().map(|row| size(tr(row.0))).fold(0., f32::max);
+        for (label, [value, more]) in rows {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.), Sense::hover());
+            let text = |x: f32, text: String| {
+                let at = r.left_center() + vec2(x, 0.);
+                ui.painter().text(at, Align2::LEFT_CENTER, text, FontId::proportional(TEXT), INK)
+            };
+            text(12., format!("{}:", tr(label)));
+            let end = text(values, value).right();
+            text(end - r.left() + 8., more);
+        }
         ui.indent("totals", |ui| {
-            egui::Grid::new("estimation rows").spacing(vec2(16., 4.)).show(ui, |ui| {
-                if feature {
-                    let amount =
-                        |[m, g]: [f64; 2]| format!("{}    {}", metres(m, self.inches, " "), weight(g, self.inches));
-                    for (label, value) in [
-                        ("Total Filament", amount(sum(p, 0..4))),
-                        ("Model Filament", amount(sum(p, 0..1))),
-                        ("Cost", format!("{:.2}", p.total_cost())),
-                    ] {
-                        ui.label(format!("{}:", tr(label)));
-                        ui.label(value);
-                        ui.end_row();
-                    }
-                }
-                for (label, seconds) in
-                    [("Prepare time", prepare), ("Model printing time", total - prepare), ("Total time", total)]
-                {
-                    if label == "Prepare time" && prepare == 0. {
-                        continue;
-                    }
-                    ui.label(format!("{}:", tr(label)));
-                    ui.label(duration(seconds));
-                    ui.end_row();
-                }
-            });
             if both && ui.button(tr(if mode == 0 { "Show stealth mode" } else { "Show normal mode" })).clicked() {
                 self.settings.stealth = !self.settings.stealth;
             }
