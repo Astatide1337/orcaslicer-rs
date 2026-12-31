@@ -203,12 +203,15 @@ impl App {
         let elegoo = self.elegoo_with_choices();
         self.printers.prepare((self.editor.revision, plate), bundle, name, elegoo);
     }
-    pub fn device(&mut self, ctx: &Context) {
-        if self.monitor.is_some()
+    /// Whether the window has a page for the printer, and does not ask for its address or open a browser.
+    pub(crate) fn has_device_page(&self) -> bool {
+        self.monitor.is_some()
             || self.printers.moonraker().is_some()
             || (!self.printers.configured()
                 && self.editor.scene.config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab")))
-        {
+    }
+    pub fn device(&mut self, ctx: &Context) {
+        if self.has_device_page() {
             self.home = true;
             self.pages.selected = Some("Device");
             self.preview.active = false;

@@ -5,7 +5,10 @@ use orca_cad::{
     Reject, SketchConstraintType as Constraint, SketchEntityConstraintDef as Relation, SketchPointRole as Role,
     inference, plan_constraint,
 };
-use std::f64::consts::{PI, TAU};
+use std::{
+    f64::consts::{PI, TAU},
+    ops::Range,
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub(super) enum Mode {
@@ -244,9 +247,10 @@ pub(super) struct Session {
     pub entry: Option<Entry>,
     /// The quotes that still want their value.
     queue: Vec<Quote>,
-    undo: Vec<Feature>,
+    /// The entities of each shape that was drawn as one, like a rectangle.
+    shapes: Vec<Range<usize>>,
     /// What the steps back have replaced, and how many entities and constraints each of them left.
-    redo: Vec<(Feature, [usize; 2])>,
+    redo: Vec<(Feature, Vec<Range<usize>>, [usize; 2])>,
     /// The endpoint under the drag: entity and role.
     pub grabbed: Option<(usize, Role)>,
 }
@@ -600,18 +604,61 @@ fn constrain(f: &mut Feature, defs: Vec<Relation>) -> Result<(), &'static str> {
     Ok(())
 }
 
-impl Design {
-    pub(super) fn keep(&mut self) {
-        if let Some(f) = &self.draft {
-            self.session.undo.push(f.clone());
+/// `DesignSketchTool::rebuild_features_from_entities`: the slots, rectangles and polygons of a sketch opened again.
+fn shapes(entities: &[SketchEntity]) -> Vec<Range<usize>> {
+    use EntityType::{Arc, Line};
+    let start = |i: usize| V::from(entities[i].p0);
+    let end = |i: usize| V::from(if matches!(entities[i].kind, Line | Arc) { entities[i].p1 } else { entities[i].p0 });
+    let near = |a: V, b: V| a.distance(b) <= 0.05 + 1e-3 * a.length().max(b.length());
+    let (mut found, mut i) = (vec![], 0);
+    while i < entities.len() {
+        let mut j = i;
+        let mut closed = false;
+        while !closed && j + 1 < entities.len() && near(end(j), start(j + 1)) {
+            j += 1;
+            closed = j - i >= 2 && near(end(j), start(i));
         }
+        if !closed {
+            i += 1;
+            continue;
+        }
+        let e = &entities[i..=j];
+        let like = |a: usize, b: usize| (e[a].radius - e[b].radius).abs() <= 0.02 * e[a].radius.max(1e-6);
+        let whole = match e.iter().map(|e| e.kind).collect::<Vec<_>>()[..] {
+            [Line, Arc, Line, Arc] => true,
+            [Arc, Arc, Arc, Arc] => {
+                near(e[0].center.into(), e[2].center.into()) && like(1, 3) && e[0].radius > e[2].radius
+            }
+            [Line, Arc, Line, Arc, Line, Arc, Line, Arc] => {
+                e[1].radius > 1e-6 && [3, 5, 7].into_iter().all(|k| like(1, k))
+            }
+            _ if e.iter().all(|e| e.kind == Line) => {
+                let sides: Vec<V> = e.iter().map(|e| V::from(e.p1) - V::from(e.p0)).collect();
+                let short = sides.iter().map(|s| s.length()).fold(f64::INFINITY, f64::min);
+                let long = sides.iter().map(|s| s.length()).fold(0., f64::max);
+                let right = (0..sides.len()).all(|k| {
+                    let (u, v) = (sides[k], sides[(k + 1) % sides.len()]);
+                    u.length() >= 1e-9 && v.length() >= 1e-9 && u.normalize().dot(v.normalize()).abs() <= 0.06
+                });
+                (sides.len() == 4 && right) || (short > 1e-6 && (long - short) / long < 0.02)
+            }
+            _ => false,
+        };
+        if whole {
+            found.push(i..j + 1);
+        }
+        i = j + 1;
     }
+    found
+}
 
+impl Design {
     pub(super) fn open_sketch(&mut self, f: Feature, index: Option<usize>) {
+        let shapes = shapes(&f.entities);
         self.draft = Some(f);
         self.selection.clear();
         self.tools.selection.clear();
-        self.session = Session { index, construction: self.session.construction, ..Default::default() };
+        self.session = Session { index, shapes, construction: self.session.construction, ..Default::default() };
     }
 
     pub(super) fn close_sketch(&mut self) -> Option<(Feature, Option<usize>)> {
@@ -636,7 +683,6 @@ impl Design {
         let (sides, around) = self.polygon;
         let with = With { sides, around, last: f.entities.last() };
         let Some((mut entities, mut relations)) = shape(mode, &points, base, &with) else { return };
-        self.keep();
         let Some(f) = &mut self.draft else { return };
         for e in &mut entities {
             e.construction = self.session.construction;
@@ -665,6 +711,10 @@ impl Design {
             *f = before;
         }
         self.selection = (base..base + count).collect();
+        // `DesignSketchTool::begin_feature`
+        if count > 1 {
+            self.session.shapes.push(base..base + count);
+        }
         let quotes = match mode {
             Mode::Rect | Mode::CenterRect => vec![Quote::Length(base), Quote::Length(base + 1)],
             Mode::Line => vec![Quote::Length(base)],
@@ -684,12 +734,11 @@ impl Design {
     pub(super) fn finish_chain(&mut self) -> bool {
         if self.session.mode == Mode::Spline && self.session.points.len() >= 2 {
             let points = std::mem::take(&mut self.session.points);
-            if let Some((mut entities, _)) = shape(Mode::Spline, &points, 0, &With::default()) {
-                self.keep();
-                if let Some(f) = &mut self.draft {
-                    entities[0].construction = self.session.construction;
-                    f.entities.append(&mut entities);
-                }
+            if let Some((mut entities, _)) = shape(Mode::Spline, &points, 0, &With::default())
+                && let Some(f) = &mut self.draft
+            {
+                entities[0].construction = self.session.construction;
+                f.entities.append(&mut entities);
             }
             true
         } else if self.session.mode == Mode::Polyline && !self.session.points.is_empty() {
@@ -725,14 +774,12 @@ impl Design {
             (None, _) | (_, Target::Op | Target::Count) => Ok(()),
             (Some(v), Target::Quote(q)) => {
                 // The answered value becomes a driving dimension, changed or not.
-                self.keep();
                 self.draft.as_mut().map_or(Ok(()), |f| drive(f, q, v))
             }
             (Some(v), Target::Constraint(mut defs)) => {
                 for d in &mut defs {
                     d.value = if d.kind == Constraint::Angle { v.to_radians() } else { v };
                 }
-                self.keep();
                 self.draft.as_mut().map_or(Ok(()), |f| constrain(f, defs))
             }
         };
@@ -754,7 +801,6 @@ impl Design {
                 Some(Entry { target: Target::Constraint(plan.defs), text: number(value), focus: true });
             return Ok(false);
         }
-        self.keep();
         self.draft.as_mut().map_or(Ok(()), |f| constrain(f, plan.defs))?;
         Ok(true)
     }
@@ -772,10 +818,17 @@ impl Design {
         if self.selection.is_empty() {
             return;
         }
-        self.keep();
         if let Some(f) = &mut self.draft {
             remove(f, &self.selection);
         }
+        // A shape that has lost a part is one no longer.
+        let gone = &self.selection;
+        self.session.shapes.retain_mut(|s| {
+            let before = gone.iter().filter(|&&i| i < s.start).count();
+            let whole = !gone.iter().any(|i| s.contains(i));
+            *s = s.start - before..s.end - before;
+            whole
+        });
         self.drop_op();
         self.selection.clear();
         self.session.quotes.clear();
@@ -783,7 +836,6 @@ impl Design {
     }
 
     pub(super) fn delete_constraint(&mut self, i: usize) {
-        self.keep();
         if let Some(f) = &mut self.draft {
             self.tools.selection.remove(f, i);
         }
@@ -792,7 +844,6 @@ impl Design {
     /// The Construction box: it turns the picked geometry when the Select tool is on, and else sets the mode.
     pub(super) fn toggle_construction(&mut self) -> usize {
         if self.session.mode == Mode::Select && !self.selection.is_empty() {
-            self.keep();
             if let Some(f) = &mut self.draft {
                 for &i in &self.selection {
                     if let Some(e) = f.entities.get_mut(i) {
@@ -810,7 +861,7 @@ impl Design {
         self.draft.as_ref().is_some_and(|f| {
             // The sketch moved on since the last step back: there is nothing to do again.
             let size = [f.entities.len(), f.entity_constraints.len()];
-            if redo { self.session.redo.last().is_some_and(|(_, left)| *left == size) } else { size[0] > 0 }
+            if redo { self.session.redo.last().is_some_and(|(.., left)| *left == size) } else { size[0] > 0 }
         })
     }
     /// `DesignSketchTool::undo_last_entity`: the shape drawn last goes away, and comes back.
@@ -822,18 +873,21 @@ impl Design {
             return false;
         }
         if redo {
-            self.keep();
-            self.draft = self.session.redo.pop().map(|(f, _)| f);
+            if let Some((f, shapes, _)) = self.session.redo.pop() {
+                self.draft = Some(f);
+                self.session.shapes = shapes;
+            }
             self.drop_op();
             self.selection.clear();
             self.session.quotes.clear();
         } else if let Some(before) = self.draft.clone() {
             let count = before.entities.len();
-            let first = self.session.undo.iter().rev().map(|f| f.entities.len()).find(|&n| n < count);
+            let shapes = self.session.shapes.clone();
+            let first = shapes.iter().filter(|s| s.end == count).map(|s| s.start).min();
             self.selection = (first.unwrap_or(count - 1)..count).collect();
             self.delete_picked();
             let left = self.draft.as_ref().map_or([0; 2], |f| [f.entities.len(), f.entity_constraints.len()]);
-            self.session.redo.push((before, left));
+            self.session.redo.push((before, shapes, left));
         }
         self.tools.selection.clear();
         self.session.points.clear();
@@ -846,9 +900,7 @@ impl Design {
         let hit = inference::snap(&f.entities, at, tolerance, false)
             .filter(|s| matches!(s.kind, inference::Kind::Endpoint | inference::Kind::Center));
         self.session.grabbed = hit.and_then(|s| Some((s.entity?, s.role)));
-        if self.session.grabbed.is_some() {
-            self.keep();
-        }
+        if self.session.grabbed.is_some() {}
     }
 
     /// Drags the grabbed point; the solver pulls the rest along.
@@ -956,6 +1008,43 @@ mod tests {
             assert!(d.step_sketch(redo));
             let f = d.draft.as_ref().unwrap();
             assert_eq!([f.entities.len(), f.entity_constraints.len()], size);
+        }
+    }
+
+    #[test]
+    fn undo_takes_the_newest_shape_whatever_was_deleted() {
+        let mut d = drawn(Mode::Rect, &[[0., 0.], [30., 20.]]);
+        d.cancel_entry();
+        d.session.mode = Mode::Circle;
+        d.place([60., 0.], 0.1);
+        d.place([65., 0.], 0.1);
+        d.selection = vec![1];
+        d.delete_picked();
+        // The circle, and then one by one the sides of what is a rectangle no longer.
+        for left in [3, 2, 1, 0] {
+            assert!(d.step_sketch(false));
+            assert_eq!(d.draft.as_ref().unwrap().entities.len(), left);
+        }
+        for left in [1, 2, 3, 4] {
+            assert!(d.step_sketch(true));
+            assert_eq!(d.draft.as_ref().unwrap().entities.len(), left);
+        }
+    }
+
+    #[test]
+    fn a_sketch_opened_again_knows_its_shapes() {
+        for (mode, points) in [
+            (Mode::Rect, &[[0., 0.], [30., 20.]][..]),
+            (Mode::ObliqueRect, &[[0., 0.], [10., 10.], [0., 4.]][..]),
+            (Mode::RoundedRect, &[[0., 0.], [20., 10.], [2., 0.]][..]),
+            (Mode::Slot, &[[0., 0.], [10., 10.], [0., 3.]][..]),
+            (Mode::ArcSlot, &[[0., 0.], [10., 0.], [0., 10.], [12., 0.]][..]),
+            (Mode::Polygon, &[[0., 0.], [8., 0.]][..]),
+        ] {
+            let e = drawn(mode, points).draft.unwrap().entities;
+            let found = shapes(&e);
+            assert_eq!((found.len(), &found[0]), (1, &(0..e.len())), "{mode:?}");
+            assert!(shapes(&e[1..]).is_empty(), "{mode:?}");
         }
     }
 

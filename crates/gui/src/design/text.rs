@@ -38,7 +38,6 @@ impl Design {
         if self.draft.is_none() {
             return false;
         }
-        self.keep();
         if let Some(f) = &mut self.draft {
             f.entities.extend(lines(regions));
         }
@@ -144,8 +143,9 @@ mod tests {
         design.draft = Some(Feature::default());
         assert!(design.add_to_sketch(&square));
         assert_eq!(design.draft.as_ref().unwrap().entities.len(), 4);
+        // Its lines are not one shape, so undo takes them one by one.
         design.step_sketch(false);
-        assert!(design.draft.unwrap().entities.is_empty());
+        assert_eq!(design.draft.unwrap().entities.len(), 3);
     }
 
     #[test]

@@ -87,6 +87,8 @@ pub struct Design {
 impl Design {
     pub(super) fn reset_body_view(&mut self) {
         self.placed.clear();
+        self.built = None;
+        self.preview = None;
         self.section = None;
         self.body_visible.clear();
         self.body_row = None;
@@ -512,11 +514,9 @@ mod tests {
         // In a sketch the shape drawn last goes, with what was done to it since.
         let f = d.recipe.features[0].clone();
         app.design.open_sketch(f.clone(), Some(0));
-        app.design.keep();
         let mut two = f.clone();
         two.entities.push(SketchEntity { kind: EntityType::Circle, radius: 3., ..Default::default() });
         app.design.draft = Some(two);
-        app.design.keep();
         let last = f.entities.len();
         app.design.draft.as_mut().unwrap().entities[last].radius = 4.;
         for (redo, count) in [(false, last), (true, last + 1)] {
@@ -530,6 +530,13 @@ mod tests {
         key(&mut app, Key::Tab, Modifiers::COMMAND);
         assert_eq!(app.tab(), "Prepare");
         key(&mut app, Key::Tab, both);
+        assert_eq!(app.tab(), "Design");
+        // A printer without an address has no page: its tab is passed, and nothing is asked.
+        let tabs = app.tabs().len() - 1;
+        for _ in 0..tabs {
+            key(&mut app, Key::Tab, Modifiers::COMMAND);
+            assert!(app.tab() != "Device" && app.connection.is_none());
+        }
         assert_eq!(app.tab(), "Design");
     }
     #[test]
@@ -658,6 +665,21 @@ mod tests {
         assert_eq!(frames(&mut app, 0, "the card closes"), 2);
         app.step_design(false);
         assert_eq!(frames(&mut app, 1, "undo"), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn another_project_shows_its_own_bodies() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let mut one = two_boxes();
+        one.recipe.features.truncate(2);
+        for (d, count) in [(two_boxes(), 2), (one, 1)] {
+            assert!(app.reset_project());
+            app.editor.commit_design(&d)?;
+            frame(&mut app);
+            assert_eq!(app.design.shapes.as_ref().unwrap().len(), count);
+        }
         Ok(())
     }
 

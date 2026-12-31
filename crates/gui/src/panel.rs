@@ -72,10 +72,12 @@ pub(crate) fn typing(ctx: &Context) -> bool {
 /// `ImGui::BBLInputDouble` in a box of 24. Gives the number once it is typed.
 pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, Option<f64>) {
     let shown = format!("{value:.2}");
-    let kept = ui.data(|d| d.get_temp::<String>(id)).filter(|_| ui.memory(|m| m.has_focus(id)));
-    let mut text = kept.unwrap_or_else(|| shown.clone());
+    let frame = ui.ctx().cumulative_pass_nr();
+    // What the field holds since it took the cursor, and what it said then. It is left when another field is clicked.
+    let kept = ui.data_mut(|d| d.remove_temp::<(String, String, u64)>(id)).filter(|k| k.2 + 1 >= frame);
+    let open = kept.is_some();
+    let (mut text, first, _) = kept.unwrap_or_else(|| (shown.clone(), shown, frame));
     if ui.memory(|m| m.has_focus(id)) {
-        let frame = ui.ctx().cumulative_pass_nr();
         ui.data_mut(|d| d.insert_temp(Id::new("panel typing"), frame));
         // `ImGuiInputTextFlags_CharsScientific`
         ui.input_mut(|i| {
@@ -96,9 +98,12 @@ pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, 
     }
     let line = if r.has_focus() || r.hovered() { TEAL } else { border() };
     ui.painter().rect_stroke(rect, 2., Stroke::new(1., line), StrokeKind::Inside);
-    let typed = r.lost_focus() && text != shown && !ui.input(|i| i.key_pressed(Key::Escape));
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, (text, first, frame)));
+        return (r, None);
+    }
+    let typed = open && text != first && !ui.input(|i| i.key_pressed(Key::Escape));
     let next = if typed { calculate(&text, value) } else { None };
-    ui.data_mut(|d| d.insert_temp(id, text));
     (r, next)
 }
 /// `ImGui::DataTypeApplyOpFromText`: a sign in front adds to, multiplies or divides what was there.

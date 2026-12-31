@@ -902,8 +902,40 @@ mod tests {
         frame(&mut app, vec![key(Key::Enter)]);
         frame(&mut app, vec![]);
         assert_eq!(place(&app), 33.25);
+        // The cursor back in the field changes nothing, also when undo moves the object meanwhile.
+        let click = |app: &mut App, field: usize| {
+            let pos = ctx.read_response(app.prepare.tools.fields[field]).expect("a field").rect.center();
+            let button = |pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            };
+            for events in [vec![Event::PointerMoved(pos)], vec![button(true)], vec![button(false)], vec![], vec![]] {
+                frame(app, events);
+            }
+        };
+        click(&mut app, 0);
         app.editor.command("undo").unwrap();
-        assert_ne!(place(&app), 33.25);
+        let before = place(&app);
+        assert_ne!(before, 33.25);
+        for _ in 0..2 {
+            frame(&mut app, vec![]);
+        }
+        click(&mut app, 1);
+        assert_eq!(place(&app), before);
+        // A number counts when another field is clicked, in either order.
+        for (from, to, value) in [(1, 0, 41.5), (0, 1, 42.5)] {
+            click(&mut app, from);
+            frame(&mut app, vec![Event::Text(value.to_string())]);
+            click(&mut app, to);
+            assert_eq!(app.editor.scene.model.objects[0].instances[0].transform.offset()[from], value);
+        }
+        // Escape leaves it as it was.
+        frame(&mut app, vec![Event::Text("7".into())]);
+        frame(&mut app, vec![key(Key::Escape)]);
+        frame(&mut app, vec![]);
+        assert_eq!(app.editor.scene.model.objects[0].instances[0].transform.offset()[1], 41.5);
         app.toggle_tool(Tool::Move);
         assert_eq!(app.tool, None);
     }
