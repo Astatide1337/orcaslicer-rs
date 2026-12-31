@@ -35,7 +35,8 @@ impl Bench {
         }
         std::fs::write(dir.path().join("square.svg"), SQUARE).unwrap();
         let mut app = App::new(dir.path());
-        app.load(Path::new(CUBE));
+        // Windows names an object by what follows the last backslash.
+        app.load(Path::new(&CUBE.replace('/', std::path::MAIN_SEPARATOR_STR)));
         app.editor.scene.selected = [0].into();
         let mut bench = Self { app, ctx: Context::default(), dir, shown: vec![] };
         bench.frame(vec![]);
@@ -245,11 +246,13 @@ fn undo_past_an_emptied_text_leaves_no_message() {
 #[test]
 fn a_style_with_another_font_makes_the_letters_of_that_font_at_once() {
     let style = |b: &mut Bench, active: usize| {
+        // Each platform describes a font in its own way.
+        let catalog = fonts::Catalog::discover(b.dir.path());
         let settings = &mut b.app.desktop.config.settings;
         settings["font"] = serde_json::json!({ "active_font": active.to_string() });
         for (k, font) in [(1, "Ubuntu"), (2, "Hack")] {
             settings[format!("font:{k}")] = serde_json::json!({
-                "name": format!("Style {k}"), "descriptor": format!("{font} 10"),
+                "name": format!("Style {k}"), "descriptor": catalog.regular(font).unwrap().descriptor(),
                 "line_height": "10.000000", "depth": "1.000000",
             });
         }
