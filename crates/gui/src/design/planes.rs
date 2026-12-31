@@ -1,5 +1,4 @@
 //! Reference squares are offset into the (+X,-Y,+Z) octant.
-use super::*;
 use glam::DVec3 as W;
 use orca_cad::SketchPlane;
 pub(super) fn plane(i: usize) -> SketchPlane {
@@ -10,7 +9,7 @@ pub(super) fn plane(i: usize) -> SketchPlane {
     };
     SketchPlane { normal: n.to_array(), x_axis: u.to_array(), y_axis: v.to_array(), ..Default::default() }
 }
-fn square(mut p: SketchPlane, base: usize, h: f64) -> SketchPlane {
+pub(super) fn square(mut p: SketchPlane, base: usize, h: f64) -> SketchPlane {
     if base < 3 {
         let o = W::new(1., -1., 1.);
         let [u, v] = [p.x_axis, p.y_axis].map(W::from);
@@ -18,7 +17,7 @@ fn square(mut p: SketchPlane, base: usize, h: f64) -> SketchPlane {
     }
     p
 }
-fn pick(squares: &[SketchPlane], h: f64, from: W, dir: W) -> Option<usize> {
+pub(super) fn pick(squares: &[SketchPlane], h: f64, from: W, dir: W) -> Option<usize> {
     squares
         .iter()
         .enumerate()
@@ -35,13 +34,13 @@ fn pick(squares: &[SketchPlane], h: f64, from: W, dir: W) -> Option<usize> {
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|v| v.0)
 }
-struct Piece {
-    index: usize,
-    corners: Vec<W>,
+pub(super) struct Piece {
+    pub index: usize,
+    pub corners: Vec<W>,
 }
 // A centre-depth sort fails when two planes cross. Recursively clip the other
 // polygons to each splitter before emitting far side, splitter and near side.
-fn ordered(planes: &[SketchPlane], h: f64, eye: Option<W>, forward: W) -> Vec<Piece> {
+pub(super) fn ordered(planes: &[SketchPlane], h: f64, eye: Option<W>, forward: W) -> Vec<Piece> {
     fn visit(mut pieces: Vec<Piece>, planes: &[SketchPlane], eye: Option<W>, forward: W, out: &mut Vec<Piece>) {
         let Some(pivot) = pieces.pop() else { return };
         let s = &planes[pivot.index];
@@ -93,41 +92,11 @@ fn ordered(planes: &[SketchPlane], h: f64, eye: Option<W>, forward: W) -> Vec<Pi
     visit(pieces, planes, eye, forward, &mut out);
     out
 }
-fn label_box(p: &SketchPlane, h: f64) -> [W; 4] {
+pub(super) fn label_box(p: &SketchPlane, h: f64) -> [W; 4] {
     let [o, u, v] = [p.origin, p.x_axis, p.y_axis].map(W::from);
     [-u - v, u - v, u + v, -u + v].map(|d| o + d * h * 0.48)
 }
-const NAMES: [&str; 3] = ["XY", "XZ", "YZ"];
-pub(super) fn choose(ui: &mut Ui, active: &mut usize) {
-    ui.menu_button(NAMES[*active], |ui| {
-        let (resp, p) = ui.allocate_painter(vec2(220., 190.), Sense::click());
-        let squares = [0, 1, 2].map(|i| square(plane(i), i, 32.));
-        let eye = W::new(1., -1., 1.).normalize();
-        let right = W::new(1., 1., 0.).normalize();
-        let up = eye.cross(right);
-        let pos = |q: W| resp.rect.center() + vec2(q.dot(right) as f32, -q.dot(up) as f32) * 1.5;
-        for piece in ordered(&squares, 32., None, -eye) {
-            let i = piece.index;
-            let label = Rect::from_points(&label_box(&squares[i], 32.).map(pos));
-            let pts = piece.corners.into_iter().map(pos).collect();
-            p.add(Shape::convex_polygon(
-                pts,
-                if *active == i { Color32::from_rgb(24, 124, 173) } else { Color32::DARK_GRAY },
-                Stroke::new(1., Color32::LIGHT_BLUE),
-            ));
-            p.text(label.center(), Align2::CENTER_CENTER, NAMES[i], FontId::proportional(13.), Color32::WHITE);
-        }
-        if resp.clicked()
-            && let Some(pt) = resp.interact_pointer_pos()
-        {
-            let q = (pt - resp.rect.center()) / 1.5;
-            if let Some(i) = pick(&squares, 32., right * q.x as f64 - up * q.y as f64 + 500. * eye, -eye) {
-                *active = i;
-                ui.close();
-            }
-        }
-    });
-}
+pub(super) const NAMES: [&str; 3] = ["XY", "XZ", "YZ"];
 #[cfg(test)]
 pub(super) fn check(id: usize) {
     let s = [0, 1, 2].map(|i| square(plane(i), i, 32.));
