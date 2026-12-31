@@ -24,7 +24,7 @@ case "$file" in
         "./$file" --appimage-extract > /dev/null
         # The program needs these even without a window.
         sudo apt-get update -qq
-        sudo apt-get install -qq -y libwebkit2gtk-4.1-0 libgstreamer-plugins-base1.0-0 libglu1-mesa libegl1 libopengl0 > /dev/null
+        sudo apt-get install -qq -y libwebkit2gtk-4.1-0 libgstreamer-plugins-base1.0-0 libglu1-mesa libegl1 libopengl0 libsm6 > /dev/null
         program=$PWD/squashfs-root/AppRun ;;
     *.dmg)
         hdiutil attach -nobrowse -readonly -mountpoint volume "$file" > /dev/null
