@@ -173,6 +173,30 @@ fn desktop_worker_returns_the_conflict_for_preview() {
 }
 
 #[test]
+fn desktop_worker_leaves_the_tower_where_the_window_put_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write_box(path, "a.obj", 100);
+    let filaments = ["--filament-colour", "#FFFFFF;#000000", "--filament-diameter", "1.75,1.75"];
+    let flush = ["--flush-volumes-matrix", "0,140,140,0", "--flush-volumes-vector", "140,140,140,140"];
+    let tower = ["--enable-prime-tower", "--sparse-infill-filament-id", "2", "--prime-tower-brim-width", "3"];
+    let output = ["--layer-change-gcode", "G92 E0", "--slice", "0", "--outputdir", ".", "a.obj"];
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
+        .current_dir(path)
+        .env("ORCA_GUI_PROGRESS", "1")
+        .env("ORCA_GUI_TOWER_POSITIONS", "[[3.5],[3.5]]")
+        .args(filaments)
+        .args(flush)
+        .args(tower)
+        .args(output)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let text = std::fs::read_to_string(path.join("plate_1.gcode")).unwrap();
+    assert!(text.contains("\n; wipe_tower_x = 3.5\n") && text.contains("\n; wipe_tower_y = 3.5\n"));
+}
+
+#[test]
 fn desktop_worker_returns_finished_slice_errors() {
     use serde_json::json;
     for (x, z, options, code, outside, high, incompatible) in [

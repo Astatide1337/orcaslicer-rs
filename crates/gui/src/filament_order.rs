@@ -195,7 +195,7 @@ fn swatches(ui: &mut Ui, id: Id, order: &mut [i32], colors: &[String]) {
             let edge = if dragged { ui.visuals().selection.stroke.color } else { Color32::GRAY };
             ui.painter().rect(rect, 4., fill, Stroke::new(if dragged { 3. } else { 1. }, edge), StrokeKind::Inside);
             let ink = crate::colour::ink([r, g, b]);
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, filament, FontId::proportional(16.), ink);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, filament, FontId::proportional(19.), ink);
             response.dnd_set_drag_payload((id, at));
             if let Some(from) = response.dnd_release_payload::<(Id, usize)>()
                 && from.0 == id

@@ -437,11 +437,15 @@ impl App {
                     if free && app.picture(ui, "add_filament", 16., "Add one filament").clicked() {
                         app.change_filaments(true);
                     }
+                    if free && n > 1 {
+                        ui.add_space(-8.);
+                    }
                     if free && n > 1 && app.picture(ui, "delete_filament", 16., "Remove last filament").clicked() {
                         app.change_filaments(false);
                     }
                     if free && n > 1 {
                         let changed = app.flush_changed();
+                        ui.add_space(-4.);
                         if look::compact(ui, &app.tr("Flushing volumes"), changed).clicked() {
                             app.settings.profiles.flush = true;
                         }

@@ -589,7 +589,10 @@ pub fn slice(
     limits: Limits,
 ) -> Result<Vec<Option<Sliced>>> {
     let wanted = |index: usize| chosen == 0 || chosen == index + 1;
-    fit_towers(list, model, &mut project.config, &wanted)?;
+    // The window has placed its towers already, and a second pass would move them by a hair.
+    if std::env::var_os("ORCA_GUI_TOWER_POSITIONS").is_none() {
+        fit_towers(list, model, &mut project.config, &wanted)?;
+    }
     let mut loads = vec![Load::default(); list.plates.len()];
     let mut done: Vec<_> = list.plates.iter().map(|_| None).collect();
     let mut warnings: Vec<Warning> = vec![];
