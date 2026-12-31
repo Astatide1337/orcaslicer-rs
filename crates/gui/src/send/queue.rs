@@ -142,6 +142,11 @@ impl App {
         }
     }
 
+    /// Closes the program although files are on their way. What to do with the project has been answered by now.
+    pub(crate) fn stop_uploads(&mut self, ctx: &Context) {
+        self.printers.window.leave = true;
+        self.proceed(files::Next::Close, ctx);
+    }
     pub(super) fn queue_window(&mut self, ctx: &Context) {
         if let Some(files) = &self.printers.window.question {
             let [head, end] = ["The uploads are still ongoing", "Stop them and continue anyway?"].map(|t| self.tr(t));
@@ -152,8 +157,7 @@ impl App {
             if let Some(answer) = message_box(ctx, "ongoing uploads", (&title, &text), logo, &[&yes, &no]) {
                 self.printers.window.question = None;
                 if answer == 0 {
-                    self.printers.window.leave = true;
-                    self.request(files::Next::Close, ctx);
+                    self.stop_uploads(ctx);
                 } else {
                     self.printers.window.open = true;
                 }

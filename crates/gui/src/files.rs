@@ -116,7 +116,7 @@ impl App {
             self.proceed(next, ctx);
         }
     }
-    fn proceed(&mut self, next: Next, ctx: &Context) {
+    pub(super) fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
             Next::Close if self.printers.keeps_open() => {}
             Next::Close => {
@@ -711,6 +711,10 @@ mod tests {
         app.request(Next::Close, &Context::default());
         assert!(matches!(app.files.pending, Some(Next::Close)));
         app.files.pending = None;
+        // The question about the project comes before the one about the uploads and is not asked again.
+        app.stop_uploads(&Context::default());
+        assert!(app.files.closing && app.files.pending.is_none());
+        app.files.closing = false;
         assert!(app.save_file("save_project")?);
         app.write_file("save_project_as", &b)?;
         app.editor.command("delete_selected")?;
