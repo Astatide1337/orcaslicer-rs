@@ -58,24 +58,6 @@ fn independent_bits<E: Engine + ?Sized>(rng: &mut E, n: u64) -> u64 {
     }
 }
 
-/// `_Rng_from_urng` of Microsoft's STL, which `std::shuffle` and `std::sample` use.
-fn index(rng: &mut impl Engine, n: usize) -> usize {
-    fn get<E: Engine>(rng: &mut E, n: u64) -> usize {
-        if n == 1 {
-            return 0;
-        }
-        let mask = u64::MAX >> (64 - E::BITS);
-        debug_assert!(n - 1 <= mask);
-        loop {
-            let x = rng.draw();
-            if x / n < mask / n || mask % n == n - 1 {
-                return (x % n) as usize;
-            }
-        }
-    }
-    get(rng, n as u64)
-}
-
 pub fn shuffle<T, E: Engine>(items: &mut [T], rng: &mut E) {
     if LIBRARY == Library::Llvm {
         for i in 0..items.len().saturating_sub(1) {
@@ -86,7 +68,7 @@ pub fn shuffle<T, E: Engine>(items: &mut [T], rng: &mut E) {
     }
     if LIBRARY == Library::Microsoft {
         for i in 1..items.len() {
-            let j = index(rng, i + 1);
+            let j = rng.below(i + 1);
             items.swap(i, j);
         }
         return;
@@ -127,7 +109,7 @@ pub fn sample(n: usize, mut count: usize, rng: &mut impl Engine) -> Vec<usize> {
     if LIBRARY == Library::Microsoft {
         // It draws for every element, even after the last one is chosen.
         for i in 0..n {
-            if index(rng, n - i) < count {
+            if rng.below(n - i) < count {
                 count -= 1;
                 out.push(i)
             }
