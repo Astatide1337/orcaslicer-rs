@@ -104,7 +104,10 @@ impl Svg {
             }
         }
         if ui.button(self.file.file_name().and_then(|p| p.to_str()).unwrap_or(cat.tr("Load SVG"))).clicked() {
-            match dialog::pick("*.svg *.SVG") {
+            match dialog::Chooser::new(cat.tr("Choose SVG file for emboss:"))
+                .kind(cat.tr("SVG files"))
+                .pick("*.svg *.SVG")
+            {
                 Ok(Some(path)) => {
                     self.file = path;
                     self.data = None;

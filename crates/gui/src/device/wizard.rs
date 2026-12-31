@@ -321,7 +321,7 @@ impl App {
             .ok_or("No filament")?
             .config
             .set("filament_flow_ratio", orca_config::Value::Floats(vec![ratio.into()]))?;
-        if let Err(e) = self.settings.save_preset(&crate::save_preset::Form::named(Kind::Filament, name)) {
+        if let Err(e) = self.settings.save_preset(&crate::save_preset::Form::named(Kind::Filament, name), true) {
             if let Some(b) = self.settings.bundle.as_mut() {
                 b.filaments.edited = old;
             }

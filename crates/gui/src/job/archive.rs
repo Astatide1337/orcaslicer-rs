@@ -23,6 +23,46 @@ pub(super) enum Scope {
     PrinterAll,
 }
 
+fn put_gcode(target: &mut ZipWriter<impl Write + std::io::Seek>, name: &str, path: &Path) -> Result<(), String> {
+    let mut processed = File::open(path).map_err(text)?;
+    target.start_file(name, SimpleFileOptions::default()).map_err(text)?;
+    let mut hash = md5::Context::new();
+    let mut buffer = [0; 32768];
+    loop {
+        let size = processed.read(&mut buffer).map_err(text)?;
+        if size == 0 {
+            break;
+        }
+        hash.consume(&buffer[..size]);
+        target.write_all(&buffer[..size]).map_err(text)?;
+    }
+    target.start_file(format!("{name}.md5"), SimpleFileOptions::default()).map_err(text)?;
+    write!(target, "{:X}", hash.finalize()).map_err(text)
+}
+
+/// Puts the G-code of the files beside the archive into it, after scripts have changed them.
+pub(super) fn refresh(package: &Path, plates: &[usize]) -> Result<(), String> {
+    let mut source = ZipArchive::new(File::open(package).map_err(text)?).map_err(text)?;
+    let folder = package.parent().ok_or("Broken sliced archive")?;
+    let mut file = tempfile::NamedTempFile::new_in(folder).map_err(text)?;
+    let mut target = ZipWriter::new(file.as_file_mut());
+    for i in 0..source.len() {
+        let entry = source.by_index_raw(i).map_err(text)?;
+        let name = entry.name().map_err(text)?.into_owned();
+        let plate = name.strip_prefix("Metadata/").filter(|n| plates.iter().any(|p| *n == format!("plate_{p}.gcode")));
+        if let Some(plate) = plate {
+            put_gcode(&mut target, &name, &folder.join(plate))?;
+        } else if !plates.iter().any(|p| name == format!("Metadata/plate_{p}.gcode.md5")) {
+            target.raw_copy_file(entry).map_err(text)?;
+        }
+    }
+    target.finish().map_err(text)?;
+    // Windows does not replace an open file.
+    drop(source);
+    file.persist(package).map_err(text)?;
+    Ok(())
+}
+
 /// Writes `input`, an archive that our CLI sliced, into `file` with the G-code of `plate`
 /// (counted from 1) alone, or all sliced plates. Both omit the source meshes.
 pub(super) fn selected(
@@ -65,20 +105,7 @@ pub(super) fn selected(
                 std::io::copy(&mut source.by_index(i).map_err(text)?, &mut tmp).map_err(text)?;
                 let path = tmp.into_temp_path();
                 process(&path)?;
-                let mut processed = File::open(&path).map_err(text)?;
-                target.start_file(&name, SimpleFileOptions::default()).map_err(text)?;
-                let mut hash = md5::Context::new();
-                let mut buffer = [0; 32768];
-                loop {
-                    let size = processed.read(&mut buffer).map_err(text)?;
-                    if size == 0 {
-                        break;
-                    }
-                    hash.consume(&buffer[..size]);
-                    target.write_all(&buffer[..size]).map_err(text)?;
-                }
-                target.start_file(format!("{name}.md5"), SimpleFileOptions::default()).map_err(text)?;
-                write!(target, "{:X}", hash.finalize()).map_err(text)?;
+                put_gcode(&mut target, &name, &path)?;
                 continue;
             }
         }
@@ -420,21 +447,15 @@ mod tests {
         let path = output.dir.path().join("result.gcode.3mf");
         for all in [false, true] {
             let mut count = 0;
-            let kind = if all { Export::All } else { Export::Plate };
-            output
-                .export(
-                    &path,
-                    kind,
-                    1,
-                    Some(&mut |tmp| {
-                        count += 1;
-                        let mut data = fs::read_to_string(tmp).unwrap();
-                        data.push_str("; processed");
-                        fs::write(tmp, data).unwrap();
-                        Ok(())
-                    }),
-                )
-                .unwrap();
+            assert!(output.exportable(if all { &Export::All } else { &Export::Plate }, 1));
+            crate::job::export_archive(&output.path(1), &path, 1, all, &mut |tmp| {
+                count += 1;
+                let mut data = fs::read_to_string(tmp).unwrap();
+                data.push_str("; processed");
+                fs::write(tmp, data).unwrap();
+                Ok(())
+            })
+            .unwrap();
             assert_eq!(count, if all { 2 } else { 1 });
             for plate in (if all { 1 } else { 2 })..=2 {
                 let name = format!("Metadata/plate_{plate}.gcode");
@@ -446,10 +467,31 @@ mod tests {
         }
         let before = fs::read(&path).unwrap();
         assert_eq!(
-            output.export(&path, Export::Plate, 1, Some(&mut |_| Err("plugin failure".into()))).unwrap_err(),
+            crate::job::export_archive(&output.path(1), &path, 1, false, &mut |_| Err("plugin failure".into()))
+                .unwrap_err(),
             "plugin failure"
         );
         assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn changed_gcode_gets_into_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let all = dir.path().join("all.gcode.3mf");
+        sliced_project(&all);
+        let names = |path: &Path| {
+            let zip = super::ZipArchive::new(super::File::open(path).unwrap()).unwrap();
+            let mut names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+            names.sort();
+            names
+        };
+        let before = names(&all);
+        fs::write(dir.path().join("plate_2.gcode"), "changed").unwrap();
+        super::refresh(&all, &[2]).unwrap();
+        assert_eq!(names(&all), before);
+        assert_eq!(read(&all, "Metadata/plate_1.gcode"), "; plate 1\n");
+        assert_eq!(read(&all, "Metadata/plate_2.gcode"), "changed");
+        assert_eq!(read(&all, "Metadata/plate_2.gcode.md5"), format!("{:X}", md5::compute("changed")));
     }
 
     #[test]

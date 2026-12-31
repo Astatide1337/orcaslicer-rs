@@ -116,6 +116,7 @@ impl PresetCollection {
             filament_id: String::new(),
             setting_id: String::new(),
             description: String::new(),
+            version: String::new(),
             config: Kind::Filament.defaults(),
             excluded_from: BTreeSet::new(),
         });
@@ -274,7 +275,7 @@ impl PresetCollection {
         if !valid_name(name) || self.presets.contains_key(name) && !self.embedded.contains_key(name) {
             return Err("invalid or protected preset name".into());
         }
-        let p = self.derive(name, detach)?;
+        let p = Preset { version: version.into(), ..self.derive(name, detach)? };
         self.embedded.entry(name.into()).or_insert_with(|| version.into());
         self.presets.insert(name.into(), p.clone());
         self.edited = Some(p);
@@ -307,7 +308,7 @@ impl PresetCollection {
         {
             return Err("invalid or protected preset name".into());
         }
-        let p = self.derive(name, detach)?;
+        let p = Preset { version: version.into(), ..self.derive(name, detach)? };
         let path = dir.join(format!("{name}.json"));
         let info = path.with_extension("info");
         let base_id = self.find(p.inherits()).map_or("", |parent| parent.setting_id.as_str());
@@ -332,11 +333,10 @@ impl PresetCollection {
         let mut delta = DynamicConfig::default();
         let h = delta.load_json(bytes, ctx, true)?;
         let name = h.get("name").filter(|n| valid_name(n)).ok_or("invalid preset name")?.clone();
-        if h.get("version").and_then(|s| profile_version(s)).is_none() {
-            return Err("invalid version".into());
-        }
+        let version = h.get("version").and_then(|s| profile_version(s)).ok_or("invalid version")?;
         let mut p = self.resolve(kind, name, delta, h.get("filament_id").cloned().unwrap_or_default())?;
         p.description = h.get("description").cloned().unwrap_or_default();
+        p.version = version;
         Ok(p)
     }
     pub(super) fn resolve(
@@ -375,6 +375,7 @@ impl PresetCollection {
             filament_id,
             setting_id: String::new(),
             description: String::new(),
+            version: String::new(),
             config,
             excluded_from: BTreeSet::new(),
         })

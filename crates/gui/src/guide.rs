@@ -179,8 +179,7 @@ pub struct Guide {
     region: String,
     stealth: bool,
     /// Unsaved changes need a decision before the presets are loaded again.
-    unsaved: bool,
-    error: String,
+    pub(crate) error: String,
     covers: HashMap<PathBuf, Option<eframe::egui::TextureHandle>>,
 }
 impl Guide {
@@ -206,7 +205,6 @@ impl Guide {
             notice: false,
             region: app.settings["app"]["region"].as_str().unwrap_or_default().to_owned(),
             stealth: stealth(app),
-            unsaved: false,
             error: String::new(),
             covers: HashMap::new(),
         }
@@ -427,11 +425,6 @@ impl App {
         }
         Ok(())
     }
-    /// Presets with changes that are not saved.
-    fn unsaved_kinds(&self) -> Vec<Kind> {
-        let Some(b) = &self.settings.bundle else { return vec![] };
-        Kind::ALL.into_iter().filter(|kind| b.collection(*kind).current_is_dirty()).collect()
-    }
     /// `apply_config`: installs the choice and loads the presets again. `keep` takes unsaved changes over.
     fn install_choice(&mut self, models: &Installed, names: &BTreeSet<String>, keep: bool) -> Result<()> {
         let data = self.settings.profiles.data.clone().ok_or("Missing data directory")?;
@@ -530,14 +523,17 @@ impl App {
         let names = filaments(&self.desktop.config);
         self.install_choice(&models, &names, false)
     }
-    /// `SaveProfile` and what follows after the last page.
-    fn finish_guide(&mut self, guide: &Guide, keep: bool) -> Result<()> {
+    /// `SaveProfile` after the last page.
+    fn finish_guide(&mut self, guide: &Guide) -> Result<()> {
         self.desktop.save_with(|app| {
             app.settings["app"]["region"] = guide.region.clone().into();
             app.settings["app"]["stealth_mode"] = guide.stealth.into();
             app.settings["firstguide"]["finish"] = true.into();
             Ok(())
         })?;
+        Ok(())
+    }
+    pub(crate) fn install_guide(&mut self, guide: &Guide, keep: bool) -> Result<()> {
         self.install_choice(&guide.catalogue.installed(), &guide.catalogue.chosen_filaments(), keep)
     }
     /// Closing the guide without any printer installs a generic one.

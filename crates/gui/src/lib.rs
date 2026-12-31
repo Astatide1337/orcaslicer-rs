@@ -31,6 +31,7 @@ mod filament_grouping;
 mod filament_order;
 mod filaments;
 mod files;
+mod finalize;
 mod fit;
 mod flush_dialog;
 mod frame;
@@ -41,6 +42,7 @@ mod help;
 mod hints;
 mod import;
 mod job;
+mod keep;
 mod keys_dialog;
 mod layers;
 mod lines;
@@ -67,7 +69,9 @@ mod pages;
 mod plate_controls;
 mod plugin_fields;
 mod purge_mode;
+mod questions;
 mod ramming;
+mod reload;
 mod texture_import;
 mod texture_library;
 pub use links::is_link;
@@ -92,6 +96,7 @@ mod preset_dialogs;
 mod preview;
 mod prime_tower;
 mod profiles;
+mod project_drop;
 mod project_load;
 mod publish;
 mod release_dialogs;
@@ -273,6 +278,8 @@ struct App {
     calibration_forms: calibration::Forms,
     cloning: Option<clone::Form>,
     printers: send::Printers,
+    questions: Vec<questions::Question>,
+    finishing: Option<finalize::Finishing>,
     connection: Option<connection::Window>,
     preview: preview::Tab,
     home: bool,
@@ -347,6 +354,8 @@ impl App {
             calibration_forms: Default::default(),
             cloning: None,
             printers: Default::default(),
+            questions: Vec::new(),
+            finishing: None,
             connection: None,
             preview: Default::default(),
             home: false,
@@ -410,7 +419,7 @@ impl App {
         self.load_3mf(path, self.desktop.text("project_load_behaviour") == "load_geometry_only");
     }
     // A preset warning can occur after the editor has already adopted the project.
-    fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
+    pub(crate) fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
         let previous = self.editor.scene.original.clone();
         let mut notices = Vec::new();
         let mut geometry = None;
@@ -443,6 +452,7 @@ impl App {
         match loaded {
             Ok(import) => {
                 self.home = false;
+                self.desktop.opened_from(path);
                 self.desktop.log("Model opened");
                 self.preview.leave_file();
                 self.camera.select_view("view_plate", &mut self.desktop);
@@ -505,6 +515,10 @@ impl App {
         if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip" | "add_plate")
             && self.job.is_some()
         {
+            return false;
+        }
+        // The G-code that scripts work on is still needed.
+        if self.finishing.is_some() && (id.starts_with("slice_") || id.starts_with("export_")) {
             return false;
         }
         if matches!(id, "import_model" | "import_zip") && self.preview.external() {
@@ -663,6 +677,7 @@ impl App {
                     filename_base: name.unwrap_or_default().to_owned(),
                     allow_mixed_temperatures: self.desktop.flag("enable_high_low_temp_mixed_printing"),
                     before: self.history.before(&self.editor.scene),
+                    scripts: self.slice_scripts(),
                 };
                 let mut job = job::Job::with_options(snapshot, self.editor.revision, exe, id == "slice_all", options);
                 let scene = &self.editor.scene;
@@ -692,6 +707,7 @@ impl App {
             self.view = None;
         }
         match id {
+            "mesh_boolean" => self.join_parts(),
             "gizmo_measure" | "simplify" => self.begin_operation(id),
             "gizmo_displacement"
             | "gizmo_fdm_supports"
@@ -784,15 +800,30 @@ impl App {
                     self.start_slicing(id);
                 }
             }
-            "open_project" | "import_model" => match dialog::open() {
-                Ok(paths) => self.import_paths(paths, ctx),
-                Err(e) => self.message = e,
-            },
+            "open_project" => self.request(files::Next::Choose, ctx),
+            "import_zip" => {
+                let title = format!("{}:", self.tr("Choose ZIP file"));
+                match dialog::Chooser::new(title)
+                    .at([self.desktop.last_folder()])
+                    .kind(self.tr("ZIP files"))
+                    .pick("*.zip *.ZIP")
+                {
+                    Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
+                    Err(e) => self.message = e,
+                }
+            }
+            "import_model" => {
+                let title = self.tr("Choose one or more files (3MF/STEP/STL/SVG/OBJ/AMF):");
+                match dialog::Chooser::new(title)
+                    .at([self.desktop.last_folder()])
+                    .kind(self.tr("Supported files"))
+                    .pick_many(dialog::MODELS)
+                {
+                    Ok(paths) => self.import_paths(paths, ctx),
+                    Err(e) => self.message = e,
+                }
+            }
             "clone_selected" if self.editor.enabled(id) => self.ask_clone(),
-            "import_zip" => match dialog::pick("*.zip *.ZIP") {
-                Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
-                Err(e) => self.message = e,
-            },
             "fit_print_volume" => {
                 if let Err(e) = self.editor.edit(scene::Scene::fit_print_volume) {
                     self.message = e;
@@ -833,28 +864,32 @@ impl App {
                     self.fit = Some(camera::Fit::Bed);
                 }
             }
-            _ => {
-                self.load_arrange_options();
-                match self.editor.command(id) {
-                    Ok(()) => {
-                        self.view = None;
-                        match id {
-                            "new_project" => self.fit = Some(camera::Fit::Bed),
-                            "add_plate" => self.fit = Some(camera::Fit::Plates),
-                            _ => {}
-                        }
-                        self.home = false;
-                        self.preview.leave_file();
-                        self.message.clear();
-                        if id == "new_project"
-                            && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
-                        {
-                            self.message = e.to_string();
-                        }
-                    }
-                    Err(e) => self.message = e,
+            "reload_from_disk" => self.reload_from_disk(),
+            _ if self.before_delete(id) => {}
+            _ => self.edit_command(id),
+        }
+    }
+    /// A command that the editor carries out by itself.
+    pub(crate) fn edit_command(&mut self, id: &str) {
+        self.load_arrange_options();
+        match self.editor.command(id) {
+            Ok(()) => {
+                self.view = None;
+                match id {
+                    "new_project" => self.fit = Some(camera::Fit::Bed),
+                    "add_plate" => self.fit = Some(camera::Fit::Plates),
+                    _ => {}
+                }
+                self.home = false;
+                self.preview.leave_file();
+                self.message.clear();
+                if id == "new_project"
+                    && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
+                {
+                    self.message = e.to_string();
                 }
             }
+            Err(e) => self.message = e,
         }
     }
     fn help_items(&mut self, ui: &mut Ui) {
@@ -1238,6 +1273,7 @@ impl App {
             self.tree_dialog(ctx, choice);
             self.list_dialog(ctx);
         }
+        self.question_dialog(ctx);
         self.arrange_notices();
         self.tower_notices();
         self.nozzle_notice();

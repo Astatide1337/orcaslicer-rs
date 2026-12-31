@@ -536,7 +536,7 @@ With "by object" the Prepare view outlines the room around each object: filled a
 
 Subdivision mesh (Lost color) in the object and part menus splits every triangle in four with libigl's Loop rules, warns above a million faces and is greyed for meshes with open edges. `oracle/smooth/compare.py ORACLE` matched every vertex bit and triangle of 509 closed STL meshes (seed 7071, 300 random and the reference's own); 86 open meshes are left out, as the menu is greyed for them.
 
-STL and Draco export take negative parts away as `Plater::export_stl` does, and say so when only the positive parts could be kept. `oracle/export_stl/compare.py ORACLE target/release/examples/export_replay WORK` matches the STL bytes in 10 of 13 cases; see DECISIONS.md for the other three. There is no "export selected object" command yet.
+STL and Draco export take negative parts away as `Plater::export_stl` does, and say so when only the positive parts could be kept. `oracle/export_stl/compare.py ORACLE target/release/examples/export_replay WORK` matches the STL bytes in 12 of 16 cases, and the parts joined by the Mesh boolean command in all 16; see DECISIONS.md for the other four. There is no "export selected object" command yet.
 
 Brim ears can be placed and dragged on the Prepare canvas. Release commits
 one point move. Multi-point rectangle selection is not implemented.
@@ -749,3 +749,9 @@ On a printer with two nozzles the Device page has the "Left"/"Right" switch of `
 "Switching...", "Switching failed", "Quit" and "Retry". The command matched the original's in
 `oracle/device/run.sh` (477/477), and `ORCA_GUI_DEVICE=1 ORCA_GUI_SWITCH=1 python3
 oracle/gui/flow.py OUTPUT` changes the nozzle over a loopback printer. No physical printer was tried.
+
+Changed presets are asked about as `UnsavedChangesDialog` does before a new project, another project,
+closing and the setup guide, and a dropped project over a filled plate asks what to do with it. Both
+were compared side by side with the official program on a Creality K1C, with the messages, notices and
+file dialogs of an export; the exported G-code was the same but for its time stamp. File dialogs come
+from KDialog or Zenity on Linux and from the system elsewhere; the original uses GTK's own.

@@ -307,14 +307,19 @@ impl App {
                 }
                 return;
             }
-            Some(Action::File) => match crate::dialog::pick("*.crt *.pem") {
-                Ok(Some(path)) => {
-                    set(&mut config, "printhost_cafile", path.to_string_lossy());
-                    self.connect(&config);
+            Some(Action::File) => {
+                match crate::dialog::Chooser::new(self.tr("Open CA certificate file"))
+                    .kind("Certificate files")
+                    .pick("*.crt *.pem")
+                {
+                    Ok(Some(path)) => {
+                        set(&mut config, "printhost_cafile", path.to_string_lossy());
+                        self.connect(&config);
+                    }
+                    Ok(None) => {}
+                    Err(e) => self.connection_error(e),
                 }
-                Ok(None) => {}
-                Err(e) => self.connection_error(e),
-            },
+            }
             Some(Action::LogOut) => window.question = Some(Question::LogOut),
             Some(action) => self.start_host_work(ctx, &mut window, &config, &action),
             None if close => return,
