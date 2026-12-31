@@ -1,7 +1,7 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
     App, dialog, job, mesh_export,
-    release_dialogs::{dialog_buttons, message_dialog},
+    release_dialogs::{MESSAGE_TEXT_INSET, dialog_buttons, dialog_footer, message_dialog, message_text},
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -436,12 +436,22 @@ impl App {
         if let Some(next) = self.files.pending.take() {
             let title = format!("OrcaSlicer - {}", self.tr("Save"));
             let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
-            let response = message_dialog(ctx, "save changes", 360.).show(ctx, |ui| {
-                ui.set_width(340.);
-                ui.heading(&title);
-                ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
-                ui.checkbox(&mut self.files.remember_choice, self.cat.tr("Remember my choice."));
-                dialog_buttons(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0)
+            let logo = self.icon("OrcaSlicer");
+            let message = self.tr("The current project has unsaved changes. Would you like to save before continuing?");
+            let remember = self.tr("Remember my choice.");
+            let response = message_dialog(ctx, "save changes", 730.).show(ctx, |ui| {
+                let line = ui.painter().layout_no_wrap(
+                    message.clone(),
+                    FontId::proportional(crate::look::TEXT),
+                    ui.visuals().text_color(),
+                );
+                let width = (line.size().x + MESSAGE_TEXT_INSET + 10.).min(ctx.content_rect().width() - 24.);
+                ui.set_width(width);
+                message_text(ui, &title, &message, logo);
+                dialog_footer(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0, |ui| {
+                    ui.add_space(MESSAGE_TEXT_INSET);
+                    ui.checkbox(&mut self.files.remember_choice, remember);
+                })
             });
             let choice = response.inner;
             let closed = response.should_close();

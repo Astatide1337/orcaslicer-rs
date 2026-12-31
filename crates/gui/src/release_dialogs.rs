@@ -10,9 +10,35 @@ pub(super) fn message_dialog(ctx: &Context, id: &str, width: f32) -> Modal {
     Modal::new(Id::new(id)).area(area).frame(frame).backdrop_color(Color32::TRANSPARENT)
 }
 
-/// Right-aligned Choice buttons in source order. The primary button receives focus
-/// when there is no focused control, leaving text fields and Tab navigation usable.
+pub(super) const MESSAGE_TEXT_INSET: f32 = 25. + 64. + 20. - 10.;
+
+pub(super) fn message_text(ui: &mut Ui, title: &str, text: &str, logo: Option<Image<'_>>) {
+    ui.response().widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, title));
+    ui.add_space(10.);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(15.);
+        if let Some(logo) = logo {
+            ui.add(logo.fit_to_exact_size(Vec2::splat(64.)));
+        } else {
+            ui.add_space(64.);
+        }
+        ui.add_space(20.);
+        ui.add(Label::new(RichText::new(text).size(look::TEXT)).wrap());
+    });
+}
+
 pub(super) fn dialog_buttons(ui: &mut Ui, buttons: &[(&str, bool)], primary: usize) -> Option<usize> {
+    dialog_footer(ui, buttons, primary, |_| {})
+}
+
+/// Right-aligned Choice buttons in source order, with an optional control at the left.
+pub(super) fn dialog_footer(
+    ui: &mut Ui,
+    buttons: &[(&str, bool)],
+    primary: usize,
+    left: impl FnOnce(&mut Ui),
+) -> Option<usize> {
     const GAP: f32 = 10.;
     let look = Look::of(ui);
     let labels = buttons
@@ -22,35 +48,31 @@ pub(super) fn dialog_buttons(ui: &mut Ui, buttons: &[(&str, bool)], primary: usi
     let width = |text: &std::sync::Arc<Galley>| (text.size().x + 24.).max(100.);
     let total: f32 = labels.iter().map(width).sum::<f32>() + GAP * (buttons.len().saturating_sub(1)) as f32;
     ui.add_space(GAP);
-    let answer = ui
-        .horizontal(|ui| {
-            let inset = (ui.available_width() - total).max(0.);
-            ui.spacing_mut().item_spacing.x = 0.;
-            ui.add_space(inset);
-            ui.spacing_mut().item_spacing.x = GAP;
-            let mut answer = None;
-            for (i, ((name, enabled), text)) in buttons.iter().copied().zip(labels).enumerate() {
-                let (rect, r) = ui.allocate_exact_size(
-                    vec2(width(&text), 32.),
-                    if enabled { Sense::click() } else { Sense::hover() },
-                );
-                let selected = i == primary;
-                if selected && enabled && ui.memory(|m| m.focused().is_none()) {
-                    r.request_focus();
-                }
-                r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
-                let (fill, foreground, border) = look.choice_button(enabled, selected, r.hovered(), r.has_focus());
-                ui.painter().rect(rect, 4., fill, Stroke::new(1., border), StrokeKind::Inside);
-                ui.painter().galley_with_override_text_color(rect.center() - text.size() / 2., text, foreground);
-                if r.clicked() {
-                    answer = Some(i);
-                }
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.), Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        left(ui);
+        let inset = (ui.available_width() - total).max(0.);
+        ui.add_space(inset);
+        ui.spacing_mut().item_spacing.x = GAP;
+        let mut answer = None;
+        for (i, ((name, enabled), text)) in buttons.iter().copied().zip(labels).enumerate() {
+            let (rect, r) =
+                ui.allocate_exact_size(vec2(width(&text), 32.), if enabled { Sense::click() } else { Sense::hover() });
+            let selected = i == primary;
+            if selected && enabled && ui.memory(|m| m.focused().is_none()) {
+                r.request_focus();
             }
-            answer
-        })
-        .inner;
-    ui.add_space(GAP);
-    answer
+            r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
+            let (fill, foreground, border) = look.choice_button(enabled, selected, r.hovered(), r.has_focus());
+            ui.painter().rect(rect, 4., fill, Stroke::new(1., border), StrokeKind::Inside);
+            ui.painter().galley_with_override_text_color(rect.center() - text.size() / 2., text, foreground);
+            if r.clicked() {
+                answer = Some(i);
+            }
+        }
+        answer
+    })
+    .inner
 }
 
 pub fn confirmation_buttons(ui: &mut Ui, confirm: &str, cancel: &str) -> Option<bool> {
@@ -104,10 +126,12 @@ impl App {
 
     pub fn close_preview_dialog(&mut self, ctx: &Context) {
         let Some(filename) = self.help.close_preview.take() else { return };
-        let response = message_dialog(ctx, "close-gcode-preview", 360.).show(ctx, |ui| {
-            ui.set_width(360.);
-            ui.heading(self.tr("Warning"));
-            ui.label(self.tr(NEW_PROJECT).replace("%s", &filename));
+        let logo = self.icon("exclamation");
+        let title = self.tr("Warning");
+        let message = self.tr(NEW_PROJECT).replace("%s", &filename);
+        let response = message_dialog(ctx, "close-gcode-preview", 440.).show(ctx, |ui| {
+            ui.set_width(420.);
+            message_text(ui, &title, &message, logo);
             confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No"))
         });
         match response.inner {
@@ -146,9 +170,10 @@ impl App {
                     ui.separator();
                     notes(ui, &update.description);
                     ui.separator();
-                    ui.checkbox(&mut stable, self.tr("Check for stable updates only"));
                     let buttons = [(&*self.tr("Download"), url.is_some()), (&*self.tr("Cancel"), true)];
-                    if let Some(choice) = dialog_buttons(ui, &buttons, 0) {
+                    if let Some(choice) = dialog_footer(ui, &buttons, 0, |ui| {
+                        ui.checkbox(&mut stable, self.tr("Check for stable updates only"));
+                    }) {
                         if choice == 0
                             && let Some(url) = &url
                         {
@@ -165,9 +190,10 @@ impl App {
             }
             other => {
                 let text = if other.is_ok() { CURRENT } else { "Application version check failed" };
+                let logo = self.icon("info");
                 let response = message_dialog(ctx, "release-status", 360.).show(ctx, |ui| {
-                    ui.heading(self.tr("Info"));
-                    ui.label(self.tr(text));
+                    ui.set_width(340.);
+                    message_text(ui, &self.tr("Info"), &self.tr(text), logo);
                     dismiss = dialog_buttons(ui, &[(&self.tr("OK"), true)], 0).is_some();
                 });
                 dismiss |= response.should_close();
