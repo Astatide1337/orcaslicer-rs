@@ -408,6 +408,8 @@ Print plate shows Suggested rearrangement when the mapped AMS slots on a filamen
 
 The LAN Device page supports selecting attached printers, ten-step fan controls with legacy and new protocol packets, air duct mode and filter, AMS preferences and firmware selection, and legacy single-tray extrusion calibration. The device replay matched 429/429 sequences with seed 47105 and count 32, including eleven fan, AMS and legacy calibration packet sequences from extracted C++ methods. The Device window can be replayed with `ORCA_GUI_DEVICE=1 ORCA_GUI_DEVICE_CONTROLS=1 python3 oracle/gui/flow.py OUTPUT`. Cloud binding, model-specific calibration illustrations, and physical printer verification remain open.
 
+The Status page moves X and Y by 1 or 10 mm, moves the bed (Z on a bed-slinger), homes, and extrudes or retracts 10 mm with the upstream commands, the recenter dialog for unhomed axes and the warning for a nozzle below 170 °C. `motion_buttons_publish_upstream_commands` checks the packets on a loopback server. The round XY pad and the pictures are a button grid.
+
 The desktop calibration slicer reports the print stages and accepts Cancel between stages. A stage already in progress can finish before cancellation takes effect. A cancelled result cannot replace the preview. Calibration includes manual project dialogs, X1 single-tray automatic calibration and pressure advance history over LAN. Multi-tray and dual nozzle wizard flows are open.
 
 Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Firmware installation and dynamic nozzle assignment remain open.
@@ -511,6 +513,12 @@ The displacement brush edits eight separate masks with per-slot PNG, blend,
 projection and tone settings. Apply bakes loaded layers in a single edit.
 The UI uses classic displacement. Adaptive splitting and model UV / colour
 sampling are available in the kernel, with v2 and LSCM still incomplete.
+
+With "by object" the Prepare view outlines the room around each object: filled after an edit that makes the plate unprintable, as lines while objects are dragged, with a plane at the height that a tall object may have. The outlines of the failed check are the ones `oracle/validate` compares with Print.cpp; the drag preview passes the cases of `test_sequential_clearance.cpp`. Gizmo drags and the preview of a compacted prime tower while dragging are missing.
+
+Subdivision mesh (Lost color) in the object and part menus splits every triangle in four with libigl's Loop rules, warns above a million faces and is greyed for meshes with open edges. `oracle/smooth/compare.py ORACLE` matched every vertex bit and triangle of 509 closed STL meshes (seed 7071, 300 random and the reference's own); 86 open meshes are left out, as the menu is greyed for them.
+
+STL and Draco export take negative parts away as `Plater::export_stl` does, and say so when only the positive parts could be kept. `oracle/export_stl/compare.py ORACLE target/release/examples/export_replay WORK` matches the STL bytes in 10 of 13 cases; see DECISIONS.md for the other three. There is no "export selected object" command yet.
 
 Brim ears can be placed and dragged on the Prepare canvas. Release commits
 one point move. Multi-point rectangle selection is not implemented.
@@ -700,3 +708,26 @@ measurement, mass properties, import and remaining actions are unavailable.
 Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
 in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
 the resulting project recipe.
+
+The window warns of filaments that resources/info/nozzle_incompatibles.json lists for the chosen
+nozzle, in the words of `PartPlate::check_compatible_of_nozzle_and_filament`. The command line says
+nothing, as the original's does. A closed warning returns after the next change to the project. Run
+`ORCA_GUI_NOZZLE=1 python3 oracle/gui/flow.py OUTPUT`.
+
+"Create Printer/Nozzle" starts, as the original does, with "Create from Template": the chosen
+filament templates and the process template of resources/profiles_template become presets of the new
+printer, with the process values of `generate_process_presets_data` for its nozzle. "Create Filament"
+has no templates in the original either. Open: the original's second page also lists the presets of
+the chosen printer with check boxes under "Create Based on Current Printer", and offers to overwrite
+presets of the same name. Run `ORCA_GUI_TEMPLATE=1 python3 oracle/gui/flow.py OUTPUT` with the
+release resources.
+
+Plate Settings sets the filament print sequence of the first layer and of ranges of other layers, by
+dragging one filament onto another, and the 3MF keeps them as the original does. A project saved by
+`ORCA_GUI_ORDER=1 python3 oracle/gui/flow.py OUTPUT` (with the release resources) sliced to the
+same G-code with the official command line and with ours.
+
+On a printer with two nozzles the Device page has the "Left"/"Right" switch of `StatusPanel`, with
+"Switching...", "Switching failed", "Quit" and "Retry". The command matched the original's in
+`oracle/device/run.sh` (477/477), and `ORCA_GUI_DEVICE=1 ORCA_GUI_SWITCH=1 python3
+oracle/gui/flow.py OUTPUT` changes the nozzle over a loopback printer. No physical printer was tried.

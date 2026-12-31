@@ -113,8 +113,8 @@ src/libslic3r/CAD/ThreadStandards.cpp	97	partial	crates/cad/src/standards.rs	cra
 src/libslic3r/CAD/ThreadStandards.hpp	41	partial	crates/cad/src/standards.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
 src/libslic3r/CSGMesh/CSGMesh.hpp	125	todo		
 src/libslic3r/CSGMesh/CSGMeshCopy.hpp	84	na		only user is MeshClipper::set_mesh(csgrange) in MeshUtils, which no file calls (all set_mesh calls pass a plain mesh)
-src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	todo		
-src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	todo		
+src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	partial	crates/edit/src/export.rs	oracle/export_stl/compare.py
+src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	partial	crates/edit/src/export.rs	oracle/export_stl/compare.py
 src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	na		only user is MeshClipper::set_mesh(csgrange) in MeshUtils, which no file calls (all set_mesh calls pass a plain mesh)
 src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo		
 src/libslic3r/Channel.hpp	104	na		std::sync::mpsc
@@ -597,8 +597,8 @@ src/libslic3r/Timer.cpp	23	na		Only caller is PrintObject diagnostic timing behi
 src/libslic3r/Timer.hpp	94	na		Only caller is PrintObject diagnostic timing behind PRINT_OBJECT_TIMING, disabled in the pinned production build
 src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/solids.sh oracle/geometry/hulls.sh
 src/libslic3r/TriangleMesh.hpp	423	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/solids.sh
-src/libslic3r/TriangleMeshDeal.cpp	43	todo		
-src/libslic3r/TriangleMeshDeal.hpp	11	todo		
+src/libslic3r/TriangleMeshDeal.cpp	43	verified	crates/edit/src/smooth.rs	oracle/smooth seed 7071
+src/libslic3r/TriangleMeshDeal.hpp	11	verified	crates/edit/src/smooth.rs	oracle/smooth seed 7071
 src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
@@ -825,14 +825,14 @@ src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	partial	crates/device/src/print_optio
 src/slic3r/GUI/DeviceCore/DevConfig.h	85	partial	crates/device/src/print_options.rs,crates/gui/src/device/controls.rs	oracle/device/run.sh; several capability flags are not read
 src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	partial	Codex	crates/device; printer configuration reading
-src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	todo		
-src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo		
+src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	ported	crates/device/src/command.rs,crates/gui/src/device/motion.rs	oracle/device/run.sh
+src/slic3r/GUI/DeviceCore/DevCtrl.h	54	ported	crates/device/src/command.rs,crates/gui/src/device/motion.rs	oracle/device/run.sh
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	ported	crates/device/src	enums carried by the device crate
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	ported	crates/device/src/readiness.rs	oracle/device/preprint.py
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	ported	crates/device/src/readiness.rs	oracle/device/preprint.py
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
-src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	ported	crates/gui/src/device/errors.rs	AmsControl resume and abort
+src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	ported	crates/gui/src/device.rs,crates/gui/src/device/errors.rs	cargo test -p orca-gui motion_buttons; AmsControl resume and abort
 src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFan.h	164	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	ported	crates/device/src/lan_controls.rs,crates/gui/src/device/preferences.rs	oracle/device/run.sh AMS packet sequences
@@ -908,8 +908,8 @@ src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui/src/links.rs	oracle/app_con
 src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/DownloaderFileGet.cpp	454	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/DownloaderFileGet.hpp	45	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
-src/slic3r/GUI/DragCanvas.cpp	265	todo		
-src/slic3r/GUI/DragCanvas.hpp	80	todo		
+src/slic3r/GUI/DragCanvas.cpp	265	partial	crates/gui/src/filament_order.rs	oracle/gui/flow.py ORCA_GUI_ORDER; a horizontal row in place of the zigzag
+src/slic3r/GUI/DragCanvas.hpp	80	partial	crates/gui/src/filament_order.rs	oracle/gui/flow.py ORCA_GUI_ORDER; a horizontal row in place of the zigzag
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/DragDropPanel.hpp	124	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/EditGCodeDialog.cpp	929	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
@@ -1261,8 +1261,8 @@ src/slic3r/GUI/PurgeModeDialog.cpp	272	ported	crates/gui/src/purge_mode.rs	a_mod
 src/slic3r/GUI/PurgeModeDialog.hpp	72	ported	crates/gui/src/purge_mode.rs	a_mode_needs_its_printer; ORCA_GUI_PURGE flow
 src/slic3r/GUI/RammingChart.cpp	346	verified	crates/gui/src/ramming/chart.rs	oracle/gui/ramming.py; ORCA_GUI_PURGE flow
 src/slic3r/GUI/RammingChart.hpp	127	verified	crates/gui/src/ramming/chart.rs	oracle/gui/ramming.py; ORCA_GUI_PURGE flow
-src/slic3r/GUI/RecenterDialog.cpp	178	todo		
-src/slic3r/GUI/RecenterDialog.hpp	46	todo		
+src/slic3r/GUI/RecenterDialog.cpp	178	partial	crates/gui/src/device/motion.rs	Texts and buttons; the drawn home icon is a character
+src/slic3r/GUI/RecenterDialog.hpp	46	partial	crates/gui/src/device/motion.rs	Texts and buttons; the drawn home icon is a character
 src/slic3r/GUI/ReleaseNote.cpp	2313	partial	crates/gui/src/release_dialogs.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; application update notes, external Preview and print-stop confirmations. Firmware notes and networking plug-in OTA require vendor backends. PrintErrorDialog na: no constructor call outside its definition.
 src/slic3r/GUI/ReleaseNote.hpp	394	partial	crates/gui/src/release_dialogs.rs	ReleaseNote.cpp coverage; PrintErrorDialog na: no constructor call. InputIpAddressDialog has upstream callers and is outside the Help port.
 src/slic3r/GUI/RemovableDriveManager.cpp	567	partial	crates/gui/src/drives.rs	unit tests; Linux and macOS only
@@ -1293,7 +1293,7 @@ src/slic3r/GUI/SendSystemInfoDialog.cpp	832	na	Codex	The only constructor call i
 src/slic3r/GUI/SendSystemInfoDialog.hpp	14	na	Codex	Declares show_send_system_info_dialog_if_needed, which has no caller in pinned src.
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendToPrinter.hpp	243	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/SequentialPrintClearance.hpp	63	todo		
+src/slic3r/GUI/SequentialPrintClearance.hpp	63	ported	crates/gui/src/clearance.rs,crates/slicer/src/print/validate/clearance.rs	cargo test -p orca-gui height_limits
 src/slic3r/GUI/SettingsIndex.cpp	269	ported	crates/gui/src/parameters.rs,crates/gui/src/sidebar.rs	oracle/gui/tables.py; search across presets (matches_query)
 src/slic3r/GUI/SettingsIndex.hpp	127	ported	crates/gui/src/parameters.rs,crates/gui/src/sidebar.rs	oracle/gui/tables.py; search across presets (matches_query)
 src/slic3r/GUI/Shortcuts.cpp	412	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -1866,7 +1866,7 @@ tests/slic3rutils/test_printhost.cpp	533	todo
 tests/slic3rutils/test_qidi_printer_agent.cpp	232	todo		
 tests/slic3rutils/test_scene_benchmark.cpp	60	todo		
 tests/slic3rutils/test_scene_raycaster.cpp	188	todo		
-tests/slic3rutils/test_sequential_clearance.cpp	162	todo		
+tests/slic3rutils/test_sequential_clearance.cpp	162	partial	crates/gui/src/clearance.rs	height cases; validation order in oracle/validate
 tests/slic3rutils/test_shortcuts.cpp	457	todo		
 tests/slic3rutils/test_slicing_pipeline_bindings.cpp	696	todo		
 tests/slic3rutils/test_slicing_pipeline_config.cpp	206	todo		

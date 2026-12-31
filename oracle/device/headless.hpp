@@ -112,6 +112,8 @@ struct MachineObject {
     int command_stop_buzzer();
     int command_set_nozzle_new(int, int);
     int command_refresh_nozzle();
+    int targ_nozzle_id_from_pc = 0;
+    int command_select_extruder(int);
     int command_set_chamber(int);
     bool lan_mode = false;
     bool is_lan_mode_printer() const { return lan_mode; }

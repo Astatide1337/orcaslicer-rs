@@ -90,6 +90,36 @@ def drive():
     def capture(name):
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
+    def find(words, which=0):
+        """Where the window shows these words, read from an enlarged picture of it."""
+        capture('find')
+        big = str(output / 'find-big.png')
+        subprocess.run(['convert', str(output / 'find.png'), '-resize', '300%', big], check=True,
+                       stderr=subprocess.DEVNULL)
+        table = subprocess.check_output(['tesseract', big, 'stdout', '--psm', '11', 'tsv'], text=True,
+                                        stderr=subprocess.DEVNULL)
+        rows = [r.split('\t') for r in table.splitlines()[1:]]
+        rows = [r for r in rows if len(r) == 12 and r[11].strip()]
+        wanted, found = words.split(), []
+        for i in range(len(rows) - len(wanted) + 1):
+            part = rows[i:i + len(wanted)]
+            if [r[11] for r in part] == wanted:
+                left, top = int(part[0][6]), int(part[0][7])
+                right = int(part[-1][6]) + int(part[-1][8])
+                found.append(((left + right) // 6, (top + int(part[0][9]) // 2) // 3))
+        if len(found) <= which:
+            raise RuntimeError(f'{words!r} is not on the screen')
+        return found[which]
+
+    def find_button(word):
+        """The lowest place that shows the word alone: the button under a window."""
+        places = []
+        while True:
+            try:
+                places.append(find(word, len(places)))
+            except RuntimeError:
+                return max(places, key=lambda place: place[1])
+
     def click_label(name, label, crop, *, phrase=False, offset=0):
         capture(name)
         picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
@@ -138,6 +168,8 @@ def drive():
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
+        if os.environ.get('ORCA_GUI_ORDER'):
+            os.environ['ORCA_GUI_TOWER'] = '1'  # The same two cubes with a filament each.
         if os.environ.get('ORCA_GUI_TOWER') or assist_flow:
             # Two cubes with a filament each make the plate need a prime tower.
             profiles = cube.parents[2] / 'resources/profiles/BBL'
@@ -206,7 +238,8 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if (grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow
+        nozzle = os.environ.get('ORCA_GUI_NOZZLE')
+        if (grouping or migrate or bundles or purge or nozzle or reload_flow or print_all or rack_flow
                 or assist_flow or object_details or archive_import or download_flow or fonts_flow):
             data = root / 'OrcaSlicer'
             system = data / 'system'
@@ -232,6 +265,12 @@ def drive():
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
             } if bundles else {
+                'app': {'version': '2.5.5'},
+                # A filament that nozzle_incompatibles.json lists for this nozzle.
+                'presets': {'machine': 'Bambu Lab X1 Carbon 0.6 nozzle',
+                            'process': '0.30mm Standard @BBL X1C 0.6 nozzle',
+                            'filament': 'Bambu PLA Silk @BBL X1C'},
+            } if nozzle else {
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
                             'filament': 'Bambu PLA Basic @BBL A2L 0.4 nozzle'},
@@ -681,6 +720,18 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if nozzle:
+                flush(3)
+                capture('nozzle')
+                # The notification, enlarged so that its small text is read.
+                subprocess.run(['convert', str(output / 'nozzle.png'), '-crop', '320x90+870+670', '-resize', '300%',
+                                str(output / 'notice.png')], check=True)
+                shown = subprocess.check_output(['tesseract', str(output / 'notice.png'), 'stdout'],
+                                                text=True, stderr=subprocess.DEVNULL)
+                if 'not recommended to print the following filament' not in ' '.join(shown.split()):
+                    raise RuntimeError(shown)
+                print('The window warns of PLA Silk in a 0.6 mm nozzle')
+                return
             if cloud_flow:
                 click(67, 43)  # Home
                 click_label('cloud-home', 'Login', '170x280+0+65')
@@ -1388,7 +1439,8 @@ def drive():
                 if installed():
                     break
             if os.environ.get('ORCA_GUI_TOWER') or os.environ.get('ORCA_GUI_PARTS'):
-                click(322, 263)  # Discard
+                flush(1)
+                click(*find('Discard'))
             until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
             if imex:
@@ -2126,6 +2178,58 @@ def drive():
                     time.sleep(10)
                     capture(f'run{i:02}')
                 return
+            if os.environ.get('ORCA_GUI_ORDER'):
+                click(61, 287)  # Add the second filament
+                flush(1.5)
+                click(747, 90)
+                flush(.7)
+                click(775, 116)  # Plate Settings, in the menu
+                flush(1)
+                click(738, 479)  # First layer filament sequence: Auto
+                flush(.5)
+                click(729, 525)  # Customize
+                flush(.7)
+                drag((512, 491), (465, 491))  # Filament 2 onto filament 1
+                click(738, 518)  # Other layer filament sequence: Auto
+                flush(.5)
+                click(729, 564)  # Customize
+                flush(.7)
+                drag((512, 530), (465, 530))  # The same for the other layers
+                flush(.5)
+                capture('orders')
+                click(463, 577)  # OK
+                flush(.7)
+                ctrl('s')
+                saved = root / 'two.3mf'
+
+                def plate_settings():
+                    with zipfile.ZipFile(saved) as archive:
+                        return archive.read('Metadata/model_settings.config').decode()
+
+                until(lambda: 'first_layer_print_sequence' in plate_settings())
+                time.sleep(1)
+                capture('saved')
+                kept = dict(re.findall(r'key="((?:first|other)_layer[^"]*)" value="([^"]*)"', plate_settings()))
+                assert kept == {'first_layer_print_sequence': '2 1', 'other_layers_print_sequence': '2 2147483646 2 1',
+                                'other_layers_print_sequence_nums': '1'}, kept
+                (output / 'order.3mf').write_bytes(saved.read_bytes())
+                print('Saved the filament orders', kept)
+                return
+                click(*find_button('OK'))
+                flush(.7)
+                ctrl('s')
+                saved = root / 'two.3mf'
+
+                def plate_settings():
+                    with zipfile.ZipFile(saved) as archive:
+                        return archive.read('Metadata/model_settings.config').decode()
+
+                until(lambda: 'first_layer_print_sequence' in plate_settings())
+                kept = re.findall(r'key="((?:first|other)_layer[^"]*)" value="([^"]*)"', plate_settings())
+                print('Saved', kept)
+                assert dict(kept)['first_layer_print_sequence'] == '2 1', kept
+                (output / 'order.3mf').write_bytes(saved.read_bytes())
+                return
             if os.environ.get('ORCA_GUI_TOWER'):
                 click(63, 299)  # The second filament
                 flush(1.5)
@@ -2257,6 +2361,31 @@ def drive():
                 flush(.5)
                 capture('refused')
                 print('Preset saved as', name)
+                return
+            if os.environ.get('ORCA_GUI_TEMPLATE'):
+                side(121, 265)
+                side(146, 286)
+                time.sleep(1)
+                capture('dialog')
+                click(*find('Create Printer'))  # the radio button, under the title of the window
+                vendor = find('Vendor')
+                click(vendor[0] + 120, vendor[1])
+                for char in 'local':
+                    key(char)
+                click(*find('PLA template'))  # the OCR misreads Generic
+                click(*find('process template'))
+                capture('chosen')
+                click(*find_button('Create'))
+                presets = root / 'OrcaSlicer/user/default'
+                saved = presets / 'process/base/process template @local Bambu Lab A1 0.4 nozzle.json'
+                until(saved.is_file)
+                time.sleep(1)
+                capture('created')
+                data = json.loads(saved.read_text())
+                assert data['wall_loops'] == '2' and data['top_shell_layers'] == '5', data
+                assert data['compatible_printers'] == ['local Bambu Lab A1 0.4 nozzle'], data
+                assert list(presets.glob('filament/base/Generic PLA template @local*.json'))
+                print('Created a printer and its presets from the templates')
                 return
             if os.environ.get('ORCA_GUI_PRESETS'):
                 for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):
@@ -2580,6 +2709,34 @@ def drive():
                         raise RuntimeError('Wrong thumbnail dimensions for ' + name)
                     (output / (name + '.png')).write_bytes(png)
             if device:
+                if os.environ.get('ORCA_GUI_SWITCH'):
+                    click(415, 45)
+                    # Two extruders, the right one in use.
+                    report('IDLE', device={'extruder': {'state': 0x002}})
+                    time.sleep(1.5)
+                    capture('nozzles')
+                    stream = client.makefile('rb')
+
+                    def sent(**expected):
+                        payload = json.loads(stream.readline())['print']
+                        if {key: payload.get(key) for key in expected} != expected:
+                            raise RuntimeError(('Payload differs', payload, expected))
+
+                    click(23, 554)  # Left
+                    sent(command='select_extruder', extruder_index=1)
+                    report('IDLE', device={'extruder': {'state': 0x2002}})
+                    time.sleep(1.5)
+                    capture('switching')
+                    report('IDLE', device={'extruder': {'state': 0x3002}})
+                    time.sleep(1.5)
+                    capture('failed_switch')
+                    click(*find('Retry'))
+                    sent(command='ams_control', param='resume')
+                    report('IDLE', device={'extruder': {'state': 0x012}})
+                    time.sleep(1.5)
+                    capture('left')
+                    print('Changed the extruder over LAN loopback')
+                    return
                 if os.environ.get('ORCA_GUI_FLEET'):
                     click(520, 45)
                     capture('fleet')

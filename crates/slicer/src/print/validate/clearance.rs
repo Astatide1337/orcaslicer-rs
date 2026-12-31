@@ -160,23 +160,19 @@ impl Print {
         }
         None
     }
-    pub(super) fn sequential(&self, v: &mut Validation) -> Check {
-        let c = &self.settings.config;
+    /// All objects are lower than the nozzle.
+    fn short(&self) -> bool {
         let s = self.settings.scale;
-        let mut e = Issue::default().kind(Kind::Sequential);
-        let short = self.objects.iter().all(|o| (o.size[2] as f64) < s.scale(c.nozzle_height));
-        let radius = c.extruder_clearance_radius * 0.5;
+        self.objects.iter().all(|o| (o.size[2] as f64) < s.scale(self.settings.config.nozzle_height))
+    }
+    /// Each copy's convex hull, grown by half of the room the toolhead needs.
+    fn outlines(&self, copies: &[Instance]) -> Vec<Polygon> {
+        let s = self.settings.scale;
+        let short = self.short();
         let skirt = self.skirt_offset(short);
-        let d = if short { skirt.max(2.) } else { radius + skirt };
-        let regions = self.excluded();
-        let copies = self.copies();
+        let d = if short { skirt.max(2.) } else { self.settings.config.extruder_clearance_radius * 0.5 + skirt };
         let mut hulls: Vec<Polygon> = vec![];
-        let mut hit = vec![false; copies.len()];
-        let mut boxes: Vec<BoundingBox> = Vec::with_capacity(copies.len());
         for (i, inst) in copies.iter().enumerate() {
-            if let Some(msg) = self.exclusion(inst, &regions) {
-                append(&mut e, msg, inst.target(), true)
-            }
             let shift = inst.copy.shift - inst.o.center_offset;
             // Copies grouped into one PrintObject share their local transform.
             let p = if i > 0 && std::ptr::eq(copies[i - 1].o, inst.o) {
@@ -189,6 +185,45 @@ impl Print {
                 p.translate(shift);
                 p
             };
+            hulls.push(p)
+        }
+        hulls
+    }
+    /// The outlines shown while objects that print one by one are moved, in the order of printing: model object,
+    /// copy, outline and height in mm.
+    pub fn clearance_outlines(&self) -> Vec<(usize, usize, Polygon, f64)> {
+        if self.objects.is_empty() {
+            return vec![];
+        }
+        let copies = self.copies();
+        let mut outlines = self.outlines(&copies);
+        let first = |o: usize| self.objects[..o].iter().map(|o| o.instances.len()).sum::<usize>();
+        self.copies_in_turn()
+            .into_iter()
+            .map(|(o, i)| {
+                let at = first(o) + i;
+                let inst = &copies[at];
+                (inst.model, inst.copy.instance, std::mem::take(&mut outlines[at]), inst.o.max_z as f64)
+            })
+            .collect()
+    }
+    pub(super) fn sequential(&self, v: &mut Validation) -> Check {
+        let c = &self.settings.config;
+        let s = self.settings.scale;
+        let mut e = Issue::default().kind(Kind::Sequential);
+        let short = self.short();
+        let radius = c.extruder_clearance_radius * 0.5;
+        let skirt = self.skirt_offset(short);
+        let regions = self.excluded();
+        let copies = self.copies();
+        let outlines = self.outlines(&copies);
+        let mut hulls: Vec<Polygon> = vec![];
+        let mut hit = vec![false; copies.len()];
+        let mut boxes: Vec<BoundingBox> = Vec::with_capacity(copies.len());
+        for (i, (inst, p)) in copies.iter().zip(outlines).enumerate() {
+            if let Some(msg) = self.exclusion(inst, &regions) {
+                append(&mut e, msg, inst.target(), true)
+            }
             let bbox = bounds(&p);
             if let Some(j) =
                 hulls.iter().zip(&boxes).position(|(other, b)| b.overlap(bbox) && !intersection(other, &p).is_empty())

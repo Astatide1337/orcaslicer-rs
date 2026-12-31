@@ -163,6 +163,28 @@ impl MachineStatus {
         })
     }
 
+    /// `GetCurrentExtder`, the extruder the printer uses now.
+    pub fn current_extruder(&self) -> i32 {
+        int(&self.extruders["state"]).map_or(0, |bits| (bits >> 4) & 15)
+    }
+
+    /// The temperature of that extruder, or nothing when the printer reports extruders and none of them is in use.
+    pub fn current_nozzle(&self) -> Option<f32> {
+        let known = self.extruders["info"]
+            .as_array()
+            .is_none_or(|all| all.iter().any(|row| int(&row["id"]) == Some(self.current_extruder())));
+        known.then_some(self.nozzle[0])
+    }
+
+    /// `GetTotalExtderCount`
+    pub fn extruder_count(&self) -> i32 {
+        int(&self.extruders["state"]).map_or(1, |bits| bits & 15)
+    }
+    /// `DevExtderSwitchState`: 2 while the printer changes its extruder, 3 when that failed.
+    pub fn switch_state(&self) -> i32 {
+        int(&self.extruders["state"]).map_or(0, |bits| (bits >> 12) & 7)
+    }
+
     pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
         self.decoder.configure(config.settings_for_firmware(firmware));
     }
@@ -432,6 +454,7 @@ impl MachineStatus {
             "subtask_name",
             "layer_num",
             "total_layer_num",
+            "ams_status",
         ] {
             if let Some(value) = print.get(key) {
                 self.job.insert(key.into(), value.clone());

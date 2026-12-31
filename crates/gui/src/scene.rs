@@ -37,6 +37,7 @@ pub struct Scene {
     pub towers: Vec<Option<Tower>>,
     /// The sliced towers by plate, until something else than their place changes.
     pub real_towers: BTreeMap<usize, std::sync::Arc<Vec<[glam::Vec3; 3]>>>,
+    pub(crate) clearance: crate::clearance::Shown,
 }
 
 impl Default for Scene {
@@ -60,6 +61,7 @@ impl Default for Scene {
             purge: vec![],
             towers: vec![],
             real_towers: Default::default(),
+            clearance: Default::default(),
         }
     }
 }
@@ -101,6 +103,9 @@ impl Scene {
     }
 }
 impl Editor {
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
         if std::mem::take(&mut self.dragging) {

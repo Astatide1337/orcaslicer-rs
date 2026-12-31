@@ -139,7 +139,9 @@ impl App {
         b.limit_purge_mode();
         let next = b.full_config_secure()?;
         let artwork = settings::artwork(&self.root, b, &next);
+        let count = b.filament_names.len();
         self.editor.configure_fields(|s| {
+            s.plates.plates.iter_mut().for_each(|p| p.update_first_layer_print_sequence(count));
             s.config = next;
             s.artwork = artwork;
             s.refresh_bed()

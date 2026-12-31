@@ -13,6 +13,7 @@ mod errors;
 mod extrusion;
 mod fans;
 mod moonraker;
+mod motion;
 mod options;
 mod picker;
 pub(super) use picker::Bambu;
@@ -113,6 +114,7 @@ pub(super) struct Monitor {
     ams: ams::Panel,
     media: media::Media,
     camera: camera::Camera,
+    motion: motion::Panel,
     mapping: Option<mapping::Dialog>,
     /// What the printer model can do, which depends on its firmware.
     model: Option<orca_device::PrinterConfig>,
@@ -187,6 +189,7 @@ impl Monitor {
             ams: Default::default(),
             media: Default::default(),
             camera: Default::default(),
+            motion: Default::default(),
             mapping: None,
             model,
             firmware: String::new(),
@@ -311,6 +314,36 @@ impl Monitor {
         }
         Ok(())
     }
+    fn run_motion(&mut self, motion: motion::Motion, core_xy: bool) -> Result<(), String> {
+        match motion {
+            motion::Motion::Extrude { index, length } => return self.send(Command::Extrude { index, length }),
+            motion::Motion::SelectExtruder(id) => {
+                let sent = self.send(Command::SelectExtruder(id));
+                if sent.is_err() {
+                    self.motion.asked = None;
+                }
+                return sent;
+            }
+            motion::Motion::RetrySwitch => return self.send(Command::AmsControl("resume")),
+            motion::Motion::QuitSwitch => return self.send(Command::AmsControl("abort")),
+            motion::Motion::Home | motion::Motion::Move(..) => {}
+        }
+        if !self.live {
+            return Err("Printer offline".into());
+        }
+        let printing = matches!(self.device.status.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE" | "SLICING");
+        match motion {
+            motion::Motion::Home => self.device.home_axis(&mut self.link, &mut self.sequence, printing),
+            motion::Motion::Move(name, distance) => {
+                // XY moves at 3000 mm/min, Z and the extruder at 900.
+                let speed = if matches!(name, "X" | "Y") { 3000 } else { 900 };
+                let movement = orca_device::AxisMove { name, unit: 1., distance, speed };
+                self.device.move_axis(&mut self.link, &mut self.sequence, core_xy, movement).map(|_| ())
+            }
+            _ => Ok(()),
+        }
+        .map_err(|e| format!("{e:?}"))
+    }
     fn start(&mut self, params: PrintParams) -> Result<(), String> {
         if self.submitted
             || !controls::can_send(&self.device.status)
@@ -427,6 +460,8 @@ impl Monitor {
         let mut cmd = None;
         let mut request = false;
         let mut bed = None;
+        let mut motion = None;
+        let core_xy = self.model.as_ref().is_none_or(|model| model.base()["printer_arch"] != "i3");
         let paused = s.print_state == "PAUSE";
         let running = matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE");
         let idle = matches!(s.print_state.as_str(), "IDLE" | "FINISH" | "FAILED");
@@ -484,14 +519,9 @@ impl Monitor {
                     }
                 });
             });
-            bed = self.controls.show(
-                &mut cols[0],
-                cat,
-                s,
-                idle && !self.submitted,
-                &mut cmd,
-                native || self.link.agent.is_some(),
-            );
+            bed = self.controls.show(&mut cols[0], cat, s, &mut cmd, native || self.link.agent.is_some());
+            let ready = !self.submitted && !matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "SLICING");
+            motion = self.motion.show(&mut cols[0], cat, s, core_xy, ready);
             cols[1].group(|ui| {
                 ui.set_width(ui.available_width());
                 ui.heading(cat.tr("Temperature"));
@@ -586,6 +616,9 @@ impl Monitor {
         }
         if let Some(c) = cmd {
             self.send(c)?;
+        }
+        if let Some(motion) = motion {
+            self.run_motion(motion, core_xy)?;
         }
         if job.is_none() && self.mapping.take().is_some() {
             self.device.status.rack_mapping.clear();

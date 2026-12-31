@@ -27,9 +27,13 @@ const EXTENSIONS: [&str; 21] = [
     ".abc",
 ];
 
-/// All instances with their triangles facing outwards, also when they are mirrored.
-fn object_mesh(o: &ModelObject) -> IndexedTriangleSet {
-    let parts = o.raw_indexed_triangle_set();
+const BOOLEAN_FAILED: &str =
+    "Unable to perform boolean operation on model meshes. Only positive parts will be exported.";
+
+/// All instances with their triangles facing outwards, also when they are mirrored; negative volumes are taken away.
+fn object_mesh(o: &ModelObject, failed: &mut bool) -> IndexedTriangleSet {
+    let (parts, only_positive) = orca_edit::export_mesh(o);
+    *failed |= only_positive;
     let mut result = IndexedTriangleSet::default();
     for instance in &o.instances {
         let mut mesh = parts.clone();
@@ -38,12 +42,14 @@ fn object_mesh(o: &ModelObject) -> IndexedTriangleSet {
     }
     result
 }
-pub fn model_mesh(model: &Model) -> IndexedTriangleSet {
+/// The whole model as one mesh, and whether an object could be exported with its positive parts only.
+pub fn model_mesh(model: &Model) -> (IndexedTriangleSet, bool) {
     let mut result = IndexedTriangleSet::default();
+    let mut failed = false;
     for o in &model.objects {
-        result.merge(&object_mesh(o));
+        result.merge(&object_mesh(o, &mut failed));
     }
-    result
+    (result, failed)
 }
 /// The object's name without model extensions and leading dots.
 fn stem(name: &str) -> &str {
@@ -78,18 +84,20 @@ fn write(path: &Path, mesh: IndexedTriangleSet, bits: i32) -> Result<(), String>
     };
     files::replace(path, &bytes)
 }
-pub(crate) fn write_one(model: &Model, path: &Path, bits: i32) -> Result<(), String> {
-    write(path, model_mesh(model), bits)
+/// Writes the file; the returned text is the error to show when negative volumes stayed.
+pub(crate) fn write_one(model: &Model, path: &Path, bits: i32) -> Result<Option<&'static str>, String> {
+    let (mesh, failed) = model_mesh(model);
+    write(path, mesh, bits)?;
+    Ok(failed.then_some(BOOLEAN_FAILED))
 }
-pub fn write_each(model: &Model, dir: &Path, ext: &str, bits: i32) -> Result<(), String> {
+pub fn write_each(model: &Model, dir: &Path, ext: &str, bits: i32) -> Result<Option<&'static str>, String> {
+    let mut failed = false;
     for o in &model.objects {
-        let mut mesh = object_mesh(o);
-        let mut shift = orca_geometry::Transformation::default();
-        shift.set_offset(o.origin_translation.map(|v| -v));
-        mesh.transform(shift, false);
+        let mut mesh = object_mesh(o, &mut failed);
+        mesh.translate(o.origin_translation.map(|v| -v as f32));
         write(&free_path(dir, &o.name, ext), mesh, bits)?;
     }
-    Ok(())
+    Ok(failed.then_some(BOOLEAN_FAILED))
 }
 impl App {
     /// Asks for a folder and writes each object into its own file there.
@@ -100,7 +108,10 @@ impl App {
             Err(e) => return self.message = e,
         };
         match write_each(&self.editor.scene.model, &dir, ext, self.drc_bits()) {
-            Ok(()) => self.notices.exported(&dir),
+            Ok(failed) => {
+                failed.into_iter().for_each(|e| self.notices.error(e.into()));
+                self.notices.exported(&dir);
+            }
             Err(e) => self.message = e,
         }
     }
@@ -132,7 +143,7 @@ mod tests {
             .load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases/s3913_29/20mm_cube.obj"))
             .unwrap();
         editor.scene.selected = [0].into();
-        let volume = |s: &scene::Scene| model_mesh(&s.model).volume();
+        let volume = |s: &scene::Scene| model_mesh(&s.model).0.volume();
         let before = editor.scene.model.objects[0].bounding_box_exact();
         assert!(volume(&editor.scene) > 7999.);
         editor.edit(|s| s.mirror(0)).unwrap();

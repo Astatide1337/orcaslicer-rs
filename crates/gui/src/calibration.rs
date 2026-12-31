@@ -1158,7 +1158,7 @@ mod tests {
             let result = loop {
                 match job.events.recv().unwrap() {
                     job::Event::Progress(1, percent, text) => stages.push((percent, text)),
-                    job::Event::Done(result) => break result,
+                    job::Event::Done(result) => break *result,
                     _ => panic!("Unexpected event in {case}"),
                 }
             };
