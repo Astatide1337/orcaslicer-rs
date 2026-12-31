@@ -14,7 +14,8 @@ MODELS = RESOURCES / "handy_models"
 SETTINGS = f"{BBL}/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;{BBL}/process/0.20mm Standard @BBL X1C.json"
 PLA = f"{BBL}/filament/Bambu PLA Basic @BBL X1C.json"
 TREE = ["--enable-support=1", "--support-type=tree(auto)"]
-FOUR = ["--enable-prime-tower=1", "--wall-filament=1", "--sparse-infill-filament=2", "--solid-infill-filament=3",
+FOUR = ["--enable-prime-tower=1", "--outer-wall-filament-id=4", "--sparse-infill-filament-id=2",
+        "--internal-solid-filament-id=3",
         "--flush-volumes-matrix=" + ",".join("0" if i == j else "140" for i in range(4) for j in range(4))]
 # Name: model, number of filaments, options.
 WORKLOADS = {
