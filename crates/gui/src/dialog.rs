@@ -9,31 +9,37 @@ pub const MODELS: &str = "*.3mf *.3MF *.stl *.STL *.oltp *.OLTP *.stp *.STP *.st
 pub struct Chooser {
     title: String,
     start: Option<PathBuf>,
+    kind: String,
 }
 impl Chooser {
     pub fn new(title: impl Into<String>) -> Self {
-        Self { title: title.into(), start: None }
+        Self { title: title.into(), ..Self::default() }
     }
     /// The first of these folders that is there. Otherwise the dialog starts in the folder of the program.
     pub fn at<P: AsRef<Path>>(mut self, folders: impl IntoIterator<Item = P>) -> Self {
         self.start = folders.into_iter().map(|p| p.as_ref().to_owned()).find(|p| p.is_dir());
         self
     }
+    /// What the files are, such as "STL files".
+    pub fn kind(mut self, name: impl Into<String>) -> Self {
+        self.kind = name.into();
+        self
+    }
     fn start(&self) -> Result<PathBuf, String> {
         self.start.clone().map_or_else(|| std::env::current_dir().map_err(|e| e.to_string()), Ok)
     }
     pub fn pick(self, filter: &str) -> Result<Option<PathBuf>, String> {
-        Ok(choose(&self.title, &self.start()?, What::Open(filter, false))?.pop())
+        Ok(choose(&self.title, &self.start()?, What::Open((&self.kind, filter), false))?.pop())
     }
     pub fn pick_many(self, filter: &str) -> Result<Vec<PathBuf>, String> {
-        choose(&self.title, &self.start()?, What::Open(filter, true))
+        choose(&self.title, &self.start()?, What::Open((&self.kind, filter), true))
     }
     pub fn folder(self) -> Result<Option<PathBuf>, String> {
         Ok(choose(&self.title, &self.start()?, What::Folder)?.pop())
     }
     /// Files that are there are only replaced once the user agrees. The dialog asks that itself.
     pub fn save(self, name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
-        choose(&self.title, &self.start()?, What::Save(name, ext)).map(|mut paths| paths.pop())
+        choose(&self.title, &self.start()?, What::Save(name, (&self.kind, ext))).map(|mut paths| paths.pop())
     }
 }
 pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
@@ -77,9 +83,9 @@ pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
     Chooser::default().pick(filter)
 }
 enum What<'a> {
-    Save(&'a str, &'a str),
+    Save(&'a str, (&'a str, &'a str)),
     /// The filter, and whether several files may be chosen.
-    Open(&'a str, bool),
+    Open((&'a str, &'a str), bool),
     Folder,
 }
 #[cfg(target_os = "linux")]
@@ -126,11 +132,11 @@ fn choose(title: &str, start: &Path, what: What<'_>) -> Result<Vec<PathBuf>, Str
             cmd.args(["--title", title]);
         }
         match what {
-            What::Save(name, ext) if kde => {
-                cmd.arg("--getsavefilename").arg(start.join(name)).arg(format!("*.{ext}"));
+            What::Save(name, (kind, ext)) if kde => {
+                cmd.arg("--getsavefilename").arg(start.join(name)).arg(shown(kind, &patterns(ext), "", ""));
             }
-            What::Open(filter, many) if kde => {
-                cmd.arg("--getopenfilename").arg(start).arg(filter);
+            What::Open((kind, filter), many) if kde => {
+                cmd.arg("--getopenfilename").arg(start).arg(shown(kind, filter, "", ""));
                 if many {
                     cmd.args(["--multiple", "--separate-output"]);
                 }
@@ -138,13 +144,16 @@ fn choose(title: &str, start: &Path, what: What<'_>) -> Result<Vec<PathBuf>, Str
             What::Folder if kde => {
                 cmd.arg("--getexistingdirectory").arg(start);
             }
-            What::Save(name, ext) => {
+            What::Save(name, (kind, ext)) => {
                 cmd.args(["--file-selection", "--save", "--confirm-overwrite", "--filename"]).arg(start.join(name));
-                cmd.args(["--file-filter", &format!("*.{ext}")]);
+                let patterns = patterns(ext);
+                cmd.args(["--file-filter", &shown(kind, &patterns, " | ", &patterns)]);
             }
-            What::Open(filter, many) => {
+            What::Open((kind, filter), many) => {
                 // The end of the path tells it to be a folder.
-                cmd.args(["--file-selection", "--filename"]).arg(start.join("")).args(["--file-filter", filter]);
+                cmd.args(["--file-selection", "--filename"])
+                    .arg(start.join(""))
+                    .args(["--file-filter", &shown(kind, filter, " | ", filter)]);
                 if many {
                     cmd.args(["--multiple", "--separator=\n"]);
                 }
@@ -160,8 +169,24 @@ fn choose(title: &str, start: &Path, what: What<'_>) -> Result<Vec<PathBuf>, Str
     Err(MISSING.into())
 }
 
+/// Small and large letters.
+fn patterns(ext: &str) -> String {
+    format!("*.{ext} *.{}", ext.to_ascii_uppercase())
+}
+/// `file_wildcards`: the name of a filter with its extensions, such as `STL files (*.stl)`.
+fn shown(kind: &str, filter: &str, gap: &str, rest: &str) -> String {
+    if kind.is_empty() {
+        return if rest.is_empty() { filter } else { rest }.to_owned();
+    }
+    // kdialog takes the patterns from the brackets, so that they must be complete there.
+    let list = if rest.is_empty() && cfg!(target_os = "linux") {
+        filter.to_owned()
+    } else {
+        extensions(filter).iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(", ")
+    };
+    format!("{kind} ({list}){gap}{rest}")
+}
 /// The extensions of a filter such as `*.3mf *.3MF`, each once.
-#[cfg(any(not(target_os = "linux"), test))]
 fn extensions(filter: &str) -> Vec<String> {
     let mut all: Vec<String> = vec![];
     for ext in filter.split_whitespace().filter_map(|p| p.strip_prefix("*.")).map(str::to_ascii_lowercase) {
@@ -177,19 +202,19 @@ fn choose(title: &str, start: &Path, what: What<'_>) -> Result<Vec<PathBuf>, Str
     if !title.is_empty() {
         dialog = dialog.set_title(title);
     }
-    let (filter, many) = match what {
-        What::Save(name, ext) => {
+    let (kind, filter, many) = match what {
+        What::Save(name, (kind, ext)) => {
             // A native dialog knows the last part of an extension only.
             let last = ext.rsplit('.').next().unwrap_or(ext);
-            let dialog = dialog.add_filter(ext, &[last]).set_file_name(name);
+            let dialog = dialog.add_filter(shown(kind, &patterns(ext), "", ""), &[last]).set_file_name(name);
             return Ok(dialog.save_file().into_iter().collect());
         }
         What::Folder => return Ok(dialog.pick_folder().into_iter().collect()),
-        What::Open(filter, many) => (filter, many),
+        What::Open((kind, filter), many) => (kind, filter, many),
     };
     let extensions = extensions(filter);
     if !extensions.is_empty() {
-        let label = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+        let label = shown(kind, filter, "", "");
         dialog = dialog.add_filter(label, &extensions)
     }
     Ok(if many { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() })
@@ -209,4 +234,6 @@ fn a_missing_extension_is_added() {
 fn filters_name_each_extension_once() {
     assert_eq!(extensions("*.3mf *.3MF *.stl *.STL"), ["3mf", "stl"]);
     assert_eq!(extensions(""), <[String; 0]>::default());
+    assert_eq!(shown("STL files", &patterns("stl"), " | ", "*.stl *.STL"), "STL files (*.stl) | *.stl *.STL");
+    assert_eq!(shown("", "*.bin", "", ""), "*.bin");
 }

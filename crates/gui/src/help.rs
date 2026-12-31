@@ -87,7 +87,7 @@ impl App {
         self.help.storage = self.data_dir().map_or((0, 0), |dir| data::log_storage(&dir.join("log")));
     }
 
-    fn data_dir(&self) -> Option<&Path> {
+    pub(crate) fn data_dir(&self) -> Option<&Path> {
         self.desktop.path.as_deref().and_then(Path::parent)
     }
 

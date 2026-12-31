@@ -308,7 +308,10 @@ impl App {
                 return;
             }
             Some(Action::File) => {
-                match crate::dialog::Chooser::new(self.tr("Open CA certificate file")).pick("*.crt *.pem") {
+                match crate::dialog::Chooser::new(self.tr("Open CA certificate file"))
+                    .kind("Certificate files")
+                    .pick("*.crt *.pem")
+                {
                     Ok(Some(path)) => {
                         set(&mut config, "printhost_cafile", path.to_string_lossy());
                         self.connect(&config);

@@ -141,7 +141,11 @@ impl App {
             }
             Next::Choose => {
                 let title = self.tr("Choose one file (3MF):");
-                match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick("*.3mf *.3MF") {
+                match dialog::Chooser::new(title)
+                    .at([self.desktop.last_folder()])
+                    .kind(self.tr("Project files"))
+                    .pick("*.3mf *.3MF")
+                {
                     Ok(Some(path)) => self.open_project(path),
                     Ok(None) => {}
                     Err(e) => self.message = e,
@@ -344,6 +348,32 @@ impl App {
         name.set_extension(ext);
         Ok((name.file_name().unwrap_or_default().to_string_lossy().into_owned(), ext))
     }
+    /// The folder of `Plater::priv::get_export_file_path`: that of the project, or of the file of an object.
+    fn export_folder(&self, ext: &str) -> Option<PathBuf> {
+        let objects = &self.editor.scene.model.objects;
+        let selected = &self.editor.scene.selected;
+        let selected = selected.first().copied().filter(|_| selected.len() == 1);
+        let folder = |i: usize| {
+            let file = Path::new(&objects.get(i)?.input_file);
+            Some(file.parent()?.to_owned()).filter(|_| !file.as_os_str().is_empty())
+        };
+        let project = self.files.project.as_deref();
+        match ext {
+            "stl" => return selected.filter(|&i| i > 0).and_then(folder),
+            "3mf" | "gcode" | "gcode.3mf" if project.is_some() => return project?.parent().map(Path::to_owned),
+            _ if project.is_some() => return None,
+            _ => {}
+        }
+        let printable =
+            (0..objects.len()).filter(|&i| objects[i].instances.iter().any(|copy| copy.is_printable(&objects[i])));
+        selected.filter(|_| !ext.starts_with("gcode")).and_then(folder).or_else(|| printable.filter_map(folder).next())
+    }
+    /// `is_shapes_dir`
+    fn is_shapes_folder(&self, folder: &Path) -> bool {
+        folder.ends_with("resources/handy_models")
+            || folder.ends_with("resources/shapes")
+            || self.data_dir().is_some_and(|dir| folder == dir.join("shapes"))
+    }
     /// Asks where to export to. `refused` is the path that was chosen before and had characters it must not have.
     fn ask_export_path(&mut self, id: &str, refused: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
         let (mut name, ext) = match self.export_name(id) {
@@ -361,18 +391,31 @@ impl App {
             "obj" => "Export OBJ file:",
             _ => "Save file as",
         };
-        let project = self.files.project.as_deref().and_then(Path::parent).map(Path::to_owned);
+        let kind = match ext {
+            "gcode" => "G-code files",
+            "gcode.3mf" => "G-code 3MF files",
+            "stl" => "STL files",
+            "drc" => "Draco files",
+            "obj" => "OBJ files",
+            "3mf" => "3MF files",
+            _ => "",
+        };
         let last = PathBuf::from(self.desktop.text("last_export_path"));
         let opened = PathBuf::from(self.desktop.last_folder());
-        // Projects are kept beside the opened one, G-code goes where the last export went.
-        let mut folders = if ext == "3mf" { vec![project.clone()] } else { vec![] };
-        folders.extend([Some(last), project.filter(|_| ext.starts_with("gcode")), Some(opened), std::env::home_dir()]);
+        let beside = self.export_folder(ext).map(|f| if self.is_shapes_folder(&f) { opened.clone() } else { f });
+        // G-code goes where the last export went, other files go beside what they are made from.
+        let mut folders = vec![beside, Some(last), Some(opened), std::env::home_dir()];
+        if ext.starts_with("gcode") {
+            folders.swap(0, 1);
+        }
         if let Some(refused) = refused {
             name = refused.file_name().unwrap_or_default().to_string_lossy().into_owned();
             folders.insert(0, refused.parent().map(Path::to_owned));
         }
         let folders = folders.into_iter().flatten().filter(|f| !f.as_os_str().is_empty());
-        let Some(path) = dialog::Chooser::new(self.tr(title)).at(folders).save(&name, ext)? else { return Ok(None) };
+        let Some(path) = dialog::Chooser::new(self.tr(title)).at(folders).kind(self.tr(kind)).save(&name, ext)? else {
+            return Ok(None);
+        };
         let bad = |c: char| "<>:/\\|?*\"".contains(c);
         if ext == "gcode" && path.file_name().is_some_and(|name| name.to_string_lossy().contains(bad)) {
             let [head, rest] = [

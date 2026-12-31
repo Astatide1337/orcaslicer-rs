@@ -93,7 +93,9 @@ impl Library {
             });
         if let Some(dir) = user {
             if ui.button("Import texture").clicked()
-                && let Some(path) = crate::dialog::pick("*.png *.jpg *.jpeg *.bmp *.PNG *.JPG *.JPEG *.BMP")?
+                && let Some(path) = crate::dialog::Chooser::new("Choose a texture image (height map)")
+                    .kind("Images")
+                    .pick("*.png *.jpg *.jpeg *.bmp *.PNG *.JPG *.JPEG *.BMP")?
             {
                 self.selected = Some(save(&dir, &path)?);
                 self.files = None;
@@ -113,7 +115,12 @@ impl Library {
         if let Some(file) = &self.selected {
             return decode(file).map(Some);
         }
-        crate::dialog::pick("*.png *.jpg *.jpeg *.bmp *.PNG *.JPG *.JPEG *.BMP")?.as_deref().map(decode).transpose()
+        crate::dialog::Chooser::new("Choose a texture image (height map)")
+            .kind("Images")
+            .pick("*.png *.jpg *.jpeg *.bmp *.PNG *.JPG *.JPEG *.BMP")?
+            .as_deref()
+            .map(decode)
+            .transpose()
     }
 }
 

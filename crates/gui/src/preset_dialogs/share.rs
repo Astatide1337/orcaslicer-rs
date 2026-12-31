@@ -97,6 +97,7 @@ impl App {
     pub fn import_configs(&mut self) {
         match dialog::Chooser::new(self.tr("Select profile to load:"))
             .at([self.desktop.last_folder()])
+            .kind("Config files")
             .pick_many(FILTER)
         {
             Ok(files) if files.is_empty() => {}

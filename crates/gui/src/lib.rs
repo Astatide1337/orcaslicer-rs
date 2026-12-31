@@ -802,14 +802,22 @@ impl App {
             "open_project" => self.request(files::Next::Choose, ctx),
             "import_zip" => {
                 let title = format!("{}:", self.tr("Choose ZIP file"));
-                match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick("*.zip *.ZIP") {
+                match dialog::Chooser::new(title)
+                    .at([self.desktop.last_folder()])
+                    .kind(self.tr("ZIP files"))
+                    .pick("*.zip *.ZIP")
+                {
                     Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
                     Err(e) => self.message = e,
                 }
             }
             "import_model" => {
                 let title = self.tr("Choose one or more files (3MF/STEP/STL/SVG/OBJ/AMF):");
-                match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick_many(dialog::MODELS) {
+                match dialog::Chooser::new(title)
+                    .at([self.desktop.last_folder()])
+                    .kind(self.tr("Supported files"))
+                    .pick_many(dialog::MODELS)
+                {
                     Ok(paths) => self.import_paths(paths, ctx),
                     Err(e) => self.message = e,
                 }

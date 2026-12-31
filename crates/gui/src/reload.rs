@@ -119,7 +119,7 @@ impl App {
         let (i, &[j]) = (*i, &parts[..]) else { return };
         let source = PathBuf::from(&self.editor.scene.model.objects[i].volumes[j].source.input_file);
         let chooser = dialog::Chooser::new(format!("{}:", self.tr("Select a new file")));
-        let path = match chooser.at(source.parent()).pick(dialog::MODELS) {
+        let path = match chooser.at(source.parent()).kind(self.tr("Supported files")).pick(dialog::MODELS) {
             Ok(Some(path)) => path,
             Ok(None) => return,
             Err(e) => return self.message = e,
@@ -177,7 +177,10 @@ impl App {
             let name = wanted.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let title = format!("{}:", self.tr("Please select a file"));
             // The system's dialog does not show the name that is looked for.
-            let chosen = match dialog::Chooser::new(format!("{title} {name}")).pick(dialog::MODELS) {
+            let chosen = match dialog::Chooser::new(format!("{title} {name}"))
+                .kind(self.tr("Supported files"))
+                .pick(dialog::MODELS)
+            {
                 Ok(Some(path)) => path,
                 Ok(None) => return,
                 Err(e) => return self.message = e,

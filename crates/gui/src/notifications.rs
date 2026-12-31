@@ -547,9 +547,9 @@ impl App {
         let job = &self.job;
         let manager = &mut self.notices;
         // The G-code window opens later than the card of the slicing progress and lies above it.
-        let progress = manager.items.iter().filter(|n| shown(n)).all(|n| n.level == Level::ProgressBar);
+        let below = !manager.items.iter().any(|n| shown(n) && matches!(n.level, Level::Error | Level::SeriousWarning));
         Area::new("notifications".into())
-            .order(if preview && progress { Order::Middle } else { Order::Foreground })
+            .order(if preview && below { Order::Middle } else { Order::Foreground })
             .movable(false)
             // `SLIDER_RIGHT_MARGIN` and `SLIDER_BOTTOM_MARGIN` in the preview
             .anchor(Align2::RIGHT_BOTTOM, if sliders { [-98.4, -38.4] } else { [-10., -10.] })
@@ -621,7 +621,7 @@ impl App {
                     }
                 });
             });
-        if preview && progress {
+        if preview && below {
             ctx.move_to_top(LayerId::new(Order::Middle, "G-code".into()));
         }
         if let Some(open) = fold {

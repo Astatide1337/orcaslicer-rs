@@ -385,7 +385,11 @@ impl App {
         let project = self.files.project.as_deref().and_then(Path::parent).unwrap_or(Path::new(""));
         let folders =
             [project, Path::new(self.desktop.text("last_export_path")), Path::new(self.desktop.last_folder())];
-        let path = match dialog::Chooser::new(self.tr("Publish 3MF file as:")).at(folders).save(&name, "3mf") {
+        let path = match dialog::Chooser::new(self.tr("Publish 3MF file as:"))
+            .at(folders)
+            .kind(self.tr("3MF files"))
+            .save(&name, "3mf")
+        {
             Ok(Some(path)) => path,
             Ok(None) => return,
             Err(e) => return self.message = e,
