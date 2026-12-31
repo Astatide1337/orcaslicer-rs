@@ -359,6 +359,7 @@ impl Feature {
                 Extrude | Revolve => self.mode == BooleanMode::New,
                 Transform => self.xf_copy,
                 Mirror => self.mirror_keep_original && self.mode == BooleanMode::New,
+                Import => true,
                 _ => false,
             }
     }
@@ -372,6 +373,10 @@ impl Document {
         for (i, f) in self.recipe.features.iter().enumerate() {
             if f.adds_body() {
                 makers.push(i);
+            } else if f.enabled && f.kind == CadFeatureType::Boolean && !f.bool_keep_tool {
+                if let Some(tool) = usize::try_from(f.bool_tool_body).ok().filter(|&t| t < makers.len()) {
+                    makers.remove(tool);
+                }
             } else if f.replaces_with_mirror() {
                 let target = if f.target_body < 0 { makers.len().saturating_sub(1) } else { f.target_body as usize };
                 if target < makers.len() {
@@ -391,6 +396,7 @@ impl Document {
             }
             match f.kind {
                 CadFeatureType::Sketch => continue,
+                CadFeatureType::Boolean => crate::combine::apply(&mut bodies, f)?,
                 CadFeatureType::Import => bodies.push(crate::Import::read(&f.brep)?.body),
                 CadFeatureType::Extrude if f.extrude_src_face >= 0 => {
                     let index = if f.target_body < 0 {
@@ -406,9 +412,6 @@ impl Document {
                     }
                 }
                 CadFeatureType::Extrude | CadFeatureType::Revolve => {
-                    if f.mode != BooleanMode::New {
-                        return Err("Boolean operations require the solid kernel");
-                    }
                     let mut sk = if f.sketch_ref < 0 && (!f.entities.is_empty() || !f.profile.points.is_empty()) {
                         let mut s = f.clone();
                         s.kind = CadFeatureType::Sketch;
@@ -421,7 +424,14 @@ impl Document {
                             .clone()
                     };
                     sk.solve_sketch()?;
-                    bodies.push(Body::build(&sk, f)?);
+                    let built = Body::build(&sk, f)?;
+                    if f.mode == BooleanMode::New {
+                        bodies.push(built);
+                    } else {
+                        let index = usize::try_from(f.target_body).ok().or_else(|| bodies.len().checked_sub(1));
+                        let target = index.and_then(|i| bodies.get_mut(i)).ok_or("Feature needs a body")?;
+                        *target = crate::combine::combine(target, &built, f.mode)?;
+                    }
                 }
                 CadFeatureType::Fillet
                 | CadFeatureType::Chamfer

@@ -45,6 +45,10 @@ pub struct Design {
     /// How each body was moved to lie on a face.
     placed: Vec<Option<glam::DAffine3>>,
     section: Option<files::Cut>,
+    /// The field and the text of the expression rows.
+    expression: (usize, String),
+    /// The feature being renamed and the name so far.
+    renaming: Option<(usize, String)>,
     /// The face, edge or corner that is picked on a solid, and the one under the pointer.
     solid: pick::Solid,
     hover: pick::Solid,
@@ -215,6 +219,7 @@ impl App {
         self.design_panel(ui, &d, &bodies)?;
         self.design_canvas(ui, rs, &d, &bodies)?;
         self.variable_dialog(ui.ctx(), &d)?;
+        self.rename_dialog(ui.ctx(), &d)?;
         self.text_dialog(ui.ctx(), &d)
     }
 }
@@ -230,6 +235,31 @@ fn sketch(mode: usize, a: [f64; 2], b: [f64; 2]) -> Option<Feature> {
 mod tests {
     use super::*;
     use orca_cad::ExtrudeEnd;
+    #[test]
+    fn a_renamed_feature_keeps_its_name_and_a_boolean_uses_up_its_tool() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let pad = Feature { kind: Kind::Extrude, sketch_ref: 0, distance: 5., ..Default::default() };
+        let mut d = Document::default();
+        d.recipe.features = vec![sketch(0, [-10., -10.], [10., 10.]).unwrap(), pad.clone(), pad];
+        app.editor.commit_design(&d)?;
+        app.design.row = Some(1);
+        app.start_rename(&d);
+        assert!(app.design.renaming.is_some());
+        app.rename(&d, 1, "Base")?;
+        assert_eq!(app.editor.design_doc()?.recipe.features[1].name, "Base");
+        d.recipe.features.push(Feature {
+            kind: Kind::Boolean,
+            target_body: 0,
+            bool_tool_body: 1,
+            mode: orca_cad::BooleanMode::Add,
+            ..Default::default()
+        });
+        assert_eq!(d.body_features(), [1]);
+        assert_eq!(d.recompute()?.len(), 1);
+        Ok(())
+    }
+
     #[test]
     fn copied_and_replaced_bodies_recompute() -> Result<(), String> {
         let mut d = Document::default();

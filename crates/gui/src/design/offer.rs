@@ -108,6 +108,7 @@ pub(super) fn feature_of(id: &str) -> Option<Kind> {
         "pattern" | "pattern_circular" => Kind::Pattern,
         "mirror" => Kind::Mirror,
         "transform" => Kind::Transform,
+        "boolean" | "bool_subtract" | "bool_intersect" => Kind::Boolean,
         _ => return None,
     })
 }
@@ -130,6 +131,7 @@ fn works(id: &str) -> bool {
                 | "edit_feature"
                 | "delete"
                 | "delete_body"
+                | "rename"
                 | "constrain"
         )
 }
@@ -302,6 +304,13 @@ impl App {
             self.design.tool(mode);
         } else if let Some(kind) = feature_of(id) {
             self.open_card(d, bodies, kind);
+            if let Some(card) = &mut self.design.card {
+                match id {
+                    "bool_subtract" => card.feature.mode = orca_cad::BooleanMode::Cut,
+                    "bool_intersect" => card.feature.mode = orca_cad::BooleanMode::Intersect,
+                    _ => {}
+                }
+            }
             if id == "pattern_circular"
                 && let Some(card) = &mut self.design.card
             {
@@ -326,6 +335,7 @@ impl App {
                 "constrain" => self.edit_feature(d),
                 "delete" => self.delete_feature(d)?,
                 "delete_body" => self.delete_body(d)?,
+                "rename" => self.start_rename(d),
                 _ => {}
             }
         }

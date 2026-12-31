@@ -19,6 +19,7 @@ fn title(kind: Kind) -> &'static str {
         Kind::Pattern => "Pattern",
         Kind::Mirror => "Mirror",
         Kind::Transform => "Move",
+        Kind::Boolean => "Boolean",
         _ => "Feature",
     }
 }
@@ -34,6 +35,7 @@ pub(super) fn icon_of(kind: Kind) -> &'static str {
         Kind::Pattern => "design_pattern",
         Kind::Mirror => "design_mirror",
         Kind::Transform => "design_move",
+        Kind::Boolean => "design_boolean",
         _ => "design_sketch",
     }
 }
@@ -100,6 +102,15 @@ impl App {
             };
             f.sketch_ref = sketch as i32;
             f.distance2 = 5.;
+        } else if kind == Kind::Boolean {
+            if count < 2 {
+                let text = self.tr("Boolean needs two bodies — add or import a second one");
+                return self.design.fail(text);
+            }
+            let target = self.design.body_row.filter(|&i| i < count).unwrap_or(0);
+            f.target_body = target as i32;
+            f.bool_tool_body = i32::from(target == 0);
+            f.mode = BooleanMode::Add;
         } else {
             if count == 0 {
                 let text = self.tr("Thicken needs a solid body — add or import one first");
@@ -151,6 +162,11 @@ impl App {
     /// The fields of the card, inside its frame.
     pub(super) fn card_rows(&mut self, ui: &mut Ui, d: &Document) {
         let Some(mut card) = self.design.card.take() else { return };
+        // The bodies that the card's step starts from.
+        let mut before = d.clone();
+        before.recipe.features.truncate(card.edit.unwrap_or(before.recipe.features.len()));
+        let count = if card.feature.kind == Kind::Boolean { before.recompute().map_or(0, |b| b.len()) } else { 0 };
+        let editing = card.edit.is_some();
         let f = &mut card.feature;
         let mut changed = false;
         if f.kind == Kind::Extrude && f.extrude_src_face >= 0 {
@@ -248,6 +264,29 @@ impl App {
                     }
                     changed |= number(self, ui, "Size (r/dist)", &mut f.dressup_size, 0.1..=1000.);
                 }
+                Kind::Boolean => {
+                    let operations = [
+                        self.cat.context("Boolean Mode", "Join").to_owned(),
+                        self.tr("Subtract"),
+                        self.tr("Intersect"),
+                    ];
+                    let modes = [BooleanMode::Add, BooleanMode::Cut, BooleanMode::Intersect];
+                    let mut operation = modes.iter().position(|&m| m == f.mode).unwrap_or(0);
+                    if pick(self, ui, "Operation", &operations, &mut operation) {
+                        f.mode = modes[operation];
+                        changed = true;
+                    }
+                    let names: Vec<String> =
+                        (1..=count).map(|n| self.tr("Body %zu").replace("%zu", &n.to_string())).collect();
+                    for (label, body) in [("Target (kept)", &mut f.target_body), ("Tool", &mut f.bool_tool_body)] {
+                        let mut now = usize::try_from(*body).unwrap_or(0);
+                        if pick(self, ui, label, &names, &mut now) {
+                            *body = now as i32;
+                            changed = true;
+                        }
+                    }
+                    changed |= tick(self, ui, "Keep tool body", &mut f.bool_keep_tool);
+                }
                 Kind::Hole => {
                     changed |= number(self, ui, "Diameter", &mut f.hole_diameter, 0.1..=1000.);
                     changed |= number(self, ui, "Depth", &mut f.hole_depth, 0.1..=1000.);
@@ -305,10 +344,93 @@ impl App {
                 changed |= tick(self, ui, "Flip direction", &mut f.flip);
             }
         });
+        if editing {
+            changed |= self.expression_rows(ui, d, &mut card);
+        }
         if changed {
             self.design.view.stamp += 1;
             self.design.failed = false;
         }
         self.design.card = Some(card);
+    }
+}
+
+/// The values of a feature that an expression can drive.
+fn expression_fields(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Extrude => &["distance", "distance2", "taper_deg"],
+        Kind::Revolve => &["revolve_angle"],
+        Kind::Fillet | Kind::Chamfer => &["dressup_size"],
+        Kind::Hole => &["hole_diameter", "hole_depth", "hole_x", "hole_y"],
+        Kind::Pattern => &["pattern_count", "pattern_spacing", "pattern_angle"],
+        _ => &[],
+    }
+}
+
+impl App {
+    /// Binds a value of the feature being edited to an expression; true when that changed it.
+    fn expression_rows(&mut self, ui: &mut Ui, d: &Document, card: &mut Card) -> bool {
+        let fields = expression_fields(card.feature.kind);
+        if fields.is_empty() {
+            return false;
+        }
+        ui.add_space(14.);
+        ui.label(self.tr("Expression"));
+        ui.separator();
+        let mut field = self.design.expression.0.min(fields.len() - 1);
+        let mut text = std::mem::take(&mut self.design.expression.1);
+        let (mut set, mut clear) = (false, false);
+        Grid::new("design_expression").num_columns(2).spacing([8., 9.]).min_col_width(93.).show(ui, |ui| {
+            ui.label(self.tr("Field"));
+            crate::controls::ComboBox::from_id_salt("expression_field").width(320.).show_index(
+                ui,
+                &mut field,
+                fields.len(),
+                |i| fields[i],
+            );
+            ui.end_row();
+            ui.label(self.tr("Expression"));
+            crate::controls::field(ui, &mut text, 220.);
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            set = ui.button(self.tr("Set")).clicked();
+            clear = ui.button(self.tr("Clear")).clicked();
+        });
+        let before = card.feature.expr.clone();
+        if set && !text.trim().is_empty() {
+            card.feature.expr.insert(fields[field].into(), text.trim().into());
+        }
+        if clear && card.feature.expr.remove(fields[field]).is_none() {
+            let text = self.tr("No binding for that field");
+            self.design.fail(text);
+        }
+        let mut changed = card.feature.expr != before;
+        // A binding that does not evaluate is not kept.
+        if changed && let Err(e) = candidate(d, card).recompute() {
+            let text = self.tr(e);
+            self.design.fail(text);
+            card.feature.expr = before;
+            changed = false;
+        } else if changed && set {
+            text.clear();
+        }
+        let bound: Vec<String> = card.feature.expr.iter().map(|(f, e)| format!("{f} = {e}")).collect();
+        ui.label(if bound.is_empty() { self.tr("(no bindings)") } else { bound.join("; ") });
+        self.design.expression = (field, text);
+        changed
+    }
+}
+
+#[test]
+fn every_field_offered_for_an_expression_can_be_driven() {
+    for kind in [Kind::Extrude, Kind::Revolve, Kind::Fillet, Kind::Chamfer, Kind::Hole, Kind::Pattern] {
+        for &field in expression_fields(kind) {
+            let mut d = Document::default();
+            let mut f = Feature { kind, ..Default::default() };
+            f.expr.insert(field.into(), "2+1".into());
+            d.recipe.features.push(f);
+            assert!(d.recipe.evaluated().is_ok(), "{field}");
+        }
     }
 }

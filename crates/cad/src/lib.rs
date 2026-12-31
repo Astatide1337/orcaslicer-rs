@@ -279,6 +279,7 @@ impl Document {
         Ok(d)
     }
 }
+mod combine;
 mod exchange;
 mod mass;
 mod solid;

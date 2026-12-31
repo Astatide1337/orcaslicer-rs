@@ -250,6 +250,12 @@ impl App {
         if pressed(Key::F, Modifiers::NONE) {
             self.place_on_face();
         }
+        if pressed(Key::F2, Modifiers::NONE) {
+            self.start_rename(d);
+        }
+        if pressed(Key::B, Modifiers::SHIFT) {
+            self.open_card(d, bodies, Kind::Boolean);
+        }
         for (key, kind) in [
             (Key::E, Kind::Extrude),
             (Key::R, Kind::Revolve),
@@ -896,6 +902,51 @@ impl App {
         next.recipe.evaluated()?;
         self.editor.keep_design(next)?;
         self.design.view.stamp += 1;
+        Ok(())
+    }
+
+    /// Opens the name of the picked feature, or of the one that makes the picked body.
+    pub(super) fn start_rename(&mut self, d: &Document) {
+        let body = self.design.body_row.or_else(|| self.design.solid.body());
+        let row = self.design.row.or_else(|| body.and_then(|b| d.body_features().get(b).copied()));
+        match row.and_then(|i| Some((i, d.recipe.features.get(i)?.name.clone()))) {
+            Some(open) => self.design.renaming = Some(open),
+            None => {
+                let text = self.tr("Select a feature, or a body, first — then rename it");
+                self.design.say(text);
+            }
+        }
+    }
+
+    pub(super) fn rename(&mut self, d: &Document, row: usize, name: &str) -> Result<(), String> {
+        let mut next = d.clone();
+        let Some(f) = next.recipe.features.get_mut(row) else { return Ok(()) };
+        f.name = name.to_owned();
+        self.editor.keep_design(&next)?;
+        self.design.view.stamp += 1;
+        Ok(())
+    }
+
+    pub(super) fn rename_dialog(&mut self, ctx: &Context, d: &Document) -> Result<(), String> {
+        let Some((row, mut name)) = self.design.renaming.take() else { return Ok(()) };
+        let (mut ok, mut cancel) = (false, false);
+        let shown = crate::controls::Modal::new(Id::new("design_rename_dialog")).show(ctx, |ui| {
+            crate::controls::title(ui, self.tr("Rename"));
+            let field = crate::controls::field(ui, &mut name, 260.);
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if !field.has_focus() && !field.lost_focus() {
+                field.request_focus();
+            }
+            crate::controls::answers(ui, |ui| {
+                ok = crate::controls::main(ui, !name.trim().is_empty(), self.tr("OK")).clicked() || entered;
+                cancel = crate::controls::other(ui, true, self.tr("Cancel")).clicked();
+            });
+        });
+        if ok && !name.trim().is_empty() {
+            self.rename(d, row, name.trim())?;
+        } else if !cancel && !shown.should_close() {
+            self.design.renaming = Some((row, name));
+        }
         Ok(())
     }
 
