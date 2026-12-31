@@ -91,11 +91,7 @@ impl App {
         let middle = rect.center().x + 19.;
         let left = middle.min(rect.right() - width / 2. - 4.).max(rect.left() + width / 2. + 24.) - width / 2.;
         let bar = Rect::from_min_size(pos2(left, rect.top()), vec2(width, 29.)).intersect(rect);
-        ui.painter().rect_filled(
-            bar,
-            CornerRadius { sw: 3, se: 3, ..Default::default() },
-            look.pick(0xFAFAFA, 0x36363B),
-        );
+        ui.painter().rect_filled(bar, CornerRadius { sw: 3, se: 3, ..Default::default() }, look.toolbar());
         // A press on the bar isn't one on the canvas.
         ui.interact(bar, Id::new("toolbar"), Sense::click_and_drag());
         let mut inner = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)));
@@ -172,9 +168,9 @@ impl App {
         let look = Look::of(ui);
         let (white, tint) = match (active, on, r.hovered()) {
             (true, ..) => (true, Color32::WHITE),
-            (_, false, _) => (true, look.pick(0xC8C8C8, 0x4C4C55)),
+            (_, false, _) => (true, look.toolbar_icon(false)),
             (_, _, true) => (false, Color32::WHITE),
-            _ => (true, look.pick(0x2B3436, 0xB6B6B6)),
+            _ => (true, look.toolbar_icon(true)),
         };
         let kind = if white { ":white" } else { "" };
         let dark = if self.dark { self.icon(&format!("{icon}_dark{kind}")) } else { None };
@@ -190,7 +186,7 @@ impl App {
         let place = Rect::from_min_size(rect.min, vec2(19., 19.));
         let r = ui.interact(place, Id::new("collapse"), Sense::click());
         let look = Look::of(ui);
-        ui.painter().rect_filled(place, 0., if r.hovered() { look.hover } else { look.pick(0xFAFAFA, 0x36363B) });
+        ui.painter().rect_filled(place, 0., if r.hovered() { look.hover } else { look.toolbar() });
         let c = place.center();
         for side in [-1., 1.] {
             let (tip, end) = if self.prepare.collapsed { (2., 5.) } else { (5., 2.) };
@@ -435,11 +431,11 @@ impl App {
             let corner = |x: f32, y: f32| place(out + right * x + up * y);
             let quad = [corner(-1., -1.), corner(1., -1.), corner(1., 1.), corner(-1., 1.)];
             let over = pointer.is_some_and(|p| inside(&quad, p));
-            let fill = if over { look.pick(0xAED8D4, 0x2C6963) } else { look.pick(0xC4C4C4, 0x3B3B3B) };
-            let line = Stroke::new(1., look.pick(0xB4B4B4, 0x505050));
+            let fill = look.cube_face(over);
+            let line = Stroke::new(1., look.cube_border());
             ui.painter().add(Shape::convex_polygon(quad.to_vec(), fill, line));
             let word = self.cat.context("Camera View", word).to_owned();
-            let ink = look.pick(0x333333, 0xE0E0E0);
+            let ink = look.cube_text();
             let text = ui.painter().layout_no_wrap(word, FontId::proportional(26.), ink);
             let half = text.size() / 2.;
             plane_text(ui, &text, |v| {

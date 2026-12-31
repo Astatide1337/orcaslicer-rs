@@ -806,6 +806,7 @@ impl App {
         self.view_flag(ui, "Show Selected Outline (beta)", "show_outline", prepare, false);
         if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
             self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+            ui.ctx().request_repaint();
             self.desktop.dirty = true;
         }
         let mut zoom = self.desktop.flag("zoom_to_mouse");
@@ -940,7 +941,7 @@ impl App {
         if ctx.input(|i| i.pointer.any_pressed() || !i.pointer.any_down()) {
             self.editor.end_drag();
         }
-        ctx.set_visuals(look::Look::new(self.dark).visuals(self.dark));
+        ctx.set_visuals(look::Look::new(self.dark).visuals());
         if self.recovery_pending(ctx) {
             return;
         }

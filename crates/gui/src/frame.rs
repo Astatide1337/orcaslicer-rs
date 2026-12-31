@@ -1,8 +1,7 @@
 //! The window frame of the original: BBLTopbar, the tabs of Notebook and the two button pairs of MainFrame.
-use crate::look::{self, Look, TABS, TEAL, TITLE};
+use crate::look::{self, Look, TITLE, TOPBAR_CLOSE_HOVER, TOPBAR_DISABLED, TOPBAR_DIVIDER, TOPBAR_HOVER};
 use crate::*;
 
-const HOVER: Color32 = Color32::from_rgb(107, 107, 107);
 /// macOS keeps the title bar of the system.
 pub const OWN_FRAME: bool = !cfg!(target_os = "macos");
 
@@ -32,7 +31,7 @@ impl App {
         let bar = TopBottomPanel::top("menu").exact_height(34.).show_separator_line(false);
         bar.frame(Frame::NONE.fill(TITLE)).show(ctx, |ui| self.title_bar(ui));
         let bar = TopBottomPanel::top("tabs").exact_height(43.).show_separator_line(false);
-        bar.frame(Frame::NONE.fill(TABS)).show(ctx, |ui| self.tab_bar(ui));
+        bar.frame(Frame::NONE.fill(Look::new(self.dark).tabs())).show(ctx, |ui| self.tab_bar(ui));
     }
     fn title_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -64,7 +63,7 @@ impl App {
         popup(&menu, 226., |ui| self.more_items(ui));
         ui.add_space(6.);
         let line = ui.cursor().left();
-        ui.painter().vline(line, bar.top() + 6.0..=bar.bottom() - 6., Stroke::new(1., Color32::from_gray(200)));
+        ui.painter().vline(line, bar.top() + 6.0..=bar.bottom() - 6., Stroke::new(1., TOPBAR_DIVIDER));
         ui.add_space(19.);
         for (id, icon, tip) in [
             ("save_project", "topbar_save", "Save Project"),
@@ -104,7 +103,11 @@ impl App {
         ] {
             let (rect, r) = right.allocate_exact_size(vec2(30., bar.height()), Sense::click());
             if r.hovered() {
-                right.painter().rect_filled(rect, 0., if icon == "topbar_close" { Color32::RED } else { HOVER });
+                right.painter().rect_filled(
+                    rect,
+                    0.,
+                    if icon == "topbar_close" { TOPBAR_CLOSE_HOVER } else { TOPBAR_HOVER },
+                );
             }
             if let Some(image) = self.icon(icon) {
                 image.paint_at(&right, Rect::from_center_size(rect.center(), Vec2::splat(18.)));
@@ -118,15 +121,15 @@ impl App {
     /// A tool of `BBLTopbar`: a picture and maybe a word, teal while its list is open.
     fn bar_button(&mut self, ui: &mut Ui, icon: &str, word: Option<&str>, on: bool) -> Response {
         let word = word.map(|w| self.tr(w));
-        let colour = if on { Color32::WHITE } else { Color32::from_gray(129) };
+        let colour = if on { Color32::WHITE } else { TOPBAR_DISABLED };
         let text = word.as_ref().map(|w| ui.painter().layout_no_wrap(w.clone(), FontId::proportional(12.), colour));
         let width = 30. + text.as_ref().map_or(0., |t| t.size().x + 3.);
         let sense = if on { Sense::click() } else { Sense::hover() };
         let (rect, r) = ui.allocate_exact_size(vec2(width, 26.), sense);
         if Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r)) {
-            ui.painter().rect_filled(rect, 0., TEAL);
+            ui.painter().rect_filled(rect, 0., Look::of(ui).accent());
         } else if on && r.hovered() {
-            ui.painter().rect_filled(rect, 0., HOVER);
+            ui.painter().rect_filled(rect, 0., TOPBAR_HOVER);
         }
         let place = pos2(rect.left() + 13., rect.center().y);
         if let Some(image) = self.icon(icon) {
@@ -262,9 +265,9 @@ impl App {
             left += width;
             let r = ui.interact(rect, Id::new(("tab", name)), Sense::click());
             if name == current {
-                ui.painter().rect_filled(rect, 0., TEAL);
+                ui.painter().rect_filled(rect, 0., Look::of(ui).accent());
             } else if r.hovered() {
-                ui.painter().rect_filled(rect, 0., HOVER);
+                ui.painter().rect_filled(rect, 0., TOPBAR_HOVER);
             }
             let word = self.tr(name);
             let mut text = ui.painter().layout_no_wrap(word.clone(), FontId::proportional(14.5), Color32::WHITE);
