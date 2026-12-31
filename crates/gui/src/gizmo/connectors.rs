@@ -26,17 +26,108 @@ impl Joinery {
             height: self.height,
             radius_tolerance: self.radial,
             height_tolerance: self.tolerance,
-            z_angle: 0.,
+            z_angle: self.angle,
         }
     }
+    /// Places a connector and leaves it as the only selected one.
     pub(super) fn add_pin(&mut self, kind: ConnectorKind) {
         self.placed.push(self.current(kind));
+        self.selected = vec![false; self.placed.len()];
+        self.selected[self.placed.len() - 1] = true;
+    }
+    fn under(&self, [x, y]: [f64; 2]) -> Option<usize> {
+        let at = |c: &Connector| (c.position[0] - x).hypot(c.position[1] - y);
+        self.placed.iter().rposition(|c| at(c) <= f64::from(c.radius))
+    }
+    /// The left button: selects the connector under it (Shift adds, Alt takes out of the selection), or places one.
+    pub(super) fn click(&mut self, xy: [f64; 2], shift: bool, alt: bool) {
+        self.selected.resize(self.placed.len(), false);
+        match self.under(xy) {
+            Some(i) => {
+                if !shift && !alt {
+                    self.selected.fill(false);
+                }
+                self.selected[i] = !alt;
+                self.show_selected();
+            }
+            None if !shift && !alt => {
+                self.xy = xy;
+                self.add_pin(self.kind);
+            }
+            None => (),
+        }
+    }
+    /// The panel shows the settings of the first selected connector.
+    fn show_selected(&mut self) {
+        let Some(c) = self.selected.iter().position(|&s| s).map(|i| self.placed[i]) else { return };
+        self.kind = c.kind;
+        self.tapered = c.style == orca_edit::ConnectorStyle::Frustum;
+        self.shape = [Triangle, Square, Hexagon, Circle].iter().position(|&s| s == c.shape).unwrap_or(3);
+        (self.radius, self.height, self.angle) = (c.radius, c.height, c.z_angle);
+        (self.radial, self.tolerance) = (c.radius_tolerance, c.height_tolerance);
+    }
+    pub(super) fn settings(&self) -> Connector {
+        self.current(self.kind)
+    }
+    /// Gives the selected connectors what was changed in the panel since `before`.
+    pub(super) fn apply_changes(&mut self, before: Connector) {
+        let now = self.settings();
+        for (c, _) in self.placed.iter_mut().zip(&self.selected).filter(|(_, s)| **s) {
+            if now.kind != before.kind {
+                c.kind = now.kind;
+            }
+            if now.style != before.style {
+                c.style = now.style;
+            }
+            if now.shape != before.shape {
+                c.shape = now.shape;
+            }
+            if now.radius != before.radius {
+                c.radius = now.radius;
+            }
+            if now.height != before.height {
+                c.height = now.height;
+            }
+            if now.radius_tolerance != before.radius_tolerance {
+                c.radius_tolerance = now.radius_tolerance;
+            }
+            if now.height_tolerance != before.height_tolerance {
+                c.height_tolerance = now.height_tolerance;
+            }
+            if now.z_angle != before.z_angle {
+                c.z_angle = now.z_angle;
+            }
+        }
+    }
+    pub(super) fn hold(&mut self, xy: [f64; 2]) {
+        self.held = self.under(xy);
+        if let Some(i) = self.held
+            && self.selected.get(i) != Some(&true)
+        {
+            self.click(xy, false, false);
+        }
+    }
+    pub(super) fn drag_held(&mut self, [x, y]: [f64; 2]) {
+        if let Some(c) = self.held.and_then(|i| self.placed.get_mut(i)) {
+            c.position = [x, y, c.position[2]];
+        }
+    }
+    pub(super) fn select_all(&mut self) {
+        self.selected = vec![true; self.placed.len()];
+        self.show_selected();
+    }
+    pub(super) fn delete_selected(&mut self) {
+        self.selected.resize(self.placed.len(), false);
+        let mut selected = self.selected.iter();
+        self.placed.retain(|_| selected.next() != Some(&true));
+        self.selected = vec![false; self.placed.len()];
     }
     /// The right button takes away the connector under it.
-    pub(super) fn remove_at(&mut self, [x, y]: [f64; 2]) {
-        let at = |c: &Connector| (c.position[0] - x).hypot(c.position[1] - y);
-        if let Some(i) = self.placed.iter().rposition(|c| at(c) <= f64::from(c.radius)) {
+    pub(super) fn remove_at(&mut self, xy: [f64; 2]) {
+        if let Some(i) = self.under(xy) {
             self.placed.remove(i);
+            self.selected.resize(self.placed.len(), false);
+            self.selected.fill(false);
         }
     }
     /// The connectors that are out of the cut contour or of the object, and whether any overlap.
@@ -50,7 +141,7 @@ impl Joinery {
         let mut out = Invalid::default();
         for (i, c) in self.placed.iter().enumerate() {
             let [x, y, _] = c.position;
-            let b = c.placement_bounds(plane, 0.3, 0.15);
+            let b = c.placement_bounds(plane, self.snap_space, self.snap_bulge);
             if !inside(x, y) || perimeter(c).any(|[a, b, _]| !inside(a, b)) {
                 out.outside_contour.push(i);
             } else if !bounds.as_ref().is_some_and(|all| all.contains(b.min) && all.contains(b.max)) {
@@ -106,8 +197,57 @@ pub(super) fn perimeter(c: &Connector) -> impl Iterator<Item = [f64; 3]> + '_ {
 pub(super) fn plane_hit(m: Mat4, p: V2, offset: DVec3, plane: Transformation) -> Option<[f64; 2]> {
     let inv = m.inverse();
     let local = plane.inverse();
-    let [a, b] = [0., 1.]
+    // In perspective the depth of 1 is infinitely far.
+    let [a, b] = [0., 0.5]
         .map(|z| DVec3::from(local.transform_point((inv.project_point3(p.extend(z)).as_dvec3() - offset).to_array())));
     let t = -a.z / (b.z - a.z);
-    (0.0..=1.0).contains(&t).then(|| a.lerp(b, t).truncate().to_array())
+    (t >= 0.).then(|| a.lerp(b, t).truncate().to_array())
+}
+
+/// `has_valid_groove`: the flaps must not cross, and each edge of each groove must run into the object.
+pub(super) fn groove_fits(o: &orca_model::ModelObject, plane: Transformation, g: Groove) -> bool {
+    let width = f64::from(g.width);
+    let (depth, flap) = (f64::from(g.depth), f64::from(g.flap_angle));
+    if -2. * depth / flap.tan() > width {
+        return false;
+    }
+    let length = if flap.abs() < 1e-4 { depth } else { depth / flap.sin() };
+    let (neck, mouth) = (0.5 * width, 0.5 * (width + 2. * length * flap.cos()));
+    let height = 0.5 * 1.5 * (1.5 * f64::from(g.radius));
+    let taper = height * f64::from(g.angle).tan();
+    let (near, far, narrow) = (neck + taper, mouth + taper, mouth - taper);
+    let step = f64::from(g.gap) + 2. * near.max(far);
+    let z = 0.5 * depth;
+    let model = o.volumes.iter().filter(|v| v.is_model_part());
+    let triangles: Vec<[DVec3; 3]> = model
+        .flat_map(|v| {
+            let place = o.instances[0].transform.without_offset().compose(v.transform);
+            let at = move |i: usize| DVec3::from(place.transform_point(v.mesh.vertices()[i].map(f64::from)));
+            v.mesh.indices().iter().map(move |t| t.map(at))
+        })
+        .collect();
+    (0..g.count).all(|i| {
+        let x = (i as f64 - 0.5 * (g.count as f64 - 1.)) * step;
+        [-1., 1.].into_iter().all(|side| {
+            [(far, narrow, z), (near, far, -z)].into_iter().all(|(from, to, z)| {
+                let ends = [[side * from + x, -height, z], [side * to + x, height, z]];
+                let [a, b] = ends.map(|p| DVec3::from(plane.transform_point(p)));
+                triangles.iter().any(|t| crosses(a, b - a, *t))
+            })
+        })
+    })
+}
+
+/// Whether the line through `from` along `along` meets the triangle.
+fn crosses(from: DVec3, along: DVec3, [a, b, c]: [DVec3; 3]) -> bool {
+    let (ab, ac) = (b - a, c - a);
+    let p = along.cross(ac);
+    let det = ab.dot(p);
+    if det.abs() < 1e-12 {
+        return false;
+    }
+    let s = from - a;
+    let u = s.dot(p) / det;
+    let v = along.dot(s.cross(ab)) / det;
+    u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9
 }

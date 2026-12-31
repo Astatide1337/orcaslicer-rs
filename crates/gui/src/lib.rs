@@ -1187,9 +1187,8 @@ impl App {
                     })
                 }) {
                     if key==Key::Tab {ctx.memory_mut(|m|m.move_focus(FocusDirection::None));}
-                    if id == "delete_selected"
-                        && let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation
-                        && g.restart_measure()
+                    if let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation
+                        && (g.connector_key(id) || id == "delete_selected" && g.restart_measure())
                     {
                         break;
                     }

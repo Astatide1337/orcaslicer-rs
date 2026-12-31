@@ -71,9 +71,14 @@ impl App {
                 let m = cam.matrix(size);
                 self.drag_parts(ui, r, m)
             };
+        let cut = {
+            let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
+            self.grab_cut(ui, r, m)
+        };
         let cam = &mut self.camera;
         if !plane
             && !held
+            && !cut
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {

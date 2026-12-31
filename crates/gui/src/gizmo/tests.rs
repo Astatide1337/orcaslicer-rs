@@ -658,3 +658,58 @@ fn the_right_button_removes_the_connector_under_it() {
     g.joinery.remove_at([30.5, 0.]);
     assert_eq!(g.joinery.placed.len(), 1);
 }
+
+#[test]
+fn placed_connectors_are_selected_moved_changed_and_deleted() {
+    let e = cube();
+    let mut g = tool(&e, "gizmo_cut");
+    let j = &mut g.joinery;
+    j.click([-4., 0.], false, false);
+    j.click([4., 0.], false, false);
+    assert_eq!(j.selected, [false, true]);
+    j.click([-4., 0.], true, false);
+    assert_eq!(j.selected, [true, true]);
+    j.click([4., 0.], false, true);
+    assert_eq!(j.selected, [true, false]);
+    let before = j.settings();
+    j.height = 5.;
+    j.apply_changes(before);
+    assert_eq!([j.placed[0].height, j.placed[1].height], [5., 3.]);
+    j.hold([4., 0.]);
+    j.drag_held([2., 1.]);
+    assert_eq!(j.placed[1].position, [2., 1., 0.]);
+    assert!(!g.connector_key("delete_selected"));
+    g.joinery.editing = true;
+    assert!(g.connector_key("delete_selected"));
+    assert_eq!(g.joinery.placed.len(), 1);
+    assert!(g.connector_key("select_all"));
+    assert_eq!(g.joinery.selected, [true]);
+}
+
+#[test]
+fn a_groove_outside_the_object_and_a_drawn_cut_line() {
+    let e = cube();
+    let mut g = tool(&e, "gizmo_cut");
+    let o = &e.scene.model.objects[0];
+    g.joinery.groove.depth = 2.;
+    g.joinery.groove.width = 4.;
+    assert!(connectors::groove_fits(o, g.cut_plane(), g.joinery.groove));
+    g.joinery.groove.gap = 100.;
+    g.joinery.groove.count = 3;
+    assert!(!connectors::groove_fits(o, g.cut_plane(), g.joinery.groove));
+    // Looking down, a line along Y through the middle of the object cuts across X.
+    let middle = DVec3::from(o.instances[0].transform.offset()) + DVec3::from(g.center);
+    let m = Mat4::orthographic_rh(-100., 100., -100., 100., -500., 500.) * Mat4::from_translation(-middle.as_vec3());
+    g.cut_by_line(o, m, V2::new(0., -0.5), V2::new(0., 0.5));
+    let [x, _, z] = g.cut_plane().without_offset().transform_point([0., 0., 1.]);
+    assert!((x.abs() - 1.).abs() < 1e-6 && z.abs() < 1e-6, "{x} {z}");
+}
+
+#[test]
+fn the_cut_plane_is_under_the_pointer_in_perspective() {
+    let camera = crate::camera::Camera::default();
+    let m = camera.matrix(V2::new(800., 600.));
+    let plane = assemble_transform(camera.target.as_dvec3().to_array(), [0.; 3], [1.; 3], [1.; 3]);
+    let [x, y] = connectors::plane_hit(m, V2::ZERO, DVec3::ZERO, plane).unwrap();
+    assert!(x.abs() < 1e-3 && y.abs() < 1e-3, "{x} {y}");
+}
