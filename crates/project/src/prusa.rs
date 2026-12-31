@@ -233,9 +233,9 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
         return Err(bad());
     }
 
-    let mut budget = 8_000_000;
+    let mut budget = MANY;
     // Parts may overlap, and every one of them holds a copy of its vertices and faces.
-    let mut copied = 32_000_000;
+    let mut copied = MANY;
     let mut reader = Reader::default();
     for n in children(root, "resources").flat_map(|r| children(r, "object")) {
         reader.object(n, &stem, model, &mut budget)?;

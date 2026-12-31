@@ -129,7 +129,7 @@ the comparison ignores the number that tells such copies apart, and nothing else
 | Wipe tower (partial) | `wipetower` | GPT-6.3 Astra | `oracle/wipetower/run.sh` matched seeds 316 and 925, each with 4,342 requests for parts of towers and 6,000 whole towers, half of each type, from planning to the last purge. Includes adhesion blocks, static nozzle groups, reverse travel for TPU and arc fitting. Seed 87201 adds the triangles of the finished tower and its brim (3,000 towers identical), which the window shows after slicing. Dynamic nozzle groups, and several adhesion blocks together with nozzle changes, remain open. | yes, seeds 316 and 925 |
 | Print validation | `slicer` | GPT-6.3 Astra | `oracle/validate/run.sh` matched 21,500 requests across seeds 1841 and 7297, including collision geometry and skewed or mirrored copies. The errors depend on the order of objects in memory upstream when several are too tall, and follow the print order here. Belt validation also runs in the CLI corpus below. | no |
 | Layer tool ordering (partial) | `slicer` | GPT-6.3 Astra | `oracle/toolordering/run.sh` matched 3,000 schedules, 100 Bambu dual-extruder schedules, 30 sliced cubes, 30 support schedules including belt bands and 60 per-copy wipe plans per seed (316 and 55555). Seed 55555 took 0.549 s Rust and 1.353 s C++ on one core. Manual and automatic dual-head maps, by-object scheduling, initial tools, single and dual-head change statistics, custom ticks, mixed splits, skirt and tower layers. Dynamic selector grouping, machine inventory integration and per-volume gradients remain open. | yes, seed 771 |
-| Project and model files (partial) | `project` | GPT-6.3 Astra | `oracle/project/run.py` seeds 9517 and 9518, 1,200 per seed. Matched 2,400 BBS reads including 360 rejections, 2,040 saves, 4,080 cross-reads, 1,200 Prusa reads and 1,200 plain or zipped AMF reads. Real multi-object saves differ in XML order. See below. | yes, seeds 771 and 772 |
+| Project and model files (partial) | `project` | GPT-6.3 Astra | `oracle/project/run.py` seeds 9517 and 9518, 1,200 per seed. Matched 2,400 BBS reads including 360 rejections, 2,040 saves, 4,080 cross-reads, 1,200 Prusa reads and 1,200 plain or zipped AMF reads. Real multi-object saves differ in XML order. Large files load: a 3MF with 2.9 million triangles in the layout of other programs took 1.4 s and 443 MiB, 865 MiB in the official program (measured once, by hand). `--test large_files` loads a STEP and an AMF file of 20 MB. An XML part that cannot be read by rows may hold 30 million nodes; the original has no limit. See below. | yes, seeds 771 and 772 |
 | Shared tree support geometry | `supports` | GPT-6.3 Astra | The same requests compare radii, heights, collision and avoidance areas, wall restrictions and placement on the model. The Rust cache fills whole columns. | pending |
 | Tree support stages | `supports` | GPT-6.3 Astra | Set `TREE_GENERATION` for `oracle/supports/run.sh`. Seeds 72531, 11907 and 867530 matched 1,000/1,000 each for `overhangs`, `contacts`, `columns` and `branches` (including smoothing). Full layers matched for hybrid polygon columns with and without rafts (`hybrid_raft`, `hybrid`) and standalone rafts (`raft`, `tree_raft`). The 6,000 hybrid prints took 3.83 s in Rust and 5.56 s in C++. | pending |
 | Tree support layers | `supports` | GPT-6.3 Astra | `full` matched 1,000/1,000 each on 72531 and 925337. Pinned to CPU 2, support generation on 72531 took 3.756 s in Rust vs 6.318 s in C++ for 600 conventional trees and 10.921 s vs 13.520 s for 400 organic trees. `general` matched 1,000/1,000 each on 11907 and 867530 including ironing. On 11907, `vertical_paths`, `vertical_organic` and `organic` matched 1,000/1,000 each. `organic_settings` matched 500/500 on 654391 with varied spacing, slow angle, top density and taper. | pending |
@@ -256,16 +256,17 @@ The window adds the purge bar (`crates/gui/src/belt_tower.rs`) when a plate uses
 
 | Workload | Wall | CPU | Peak memory |
 |---|---|---|---|
-| Orca cube | 8.97 / 2.81 s | 8.5 / 6.9 s | 327 / 174 MiB |
-| 3DBenchy | 4.46 / 2.41 s | 9.4 / 7.1 s | 393 / 224 MiB |
-| 3DBenchy, 0.08 mm layers | 2.74 / 1.93 s | 12.8 / 10.8 s | 465 / 263 MiB |
-| 3DBenchy, normal supports | 31.4 / 17.0 s | 15.8 / 13.4 s | 398 / 235 MiB |
-| Stanford Bunny | 4.63 / 3.96 s | 19.3 / 18.1 s | 587 / 420 MiB |
-| Stanford Bunny, Arachne and gyroid | 11.4 / 9.7 s | 60.3 / 46.7 s | 865 / 637 MiB |
-| Stanford Bunny, tree supports | 53.8 / 32.4 s | 48.5 / 38.9 s | 545 / 456 MiB |
-| Printer test plate | 4.22 / 3.34 s | 11.4 / 9.2 s | 459 / 237 MiB |
+| Orca cube | 2.43 / 0.79 s | 6.3 / 3.8 s | 326 / 182 MiB |
+| 3DBenchy | 2.10 / 1.61 s | 8.3 / 6.3 s | 403 / 233 MiB |
+| 3DBenchy, 0.08 mm layers | 3.01 / 2.25 s | 13.8 / 10.5 s | 468 / 274 MiB |
+| 3DBenchy, normal supports | 2.53 / 1.68 s | 9.9 / 6.7 s | 422 / 245 MiB |
+| 3DBenchy, 4 filaments | 2.48 / 1.90 s | 9.0 / 6.6 s | 426 / 264 MiB |
+| Stanford Bunny | 2.93 / 2.36 s | 19.4 / 16.0 s | 589 / 428 MiB |
+| Stanford Bunny, tree supports | 4.56 / 4.74 s | 34.5 / 33.9 s | 789 / 561 MiB |
+| Stanford Bunny, slim tree supports | 6.06 / 3.88 s | 48.7 / 20.5 s | 752 / 492 MiB |
+| Printer test plate | 1.86 / 1.39 s | 8.8 / 6.2 s | 429 / 244 MiB |
 
-The G-code was the same in all of them. With slim tree supports (`bunny-slim`) one layer of the bunny differs, which is a known defect. The wall times say little by themselves because of the other load, but both programs met it. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects and several materials are not measured.
+The G-code was the same in all of them. Tree supports take as long as in the original. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects are not measured.
 
 ## Command line
 

@@ -1,6 +1,8 @@
 //! KDTreeIndirect.hpp, AABBTreeIndirect.hpp and AABBTreeLines.hpp.
 //! AABB traversal adapted upstream from libigl, Copyright (C) 2015 Alec Jacobson.
 use crate::{Coord, EPSILON, Line, Point, Segment};
+
+mod wide;
 /// Both trees use this partition, including the ordering of equal keys.
 fn partition(ids: &mut [usize], value: impl Fn(usize) -> f64) {
     let (mut l, mut r) = (0, ids.len() - 1);
@@ -523,6 +525,8 @@ pub struct AabbTreeTriangles<'a> {
     vertices: std::borrow::Cow<'a, [Vec3d]>,
     faces: &'a [[usize; 3]],
     tree: AabbTreeIndirect<3>,
+    /// For rays, made with the first one.
+    wide: std::sync::OnceLock<Option<wide::Wide>>,
 }
 impl<'a> AabbTreeTriangles<'a> {
     pub fn new(vertices: &'a [Vec3d], faces: &'a [[usize; 3]], eps: f64) -> Option<Self> {
@@ -549,7 +553,7 @@ impl<'a> AabbTreeTriangles<'a> {
                 (Aabb { min, max }, center)
             })
             .collect::<Vec<_>>();
-        Some(Self { vertices, faces, tree: AabbTreeIndirect::with_precision(&src, single) })
+        Some(Self { vertices, faces, tree: AabbTreeIndirect::with_precision(&src, single), wide: Default::default() })
     }
     pub fn intersecting_boxes(&self, min: Vec3d, max: Vec3d) -> Vec<usize> {
         let mut out = vec![];
@@ -603,6 +607,20 @@ impl<'a> AabbTreeTriangles<'a> {
     fn visit_hits(&self, origin: Vec3d, dir: Vec3d, eps: f64, mut visit: impl FnMut(RayHit) -> f64) {
         let inv = dir.map(|v| 1. / v);
         let mut limit = f64::INFINITY;
+        if let Some(wide) = self.wide.get_or_init(|| wide::Wide::new(&self.tree)) {
+            let done = wide.leaves(origin, dir, |n| {
+                if let Some(Node { index: Some(face), bounds }) = self.tree.nodes[n]
+                    && ray_box(bounds, origin, inv, limit)
+                    && let Some(hit) = self.hit(face, origin, dir, eps).filter(|h| f64::from(h.t) < limit)
+                {
+                    limit = visit(hit);
+                }
+                limit
+            });
+            if done {
+                return;
+            }
+        }
 
         // At most one pending sibling per level of the balanced tree.
         let mut stack = [0usize; usize::BITS as usize];
@@ -622,31 +640,34 @@ impl<'a> AabbTreeTriangles<'a> {
                 len += 2;
                 continue;
             };
-            let [a, b, c] = self.triangle(face);
-            let e1 = sub(b, a);
-            let e2 = sub(c, a);
-            let p = cross(dir, e2);
-            let det = dot(e1, p);
-            if det.abs() <= eps {
-                continue;
-            }
-            let tv = sub(origin, a);
-            let u = dot(tv, p);
-            let q = cross(tv, e1);
-            let v = dot(dir, q);
-            if det > 0. {
-                if u < 0. || u > det || v < 0. || u + v > det {
-                    continue;
-                }
-            } else if u > 0. || u < det || v > 0. || u + v < det {
-                continue;
-            }
-            let id = 1. / det;
-            let t = dot(e2, q) * id;
-            if t > 0. && ((t as f32 as f64) < limit || n == 0) {
-                limit = visit(RayHit { face, t: t as f32, u: (u * id) as f32, v: (v * id) as f32 });
+            if let Some(hit) = self.hit(face, origin, dir, eps).filter(|h| f64::from(h.t) < limit || n == 0) {
+                limit = visit(hit);
             }
         }
+    }
+    fn hit(&self, face: usize, origin: Vec3d, dir: Vec3d, eps: f64) -> Option<RayHit> {
+        let [a, b, c] = self.triangle(face);
+        let e1 = sub(b, a);
+        let e2 = sub(c, a);
+        let p = cross(dir, e2);
+        let det = dot(e1, p);
+        if det.abs() <= eps {
+            return None;
+        }
+        let tv = sub(origin, a);
+        let u = dot(tv, p);
+        let q = cross(tv, e1);
+        let v = dot(dir, q);
+        if det > 0. {
+            if u < 0. || u > det || v < 0. || u + v > det {
+                return None;
+            }
+        } else if u > 0. || u < det || v > 0. || u + v < det {
+            return None;
+        }
+        let id = 1. / det;
+        let t = dot(e2, q) * id;
+        (t > 0.).then_some(RayHit { face, t: t as f32, u: (u * id) as f32, v: (v * id) as f32 })
     }
 }
 

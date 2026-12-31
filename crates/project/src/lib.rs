@@ -220,11 +220,8 @@ fn bad() -> Error {
     Error::new(io::ErrorKind::InvalidData, "invalid project data")
 }
 fn xml(data: &[u8]) -> Result<Document<'_>> {
-    Document::parse_with_options(
-        std::str::from_utf8(data).map_err(|_| bad())?,
-        roxmltree::ParsingOptions { nodes_limit: 4_000_000, ..Default::default() },
-    )
-    .map_err(|_| bad())
+    let options = roxmltree::ParsingOptions { nodes_limit: NODES, ..Default::default() };
+    Document::parse_with_options(std::str::from_utf8(data).map_err(|_| bad())?, options).map_err(|_| bad())
 }
 fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)

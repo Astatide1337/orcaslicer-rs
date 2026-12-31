@@ -38,3 +38,6 @@ serde_json.workspace = true
 [[example]]
 name = "project_replay"
 test = true
+
+[dev-dependencies]
+tempfile = "3"

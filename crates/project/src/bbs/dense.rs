@@ -1,6 +1,7 @@
 //! A split model file may store several meshes, one per part.
-//! Keep those rows out of the metadata DOM. Only consume the exact numeric
-//! tags emitted by save::mesh. Anything else uses the ordinary XML reader.
+//! Keep those rows out of the metadata DOM. Only consume numeric tags like the
+//! ones of save::mesh, with any space around and at the end of them, as other
+//! programs write it. Anything else uses the ordinary XML reader.
 use super::*;
 
 type Paint<'a> = (usize, usize, &'a str);
@@ -94,9 +95,17 @@ fn rows<'a, T: std::str::FromStr>(
 ) -> Option<Vec<[T; 3]>> {
     let mut result = Vec::new();
     let mut numeric = false;
-    for line in trim(s).split('\n') {
+    let mut rest = trim(s);
+    while !rest.is_empty() {
         *left = left.checked_sub(1)?;
-        let line = trim(line);
+        let (line, after) = rest.split_at(rest.find('>')? + 1);
+        let name = fields[0].trim_start_matches('<').split(' ').next()?;
+        rest = if line.ends_with("/>") {
+            after
+        } else {
+            after.strip_prefix("</")?.strip_prefix(name)?.strip_prefix('>')?
+        };
+        rest = rest.trim_start_matches([' ', '\t', '\n', '\r']);
         if !line.starts_with(fields[0]) {
             let (paint, properties) = extra.as_mut()?;
             let [x, y, z] = xml_triangle(line, result.len(), left, paint, properties)?;
@@ -104,7 +113,8 @@ fn rows<'a, T: std::str::FromStr>(
             continue;
         }
         numeric = true;
-        let line = line.strip_prefix(fields[0])?.strip_suffix("\"/>")?;
+        let line = line.strip_prefix(fields[0])?.strip_suffix('>')?;
+        let line = line.strip_suffix('/').unwrap_or(line).trim_end_matches(' ').strip_suffix('"')?;
         let (x, rest) = line.split_once(fields[1])?;
         let (y, z) = rest.split_once(fields[2])?;
         let mut attrs = z.split("\" ");
@@ -128,6 +138,14 @@ fn rows<'a, T: std::str::FromStr>(
                 property = true;
                 continue;
             }
+            // Materials of other programs, which the original does not read.
+            if let Some(i) = ["pid", "p1", "p2", "p3"].iter().position(|&k| k == key) {
+                if seen & (1 << (12 + i)) != 0 || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                seen |= 1 << (12 + i);
+                continue;
+            }
             let channel = PAINT.iter().position(|&k| k == key)?;
             if seen & (1 << channel) != 0 {
                 return None;
@@ -139,7 +157,7 @@ fn rows<'a, T: std::str::FromStr>(
             *left = left.checked_sub(value.len())?;
             // Insert ahead of higher channels on this face. In the writer's
             // normal ascending order this always appends.
-            let higher = (seen >> (channel + 1)).count_ones() as usize;
+            let higher = ((seen & 0xfff) >> (channel + 1)).count_ones() as usize;
             paint.insert(paint.len() - higher, (result.len(), channel, value));
         }
         result.push([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?]);
@@ -421,6 +439,34 @@ mod tests {
                 },
             );
             assert!(Dense::extract(input.as_bytes(), 100).is_none(), "{to}");
+        }
+    }
+
+    #[test]
+    fn other_layouts_read_like_the_document() {
+        let row = r#"<triangle v1="0" v2="1" v3="2"/>"#;
+        for changed in [
+            MODEL.replace("\"/>", "\" />"),
+            MODEL.replace("\n", ""),
+            MODEL.replace("z=\"0\"/>", "z=\"0\"></vertex>").replace("v3=\"2\"/>", "v3=\"2\"></triangle>"),
+            MODEL.replace(row, r#"<triangle v1="0" v2="1" v3="2" pid="1" p1="0" paint_seam="4" p3="2"/>"#),
+        ] {
+            let dense = Dense::extract(changed.as_bytes(), 100).expect(&changed);
+            let mut shape = dense.meshes.values().next().unwrap().shape(&mut 100).unwrap();
+            let doc = xml(changed.as_bytes()).unwrap();
+            let object = doc.descendants().find(|n| n.tag_name().name() == "object").unwrap();
+            let other = Shape::read(object, &PAINT, &mut 100).unwrap();
+            assert_eq!(shape.vertices, other.vertices);
+            assert_eq!(shape.faces, other.faces);
+            assert_eq!(std::mem::take(&mut shape.paint), other.paint);
+        }
+        for broken in [
+            MODEL.replace(row, r#"<triangle v1="0" v2="1" v3="2">"#),
+            MODEL.replace(row, r#"<triangle v1="0" v2="1" v3="2"></vertex>"#),
+            MODEL.replace(row, r#"<triangle v1="0" v2="1" v3="2" p1="0" p1="0"/>"#),
+            MODEL.replace(row, r#"<triangle v1="0" v2="1" v3="2"/>text"#),
+        ] {
+            assert!(Dense::extract(broken.as_bytes(), 100).is_none(), "{broken}");
         }
     }
 }

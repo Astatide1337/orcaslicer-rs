@@ -1,5 +1,5 @@
 //! OBJ.cpp obj_to_textured_mesh and TexturePainting.cpp sample_original_face_colors.
-use super::{LIMIT, bad};
+use super::{LIMIT, MANY, bad};
 use orca_mesh::obj::ObjInfo;
 use std::{
     collections::BTreeMap,
@@ -25,8 +25,8 @@ impl Texture {
         let mut reader = std::io::BufReader::new(file.take(LIMIT));
         if std::io::BufRead::fill_buf(&mut reader)?.starts_with(&[0xff, 0xd8]) {
             let mut bytes = Vec::new();
-            reader.take((64 << 20) + 1).read_to_end(&mut bytes)?;
-            if bytes.len() > 64 << 20 {
+            reader.take(LIMIT + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > LIMIT {
                 return Err(bad());
             }
             return Ok(Self::scene(bytes, budget).ok());
@@ -156,7 +156,7 @@ pub struct TextureLayer {
 }
 impl Default for TextureSet {
     fn default() -> Self {
-        Self::with_limit(128 << 20)
+        Self::with_limit(LIMIT as usize)
     }
 }
 impl TextureSet {
@@ -235,7 +235,7 @@ pub fn obj_texture_samples(
     if let Some(set) = preview.as_deref_mut() {
         set.reset();
     }
-    if faces == 0 || faces > 8_000_000 || info.pngs.is_empty() {
+    if faces == 0 || faces > MANY || info.pngs.is_empty() {
         return Err(bad());
     }
     let root = if dir.as_os_str().is_empty() { Path::new(".") } else { dir }.canonicalize()?;

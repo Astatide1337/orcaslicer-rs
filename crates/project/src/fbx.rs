@@ -302,8 +302,8 @@ pub(super) fn read_scene(
     preview: Option<&mut super::TextureSet>,
 ) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut data = vec![];
-    std::fs::File::open(path)?.take((64 << 20) + 1).read_to_end(&mut data)?;
-    if data.len() > 64 << 20 {
+    std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > LIMIT {
         return Err(bad());
     }
     let children = if data.starts_with(binary::MAGIC) {
@@ -406,7 +406,7 @@ fn import_scene(
     mut preview: Option<&mut super::TextureSet>,
 ) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut samples = vec![];
-    let mut budget = 128usize << 20;
+    let mut budget = LIMIT as usize;
     let mut images = HashMap::new();
     let root = Node { name: String::new(), fields: vec![], children };
     let templates = Diffuse::templates(&root)?;
@@ -434,9 +434,9 @@ fn import_scene(
     let axes = scene_axes(&root)?;
     let mut stack = vec![(0, Transform { mesh: axes, children: axes })];
     let mut seen = HashSet::new();
-    let mut corners_left = 6_000_000usize;
+    let mut corners_left = 3 * MANY;
     // Bound the total quadratic ear search across all meshes in one file.
-    let mut ear_budget = 64_000_000usize;
+    let mut ear_budget = 100 * MANY;
     let mut vertices = vec![];
     let mut faces = vec![];
     let mut owners = HashMap::new();
@@ -660,11 +660,11 @@ fn discarded_lines_count_against_the_instance_corner_limit() {
         "0,-2,".repeat(3000).trim_end_matches(',')
     );
     let scene = source.replace("Objects: {", &format!("Objects: {{\n{lines}"));
-    for copies in [1, 1000] {
+    for copies in [1, 1000, 60_000] {
         let links = "    C: \"OO\",3,2\n".repeat(copies);
         let data = scene.replace("Connections: {", &format!("Connections: {{\n{links}"));
         let result = import_scene(Path::new("lines.fbx"), false, ascii(&data).unwrap(), None);
-        assert_eq!(result.is_ok(), copies == 1, "{copies} instances");
+        assert_eq!(result.is_ok(), copies < 60_000, "{copies} instances");
     }
 }
 
