@@ -3,8 +3,6 @@
 //! crates/export/tests/upstream_fff/gcodeprocessor.rs.
 //!
 //! Not applicable:
-//! - A reset processor does not keep the previous pressure advance: the port has
-//!   no `reset`. `finalize` consumes the processor, so none is used twice.
 //! - Reloaded moves name their lines in rewritten G-code, and rewritten G-code
 //!   that cannot be re-read keeps the moves: `Print::reload_gcode_moves` serves
 //!   the G-code preview window, which the port does not have.
@@ -424,6 +422,26 @@ fn extrusion_temperatures(gcode: &str, filaments: usize, bbl: bool, imex: bool) 
 }
 
 const EXTRUDE_ONCE: &str = "G90\nM83\nG1 X10 Y10 Z0.2 F3000\nG1 X20 Y10 E1 F1200\n";
+
+#[test]
+fn pressure_advance_is_local_to_the_processed_job() {
+    let check = |result: ProcessorResult, expected| {
+        let pressures: Vec<_> =
+            result.moves.iter().filter(|v| v.kind == MoveType::Extrude).map(|v| v.pressure_advance).collect();
+        assert!(!pressures.is_empty());
+        assert_eq!(pressures, vec![expected; pressures.len()]);
+    };
+    let with_advance = format!("M900 K0.05\n{EXTRUDE_ONCE}");
+    check(process(marlin(), &with_advance, false), 0.05);
+    check(process(marlin(), EXTRUDE_ONCE, false), 0.0);
+    let path = std::env::temp_dir().join(format!("orca-pressure-advance-{}.gcode", std::process::id()));
+    std::fs::write(&path, with_advance).unwrap();
+    check(GCodeProcessor::process_file(&path).unwrap(), 0.05);
+    std::fs::write(&path, EXTRUDE_ONCE).unwrap();
+    let result = GCodeProcessor::process_file(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    check(result, 0.0);
+}
 
 #[test]
 fn turning_off_another_tools_heater_keeps_the_selected_temperature() {

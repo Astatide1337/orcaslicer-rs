@@ -6,6 +6,7 @@ use orca_gcode_viewer::Role::*;
 #[derive(Default)]
 pub(super) struct Belt {
     alternate: Vec<[f32; 3]>,
+    orientation: Mat4,
     designed: bool,
 }
 
@@ -75,15 +76,29 @@ impl Belt {
                 }
             }
         }
-        Ok(Self { alternate: positions.into_iter().map(|a| a.map(|v| v as f32)).collect(), designed: false })
+        let axis = Vec3::from_array(belt.build_rotation_matrix()[2].map(|n| n as f32));
+        let orientation = Mat4::from_quat(glam::Quat::from_rotation_arc(Vec3::Z, axis));
+        Ok(Self {
+            alternate: positions.into_iter().map(|a| a.map(|v| v as f32)).collect(),
+            orientation,
+            designed: false,
+        })
     }
-    pub fn select(&mut self, p: &mut Preview, designed: bool) {
-        if self.designed != designed {
-            for (v, other) in p.vertices.iter_mut().zip(&mut self.alternate) {
-                std::mem::swap(&mut v.position, other);
-            }
-            self.designed = designed;
+    pub fn select(&mut self, p: &mut Preview, designed: bool) -> bool {
+        if self.alternate.is_empty() || self.designed == designed {
+            return false;
         }
+        for (v, other) in p.vertices.iter_mut().zip(&mut self.alternate) {
+            std::mem::swap(&mut v.position, other);
+        }
+        self.designed = designed;
+        true
+    }
+    pub fn marker_orientation(&self) -> Option<[[f32; 3]; 3]> {
+        (self.designed && !self.alternate.is_empty()).then(|| {
+            [self.orientation.x_axis, self.orientation.y_axis, self.orientation.z_axis]
+                .map(|axis| axis.truncate().to_array())
+        })
     }
 }
 
@@ -99,8 +114,12 @@ fn raw_designed_raw() -> Result<(), String> {
     let mut tab = Tab::default();
     tab.open(&path)?;
     assert_eq!(tab.data.belt_tilt, 45.);
+    let axis = Vec3::from_array(tab.belt.marker_orientation().unwrap()[2]);
+    assert!((axis.z - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+    assert!((axis.truncate().length() - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
     assert!(tab.data.vertices.iter().zip(&raw.vertices).any(|(a, b)| a.position != b.position));
     tab.belt.select(&mut tab.data, false);
+    assert!(tab.belt.marker_orientation().is_none());
     assert!(tab.data.vertices.iter().zip(&raw.vertices).all(|(a, b)| a.position == b.position));
     Ok(())
 }
