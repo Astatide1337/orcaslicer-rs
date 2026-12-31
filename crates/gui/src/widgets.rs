@@ -190,22 +190,11 @@ impl Field<'_> {
                     }));
                 }
                 let mut left = 4.;
-                // `SpinInput`: two arrows with a line between them
                 if let (Value::Int(_) | Value::Ints(_), Ok(number)) = (&self.option.value, original.parse::<i32>()) {
                     left = 25.;
-                    let middle = field.left_center() + vec2(12., 0.);
-                    ui.painter().hline(middle.x - 7.0..=middle.x + 7., middle.y, Stroke::new(1., look.line));
-                    for (step, name) in [(1, "up"), (-1, "down")] {
-                        let center = middle - vec2(0., 8. * step as f32);
-                        let r =
-                            ui.interact(Rect::from_center_size(center, vec2(20., 15.)), id.with(name), Sense::click());
-                        let ink = if r.hovered() { look::TEAL } else { look.soft };
-                        let points = [vec2(-4., 1.), vec2(0., -1.5), vec2(4., 1.)].map(|v| center + v * step as f32);
-                        ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1.2, ink)));
-                        let next = number.saturating_add(step);
-                        if r.clicked() && (def.min..=def.max).contains(&(next as f32)) {
-                            commit = Some(Edit::Text(next.to_string()));
-                        }
+                    let next = number.saturating_add(look::arrows(ui, field, id));
+                    if next != number && (def.min..=def.max).contains(&(next as f32)) {
+                        commit = Some(Edit::Text(next.to_string()));
                     }
                 }
                 let entry = Rect::from_min_max(field.min + vec2(left, 0.), pos2(place.left() - 2., field.max.y));

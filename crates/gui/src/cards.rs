@@ -6,34 +6,12 @@ use crate::{
     settings,
 };
 use eframe::egui::*;
-use orca_config::{
-    Value,
-    defs::PRINT_CONFIG,
-    enums::{ConfigEnum, NozzleVolumeType as Volume},
-    variants::get_nozzle_volume_type_string,
-};
+use orca_config::{Value, defs::PRINT_CONFIG};
 use orca_presets::Kind;
 
 /// `bed_type_thumbnails`, in the order of BedType without the default.
 const BEDS: [&str; 6] =
     ["bed_cool", "bed_engineering", "bed_high_templ", "bed_pei", "bed_pei_cool", "bed_cool_supertack"];
-
-fn nozzle_diameter_label(diameter: f64, variant: &str, choices: &[(String, String)]) -> String {
-    let physical = diameter.to_string();
-    let end = variant.find(|ch: char| !ch.is_ascii_digit() && ch != '.').unwrap_or(variant.len());
-    if variant[..end] == physical && choices.iter().any(|(option, _)| option == variant) {
-        variant.into()
-    } else {
-        physical
-    }
-}
-
-#[test]
-fn nozzle_row_displays_the_physical_or_named_diameter() {
-    let choices = [("0.4HS".into(), "Printer 0.4HS".into())];
-    assert_eq!(nozzle_diameter_label(0.4, "0.4HS", &choices), "0.4HS");
-    assert_eq!(nozzle_diameter_label(0.6, "0.4HS", &choices), "0.6");
-}
 
 impl App {
     /// A picture from a file, loaded once.
@@ -69,34 +47,7 @@ impl App {
         // `Sidebar::layout_printer` hides the plate where the printer has only one kind of it.
         let bambu = self.printer_kind(config).0;
         let beds = bambu || config.bool("support_multi_bed_types") == Some(true);
-        let (flow, count) = config.support_different_extruders();
-        let nozzles = config.floats("nozzle_diameter").unwrap_or_default().to_vec();
-        let dual = bambu && count == 2;
-        let mixed_diameter = !bambu && count > 1 && nozzles.windows(2).any(|pair| pair[0] != pair[1]);
-        let nozzle_rows = dual || flow || mixed_diameter;
-        let mut flows = config.enums("nozzle_volume_type").unwrap_or_default().to_vec();
-        flows.resize(nozzles.len(), Volume::Standard as i32);
-        let flow_options: Vec<_> = nozzles
-            .iter()
-            .enumerate()
-            .map(|(index, &diameter)| {
-                let mut volumes = config.get_extruder_supported_nozzle_volume_types(index);
-                volumes.retain(|v| match v {
-                    Volume::HighFlow => diameter != 0.2 && model != "Bambu Lab X1E",
-                    Volume::E3DHighFlow => diameter == 0.4 || diameter == 0.6,
-                    _ => true,
-                });
-                if config
-                    .ints("extruder_max_nozzle_count")
-                    .and_then(|v| v.get(index))
-                    .is_some_and(|n| (2..i32::MAX).contains(n))
-                {
-                    volumes.insert(Volume::Hybrid);
-                }
-                volumes
-            })
-            .collect();
-        let mut flow_changed = false;
+        let dual = bambu && config.floats("nozzle_diameter").is_some_and(|v| v.len() == 2);
         let material = match config.get("nozzle_type").map(|v| &v.value) {
             Some(Value::Enums(v)) => v.first().copied().unwrap_or(0),
             _ => 0,
@@ -111,6 +62,7 @@ impl App {
         let mut action = None;
         let mut plate = None;
         ui.add_space(11.);
+        let mut edges = Rangef::point(ui.cursor().left() + 13.);
         ui.horizontal(|ui| {
             ui.add_space(13.);
             ui.spacing_mut().item_spacing.x = 4.;
@@ -129,6 +81,7 @@ impl App {
                 (rect, r)
             };
             let (rect, r) = card(ui, wide);
+            edges.max = rect.right();
             if let Some(art) = &art[0] {
                 let place = Rect::from_min_size(rect.min + vec2(10., 10.), Vec2::splat(40.));
                 Image::new(art).fit_to_exact_size(place.size()).paint_at(ui, place);
@@ -165,6 +118,7 @@ impl App {
 
             if !dual {
                 let (rect, r) = card(ui, 70.);
+                edges.max = rect.right();
                 let at = |x: f32, y: f32| rect.min + vec2(x, y);
                 let word = self.tr("Variant");
                 ui.painter().text(at(35., 9.), Align2::CENTER_CENTER, word, FontId::proportional(11.), look.text);
@@ -194,6 +148,7 @@ impl App {
                 return;
             }
             let (rect, r) = card(ui, 70.);
+            edges.max = rect.right();
             look::chevron(ui.painter(), rect.min + vec2(13., 29.), look.soft);
             if let Some(art) = &art[1] {
                 let place = Rect::from_min_size(rect.min + vec2(24., 10.), Vec2::splat(40.));
@@ -214,79 +169,7 @@ impl App {
                 }
             });
         });
-        if nozzle_rows && !nozzles.is_empty() {
-            let rows = if dual || !bambu { nozzles.len() } else { 1 };
-            ui.horizontal(|ui| {
-                ui.add_space(13.);
-                let width = ((ui.available_width() - 13.) / rows as f32).max(110.);
-                for (index, (&diameter, current)) in nozzles.iter().zip(&mut flows).take(rows).enumerate() {
-                    ui.push_id(("printer nozzle", index), |ui| {
-                        let title = match (dual, index) {
-                            (true, 0) => "Left Nozzle",
-                            (true, 1) => "Right Nozzle",
-                            _ => "Nozzle",
-                        };
-                        let label = nozzle_diameter_label(diameter, &variant, &others);
-                        let volumes = &flow_options[index];
-                        ui.vertical(|ui| {
-                            ui.set_max_width(width);
-                            ui.label(self.tr(title));
-                            ui.horizontal(|ui| {
-                                if !dual {
-                                    ui.label(&label);
-                                } else {
-                                    ComboBox::from_id_salt("diameter").width(86.).selected_text(&label).show_ui(
-                                        ui,
-                                        |ui| {
-                                            for (nozzle, preset) in &others {
-                                                if ui.selectable_label(*nozzle == label, nozzle).clicked() {
-                                                    action = Some(Switch {
-                                                        kind: Kind::Machine,
-                                                        name: preset.clone(),
-                                                        slot: 0,
-                                                        physical: None,
-                                                    });
-                                                }
-                                            }
-                                        },
-                                    );
-                                }
-                                if flow && !volumes.is_empty() {
-                                    let selected = Volume::from_i32(*current).filter(|v| volumes.contains(v));
-                                    let selected = selected.or_else(|| volumes.last().copied()).unwrap();
-                                    let text = self.tr(get_nozzle_volume_type_string(selected));
-                                    // A resizable SidePanel also measures its children. Filling the
-                                    // available width from inside this row can widen it on every frame.
-                                    let flow_width = if rows == 1 { 330. } else { 95. };
-                                    let button = look::choice(ui, vec2(flow_width, 22.), 1, &text, None);
-                                    look::list(&button, |ui| {
-                                        for &volume in volumes {
-                                            if ui
-                                                .selectable_label(
-                                                    volume == selected,
-                                                    self.tr(get_nozzle_volume_type_string(volume)),
-                                                )
-                                                .clicked()
-                                            {
-                                                *current = volume as i32;
-                                                flow_changed = true;
-                                            }
-                                        }
-                                    });
-                                }
-                            });
-                        });
-                    });
-                }
-            });
-        }
-        if flow_changed {
-            let b = self.settings.bundle.as_mut().unwrap();
-            b.project_config.insert("nozzle_volume_type", Value::Enums(flows));
-            if let Err(error) = self.refresh_profiles() {
-                self.message = error.to_string();
-            }
-        }
+        action = action.or(self.nozzle_cards(ui, edges, &others));
         ui.add_space(9.);
         if let Some(s) = action
             && let Err(e) = self.choose(s, false)
@@ -385,7 +268,6 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(13.);
                 self.filament_controls(ui);
-                self.grouping_menu(ui);
             });
         });
         self.mixed_section(ui);
@@ -449,12 +331,12 @@ impl App {
             coll.find(&name).map_or(name.as_str(), |p| if kind == Kind::Process { &p.name } else { chooser::label(p) });
         let shown = if coll.current_is_dirty() { format!("* {shown}") } else { shown.to_owned() };
         let mut action = None;
-        ui.add_space(13.);
+        ui.add_space(10.);
         ui.horizontal(|ui| {
             ui.add_space(33.);
             ui.spacing_mut().item_spacing.x = 2.;
             let buttons = if own { 100. } else { 72. };
-            let r = look::choice(ui, vec2((ui.available_width() - buttons).max(100.), 27.), 0, &shown, None);
+            let r = look::choice(ui, vec2((ui.available_width() - buttons).max(100.), 36.), 0, &shown, None);
             let r = r.on_hover_text(&name);
             look::list(&r, |ui| {
                 let b = self.settings.bundle.as_ref().unwrap();
@@ -476,7 +358,7 @@ impl App {
                 self.prepare.parameters.open_search();
             }
         });
-        ui.add_space(6.);
+        ui.add_space(2.);
         if let Some(s) = action
             && let Err(e) = self.choose(s, false)
         {
@@ -530,7 +412,6 @@ impl App {
                 });
             });
             self.printer_card(ui);
-            self.nozzle_controls(ui);
             self.section(ui, "filament", "Filament", 30., |app, ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(4.);

@@ -49,6 +49,7 @@ mod mode;
 mod modes_editor;
 mod navigator;
 mod notifications;
+mod nozzle_cards;
 mod nozzle_warning;
 mod nozzles;
 mod pages;
@@ -1239,6 +1240,7 @@ impl App {
         self.poll_edit(ctx);
         self.speed_dial(ctx);
         self.bed_shape(ctx);
+        self.nozzle_count_dialog(ctx);
         self.ramming_dialog(ctx);
         self.purge_mode_dialog(ctx);
         self.check_plate(ctx);

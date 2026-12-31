@@ -44,7 +44,7 @@ impl Look {
             dark,
         }
     }
-    fn pick(self, light: u32, dark: u32) -> Color32 {
+    pub fn pick(self, light: u32, dark: u32) -> Color32 {
         choose(self.dark, light, dark)
     }
     pub fn tabs(self) -> Color32 {
@@ -207,6 +207,14 @@ pub fn chevron(painter: &Painter, center: Pos2, colour: Color32) {
 /// A box with a border that opens a list below it, like `ComboBox` and `DropDown`.
 pub fn choice(ui: &mut Ui, size: Vec2, radius: u8, text: &str, icon: Option<Image<'_>>) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    draw_choice(ui, rect, response, radius, text, icon)
+}
+/// A small box at a fixed place with the font of the nozzle rows (`use_nozzle_row_font`).
+pub fn small_choice(ui: &mut Ui, rect: Rect, id: Id, text: &str) -> Response {
+    let response = ui.interact(rect, id, Sense::click());
+    draw_choice(ui, rect, response, 0, text, None)
+}
+fn draw_choice(ui: &Ui, rect: Rect, response: Response, radius: u8, text: &str, icon: Option<Image<'_>>) -> Response {
     let look = Look::of(ui);
     let (line, colour) = if !ui.is_enabled() {
         (look.line, look.soft)
@@ -223,7 +231,8 @@ pub fn choice(ui: &mut Ui, size: Vec2, radius: u8, text: &str, icon: Option<Imag
         left += 19.;
     }
     let room = (rect.right() - left - 4.).max(0.);
-    let mut job = text::LayoutJob::simple_singleline(text.into(), FontId::proportional(TEXT), colour);
+    let font = if rect.height() < 24. { TEXT * 13. / 14. } else { TEXT };
+    let mut job = text::LayoutJob::simple_singleline(text.into(), FontId::proportional(font), colour);
     job.wrap = text::TextWrapping::truncate_at_width(room);
     let galley = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter().galley(pos2(left, rect.center().y - galley.size().y / 2.), galley, colour);
@@ -305,6 +314,24 @@ pub fn compact(ui: &mut Ui, text: &str, warns: bool) -> Response {
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text.text()));
     ui.painter().galley(rect.center() - text.size() / 2., text, ink);
     response
+}
+/// `SpinInput`: two arrows at the left with a line between them, and the step that was clicked.
+pub fn arrows(ui: &mut Ui, field: Rect, id: Id) -> i32 {
+    let look = Look::of(ui);
+    let middle = field.left_center() + vec2(12., 0.);
+    ui.painter().hline(middle.x - 7.0..=middle.x + 7., middle.y, Stroke::new(1., look.line));
+    let mut clicked = 0;
+    for (step, name) in [(1, "up"), (-1, "down")] {
+        let center = middle - vec2(0., 8. * step as f32);
+        let r = ui.interact(Rect::from_center_size(center, vec2(20., 15.)), id.with(name), Sense::click());
+        let ink = if r.hovered() { TEAL } else { look.soft };
+        let points = [vec2(-4., 1.), vec2(0., -1.5), vec2(4., 1.)].map(|v| center + v * step as f32);
+        ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1.2, ink)));
+        if r.clicked() {
+            clicked = step;
+        }
+    }
+    clicked
 }
 /// `ModeSwitchButton`: three stops for simple, advanced and expert.
 pub fn modes(ui: &mut Ui, mode: &mut Mode) -> Response {

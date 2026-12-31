@@ -30,6 +30,7 @@ pub struct Settings {
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
     pub bed: Option<crate::bed_shape::Dialog>,
+    pub nozzle_count: Option<crate::nozzle_cards::CountDialog>,
     pub ramming: Option<crate::ramming::Editor>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
     /// Former and new names of print modes since the program started.
@@ -82,6 +83,7 @@ impl Settings {
             question: None,
             scope: Default::default(),
             bed: None,
+            nozzle_count: None,
             ramming: None,
             code: None,
             string_hell: None,

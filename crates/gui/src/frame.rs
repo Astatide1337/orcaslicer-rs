@@ -19,7 +19,7 @@ const PRINT: [(&str, &str, &str); 7] = [
 /// The two button pairs at the right of the tabs.
 #[derive(Default)]
 pub struct Buttons {
-    slice_all: bool,
+    pub slice_all: bool,
     /// The chosen action, and the printer that it was chosen for.
     print: Option<(String, &'static str)>,
 }
@@ -333,8 +333,12 @@ impl App {
         let word = self.tr(word);
         let on = self.enabled(id);
         let width = pill_width(ui, &word);
-        if look::pill(ui, &word, width, on, [false, true]).clicked() {
+        let slice = look::pill(ui, &word, width, on, [false, true]);
+        if slice.clicked() {
             self.action(id, &ctx);
+        }
+        if cfg!(not(target_os = "linux")) && !Popup::is_any_open(&ctx) {
+            self.grouping_popup(&ctx, &slice);
         }
         ui.add_space(2.);
         let list = look::pill(ui, "", 24., true, [true, false]);

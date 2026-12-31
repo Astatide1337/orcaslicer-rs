@@ -14,23 +14,6 @@ impl App {
         let c = &self.editor.scene.config;
         c.floats("nozzle_diameter").is_some_and(|v| v.len() == 2) && self.printer_kind(c).0
     }
-    pub fn grouping_menu(&mut self, ui: &mut Ui) {
-        if !self.groups_filaments() {
-            return;
-        }
-        let plate = self.editor.scene.current;
-        ui.menu_button(self.tr("Filament grouping"), |ui| {
-            for (label, scope) in [
-                ("Global settings", crate::filament_grouping::Scope::Global),
-                ("Plate Settings", crate::filament_grouping::Scope::Plate(plate)),
-            ] {
-                if ui.button(self.tr(label)).clicked() {
-                    self.open_grouping(scope);
-                    ui.close();
-                }
-            }
-        });
-    }
     /// Whether the printer is one of Bambu Lab, and whether it can detect wrapped nozzles.
     pub fn printer_kind(&self, c: &orca_config::DynamicConfig) -> (bool, bool) {
         let bambu = self
