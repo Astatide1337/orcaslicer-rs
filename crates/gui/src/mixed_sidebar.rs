@@ -177,20 +177,21 @@ impl App {
                     ui.add_space(8.);
                     let (rect, response) = ui.allocate_exact_size(vec2(width, 23.), Sense::click());
                     let p = ui.painter();
-                    let text = p.layout_no_wrap(title.clone(), FontId::proportional(13.), Look::of(ui).text);
+                    let ink = Look::of(ui).pick(0x2E3436, 0xC1C1CC);
+                    let text = p.layout_no_wrap(title.clone(), FontId::proportional(13.), ink);
                     let start = rect.center().x - (text.size().x + 20.) / 2.;
                     p.rect_filled(rect, 0., ui.visuals().faint_bg_color);
                     if let Some(image) = image {
                         image.paint_at(ui, Rect::from_min_size(pos2(start, rect.center().y - 8.), Vec2::splat(16.)));
                     }
                     let y = rect.center().y - text.size().y / 2.;
-                    p.galley(pos2(start + 20., y), text, Look::of(ui).text);
+                    p.galley(pos2(start + 20., y), text, ink);
                     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &title));
                     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                         action = Some(Action::Add);
                     }
                 });
-                ui.add_space(8.);
+                ui.add_space(10.);
             }
             Section::List { can_add } => {
                 ui.add_space(5.);

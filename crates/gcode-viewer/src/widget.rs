@@ -155,7 +155,7 @@ impl Controls {
             if i.modifiers.alt {
                 return 0;
             }
-            (i.key_pressed(Key::ArrowUp) as isize - i.key_pressed(Key::ArrowDown) as isize)
+            (i.num_presses(Key::ArrowUp) as isize - i.num_presses(Key::ArrowDown) as isize)
                 * if i.modifiers.command || i.modifiers.shift { 5 } else { 1 }
         });
         if !ui.ctx().wants_keyboard_input() {

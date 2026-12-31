@@ -118,6 +118,10 @@ changing the set of object IDs, as stale cache files can otherwise remain.
 
 The original combines parts with CGAL. The rewrite copies CGAL's result where the surfaces of the parts stay apart and has mcut cut the ones that cross, as CGAL's corefinement is not ported: the solid is the same, split into other triangles. A volume of several separate shells combined with negative parts gives the same triangles in another order. A negative part that crosses a surface already combined from several shells relies on mcut too.
 
+### Menu of the layer slider
+
+The original draws the tooltip of a command over the menu that a right click opens on it. The rewrite hides the tooltip while the menu is open.
+
 ### Stored slices and progress
 
 The v2.5.5 writer serializes `Polyline3` as XYZ triples, while the loader
