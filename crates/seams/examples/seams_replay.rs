@@ -148,6 +148,10 @@ fn main() {
     }
 }
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference() {
     let bytes = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../tests/seams.zlib")).unwrap();
     let mut lines = std::str::from_utf8(&bytes).unwrap().lines();

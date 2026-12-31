@@ -2,7 +2,7 @@
 //! terminal arms in dependency order to leave room for their neighbors.
 use super::*;
 use crate::smooth::V;
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 mod profile;
 struct Stroke {
     a: V,

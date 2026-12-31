@@ -4,7 +4,7 @@ use super::perimeters::{polygons, surface_polygons};
 use super::rotation::calculate_infill_rotation_angle;
 use super::surfaces::{expolygons, inflated, of_type, typed};
 use super::{Layer, LayerRegion, PrintObject, PrintSettings, Result};
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_config::enums::{EnableExtraBridgeLayer, InfillPattern, InternalBridgeFilter};
 use orca_config::static_config::PrintRegionConfig;
 use orca_geometry::{

@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cxx.workspace = true
 rayon.workspace = true
 orca-geometry.workspace = true
 orca-arachne = { path = "../arachne" }

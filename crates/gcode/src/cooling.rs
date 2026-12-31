@@ -1,6 +1,6 @@
 //! GCode/CoolingBuffer.cpp
 use crate::{EPSILON, GCodeWriter};
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_config::{
     cxx::{atoi, stream_f64},
     option::get_at,

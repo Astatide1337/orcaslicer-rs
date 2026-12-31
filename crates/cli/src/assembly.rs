@@ -83,7 +83,8 @@ pub fn load(run: &mut crate::run::Run) -> Result<(Vec<Model>, Source)> {
             if !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 256 << 20) {
                 return Err(DATA_FILE_ERROR.into());
             }
-            let name = path.file_stem().unwrap_or_default().to_string_lossy();
+            let mut name = orca_project::object_name(path);
+            name.truncate(name.rfind('.').unwrap_or(name.len()));
             let first = format!("{name}_1");
             let mut temp = Model::default();
             let mut painted = false;

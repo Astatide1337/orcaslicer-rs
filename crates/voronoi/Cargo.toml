@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-clipper2.workspace = true
 ordered-float = "5.1.0"
 thiserror = "2.0.17"
 num-traits = "0.2.19"

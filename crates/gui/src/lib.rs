@@ -84,7 +84,10 @@ mod update;
 mod viewport;
 mod widgets;
 
-use eframe::{egui::*, egui_wgpu::RenderState};
+use eframe::{
+    egui::{self, *},
+    egui_wgpu::RenderState,
+};
 use glam::{Vec2 as V2, Vec3};
 use orca_i18n::Language;
 use scene::{Editor, Tool};
@@ -224,6 +227,7 @@ struct App {
     v_pressed: bool,
     files: files::Files,
     prepare: prepare::Prepare,
+    emboss_fonts: operations::FontTools,
     grouping: Option<filament_grouping::Grouping>,
     publish: publish::Publish,
     message: String,
@@ -290,6 +294,7 @@ impl App {
             v_pressed: false,
             files: Default::default(),
             prepare: Default::default(),
+            emboss_fonts: Default::default(),
             grouping: None,
             publish: Default::default(),
             message: String::new(),

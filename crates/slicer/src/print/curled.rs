@@ -91,7 +91,7 @@ impl Below {
                 }
             },
         );
-        libstdcxx_sort::sort(&mut hits, |h| h.0);
+        cxx_sort::sort(&mut hits, |h| h.0);
         hits.into_iter().map(|h| h.1).collect()
     }
     fn sample(&self, pts: &[Point], width: f32, scale: Scale) -> Vec<V> {

@@ -6,7 +6,7 @@ use crate::{
     Aabb, AabbTreeIndirect, BoundingBox, Coord, ExPolygon, Extents, Line, Point, Polygon, Polyline, Scale, Surface,
     chain_points, douglas_peucker,
 };
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_clipper2::{self as c2, Clipper64, ClipperOffset, Path64, Paths64, Point64, PolyTree64};
 pub use orca_clipper2::{ClipType, EndType, FillRule, JoinType};
 use rayon::prelude::*;

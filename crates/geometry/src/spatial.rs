@@ -393,7 +393,7 @@ impl AabbTreeLines<'_> {
     }
     pub fn sorted_intersections(&self, l: Linef) -> Vec<([f64; 2], usize)> {
         let mut hits = self.intersections(l);
-        crate::libstdcxx_sort::sort(&mut hits, |&(p, _)| {
+        crate::cxx_sort::sort(&mut hits, |&(p, _)| {
             let x = p[0] - l.a[0];
             let y = p[1] - l.a[1];
             (x * x + y * y).to_bits()
@@ -601,7 +601,7 @@ impl<'a> AabbTreeTriangles<'a> {
             f64::INFINITY
         });
         // Hit distances are non-negative, so their bit patterns sort numerically.
-        crate::libstdcxx_sort::sort(&mut hits, |h| h.t.to_bits());
+        crate::cxx_sort::sort(&mut hits, |h| h.t.to_bits());
         hits
     }
     fn visit_hits(&self, origin: Vec3d, dir: Vec3d, eps: f64, mut visit: impl FnMut(RayHit) -> f64) {
@@ -697,7 +697,7 @@ impl ScaledLines {
     /// The points where a line crosses these lines, from its start to its end.
     pub fn intersections(&self, l: Line) -> Vec<Point> {
         let mut hits: Vec<_> = self.0.intersections(floating(l)).into_iter().map(|(p, _)| cut(p)).collect();
-        crate::libstdcxx_sort::sort(&mut hits, |&p| (p - l.a).norm_squared().to_bits());
+        crate::cxx_sort::sort(&mut hits, |&p| (p - l.a).norm_squared().to_bits());
         hits
     }
     /// +1 outside, -1 inside, 0 on a boundary or ambiguous.

@@ -256,6 +256,10 @@ fn main() {
     }
 }
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference() {
     let mut expected = include_str!("../../../oracle/wipetower/output.txt").lines();
     for case in include_str!("../../../oracle/wipetower/input.txt").lines() {

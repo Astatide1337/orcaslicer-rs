@@ -7,8 +7,7 @@ use std::collections::{BTreeSet, HashSet};
 mod grammar;
 mod hooks;
 pub use hooks::CUSTOM_GCODE_SPECIFIC_PLACEHOLDERS;
-mod random;
-pub use random::Generator as Mt19937;
+pub use orca_cxx::random::Mt19937;
 mod value;
 mod variables;
 
@@ -18,12 +17,12 @@ type Result<T> = std::result::Result<T, String>;
 pub struct Context {
     pub globals: DynamicConfig,
     inactive: HashSet<String>,
-    rng: random::Generator,
+    rng: Mt19937,
 }
 
 impl Context {
     pub fn seed(&mut self, seed: u32) {
-        self.rng = random::Generator::new(seed);
+        self.rng = Mt19937::new(seed);
     }
 }
 
