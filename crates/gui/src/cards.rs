@@ -254,8 +254,11 @@ impl App {
                                 {
                                     action = Some(Switch { kind: Kind::Filament, name, slot, physical: None });
                                 }
-                                ui.separator();
-                                self.tools_menu(ui);
+                                let last = format!("-- {} --", self.cat.tr("Add/Remove filament"));
+                                if crate::controls::row(ui, false, last).clicked() {
+                                    ui.close();
+                                    self.start_guide(crate::guide::Page::Filaments, true);
+                                }
                             });
                             let icon = if action_menu { "menu_filament" } else { "edit" };
                             let button = self.picture(ui, icon, 16., "Click to edit preset");
