@@ -799,8 +799,8 @@ src/slic3r/GUI/ConfigWizard.cpp	2868	na		Never opened: both constructor calls ar
 src/slic3r/GUI/ConfigWizard.hpp	50	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConfigWizardTypes.hpp	25	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConfigWizard_private.hpp	634	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
-src/slic3r/GUI/ConnectPrinter.cpp	199	todo		
-src/slic3r/GUI/ConnectPrinter.hpp	59	todo		
+src/slic3r/GUI/ConnectPrinter.cpp	199	partial	crates/gui/src/device/picker.rs	Manual IP, serial and masked code entry and saved LAN printers. The device simulator checks authentication.
+src/slic3r/GUI/ConnectPrinter.hpp	59	partial	crates/gui/src/device/picker.rs	Native connection dialog state and controls.
 src/slic3r/GUI/CrealityDiscoveryDialog.cpp	128	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.hpp	51	todo		
 src/slic3r/GUI/CreatePresetsDialog.cpp	5191	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
@@ -882,8 +882,8 @@ src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	partial	crates/gui/src/device/d
 src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	partial	crates/gui/src/device/dialogs.rs,crates/device/src/rack_mapping.rs	drying presets and nozzle info; nozzle group result not compared
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	ported	crates/gui/src/device/errors.rs,crates/device/src/errors.rs	unit tests; oracle/gui/flow.py ERRORS; no cloud snapshot
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	ported	crates/gui/src/device/errors.rs,crates/device/src/errors.rs	unit tests; oracle/gui/flow.py ERRORS; no cloud snapshot
-src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
-src/slic3r/GUI/DeviceManager.hpp	1016	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
+src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open; native LAN MQTT uses the same status and command paths
+src/slic3r/GUI/DeviceManager.hpp	1016	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open; native LAN MQTT uses the same status and command paths
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	partial	crates/gui/src/device/{ams_position,mapping}.rs	oracle/gui/ams_position.py (256 placement and timing cases); native artwork and live popup replay open
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	partial	crates/gui/src/device/{ams_position,mapping}.rs	oracle/gui/ams_position.py (256 placement and timing cases); native artwork and live popup replay open
 src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.cpp	202	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -1092,8 +1092,8 @@ src/slic3r/GUI/Jobs/OAuthJob.hpp	72	partial	Codex	crates/hosts; loopback OAuth c
 src/slic3r/GUI/Jobs/OrientJob.cpp	332	ported	crates/gui/src/arranging.rs,crates/arrange/src/orient.rs	oracle/arrange/run.sh
 src/slic3r/GUI/Jobs/OrientJob.hpp	68	ported	crates/gui/src/arranging.rs,crates/arrange/src/orient.rs	oracle/arrange/run.sh
 src/slic3r/GUI/Jobs/PlaterWorker.hpp	171	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/PrintJob.cpp	796	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/job.rs	ORCA_GUI_PRINT_ALL=1 oracle/gui/flow.py sends two plates in one loopback LAN job; no cloud print, access code check or transfer progress
-src/slic3r/GUI/Jobs/PrintJob.hpp	151	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/job.rs	ORCA_GUI_DEVICE=1 oracle/gui/flow.py; LAN session only: no cloud print, access code check or transfer progress
+src/slic3r/GUI/Jobs/PrintJob.cpp	796	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/lan.rs	Mapped project_file and send-only implicit FTPS with progress and cancellation on a loopback printer. ORCA_GUI_PRINT_ALL=1 retains the injected two-plate replay. Cloud and hardware remain open.
+src/slic3r/GUI/Jobs/PrintJob.hpp	151	partial	crates/gui/src/device/mapping.rs,crates/gui/src/send.rs,crates/device/src/lan.rs	Mapped project_file and send-only implicit FTPS with progress and cancellation on a loopback printer. ORCA_GUI_DEVICE=1 retains the injected desktop replay. Cloud and hardware remain open.
 src/slic3r/GUI/Jobs/ProgressIndicator.hpp	32	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/RotoptimizeJob.cpp	130	na		only queued from GLGizmoRotate3D::RotoptimzeWindow, whose construction is commented out (GLGizmoRotate.cpp:261)
 src/slic3r/GUI/Jobs/RotoptimizeJob.hpp	84	na		only queued from GLGizmoRotate3D::RotoptimzeWindow, whose construction is commented out (GLGizmoRotate.cpp:261)
@@ -1479,8 +1479,8 @@ src/slic3r/Utils/BBLCloudServiceAgent.cpp	954	todo
 src/slic3r/Utils/BBLCloudServiceAgent.hpp	143	todo		
 src/slic3r/Utils/BBLNetworkPlugin.cpp	972	todo		
 src/slic3r/Utils/BBLNetworkPlugin.hpp	571	todo		
-src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo		
-src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
+src/slic3r/Utils/BBLPrinterAgent.cpp	856	partial	crates/device/src/lan.rs	Native LAN discovery, MQTT status and commands, and FTPS print submission. Cloud, tunnels and proprietary agent methods remain open.
+src/slic3r/Utils/BBLPrinterAgent.hpp	132	partial	crates/device/src/lan.rs	Worker API for native LAN status, commands, uploads and print submission.
 src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loopback replay
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	ported	Codex	Boost header/version selection has no Rust equivalent; process creation uses std::process::Command. Original media and GUI process callers remain separate ports.
@@ -1585,7 +1585,7 @@ src/slic3r/Utils/UndoRedo.hpp	196	partial	crates/gui	cargo test -p orca-gui
 src/slic3r/Utils/WebSocketClient.hpp	105	ported	crates/hosts/src/websocket.rs	host replays in docs/STATUS.md
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct; native LAN uses PrintParams to build project_file after FTPS
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	partial	Codex	orca-device PushDecoder covers full and delta printer status; remaining methods tracked on json_diff.cpp
 src/slic3r/Utils/minilzo_extension.cpp	55	na		No source callers of lzo_compress or lzo_decompress in the pinned src tree
