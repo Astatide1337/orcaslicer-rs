@@ -70,7 +70,7 @@ fn relationships<'a>(list: &'a Document<'_>, metadata: &mut BTreeMap<String, Str
     models
 }
 
-const MODEL_BUDGET: usize = 8_000_000;
+const MODEL_BUDGET: usize = MANY;
 
 struct Reader<'a, 'i> {
     dense: BTreeMap<&'a str, &'a dense::Dense<'a>>,
@@ -407,7 +407,7 @@ fn read_model(
     for &(name, doc) in &docs {
         for n in children(doc.root_element(), "resources").flat_map(|r| children(r, "object")) {
             let known = ["", "model", "other"].contains(&attr(n, "type"));
-            if !known || objects.len() >= 1_000_000 || objects.insert((name, integer(n, "id")), n).is_some() {
+            if !known || objects.len() >= MANY || objects.insert((name, integer(n, "id")), n).is_some() {
                 return Err(bad());
             }
         }

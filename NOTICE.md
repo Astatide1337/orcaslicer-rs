@@ -17,6 +17,14 @@ Ported third-party libraries:
 | `crates/i18n/src/ascii_table.rs` | Apache Lucene ASCIIFoldingFilter 4.5.1, via OrcaSlicer ASCIIFolding.cpp | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | `crates/project` | OpenCV colour conversion and k-means, © OpenCV contributors | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
+Bambu LAN reuses these Cargo dependencies from the workspace lockfile.
+
+| Crate | Licence |
+|---|---|
+| `rustls` (ring provider) | Apache-2.0 OR ISC OR MIT |
+| `socket2` | MIT OR Apache-2.0 |
+| `tempfile` | MIT OR Apache-2.0 |
+
 The Boost Software License 1.0 text is at <https://www.boost.org/LICENSE_1_0.txt>.
 
 The emboss font picker reuses [ab_glyph](https://github.com/alexheretic/ab-glyph)

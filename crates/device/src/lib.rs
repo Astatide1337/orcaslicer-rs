@@ -14,6 +14,7 @@ mod dialogs;
 mod errors;
 mod inventory;
 mod job;
+pub mod lan;
 pub mod lan_controls;
 mod mapping;
 mod preflight;

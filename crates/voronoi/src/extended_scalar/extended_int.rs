@@ -12,58 +12,43 @@
 // Ported from C++ boost 1.76.0 to Rust in 2020/2021 by Eadf (github.com/eadf)
 
 //! Utilities for big integers. Supports next set of arithmetic operations: +, -, *.
+//!
+//! Boost calculates with chunks of 32 bits and rounds its numbers to the first three chunks. Subtraction can leave chunks
+//! that are zero in front, which then count too. So `size` is the number of chunks as Boost has it, while the
+//! calculation uses words of 64 bits.
 
 use crate::cast;
 use num_traits::PrimInt as InputType;
-use num_traits::{One, ToPrimitive, Zero};
-use std::cmp;
+use num_traits::{One, Zero};
+use smallvec::SmallVec;
+use std::cmp::Ordering;
 use std::fmt;
-use std::num::Wrapping;
 use std::ops;
-
-/// the default size of the SmallVec inside ExtendedInt (in units of u32)
-const EXTENDED_INT_VEC_SIZE: usize = 8;
 
 /// Stack allocated big integer class.
 /// Supports next set of arithmetic operations: +, -, *.
 /// Ported from voronoi_ctypes.hpp
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct ExtendedInt {
-    chunks_: smallvec::SmallVec<[Wrapping<u32>; EXTENDED_INT_VEC_SIZE]>,
-    count_: i32,
+    /// The smallest word first. Everything from chunk `size` on is zero.
+    words: SmallVec<[u64; 8]>,
+    size: usize,
+    negative: bool,
 }
 
 impl<I: InputType> From<I> for ExtendedInt {
     #[inline]
     fn from(that: I) -> Self {
         let that = cast::<I, i64>(that);
-        let mut rv = Self::zero();
-        match that.cmp(&0) {
-            cmp::Ordering::Greater => {
-                let mut c = that as u64;
-                rv.chunks_.push(Wrapping((c & 0xFFFFFFFF) as u32));
-                c >>= 32;
-                if c != 0 {
-                    rv.chunks_.push(Wrapping(c as u32));
-                    rv.count_ = 2
-                } else {
-                    rv.count_ = 1
-                }
-            }
-            cmp::Ordering::Less => {
-                let mut c = that.unsigned_abs();
-                rv.chunks_.push(Wrapping((c & 0xFFFFFFFF) as u32));
-                c >>= 32;
-                if c != 0 {
-                    rv.chunks_.push(Wrapping(c as u32));
-                    rv.count_ = -2
-                } else {
-                    rv.count_ = -1
-                }
-            }
-            _ => (),
+        let value = that.unsigned_abs();
+        match value {
+            0 => Self::default(),
+            _ => Self {
+                words: SmallVec::from_buf_and_len([value, 0, 0, 0, 0, 0, 0, 0], 1),
+                size: 1 + usize::from(value >> 32 != 0),
+                negative: that < 0,
+            },
         }
-        rv
     }
 }
 
@@ -77,56 +62,44 @@ impl One for ExtendedInt {
 impl Zero for ExtendedInt {
     #[inline]
     fn zero() -> Self {
-        Self { chunks_: smallvec::SmallVec::<[Wrapping<u32>; EXTENDED_INT_VEC_SIZE]>::default(), count_: 0 }
+        Self::default()
     }
     #[inline]
     fn is_zero(&self) -> bool {
-        unimplemented!()
+        self.size == 0
     }
+}
+
+fn chunk(words: &[u64], i: usize) -> u32 {
+    words.get(i / 2).map_or(0, |w| (w >> (32 * (i % 2))) as u32)
 }
 
 impl ExtendedInt {
     /// Return the mantissa and exponent components of this integer.
     /// `value` ≈ `mantissa` * 2^`exponent`
     pub fn p(&self) -> (f64, i32) {
-        let sep = 0x100000000_u64 as f64;
-        let mut rv = (0.0, 0);
-        match self.size() {
-            0 => return rv,
-            1 => {
-                rv.0 = self.chunks_.first().unwrap().0.to_f64().unwrap();
-            }
-            2 => {
-                rv.0 = self.chunks_.get(1).unwrap().0.to_f64().unwrap() * sep
-                    + self.chunks_.first().unwrap().0.to_f64().unwrap();
-            }
-            _ => {
-                for v in self.chunks_.iter().rev().take(3) {
-                    rv.0 *= sep;
-                    rv.0 += v.0.to_f64().unwrap();
-                }
-                rv.1 = ((self.size() - 3) << 5).to_i32().unwrap();
-            }
+        let first = self.size.saturating_sub(3);
+        let mut value =
+            (first..self.size).rev().fold(0., |sum, i| sum * 4294967296. + f64::from(chunk(&self.words, i)));
+        if self.is_neg() {
+            value = -value;
         }
-        if self.count_ < 0 {
-            rv.0 = -rv.0;
-        }
-        rv
+        (value, first as i32 * 32)
     }
 
     #[inline(always)]
     pub fn is_pos(&self) -> bool {
-        self.count_ > 0
+        self.size > 0 && !self.negative
     }
 
     #[inline(always)]
     pub fn is_neg(&self) -> bool {
-        self.count_ < 0
+        self.size > 0 && self.negative
     }
 
     #[inline(always)]
     pub fn is_zero(&self) -> bool {
-        self.count_ == 0
+        self.size == 0
     }
 
     #[inline(always)]
@@ -136,281 +109,134 @@ impl ExtendedInt {
         libm::ldexp(p.0, p.1)
     }
 
-    #[inline(always)]
-    /// return the number of words in 'self.count'
-    pub fn size(&self) -> usize {
-        self.chunks_.len()
+    fn sum(&self, that: &Self, minus: bool) -> Self {
+        let sign = that.negative ^ minus;
+        if self.size == 0 {
+            return Self { negative: sign, ..that.clone() };
+        }
+        if that.size == 0 {
+            return self.clone();
+        }
+        let mut out = if self.negative == sign { self.add(that) } else { self.subtract(that) };
+        out.negative ^= self.negative;
+        out
     }
 
-    /// this method assumes self is an empty object
-    fn add_others(&mut self, e1: &Self, e2: &Self) {
-        if e1.count_ == 0 {
-            self.count_ = e2.count_;
-            self.chunks_ = e2.chunks_.clone();
-            return;
-        }
-        if e2.count_ == 0 {
-            self.count_ = e1.count_;
-            self.chunks_ = e1.chunks_.clone();
-            return;
-        }
-        if (e1.count_ > 0) ^ (e2.count_ > 0) {
-            self.dif_slice(&e1.chunks_, e1.size(), &e2.chunks_, e2.size(), false);
-        } else {
-            self.add_slice(&e1.chunks_, e1.size(), &e2.chunks_, e2.size());
-        }
-        if e1.count_ < 0 {
-            self.count_ = -self.count_;
-        }
-    }
-
-    fn add_slice(&mut self, c1: &[Wrapping<u32>], sz1: usize, c2: &[Wrapping<u32>], sz2: usize) {
-        if sz1 < sz2 {
-            self.add_slice(c2, sz2, c1, sz1);
-            return;
-        }
-        self.count_ = sz1 as i32;
-        let mut temp = 0_u64;
-
-        for _i in self.chunks_.len()..sz1 {
-            self.chunks_.push(Wrapping(0));
-        }
-        for i in 0..sz2 {
-            temp += (c1[i].0 as u64) + (c2[i].0 as u64);
-            self.chunks_[i] = Wrapping(temp as u32);
-            temp >>= 32;
-        }
-        for (i, c1_i) in c1.iter().enumerate().take(sz1).skip(sz2) {
-            temp += c1_i.0 as u64;
-            self.chunks_[i] = Wrapping(temp as u32);
-            temp >>= 32;
-        }
-        if temp != 0 {
-            if self.chunks_.len() <= self.count_ as usize {
-                self.chunks_.push(Wrapping(temp as u32));
-            } else {
-                self.chunks_[self.count_ as usize] = Wrapping(temp as u32);
+    /// The sum of both amounts.
+    fn add(&self, that: &Self) -> Self {
+        let (long, short) = if self.size < that.size { (that, self) } else { (self, that) };
+        let mut words = long.words.clone();
+        let mut carry = false;
+        for (i, w) in words.iter_mut().enumerate() {
+            let add = short.words.get(i).copied().unwrap_or(0);
+            if i >= short.words.len() && !carry {
+                break;
             }
-            self.count_ += 1;
+            let (x, a) = w.overflowing_add(add);
+            let (x, b) = x.overflowing_add(u64::from(carry));
+            *w = x;
+            carry = a || b;
         }
+        if carry {
+            words.push(1);
+        }
+        let size = long.size + usize::from(chunk(&words, long.size) != 0);
+        Self { words, size, negative: false }
     }
 
-    /// this method assumes self is an empty object
-    fn dif_other(&mut self, e1: &Self, e2: &Self) {
-        if e1.count_ == 0 {
-            self.count_ = e2.count_;
-            self.chunks_ = e2.chunks_.clone();
-            self.count_ = -self.count_;
-            return;
-        }
-        if e2.count_ == 0 {
-            self.count_ = e1.count_;
-            self.chunks_ = e1.chunks_.clone();
-            return;
-        }
-        if (e1.count_ > 0) ^ (e2.count_ > 0) {
-            self.add_slice(&e1.chunks_, e1.size(), &e2.chunks_, e2.size());
-        } else {
-            self.dif_slice(&e1.chunks_, e1.size(), &e2.chunks_, e2.size(), false);
-        }
-        if e1.count_ < 0 {
-            self.count_ = -self.count_;
-        }
-    }
-
-    fn dif_slice(&mut self, c1: &[Wrapping<u32>], sz1: usize, c2: &[Wrapping<u32>], sz2: usize, rec: bool) {
-        let mut sz2 = sz2;
-        let mut sz1 = sz1;
-        if sz1 < sz2 {
-            self.dif_slice(c2, sz2, c1, sz1, true);
-            self.count_ = -self.count_;
-            return;
-        } else if (sz1 == sz2) && !rec {
-            loop {
-                sz1 -= 1;
-                match c1[sz1].cmp(&c2[sz1]) {
-                    cmp::Ordering::Less => {
-                        sz1 += 1;
-                        self.dif_slice(c2, sz1, c1, sz1, true);
-                        self.count_ = -self.count_;
-                        return;
-                    }
-                    cmp::Ordering::Greater => {
-                        sz1 += 1;
-                        break;
-                    }
-                    _ => (),
-                }
-                if sz1 == 0 {
-                    break;
+    /// The difference of both amounts.
+    fn subtract(&self, that: &Self) -> Self {
+        let (mut a, mut b, mut size) = (self, that, self.size);
+        let mut negative = false;
+        match self.size.cmp(&that.size) {
+            Ordering::Greater => {}
+            Ordering::Less => {
+                (a, b, size) = (that, self, that.size);
+                negative = true;
+            }
+            Ordering::Equal => {
+                let Some(i) = (0..a.words.len()).rev().find(|&i| a.words[i] != b.words[i]) else {
+                    return Self::default();
+                };
+                size = 2 * i + 1 + usize::from(a.words[i] >> 32 != b.words[i] >> 32);
+                if a.words[i] < b.words[i] {
+                    (a, b) = (b, a);
+                    negative = true;
                 }
             }
-            if sz1 == 0 {
-                self.count_ = 0;
-                return;
-            }
-            sz2 = sz1;
         }
-        self.count_ = (sz1 - 1) as i32;
-        let mut flag = false;
-
-        for _i in self.chunks_.len()..sz1 {
-            self.chunks_.push(Wrapping(0));
+        // A number with zeros in front can be the smaller one, and then the result wraps around as in Boost.
+        let count = size.div_ceil(2);
+        let mut words: SmallVec<[u64; 8]> = SmallVec::from_slice(&a.words[..count]);
+        let mut borrow = false;
+        for (i, w) in words.iter_mut().enumerate() {
+            let (x, a) = w.overflowing_sub(b.words.get(i).copied().unwrap_or(0));
+            let (x, b) = x.overflowing_sub(u64::from(borrow));
+            *w = x;
+            borrow = a || b;
         }
-
-        for i in 0..sz2 {
-            self.chunks_[i] = c1[i] - c2[i] - if flag { Wrapping(1) } else { Wrapping(0) };
-            flag = (c1[i] < c2[i]) || ((c1[i] == c2[i]) && flag);
+        if size % 2 == 1 {
+            words[count - 1] &= 0xFFFF_FFFF;
         }
-        for (i, c1_i) in c1.iter().enumerate().take(sz1).skip(sz2) {
-            self.chunks_[i] = c1_i - if flag { Wrapping(1) } else { Wrapping(0) };
-            flag = (c1_i.0 == 0) && flag;
+        if chunk(&words, size - 1) == 0 {
+            size -= 1;
+            words.truncate(size.div_ceil(2));
         }
-        if self.chunks_[self.count_ as usize].0 != 0 {
-            self.count_ += 1;
-            if (self.count_ as usize) > self.chunks_.len() {
-                self.chunks_.push(Wrapping(0));
-            }
-        }
-        if (self.count_ as usize) < self.chunks_.len() {
-            let _ = self.chunks_.pop();
-        }
+        Self { words, size, negative }
     }
 
-    fn mul_other(&mut self, e1: &Self, e2: &Self) {
-        if e1.count_ == 0 || e2.count_ == 0 {
-            self.count_ = 0;
-            return;
+    fn product(&self, that: &Self) -> Self {
+        if self.size == 0 || that.size == 0 {
+            return Self::default();
         }
-        // One row per multiplier limb. The product, incoming carry and
-        // accumulated limb together fit in a u64 even for all-ones inputs.
-        let (a, b) = if e1.size() < e2.size() { (e1, e2) } else { (e2, e1) };
-        let len = a.size() + b.size();
-        self.chunks_.resize(len, Wrapping(0));
-        let result = self.chunks_.as_mut_slice();
-        for (i, x) in a.chunks_.iter().enumerate() {
+        let mut words: SmallVec<[u64; 8]> = SmallVec::from_elem(0, self.words.len() + that.words.len());
+        for (i, &x) in self.words.iter().enumerate() {
             let mut carry = 0u64;
-            for (dst, y) in result[i..].iter_mut().zip(&b.chunks_) {
-                let v = x.0 as u64 * y.0 as u64 + dst.0 as u64 + carry;
-                *dst = Wrapping(v as u32);
-                carry = v >> 32;
+            for (dst, &y) in words[i..].iter_mut().zip(&that.words) {
+                let v = u128::from(x) * u128::from(y) + u128::from(*dst) + u128::from(carry);
+                *dst = v as u64;
+                carry = (v >> 64) as u64;
             }
-            result[i + b.size()] = Wrapping(carry as u32);
+            words[i + that.words.len()] = carry;
         }
-        if result[len - 1].0 == 0 {
-            self.chunks_.pop();
+        let mut size = self.size + that.size;
+        size -= usize::from(chunk(&words, size - 1) == 0);
+        words.truncate(size.div_ceil(2));
+        Self { words, size, negative: self.negative ^ that.negative }
+    }
+}
+
+macro_rules! operator {
+    ($trait:ident, $method:ident, |$a:ident, $b:ident| $value:expr) => {
+        impl ops::$trait<&ExtendedInt> for &ExtendedInt {
+            type Output = ExtendedInt;
+            fn $method(self, that: &ExtendedInt) -> ExtendedInt {
+                let ($a, $b) = (self, that);
+                $value
+            }
         }
-        self.count_ = self.size() as i32;
-        if (e1.count_ > 0) ^ (e2.count_ > 0) {
-            self.count_ = -self.count_
+        impl ops::$trait<&ExtendedInt> for ExtendedInt {
+            type Output = ExtendedInt;
+            fn $method(self, that: &ExtendedInt) -> ExtendedInt {
+                ops::$trait::$method(&self, that)
+            }
         }
-    }
+        impl ops::$trait for ExtendedInt {
+            type Output = ExtendedInt;
+            fn $method(self, that: ExtendedInt) -> ExtendedInt {
+                ops::$trait::$method(&self, &that)
+            }
+        }
+    };
 }
-
-impl Default for ExtendedInt {
-    fn default() -> Self {
-        Self::from(0_i32)
-    }
-}
-
-impl ops::Add for ExtendedInt {
-    type Output = Self;
-    /// Adds `self` to `that` returning a new object containing the result
-    fn add(self, that: Self) -> Self {
-        let mut rv = ExtendedInt::default();
-        rv.add_others(&self, &that);
-        rv
-    }
-}
-
-impl<'b> ops::Add<&'b ExtendedInt> for &ExtendedInt {
-    type Output = ExtendedInt;
-    /// Adds `self` to `that` returning a new object containing the result
-    fn add(self, that: &'b ExtendedInt) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        rv.add_others(self, that);
-        rv
-    }
-}
-
-impl<'b> ops::Add<&'b ExtendedInt> for ExtendedInt {
-    type Output = ExtendedInt;
-    /// Adds `self` to `that` returning a new object containing the result
-    fn add(self, that: &'b ExtendedInt) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        rv.add_others(&self, that);
-        rv
-    }
-}
-
-impl ops::Sub for ExtendedInt {
-    type Output = Self;
-    /// Subtracts `that` from `self` returning a new object containing the result
-    fn sub(self, that: Self) -> Self {
-        let mut rv = ExtendedInt::default();
-        rv.dif_other(&self, &that);
-        rv
-    }
-}
-
-impl<'b> ops::Sub<&'b ExtendedInt> for &ExtendedInt {
-    type Output = ExtendedInt;
-    /// Subtracts `that` from `self` returning a new object containing the result
-    fn sub(self, that: &'b ExtendedInt) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        rv.dif_other(self, that);
-        rv
-    }
-}
-
-impl<'b> ops::Sub<&'b ExtendedInt> for ExtendedInt {
-    type Output = ExtendedInt;
-    /// Subtracts `that` from `self` returning a new object containing the result
-    fn sub(self, that: &'b ExtendedInt) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        rv.dif_other(&self, that);
-        rv
-    }
-}
-
-impl ops::Mul for ExtendedInt {
-    type Output = Self;
-    /// Multiplies `self` with `that` returning a new object containing the result
-    fn mul(self, that: Self) -> Self {
-        let mut rv = ExtendedInt::default();
-        rv.mul_other(&self, &that);
-        rv
-    }
-}
-
-impl<'b> ops::Mul<&'b ExtendedInt> for &ExtendedInt {
-    type Output = ExtendedInt;
-    /// Multiplies `self` with `that` returning a new object containing the result
-    fn mul(self, that: &'b ExtendedInt) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        rv.mul_other(self, that);
-        rv
-    }
-}
-
-impl<'b> ops::Mul<&'b ExtendedInt> for ExtendedInt {
-    type Output = ExtendedInt;
-    /// Multiplies `self` with `that` returning a new object containing the result
-    fn mul(self, that: &'b ExtendedInt) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        rv.mul_other(&self, that);
-        rv
-    }
-}
+operator!(Add, add, |a, b| a.sum(b, false));
+operator!(Sub, sub, |a, b| a.sum(b, true));
+operator!(Mul, mul, |a, b| a.product(b));
 
 impl ops::Mul<i32> for ExtendedInt {
     type Output = ExtendedInt;
-    /// Multiplies `self` with `that` returning a new object containing the result
     fn mul(self, that: i32) -> ExtendedInt {
-        let mut rv = ExtendedInt::default();
-        let that = ExtendedInt::from(that);
-        rv.mul_other(&self, &that);
-        rv
+        self.product(&ExtendedInt::from(that))
     }
 }
 
@@ -418,7 +244,7 @@ impl ops::Neg for ExtendedInt {
     type Output = Self;
     /// Negates the value of `self`
     fn neg(mut self) -> Self {
-        self.count_ = -self.count_;
+        self.negative ^= true;
         self
     }
 }
@@ -426,5 +252,45 @@ impl ops::Neg for ExtendedInt {
 impl fmt::Debug for ExtendedInt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:.0}", self.d())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use num_bigint::BigInt;
+
+    fn value(x: &ExtendedInt) -> BigInt {
+        let sum = x.words.iter().rev().fold(BigInt::ZERO, |sum, &w| (sum << 64) + w);
+        if x.negative { -sum } else { sum }
+    }
+    #[test]
+    fn numbers_agree_with_another_library() {
+        let mut state = 3u64;
+        let mut random = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            state >> 20
+        };
+        let mut pool: Vec<_> = [0i64, 1, -1, 0xFFFF_FFFF, 1 << 32, i64::MIN + 1].map(ExtendedInt::from).into();
+        for _ in 0..20000 {
+            let i = random() as usize % pool.len();
+            let j = random() as usize % pool.len();
+            let (a, b) = (&pool[i], &pool[j]);
+            let (x, y) = (value(a), value(b));
+            // Zeros in front of the larger number would make the difference wrap around, as in Boost.
+            let full = |n: &ExtendedInt| n.size == 0 || chunk(&n.words, n.size - 1) != 0;
+            let (new, expected) = match random() % 3 {
+                0 if full(a) && full(b) => (a + b, x + y),
+                1 if full(a) && full(b) => (a - b, x - y),
+                _ => (a * b, x * y),
+            };
+            assert_eq!(value(&new), expected);
+            assert!(new.words.len() == new.size.div_ceil(2) && (0..3).all(|k| chunk(&new.words, new.size + k) == 0));
+            if new.size > 20 || pool.len() > 200 {
+                pool[i] = ExtendedInt::from(random() as i64 - (1 << 43));
+            } else {
+                pool.push(new);
+            }
+        }
     }
 }
