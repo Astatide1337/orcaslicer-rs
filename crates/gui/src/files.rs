@@ -1,7 +1,7 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
     App, dialog, job, mesh_export,
-    release_dialogs::{MESSAGE_TEXT_INSET, dialog_buttons, dialog_footer, message_dialog, message_text},
+    release_dialogs::{MESSAGE_TEXT_INSET, dialog_footer, message_dialog, message_text},
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -32,14 +32,18 @@ pub struct Files {
     saved_config: Option<orca_config::DynamicConfig>,
     pending: Option<Next>,
     pub import: Option<crate::import::Prompt>,
+    /// Files that wait until the questions about others are answered.
+    pub next_imports: std::collections::VecDeque<(Vec<PathBuf>, bool, bool)>,
     pub colors: crate::import::Queue,
-    multi: Option<(Vec<PathBuf>, bool)>,
+    pub notices: std::collections::VecDeque<crate::project_load::Notice>,
+    pub start_pending: Vec<String>,
+    multi: Option<Vec<PathBuf>>,
     closing: bool,
     remember_choice: bool,
 }
 impl Files {
     pub fn modal(&self) -> bool {
-        self.pending.is_some() || self.multi.is_some() || self.import.is_some()
+        self.pending.is_some() || self.multi.is_some() || self.import.is_some() || !self.notices.is_empty()
     }
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -254,7 +258,7 @@ impl App {
             if let Some(first) = projects.next() {
                 self.request(Next::OpenBatch { first, projects: projects.collect(), models }, ctx);
             } else {
-                self.files.multi = Some((models, true));
+                self.files.multi = Some(models);
             }
         }
     }
@@ -450,7 +454,20 @@ impl App {
         }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
-        if let Some(next) = self.files.pending.take() {
+        if let Some(mut notice) = self.files.notices.pop_front() {
+            if !notice.preference.is_some_and(|(key, _)| self.desktop.flag(key)) && !notice.show(self, ctx) {
+                self.files.notices.push_front(notice);
+            } else {
+                ctx.request_repaint();
+            }
+        } else if self.settings.preset_load.is_some() {
+            self.preset_load_dialog(ctx);
+            if self.settings.preset_load.is_none() && !self.files.start_pending.is_empty() {
+                let inputs = std::mem::take(&mut self.files.start_pending);
+                self.open_startup_files(&inputs, ctx);
+                ctx.request_repaint();
+            }
+        } else if let Some(next) = self.files.pending.take() {
             let title = format!("OrcaSlicer - {}", self.tr("Save"));
             let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
             let logo = self.icon("OrcaSlicer");
@@ -490,20 +507,9 @@ impl App {
                 None if !closed => self.files.pending = Some(next),
                 _ => {}
             }
-        } else if let Some((paths, mut auto)) = self.files.multi.take() {
-            let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
-            let response = message_dialog(ctx, "multiple parts", 360.).show(ctx, |ui| {
-                ui.set_width(340.);
-                ui.heading(self.tr("An object with multiple parts was detected"));
-                ui.label(self.tr("Load these files as a single object with multiple parts?\n"));
-                ui.checkbox(&mut auto, self.tr("Auto-Drop"));
-                dialog_buttons(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0)
-            });
-            match response.inner {
-                Some(choice @ (0 | 1)) => self.begin_import(paths, choice == 0, auto),
-                None if !response.should_close() => self.files.multi = Some((paths, auto)),
-                _ => {}
-            }
+        } else if let Some(paths) = self.files.multi.take() {
+            self.begin_multiple_import(paths);
+            ctx.request_repaint();
         } else {
             self.import_dialog(ctx, rs);
         }

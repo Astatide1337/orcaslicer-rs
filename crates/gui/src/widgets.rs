@@ -309,44 +309,58 @@ impl App {
             }
         }
         if let Some((mut change, prompt)) = self.settings.pending.take() {
-            let mut answer = None;
-            Modal::new(Id::new("configuration warning")).show(ctx, |ui| {
-                ui.set_max_width(440.);
-                ui.heading(self.tr("Warning"));
-                let mut message = self.tr(prompt.text);
-                if !prompt.note.is_empty() {
-                    if prompt.limit.is_some() {
-                        message.push_str("\n\n");
-                    }
-                    message.push_str(&self.tr(prompt.note));
-                }
-                if let Some(limit) = prompt.limit {
-                    message = message.replace("%g", &limit.to_string());
-                }
-                ui.label(message);
-                let (yes, no) = match prompt.choice {
-                    "" => ("OK", None),
-                    "Adjust" => ("Adjust", Some("Ignore")),
-                    choice => {
-                        ui.label(self.tr(choice));
-                        ("Yes", Some("No"))
-                    }
-                };
-                ui.horizontal(|ui| {
-                    if ui.button(self.tr(yes)).clicked() {
-                        answer = Some(true);
-                    }
-                    if no.is_some_and(|label| ui.button(self.tr(label)).clicked()) {
-                        answer = Some(false);
-                    }
-                });
-            });
-            if let Some(yes) = answer {
+            if let Some(yes) = self.correction_dialog(ctx, &prompt) {
                 change.answers.history.push(yes);
                 self.finish_field(change);
             } else {
                 self.settings.pending = Some((change, prompt));
             }
         }
+    }
+    pub(super) fn preset_load_dialog(&mut self, ctx: &Context) {
+        if let Some((mut load, prompt)) = self.settings.preset_load.take() {
+            if let Some(yes) = self.correction_dialog(ctx, &prompt) {
+                load.history.push(yes);
+                self.finish_preset_load(load);
+            } else {
+                self.settings.preset_load = Some((load, prompt));
+            }
+        }
+    }
+    fn correction_dialog(&mut self, ctx: &Context, prompt: &crate::update::Prompt) -> Option<bool> {
+        use crate::release_dialogs::{dialog_buttons, message_dialog, message_text};
+        let mut message = self.tr(prompt.text);
+        if !prompt.note.is_empty() {
+            if prompt.limit.is_some() {
+                message.push_str("\n\n");
+            }
+            message.push_str(&self.tr(prompt.note));
+        }
+        if let Some(limit) = prompt.limit {
+            message = message.replace("%g", &limit.to_string());
+        }
+        let (yes, no) = match prompt.choice {
+            "" => ("OK", None),
+            "Adjust" => ("Adjust", Some("Ignore")),
+            choice => {
+                message.push_str("\n\n");
+                message.push_str(&self.tr(choice));
+                ("Yes", Some("No"))
+            }
+        };
+        let yes = self.tr(yes);
+        let no = no.map(|no| self.tr(no));
+        let mut buttons = vec![(yes.as_str(), true)];
+        buttons.extend(no.as_deref().map(|no| (no, true)));
+        let logo = self.icon("exclamation");
+        let width = 460_f32.min(ctx.content_rect().width() - 24.);
+        let response = message_dialog(ctx, "configuration warning", width).show(ctx, |ui| {
+            ui.set_width(width);
+            message_text(ui, &self.tr("Warning"), &message, logo);
+            dialog_buttons(ui, &buttons, 0)
+                .map(|answer| answer == 0)
+                .or_else(|| ui.input(|i| i.key_pressed(Key::Enter)).then_some(true))
+        });
+        response.inner.or_else(|| response.should_close().then_some(no.is_none()))
     }
 }

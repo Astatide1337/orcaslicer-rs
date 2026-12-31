@@ -127,10 +127,11 @@ impl Change {
             variable: s.model.objects.iter().any(|o| o.layer_height_profile.get().len() > 4),
             wrapping: self.wrapping,
         };
+        self.answers.rewind();
         let result = match self.kind {
             Kind::Process => update::process(&mut c, &ctx, &mut self.answers),
             Kind::Machine => update::firmware(&mut c, self.index, &mut self.answers),
-            Kind::Filament => Ok(()),
+            Kind::Filament => update::filament(&mut c, self.index, &mut self.answers),
         };
         if let Err(prompt) = result {
             return Ok(Some(prompt));

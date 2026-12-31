@@ -587,11 +587,11 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         config.ensure_filament_variant_columns(count);
     }
     normalize_filament_values(&mut config).map_err(invalid)?;
-    // The window of the original only warns of such values when it loads a project. It corrects this height, which the
-    // window here does not do yet.
-    let window = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
     let mut errors = config.validate(true);
-    errors.retain(|key, _| !window || key == "layer_height");
+    if std::env::var_os("ORCA_GUI_PROGRESS").is_some() {
+        // The window handles correction dialogs and decides which remaining values can be sliced.
+        errors.clear();
+    }
     if !errors.is_empty() {
         eprintln!("Param values in 3mf/config error: ");
         errors.iter().for_each(|(key, error)| eprintln!("{key}: {error}"));

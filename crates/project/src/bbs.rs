@@ -25,7 +25,9 @@ pub fn load_plate(path: &Path, flags: LoadStrategy, plate: usize) -> Result<Proj
 pub fn read_archive(path: &Path, flags: LoadStrategy) -> Result<Project> {
     let parts = parts(path, flags)?;
     if prusa::is_from_prusa(&parts.entries) {
-        prusa::load(path, true, &parts.entries)
+        let mut project = prusa::load(path, true, &parts.entries)?;
+        project.from_prusa = true;
+        Ok(project)
     } else {
         load(path, flags, 0, parts)
     }
