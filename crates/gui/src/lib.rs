@@ -224,10 +224,12 @@ fn paint_menu_mark(ui: &Ui, mark: &str) {
 }
 
 fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    include_str!("shortcuts.tsv").lines().filter_map(|line| {
+    let table = include_str!("shortcuts.tsv").lines().filter_map(|line| {
         let mut fields = line.split('\t');
         Some((fields.next()?, fields.next()?, fields.nth(1).unwrap_or_default()))
-    })
+    });
+    // `GLCanvas3D::on_char` has this one outside the table.
+    table.chain([("deselect_all", "Deselect All", "ESC")])
 }
 struct App {
     plugins: plugins::Plugins,
@@ -1239,7 +1241,7 @@ impl App {
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {
-                for (id, name, key) in shortcuts() {
+                for (id, name, key) in shortcuts().filter(|r| r.0 != "deselect_all") {
                     ui.add_enabled(self.enabled(id), Label::new(self.tr(name)));
                     ui.monospace(key);
                     ui.end_row();

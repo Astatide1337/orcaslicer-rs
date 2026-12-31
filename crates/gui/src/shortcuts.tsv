@@ -9,7 +9,6 @@ export_sliced_file	Export plate sliced file	GLOBAL	Ctrl+G
 print_plate	Print plate	GLOBAL	Ctrl+Shift+G
 print_host_queue	Print host upload queue	GLOBAL	Ctrl+J
 select_all	Select all objects	PLATER | OBJECT_LIST	Ctrl+A
-deselect_all	Deselect All	PLATER	ESC
 select_all_plates	Select all objects on all plates	PLATER	Ctrl+Shift+A
 undo	Undo	PLATER | OBJECT_LIST	Ctrl+Z
 redo	Redo	PLATER | OBJECT_LIST	Ctrl+Y
