@@ -369,8 +369,17 @@ impl Document {
     /// Feature indices in body order. A replacing mirror removes the target
     /// and appends a new body, unlike an in-place transform.
     pub fn body_features(&self) -> Vec<usize> {
+        self.makers(self.recipe.features.len())
+    }
+
+    /// How many bodies there are before a step.
+    pub fn bodies_before(&self, step: usize) -> usize {
+        self.makers(step).len()
+    }
+
+    fn makers(&self, end: usize) -> Vec<usize> {
         let mut makers = Vec::new();
-        for (i, f) in self.recipe.features.iter().enumerate() {
+        for (i, f) in self.recipe.features.iter().take(end).enumerate() {
             if f.adds_body() {
                 makers.push(i);
             } else if f.enabled && f.kind == CadFeatureType::Cut && f.cut_keep_upper && f.cut_keep_lower {

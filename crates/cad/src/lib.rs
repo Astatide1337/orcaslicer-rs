@@ -282,6 +282,7 @@ impl Document {
 mod combine;
 mod exchange;
 mod mass;
+mod shells;
 mod solid;
 mod topology;
 pub use exchange::{Import, step_text};

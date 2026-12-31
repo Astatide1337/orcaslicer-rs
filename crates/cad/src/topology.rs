@@ -217,7 +217,14 @@ impl Body {
         let [o, u, v, n] = [plane.origin, plane.x_axis, plane.y_axis, plane.normal].map(W::from);
         let flat = |p: [f64; 3]| [(W::from(p) - o).dot(u), (W::from(p) - o).dot(v)];
         let mut sketch = Feature { plane: plane.clone(), ..Default::default() };
-        sketch.profile.points = ring.into_iter().map(flat).collect();
+        // A boolean may leave points in the middle of a side.
+        let points: Vec<_> = ring.into_iter().map(|p| glam::DVec2::from(flat(p))).collect();
+        let count = points.len();
+        let turns = |i: usize| {
+            let (back, ahead) = (points[(i + count - 1) % count] - points[i], points[(i + 1) % count] - points[i]);
+            back.perp_dot(ahead).abs() > 1e-6 * back.length() * ahead.length()
+        };
+        sketch.profile.points = (0..count).filter(|&i| turns(i)).map(|i| points[i].to_array()).collect();
         sketch.profile.closed = true;
         let mut op = f.clone();
         op.extrude_src_face = -1;
@@ -237,6 +244,11 @@ impl Body {
                 op.flip = false;
                 op.mode = BooleanMode::New;
                 Body::build(&sketch, &op)
+            }
+            // With a hole or a step in it, the rest of the body has to stay as it is.
+            BooleanMode::Add | BooleanMode::Cut if n.z.abs() > 0.999 => {
+                op.mode = BooleanMode::New;
+                crate::combine::combine(self, &Body::build(&sketch, &op)?, f.mode)
             }
             _ => Err("Boolean operations require the solid kernel"),
         }
@@ -353,6 +365,41 @@ mod tests {
         let side = body.push_pull(&op(BooleanMode::New, false, 0)).unwrap();
         assert!([300., 150.].iter().any(|v| (side.volume - v).abs() < 1e-6), "{}", side.volume);
         assert!(body.push_pull(&op(BooleanMode::Add, false, 0)).is_err());
+    }
+
+    #[test]
+    fn a_pushed_face_leaves_the_holes_of_its_body() {
+        let hole = |through, depth| Feature {
+            kind: CadFeatureType::Hole,
+            hole_diameter: 4.,
+            hole_depth: depth,
+            hole_through: through,
+            ..Default::default()
+        };
+        let base = pad(Feature { width: 20., height: 10., ..Default::default() });
+        let bored = base.bore(&hole(false, 3.)).unwrap();
+        let blind = 1000. - 12. * std::f64::consts::PI;
+        for (mode, flip, change) in [(BooleanMode::Add, false, 400_f64), (BooleanMode::Cut, true, -200.)] {
+            let op = Feature {
+                kind: CadFeatureType::Extrude,
+                extrude_src_face: bored.topology().faces.len() as i32 - 1,
+                distance: change.abs() / 200.,
+                mode,
+                flip,
+                ..Default::default()
+            };
+            let next = bored.push_pull(&op).unwrap();
+            assert!((next.volume - (blind + change)).abs() < 0.1, "{mode:?} {}", next.volume);
+            // And once more, on the face that this left.
+            let again = Feature { extrude_src_face: next.topology().faces.len() as i32 - 1, distance: 1., ..op };
+            let next = next.push_pull(&again).unwrap();
+            let change = change + 200. * change.signum();
+            assert!((next.volume - (blind + change)).abs() < 0.2, "{mode:?} {}", next.volume);
+        }
+        // Its corners are not those of a plain prism either.
+        let round =
+            Feature { kind: CadFeatureType::Fillet, dressup_size: 2., dressup_edges: vec![4], ..hole(false, 3.) };
+        assert!(bored.dress(&round).is_err());
     }
 
     #[test]
