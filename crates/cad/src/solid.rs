@@ -373,6 +373,10 @@ impl Document {
         for (i, f) in self.recipe.features.iter().enumerate() {
             if f.adds_body() {
                 makers.push(i);
+            } else if f.enabled && f.kind == CadFeatureType::Cut && f.cut_keep_upper && f.cut_keep_lower {
+                // The second piece stands after the one that was cut.
+                let target = usize::try_from(f.target_body).unwrap_or(makers.len().saturating_sub(1));
+                makers.insert((target + 1).min(makers.len()), i);
             } else if f.enabled && f.kind == CadFeatureType::Boolean && !f.bool_keep_tool {
                 if let Some(tool) = usize::try_from(f.bool_tool_body).ok().filter(|&t| t < makers.len()) {
                     makers.remove(tool);
@@ -397,6 +401,7 @@ impl Document {
             match f.kind {
                 CadFeatureType::Sketch => continue,
                 CadFeatureType::Boolean => crate::combine::apply(&mut bodies, f)?,
+                CadFeatureType::Cut => crate::combine::split(&mut bodies, f)?,
                 CadFeatureType::Import => bodies.push(crate::Import::read(&f.brep)?.body),
                 CadFeatureType::Extrude if f.extrude_src_face >= 0 => {
                     let index = if f.target_body < 0 {

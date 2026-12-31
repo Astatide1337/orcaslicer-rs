@@ -55,6 +55,50 @@ pub(crate) fn apply(bodies: &mut Vec<Body>, f: &Feature) -> Result<()> {
     Ok(())
 }
 
+/// A block that fills everything on one side of the plane, as far as the body reaches.
+fn half(body: &Body, origin: DVec3, normal: DVec3) -> Result<Body> {
+    let reach = body.vertices.iter().map(|&p| DVec3::from(p).distance(origin)).fold(1., f64::max) * 2.;
+    let x = normal.any_orthonormal_vector() * reach;
+    let y = normal.cross(x);
+    let base = [origin - x - y, origin + x - y, origin + x + y, origin - x + y];
+    let points: Vec<_> = base.iter().copied().chain(base.map(|p| p + normal * reach)).map(|p| p.to_array()).collect();
+    let quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    let triangles: Vec<_> = quads.iter().flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]]).collect();
+    Ok(Import::new(&points, &triangles)?.body)
+}
+
+/// The Cut feature: the plane splits the target; the kept pieces take its place.
+pub(crate) fn split(bodies: &mut Vec<Body>, f: &Feature) -> Result<()> {
+    let target = usize::try_from(f.target_body)
+        .ok()
+        .or_else(|| bodies.len().checked_sub(1))
+        .filter(|&i| i < bodies.len())
+        .ok_or("cut: no target body")?;
+    if !f.cut_keep_upper && !f.cut_keep_lower {
+        return Err("cut keeps nothing");
+    }
+    let plane = match usize::try_from(f.cut_face) {
+        Ok(face) => {
+            let of = usize::try_from(f.cut_face_body).unwrap_or(target);
+            let body = bodies.get(of).ok_or("cut: face body is empty")?;
+            body.topology().plane(face).ok_or("cut: face not found")?
+        }
+        Err(_) => f.plane.clone(),
+    };
+    let normal = DVec3::from(plane.normal).try_normalize().ok_or("cut operation failed")?;
+    let origin = DVec3::from(plane.origin) + normal * f.cut_offset;
+    let normal = if f.cut_flip { -normal } else { normal };
+    let mut pieces = vec![];
+    for (keep, way) in [(f.cut_keep_upper, normal), (f.cut_keep_lower, -normal)] {
+        if keep {
+            let tool = half(&bodies[target], origin, way)?;
+            pieces.push(combine(&bodies[target], &tool, BooleanMode::Intersect)?);
+        }
+    }
+    bodies.splice(target..=target, pieces);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,6 +133,17 @@ mod tests {
             };
             let out = volumes([&two()[..], &[feature]].concat());
             assert!(out.len() == 1 && (out[0] - volume).abs() < 1., "{mode:?} {out:?}");
+        }
+    }
+
+    #[test]
+    fn a_plane_cuts_a_body_in_two_or_keeps_one_side() {
+        for (lower, pieces) in [(true, &[700., 300.][..]), (false, &[700.])] {
+            let cut =
+                Feature { kind: CadFeatureType::Cut, cut_offset: 3., cut_keep_lower: lower, ..Default::default() };
+            let out = volumes(vec![block(0., 10., 10., BooleanMode::New), cut]);
+            assert_eq!(out.len(), pieces.len(), "{out:?}");
+            assert!(out.iter().zip(pieces).all(|(a, b)| (a - b).abs() < 1.), "{out:?}");
         }
     }
 

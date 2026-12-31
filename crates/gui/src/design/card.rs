@@ -20,6 +20,7 @@ fn title(kind: Kind) -> &'static str {
         Kind::Mirror => "Mirror",
         Kind::Transform => "Move",
         Kind::Boolean => "Boolean",
+        Kind::Cut => "Cut",
         _ => "Feature",
     }
 }
@@ -36,6 +37,7 @@ pub(super) fn icon_of(kind: Kind) -> &'static str {
         Kind::Mirror => "design_mirror",
         Kind::Transform => "design_move",
         Kind::Boolean => "design_boolean",
+        Kind::Cut => "design_cut",
         _ => "design_sketch",
     }
 }
@@ -119,6 +121,17 @@ impl App {
             f.target_body = self.design.body_row.filter(|&i| i < count).unwrap_or(count - 1) as i32;
             f.dressup_size = 2.;
             f.mirror_keep_original = true;
+            // Both pieces stay; one can be deleted afterwards.
+            f.cut_keep_lower = kind == Kind::Cut;
+            if kind == Kind::Cut
+                && let Ok(bodies) = bodies
+                && let Some(body) = bodies.get(f.target_body as usize)
+            {
+                // The plane starts through the middle, so that there are two pieces to see.
+                let z = body.vertices.iter().map(|p| p[2]);
+                let (low, high) = z.fold((f64::MAX, f64::MIN), |(low, high), z| (low.min(z), high.max(z)));
+                f.cut_offset = (low + high) / 2.;
+            }
             if let pick::Solid::Edge(_, set) = &picked
                 && matches!(kind, Kind::Fillet | Kind::Chamfer)
             {
@@ -165,7 +178,11 @@ impl App {
         // The bodies that the card's step starts from.
         let mut before = d.clone();
         before.recipe.features.truncate(card.edit.unwrap_or(before.recipe.features.len()));
-        let count = if card.feature.kind == Kind::Boolean { before.recompute().map_or(0, |b| b.len()) } else { 0 };
+        let count = if matches!(card.feature.kind, Kind::Boolean | Kind::Cut) {
+            before.recompute().map_or(0, |b| b.len())
+        } else {
+            0
+        };
         let editing = card.edit.is_some();
         let f = &mut card.feature;
         let mut changed = false;
@@ -263,6 +280,23 @@ impl App {
                         changed = true;
                     }
                     changed |= number(self, ui, "Size (r/dist)", &mut f.dressup_size, 0.1..=1000.);
+                }
+                Kind::Cut => {
+                    let names: Vec<String> =
+                        (1..=count).map(|n| self.tr("Body %zu").replace("%zu", &n.to_string())).collect();
+                    let mut body = usize::try_from(f.target_body).unwrap_or(0);
+                    if pick(self, ui, "Body", &names, &mut body) {
+                        f.target_body = body as i32;
+                        changed = true;
+                    }
+                    let planes = planes::NAMES.map(str::to_owned);
+                    let mut base = f.plane_base.clamp(0, 2) as usize;
+                    if pick(self, ui, "Plane", &planes, &mut base) {
+                        f.plane_base = base as i32;
+                        f.plane = planes::plane(base);
+                        changed = true;
+                    }
+                    changed |= number(self, ui, "Offset", &mut f.cut_offset, -10000.0..=10000.);
                 }
                 Kind::Boolean => {
                     let operations = [

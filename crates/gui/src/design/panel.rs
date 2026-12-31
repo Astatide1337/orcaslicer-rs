@@ -264,6 +264,7 @@ impl App {
             (Key::N, Kind::Pattern),
             (Key::Z, Kind::Mirror),
             (Key::Y, Kind::Transform),
+            (Key::X, Kind::Cut),
         ] {
             if pressed(key, Modifiers::SHIFT) {
                 self.open_card(d, bodies, kind);

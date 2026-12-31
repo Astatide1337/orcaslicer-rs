@@ -109,6 +109,7 @@ pub(super) fn feature_of(id: &str) -> Option<Kind> {
         "mirror" => Kind::Mirror,
         "transform" => Kind::Transform,
         "boolean" | "bool_subtract" | "bool_intersect" => Kind::Boolean,
+        "cut" => Kind::Cut,
         _ => return None,
     })
 }
