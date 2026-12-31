@@ -276,8 +276,7 @@ fn ams_sync_skips_only_preset_identity_differences() -> Result<()> {
 fn create_a_printer_from_the_templates() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut app = test_app(temp.path())?;
-    let resources = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
-        .join(".local/share/orcaslicer-rs/reference/resources");
+    let resources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/resources");
     let mut form = Create::new(app.settings.bundle.as_ref().unwrap(), Kind::Machine)?;
     (form.existing, form.from_template) = (false, true);
     (form.vendor, form.model, form.nozzle) = ("Local".into(), "Cube".into(), 0.2);

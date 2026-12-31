@@ -4,6 +4,8 @@ use orca_device::MachineStatus;
 
 /// TEMP_THRESHOLD_ALLOW_E_CTRL
 const MIN_EXTRUDE: f32 = 170.;
+/// HOLD_TIME_6SEC
+const ANSWER_HOLD: std::time::Duration = std::time::Duration::from_secs(7);
 
 pub(super) enum Motion {
     Home,
@@ -26,6 +28,18 @@ pub(super) struct Panel {
     cold: bool,
     /// targ_nozzle_id_from_pc: the extruder in use when another was asked for.
     pub asked: Option<i32>,
+    /// m_last_ctrl_time
+    answered: Option<std::time::Instant>,
+}
+
+/// `on_axis_ctrl_e_up_10` and its twin. Nothing when the nozzle in use is cold or none is in use.
+pub(super) fn extrude(s: &MachineStatus, length: i32) -> Option<Motion> {
+    s.current_nozzle().filter(|degrees| *degrees >= MIN_EXTRUDE)?;
+    Some(if s.readiness.new_reports {
+        Motion::Extrude { index: s.current_extruder(), length }
+    } else {
+        Motion::Move("E", f64::from(length))
+    })
 }
 
 impl Panel {
@@ -78,13 +92,8 @@ impl Panel {
                     ui.label(cat.tr("Extruder"));
                     for (label, length) in [("▲ E", -10), ("▼ E", 10)] {
                         if ui.button(label).clicked() {
-                            if s.nozzle[0] < MIN_EXTRUDE {
-                                self.cold = true;
-                            } else if s.readiness.new_reports {
-                                out = Some(Motion::Extrude { index: s.current_extruder(), length });
-                            } else {
-                                out = Some(Motion::Move("E", f64::from(length)));
-                            }
+                            out = extrude(s, length);
+                            self.cold |= out.is_none();
                         }
                     }
                 });
@@ -140,7 +149,10 @@ impl Panel {
                     }
                 }
             });
-            if state == 2 {
+            // The line stays away for a while after an answer.
+            if self.answered.is_some_and(|at| at.elapsed() < ANSWER_HOLD) {
+                ui.ctx().request_repaint_after(ANSWER_HOLD);
+            } else if state == 2 {
                 ui.label(cat.tr("Switching..."));
             } else if state == 3 {
                 ui.colored_label(ui.visuals().error_fg_color, cat.tr("Switching failed"));
@@ -149,6 +161,9 @@ impl Panel {
                 }
                 if ui.button(cat.tr("Retry")).clicked() {
                     out = Some(Motion::RetrySwitch);
+                }
+                if out.is_some() {
+                    self.answered = Some(std::time::Instant::now());
                 }
             }
         });

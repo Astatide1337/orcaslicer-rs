@@ -188,13 +188,15 @@ impl App {
             }
             self.view = None;
         }
+        let tool = self.editor.dragging();
         let scene = &mut self.editor.scene;
         ui.painter().rect_filled(
             rect,
             0.,
             if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
         );
-        if crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some()) {
+        // A tool that is being dragged leaves them as they are until it lets go.
+        if !tool && crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some()) {
             self.view = None;
         }
         if let Some(rs) = rs {

@@ -95,6 +95,9 @@ pub struct Editor {
 }
 
 impl Editor {
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
         if std::mem::take(&mut self.dragging) {

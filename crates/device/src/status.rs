@@ -168,6 +168,14 @@ impl MachineStatus {
         int(&self.extruders["state"]).map_or(0, |bits| (bits >> 4) & 15)
     }
 
+    /// The temperature of that extruder, or nothing when the printer reports extruders and none of them is in use.
+    pub fn current_nozzle(&self) -> Option<f32> {
+        let known = self.extruders["info"]
+            .as_array()
+            .is_none_or(|all| all.iter().any(|row| int(&row["id"]) == Some(self.current_extruder())));
+        known.then_some(self.nozzle[0])
+    }
+
     /// `GetTotalExtderCount`
     pub fn extruder_count(&self) -> i32 {
         int(&self.extruders["state"]).map_or(1, |bits| bits & 15)

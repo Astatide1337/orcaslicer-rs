@@ -245,4 +245,15 @@ fn motion_buttons_publish_upstream_commands() {
     monitor.poll().unwrap();
     let s = &monitor.device.status;
     assert_eq!((s.extruder_count(), s.current_extruder(), s.switch_state()), (2, 1, 3));
+    // Neither of the hot nozzles is in use while the printer changes them.
+    let mut hot = |state: i32| {
+        let info = json!([{"id":0,"temp":220},{"id":1,"temp":220}]);
+        let report = json!({"print":{"command":"push_status","device":{"extruder":{"state":state,"info":info}}}});
+        tx.send(report.to_string()).unwrap();
+        monitor.poll().unwrap();
+        motion::extrude(&monitor.device.status, 10).is_some()
+    };
+    assert!(hot(0x12));
+    assert!(!hot(0x20F2));
+    assert!(hot(0x02));
 }

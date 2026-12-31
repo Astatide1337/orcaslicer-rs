@@ -64,13 +64,21 @@ enum Action {
 }
 /// Whether every edge has two triangles, which subdivision needs. Kept by egui, as the menu asks every frame.
 fn closed(ui: &Ui, v: &orca_model::ModelVolume) -> bool {
-    let key = Id::new(("closed", std::sync::Arc::as_ptr(&v.mesh)));
-    ui.data_mut(|d| {
-        *d.get_temp_mut_or_insert_with(key, || match v.loaded_stats {
-            Some(stats) => stats.open_edges == 0,
-            None => orca_mesh::TriangleMesh::new((*v.mesh).clone()).stats().open_edges == 0,
-        })
-    })
+    use std::sync::Arc;
+    if let Some(stats) = v.loaded_stats {
+        return stats.open_edges == 0;
+    }
+    let key = Id::new(("closed", v.id));
+    let known = ui.data(|d| d.get_temp::<(std::sync::Weak<_>, bool)>(key));
+    if let Some((mesh, closed)) = known
+        && std::ptr::eq(mesh.as_ptr(), Arc::as_ptr(&v.mesh))
+    {
+        return closed;
+    }
+    let closed = orca_mesh::TriangleMesh::new((*v.mesh).clone()).stats().open_edges == 0;
+    // The weak handle keeps the address from being given to another mesh.
+    ui.data_mut(|d| d.insert_temp(key, (Arc::downgrade(&v.mesh), closed)));
+    closed
 }
 
 fn range_config(o: &ModelObject, parent: &DynamicConfig) -> Result<DynamicConfig, String> {
