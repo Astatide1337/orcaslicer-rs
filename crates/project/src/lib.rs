@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 mod save;
-pub use save::{backup_ids, save_object_mesh, store_bbs_3mf};
+pub use save::{backup_ids, escape, save_object_mesh, store_bbs_3mf};
 mod archive;
 pub use archive::*;
 mod amf;

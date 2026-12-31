@@ -8,6 +8,8 @@ use std::sync::Arc;
 pub struct Input {
     config: DynamicConfig,
     plate: DynamicConfig,
+    /// Only where custom G-code can print it, as in `PartPlate::sync_plate_name_to_print`.
+    name: Option<String>,
     size: [f64; 3],
     commands: Info,
     /// With only the copies on this plate, placed relative to it.
@@ -36,7 +38,17 @@ impl Input {
             instance.printable = instance.is_printable(object);
             objects.last_mut().unwrap().1.instances.push(instance);
         }
+        let named = |key: &str| {
+            let text = config.get(key).filter(|_| key != "filename_format").map(|option| match &option.value {
+                Value::String(text) => text.contains("plate_name"),
+                Value::Strings(all) => all.iter().any(|text| text.contains("plate_name")),
+                _ => false,
+            });
+            text == Some(true)
+        };
+        let name = config.keys().any(named).then(|| plate.name.clone());
         Some(Self {
+            name,
             config,
             plate: plate.config.clone(),
             size: plate.size,
@@ -47,6 +59,7 @@ impl Input {
     pub fn same(&self, other: &Self) -> bool {
         same_config(&self.config, &other.config)
             && same_config(&self.plate, &other.plate)
+            && self.name == other.name
             && self.size == other.size
             && self.commands == other.commands
             && same_all(&self.objects, &other.objects, same_object)
@@ -87,6 +100,17 @@ fn same_volume(a: &ModelVolume, b: &ModelVolume) -> bool {
         }
 }
 
+/// The names of all plates and whether they are locked, which the archive of a slice holds too.
+pub type Labels = Vec<(String, bool)>;
+pub fn labels(scene: &Scene) -> Labels {
+    scene.plates.plates.iter().map(|plate| (plate.name.clone(), plate.locked)).collect()
+}
+/// Every plate with something to print has its G-code.
+pub fn complete(scene: &Scene, out: &super::Output) -> bool {
+    let mut used = (0..).zip(&scene.plates.plates).filter(|(_, p)| p.instances().next().is_some());
+    used.all(|(plate, _)| out.contains(plate))
+}
+
 impl crate::App {
     /// After an edit, the plates that it doesn't touch keep their results and a running job goes on.
     pub fn keep_results(&mut self) {
@@ -101,8 +125,10 @@ impl crate::App {
                     out.invalidate_plate(plate - 1);
                 }
             }
-            let mut used = (1..).zip(&scene.plates.plates).filter(|(_, p)| p.instances().next().is_some());
-            out.all &= used.all(|(plate, _)| out.contains(plate - 1));
+            out.all &= complete(scene, out);
+            if let Err(e) = out.relabel(labels(scene)) {
+                self.message = e;
+            }
             self.preview.keep(out, *sliced, revision);
             if out.contains(scene.current) {
                 self.notices.keep(*sliced, revision);
