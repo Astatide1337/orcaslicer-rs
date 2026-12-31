@@ -411,7 +411,7 @@ impl App {
         ] {
             let each = matches!(id, "stl" | "drc");
             let enabled = self.enabled(if each { "export_stl" } else { id });
-            let chord = if id == "export_sliced_file" { frame::menu_shortcut(id) } else { String::new() };
+            let chord = if id == "export_sliced_file" { crate::frame::menu_shortcut(id) } else { String::new() };
             let label = format!("{}...", self.tr(label));
             if self.menu_row(ui, &label, &chord, icon, enabled).clicked() {
                 ui.close();

@@ -168,7 +168,8 @@ impl App {
         self.menu_action(ui, "quit", "Quit", "menu_exit", false);
     }
     fn more_items(&mut self, ui: &mut Ui) {
-        submenu(ui, self.cat.context("Menu", "Edit").as_ref(), true, |ui| self.edit_items(ui));
+        let edit = self.cat.context("Menu", "Edit").to_owned();
+        submenu(ui, &edit, true, |ui| self.edit_items(ui));
         submenu(ui, &self.tr("View"), true, |ui| self.view_items(ui));
         self.menu_action(ui, "preferences", "Preferences", "", false);
         menu_separator(ui);
