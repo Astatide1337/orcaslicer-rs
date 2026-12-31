@@ -197,7 +197,10 @@ fn plate_config(run: &Run, project: &Project, plate: &PartPlate) -> Result<Dynam
     config.apply(&plate.config, false).map_err(internal)?;
     config.apply(&run.extra, true).map_err(internal)?;
     let mode = config.enumeration("filament_map_mode").unwrap_or(FilamentMapMode::AutoForFlush);
-    if project.nozzles > 1 && mode.to_i32() < FilamentMapMode::Manual.to_i32() {
+    if std::env::var_os("ORCA_GUI_PROGRESS").is_none()
+        && project.nozzles > 1
+        && mode.to_i32() < FilamentMapMode::Manual.to_i32()
+    {
         // One slot and one changer with four at every nozzle.
         let changers = vec!["1#0|4#1".to_string(); project.nozzles];
         config.set("extruder_ams_count", Value::Strings(changers)).map_err(internal)?;
@@ -619,6 +622,7 @@ pub fn slice(
                 print.settings.ams_slots = Some(serde_json::from_reader(file).map_err(internal)?);
             }
             print.settings.no_check = limits.no_check;
+            print.settings.applied_before = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 run.log_error(&format!(

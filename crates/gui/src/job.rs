@@ -1,12 +1,14 @@
 //! Plater background processing. Pass a private project snapshot to our own
 //! CLI so validation, warnings, preset loading and export use one code path.
 mod archive;
+mod input;
 use crate::{preview::plates::Card, scene::Scene};
+pub use input::{Input, complete, labels};
 use orca_gcode_viewer::Preview;
 use orca_project::{Project, SaveStrategy, store_bbs_3mf};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     io::{BufRead, BufReader},
@@ -118,6 +120,10 @@ pub struct Output {
     pub all: bool,
     /// Gaps and scarf joints of all seams by plate number. The toolpaths alone don't tell them.
     seams: BTreeMap<usize, f32>,
+    /// What each plate was sliced from.
+    pub inputs: BTreeMap<usize, Input>,
+    /// What the archives call the plates.
+    pub labels: input::Labels,
     /// What the plate toolbar shows of each plate.
     cards: BTreeMap<usize, Card>,
     /// The toolpaths of the selected plate, until Preview takes them.
@@ -141,6 +147,8 @@ impl Output {
             names: Default::default(),
             towers: vec![],
             seams: Default::default(),
+            inputs: Default::default(),
+            labels: Default::default(),
             cards: Default::default(),
             preview: Default::default(),
         }
@@ -192,6 +200,10 @@ impl Output {
         let dir = self.retained.get(&(current + 1)).map_or(&self.dir, Arc::as_ref);
         dir.path().join(format!("plate_{}.gcode", current + 1))
     }
+    /// The numbers of the plates with a result.
+    pub fn finished(&self) -> Vec<usize> {
+        self.plates.iter().chain(self.retained.keys()).copied().collect()
+    }
     pub fn contains(&self, current: usize) -> bool {
         self.plates.contains(&(current + 1)) || self.retained.contains_key(&(current + 1))
     }
@@ -202,6 +214,7 @@ impl Output {
         self.retained.remove(&plate);
         self.names.remove(&plate);
         self.seams.remove(&plate);
+        self.inputs.remove(&plate);
         self.cards.remove(&plate);
         self.preview.get_mut().take_if(|p| p.0 == plate);
         self.conflicts.retain(|c| c.plate != plate);
@@ -215,10 +228,28 @@ impl Output {
         }
         self.retained.retain(|p, _| !self.plates.contains(p));
         self.names.extend(old.names.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
+        self.inputs.extend(old.inputs.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.seams.extend(old.seams.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.cards.extend(old.cards.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
+    }
+    /// Writes new names of plates into the archives. The G-code stays as it is.
+    pub fn relabel(&mut self, labels: input::Labels) -> Result<(), String> {
+        if self.labels == labels {
+            return Ok(());
+        }
+        let plates = self.finished();
+        let packages: BTreeSet<_> = plates
+            .iter()
+            .map(|p| self.path(p - 1).with_file_name("sliced.gcode.3mf"))
+            .filter(|p| p.is_file())
+            .collect();
+        for package in packages {
+            archive::relabel(&package, &labels)?;
+        }
+        self.labels = labels;
+        Ok(())
     }
     /// Give the upload worker an independent handle at byte zero, even when the
     /// user starts another slice immediately after clicking Print.
@@ -298,10 +329,13 @@ pub enum Event {
     Lifecycle(String),
     Slicing,
     Progress(usize, u32, String),
-    Done(Result<Output, String>),
+    Done(Box<Result<Output, String>>),
 }
 pub struct Job {
     pub revision: (u64, usize),
+    /// The plates it slices, by number.
+    pub inputs: BTreeMap<usize, Input>,
+    pub labels: input::Labels,
     pub events: mpsc::Receiver<Event>,
     pub progress: Option<(usize, u32, String)>,
     control: Arc<Mutex<Control>>,
@@ -397,6 +431,8 @@ fn slice(
         return Ok(output);
     }
     let path = dir.path().join("project.3mf");
+    let mut scene = scene.clone();
+    crate::nozzles::seed(&mut scene.config);
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
     let stdout = dir.path().join("stdout");
@@ -407,6 +443,11 @@ fn slice(
         save_new(&path, &serde_json::to_vec(&inventory).map_err(|e| e.to_string())?)?;
         command.env("ORCA_GUI_AMS_SLOTS", path);
     }
+    command.env("ORCA_GUI_THUMBNAIL_SIZES", scene.config.string("thumbnails").unwrap_or_default());
+    // Project settings serialize decimal coordinates for 3MF. The slice worker needs the live
+    // positions so that a value close to a G-code rounding boundary keeps its original side.
+    let positions = ["wipe_tower_x", "wipe_tower_y"].map(|key| scene.config.floats(key).unwrap_or_default());
+    command.env("ORCA_GUI_TOWER_POSITIONS", serde_json::to_string(&positions).map_err(|e| e.to_string())?);
     let stderr = {
         let mut state = control.lock().unwrap();
         if state.cancelled {
@@ -553,9 +594,17 @@ impl Job {
                 }
             }
             let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
-            let _ = tx.send(Event::Done(result));
+            let _ = tx.send(Event::Done(Box::new(result)));
         });
-        Self { revision, events, progress: None, control, worker: Some(worker) }
+        Self {
+            revision,
+            inputs: Default::default(),
+            labels: Default::default(),
+            events,
+            progress: None,
+            control,
+            worker: Some(worker),
+        }
     }
 }
 
@@ -572,6 +621,24 @@ impl Drop for Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_equal_those_of_the_original() {
+        use orca_project::thumbnails::{Scene as Pictures, View};
+        let mut editor = crate::Editor::default();
+        editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        let colors = orca_config::Value::Strings(vec!["#26A69A".into()]);
+        editor.scene.config.set("filament_colour", colors).unwrap();
+        let mut scene = Pictures::default();
+        scene.add(&editor.scene.model.objects[0], 0, &editor.scene.config, false);
+        for size in [48, 96, 160] {
+            let file = std::fs::read(format!("../../oracle/thumbnails/cube_{size}.png")).unwrap();
+            let ours = scene.render(size, size, View::Plate, [[0.; 3]; 2]).to_png();
+            let [ours, theirs] = [ours, file].map(|png| image::load_from_memory(&png).unwrap().into_rgba8());
+            let differs = ours.enumerate_pixels().filter(|&(x, y, p)| p != theirs.get_pixel(x, y)).collect::<Vec<_>>();
+            assert!(differs.is_empty(), "{size}: {differs:?}");
+        }
+    }
 
     #[test]
     fn sidebar_switch_uses_finished_toolpaths() {
@@ -650,6 +717,69 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_drops_only_the_results_that_it_touches() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.editor.load(cube).unwrap();
+        app.editor.command("add_plate").unwrap();
+        app.editor.scene.current = 1;
+        app.editor.load(cube).unwrap();
+        let places = [0, 1].map(|i| app.editor.scene.plates.plates[i].instances().count());
+        assert_eq!(places, [1, 1]);
+        let kept = |app: &mut crate::App, edit: &dyn Fn(&mut Scene)| {
+            let mut out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
+            out.inputs = [1, 2].map(|i| (i, Input::new(&app.editor.scene, i - 1).unwrap())).into();
+            app.output = Some(((app.editor.revision, 0), out));
+            app.editor
+                .edit(|s| {
+                    edit(s);
+                    Ok(())
+                })
+                .unwrap();
+            app.keep_results();
+            let ((revision, _), out) = app.output.as_ref().unwrap();
+            assert_eq!(*revision, app.editor.revision);
+            assert!(!out.all || out.contains(0) && out.contains(1));
+            [out.contains(0), out.contains(1)]
+        };
+        assert_eq!(kept(&mut app, &|s| s.model.objects[0].name = "Renamed".into()), [true, true]);
+        assert_eq!(kept(&mut app, &|s| s.plates.plates[1].locked = true), [true, true]);
+        assert_eq!(kept(&mut app, &|s| s.plates.plates[1].name = "Other".into()), [true, true]);
+        assert_eq!(app.output.as_ref().unwrap().1.labels[1], ("Other".into(), true));
+        let named = orca_config::Value::String("; {plate_name}".into());
+        app.editor.scene.config.set("machine_start_gcode", named).unwrap();
+        assert_eq!(kept(&mut app, &|s| s.plates.plates[1].name = "Printed".into()), [true, false]);
+        // A plate that comes after the start of "Slice all" has no result.
+        let mut out = Output::new(tempfile::tempdir().unwrap(), vec![1], true);
+        assert!(!input::complete(&app.editor.scene, &out));
+        out.plates.push(2);
+        assert!(input::complete(&app.editor.scene, &out));
+        let shift = |s: &mut Scene, o: usize| {
+            let t = &mut s.model.objects[o].instances[0].transform;
+            let [x, y, z] = t.offset();
+            t.set_offset([x + 5., y, z]);
+        };
+        assert_eq!(kept(&mut app, &|s| shift(s, 1)), [true, false]);
+        assert_eq!(kept(&mut app, &|s| shift(s, 0)), [false, true]);
+        assert_eq!(kept(&mut app, &|s| s.model.objects[1].printable = false), [true, false]);
+        let layers = |s: &mut Scene, value| s.config.set("layer_height", orca_config::Value::Float(value)).unwrap();
+        assert_eq!(kept(&mut app, &|s| layers(s, 0.13)), [false, false]);
+        let walls = |c: &mut orca_config::DynamicConfig| c.set("wall_loops", orca_config::Value::Int(7)).unwrap();
+        assert_eq!(kept(&mut app, &|s| walls(&mut s.model.objects[0].config)), [false, true]);
+        assert_eq!(kept(&mut app, &|s| walls(&mut s.model.objects[1].volumes[0].config)), [true, false]);
+        // The places of all towers are one setting.
+        let tower =
+            |s: &mut Scene, at| s.config.set("wipe_tower_x", orca_config::Value::Floats(vec![15., at])).unwrap();
+        tower(&mut app.editor.scene, 20.);
+        assert_eq!(kept(&mut app, &|s| tower(s, 30.)), [true, false]);
+        // Undo is an edit too.
+        app.output.as_mut().unwrap().1.inputs.clear();
+        app.editor.command("undo").unwrap();
+        app.keep_results();
+        assert!(!app.output.as_ref().unwrap().1.contains(0));
+    }
+    #[test]
     fn replacing_individual_slices_keeps_the_right_files_until_the_last_user() {
         let batch = |numbers: Vec<usize>| Output::new(tempfile::tempdir().unwrap(), numbers, false);
         let mut all = batch(vec![1, 2, 3]);
@@ -697,6 +827,8 @@ mod tests {
         let (tx, events) = mpsc::channel();
         app.job = Some(Job {
             revision: (app.editor.revision, 0),
+            inputs: Default::default(),
+            labels: Default::default(),
             events,
             progress: None,
             control: Default::default(),
@@ -723,9 +855,11 @@ mod tests {
         let (tx, events) = mpsc::channel();
         let output = Output::new(tempfile::tempdir().unwrap(), vec![1], false);
         let dir = output.dir.path().to_owned();
-        tx.send(Event::Done(Ok(output))).unwrap();
+        tx.send(Event::Done(Box::new(Ok(output)))).unwrap();
         let job = Job {
             revision: (app.editor.revision, 0),
+            inputs: Default::default(),
+            labels: Default::default(),
             events,
             progress: None,
             control: Default::default(),

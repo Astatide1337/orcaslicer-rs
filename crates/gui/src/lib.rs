@@ -425,7 +425,9 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
-        if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip") && self.job.is_some() {
+        if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip" | "add_plate")
+            && self.job.is_some()
+        {
             return false;
         }
         if matches!(id, "import_model" | "import_zip") && self.preview.external() {
@@ -565,14 +567,20 @@ impl App {
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
                 }
-                self.job = Some(job::Job::with_inventory(
+                let mut job = job::Job::with_inventory(
                     snapshot,
                     self.editor.revision,
                     exe,
                     id == "slice_all",
                     self.grouping_inventory(),
                     self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
-                ));
+                );
+                let scene = &self.editor.scene;
+                let plates =
+                    if id == "slice_all" { 0..scene.plates.plates.len() } else { scene.current..scene.current + 1 };
+                job.inputs = plates.filter_map(|i| Some((i + 1, job::Input::new(scene, i)?))).collect();
+                job.labels = job::labels(scene);
+                self.job = Some(job);
                 self.message.clear();
             }
             Err(e) => self.message = e.to_string(),
@@ -849,8 +857,15 @@ impl App {
         let multi = self.pages.multi || !self.fleet.others.is_empty();
         let design = self.design.enabled;
         let tabs = include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t'));
-        let tabs =
-            tabs.filter(|(n, _)| *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi));
+        // `MainFrame::show_device` keeps some tabs for printers with the native device tab.
+        let native = self.desktop.flag("use_printer_agents") || self.printer_kind(&self.editor.scene.config).0;
+        let tabs = tabs.filter(|(n, _)| match *n {
+            "Device (Web)" => false,
+            "Design" => design,
+            "Multi-device" => multi && native,
+            "Calibration" => native,
+            _ => true,
+        });
         std::iter::once(("Home", "tab_home_active")).chain(tabs).collect()
     }
     fn open_tab(&mut self, name: &str, ctx: &Context) {
@@ -894,7 +909,7 @@ impl App {
                 } else if job.revision.0 != self.editor.revision {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
-                    match result {
+                    match *result {
                         Ok(mut output) => {
                             // Publish the paths to the project only after checking
                             // cancellation and the revision of the sliced scene.
@@ -904,6 +919,12 @@ impl App {
                                 model.custom_gcode = pattern.clone();
                             }
                             model.plates_custom_gcodes.append(&mut patterns);
+                            output.inputs = std::mem::take(&mut job.inputs);
+                            output.labels = std::mem::take(&mut job.labels);
+                            output.all &= job::complete(&self.editor.scene, &output);
+                            if let Err(e) = output.relabel(job::labels(&self.editor.scene)) {
+                                self.message = e;
+                            }
                             if !output.all
                                 && let Some(((revision, _), old)) = self.output.take()
                                 && revision == job.revision.0
@@ -1031,6 +1052,7 @@ impl App {
         self.benchmark_step(ctx);
         self.poll_device(ctx);
         self.poll_fleet(ctx);
+        self.keep_results();
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);

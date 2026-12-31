@@ -43,13 +43,27 @@ impl App {
             .collect();
         let art = [cover, Some(self.root.join(format!("images/{}.png", BEDS[bed - 1])))]
             .map(|path| path.and_then(|p| self.thumbnail(ui.ctx(), &p)));
+        let config = &self.editor.scene.config;
+        // `Sidebar::layout_printer` hides the plate where the printer has only one kind of it.
+        let beds = self.printer_kind(config).0 || config.bool("support_multi_bed_types") == Some(true);
+        let material = match config.get("nozzle_type").map(|v| &v.value) {
+            Some(Value::Enums(v)) => v.first().copied().unwrap_or(0),
+            _ => 0,
+        };
+        let material = match material {
+            1 => self.tr("Hardened Steel"),
+            2 => self.tr("Stainless Steel"),
+            3 => self.tr("Tungsten Carbide"),
+            4 => self.tr("Brass"),
+            _ => "-".into(),
+        };
         let mut action = None;
         let mut plate = None;
         ui.add_space(11.);
         ui.horizontal(|ui| {
             ui.add_space(13.);
             ui.spacing_mut().item_spacing.x = 4.;
-            let wide = (ui.available_width() - 160.).max(120.);
+            let wide = (ui.available_width() - if beds { 160. } else { 86. }).max(120.);
             let card = |ui: &mut Ui, width: f32| {
                 let (rect, r) = ui.allocate_exact_size(vec2(width, 60.), Sense::click());
                 let line = if r.hovered() { look::TEAL } else { look.line };
@@ -97,8 +111,11 @@ impl App {
             ui.painter().text(at(35., 9.), Align2::CENTER_CENTER, word, FontId::proportional(11.), look.text);
             look::chevron(ui.painter(), at(13., 29.), look.soft);
             ui.painter().text(at(26., 29.), Align2::LEFT_CENTER, &variant, FontId::proportional(look::TEXT), look.text);
-            ui.painter().text(at(35., 48.), Align2::CENTER_CENTER, "-", FontId::proportional(12.), look.text);
+            let text = WidgetText::from(RichText::new(&material).size(12.).color(look.text));
+            let text = text.into_galley(ui, Some(TextWrapMode::Truncate), 62., TextStyle::Body);
+            ui.painter().galley(at(35., 48.) - text.size() / 2., text, look.text);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &variant));
+            let r = if material == "-" { r } else { r.on_hover_text(&material) };
             look::list(&r, |ui| {
                 for (nozzle, preset) in &others {
                     if ui.selectable_label(*nozzle == variant, format!("{nozzle} mm")).clicked() {
@@ -107,6 +124,9 @@ impl App {
                 }
             });
 
+            if !beds {
+                return;
+            }
             let (rect, r) = card(ui, 70.);
             look::chevron(ui.painter(), rect.min + vec2(13., 29.), look.soft);
             if let Some(art) = &art[1] {
@@ -335,7 +355,14 @@ impl App {
                     if app.picture(ui, "settings", 16., "Set filaments to use").clicked() {
                         app.start_guide(crate::guide::Page::Filaments, true);
                     }
-                    if app.picture(ui, "ams_fila_sync", 16., "Synchronize filament list from AMS").clicked() {
+                    // Other printers have it where their agent reads the filaments.
+                    let config = &app.editor.scene.config;
+                    let sync = app.printer_kind(config).0
+                        || matches!(
+                            config.string("printer_agent"),
+                            Some("moonraker" | "qidi" | "snapmaker" | "crealityprint")
+                        );
+                    if sync && app.picture(ui, "ams_fila_sync", 16., "Synchronize filament list from AMS").clicked() {
                         let trays = app.monitor.as_ref().map(|m| m.sync_trays()).unwrap_or_default();
                         app.open_ams_sync(trays);
                     }

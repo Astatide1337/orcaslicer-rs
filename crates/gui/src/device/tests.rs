@@ -123,7 +123,7 @@ fn replay(case: &Value, expected: &Value, recorded: bool) {
         let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, cli, false);
         let out = loop {
             match job.events.recv().unwrap() {
-                job::Event::Done(result) => break result.unwrap(),
+                job::Event::Done(result) => break (*result).unwrap(),
                 job::Event::Issue(text, _, false) => panic!("{text}"),
                 _ => {}
             }

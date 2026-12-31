@@ -20,7 +20,8 @@ const PRINT: [(&str, &str, &str); 7] = [
 #[derive(Default)]
 pub struct Buttons {
     slice_all: bool,
-    print: Option<&'static str>,
+    /// The chosen action, and the printer that it was chosen for.
+    print: Option<(String, &'static str)>,
 }
 
 impl App {
@@ -307,9 +308,8 @@ impl App {
             return;
         }
         let kinds = self.print_kinds();
-        let print = self.buttons.print.filter(|id| kinds.contains(id)).unwrap_or(kinds[0]);
-        // Until a kind is chosen the button of every printer says "Print plate".
-        let word = PRINT.iter().find(|p| p.0 == self.buttons.print.map_or("print_plate", |_| print)).unwrap().1;
+        let print = self.print_choice(&kinds);
+        let word = PRINT.iter().find(|p| p.0 == print).unwrap().1;
         let on = self.print_enabled(print);
         let word = self.tr(word);
         let width = pill_width(ui, &word);
@@ -322,7 +322,7 @@ impl App {
             for id in kinds {
                 let word = PRINT.iter().find(|p| p.0 == id).unwrap().2;
                 if ui.button(self.tr(word)).clicked() {
-                    self.buttons.print = Some(id);
+                    self.choose_print(id);
                     ui.close();
                 }
             }
@@ -331,7 +331,7 @@ impl App {
         let (id, word) =
             if self.buttons.slice_all { ("slice_all", "Slice all") } else { ("slice_plate", "Slice plate") };
         let word = self.tr(word);
-        let on = self.enabled(id) && !self.sliced(self.buttons.slice_all);
+        let on = self.enabled(id) && (self.buttons.slice_all || !self.sliced());
         let width = pill_width(ui, &word);
         if look::pill(ui, &word, width, on, [false, true]).clicked() {
             self.action(id, &ctx);
@@ -347,16 +347,47 @@ impl App {
             }
         });
     }
-    /// The result for the plates is there already. `MainFrame::get_enable_slice_status`
-    fn sliced(&self, all: bool) -> bool {
-        self.output.as_ref().is_some_and(|((revision, _), out)| {
-            *revision == self.editor.revision && if all { out.all } else { out.contains(self.editor.scene.current) }
+    /// The result for the plate is there already, or a check refused it. `MainFrame::get_enable_slice_status`
+    fn sliced(&self) -> bool {
+        let revision = self.editor.revision;
+        self.notices.refused(revision)
+            || self
+                .output
+                .as_ref()
+                .is_some_and(|((sliced, _), out)| *sliced == revision && out.contains(self.editor.scene.current))
+    }
+    /// `MainFrame::set_print_button_to_default`: every other printer brings back its own default.
+    fn print_choice(&self, kinds: &[&'static str]) -> &'static str {
+        let config = &self.editor.scene.config;
+        let remembered = self.desktop.flag("remember_print_action").then(|| {
+            let last = self.desktop.config.settings["app"]["last_print_action"].as_str().unwrap_or_default();
+            kinds.iter().copied().find(|id| action_key(id) == last)
+        });
+        let printer = config.string("printer_settings_id").unwrap_or_default();
+        let chosen = self.buttons.print.as_ref().filter(|(of, id)| of == printer && kinds.contains(id));
+        remembered.flatten().or(chosen.map(|c| c.1)).unwrap_or_else(|| {
+            let host =
+                ["print_host_webui", "print_host"].iter().any(|k| config.string(k).is_some_and(|v| !v.is_empty()));
+            match (self.printer_kind(config).0, host, config.bool("use_3mf") == Some(true)) {
+                (true, ..) => "print_plate",
+                (_, true, _) => "send_gcode",
+                (.., true) => "export_sliced_file",
+                _ => "export_gcode",
+            }
         })
+    }
+    fn choose_print(&mut self, id: &'static str) {
+        let printer = self.editor.scene.config.string("printer_settings_id").unwrap_or_default();
+        self.buttons.print = Some((printer.to_owned(), id));
+        if self.desktop.flag("remember_print_action") {
+            self.desktop.config.settings["app"]["last_print_action"] = action_key(id).into();
+            self.desktop.dirty = true;
+        }
     }
     /// `MainFrame::available_print_actions`
     fn print_kinds(&self) -> Vec<&'static str> {
         let config = &self.editor.scene.config;
-        let bambu = config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab"));
+        let bambu = self.printer_kind(config).0;
         if bambu {
             return vec!["print_plate", "print_all", "export_sliced_file", "export_all_archive", "export_gcode"];
         }
@@ -384,6 +415,10 @@ impl App {
     }
 }
 
+/// The name of an action in the settings file.
+fn action_key(id: &str) -> &str {
+    if id == "export_all_archive" { "export_all_sliced_file" } else { id }
+}
 fn pill_width(ui: &Ui, word: &str) -> f32 {
     let text = ui.painter().layout_no_wrap(word.into(), FontId::proportional(look::TEXT), Color32::WHITE);
     (text.size().x + 30.).max(107.)

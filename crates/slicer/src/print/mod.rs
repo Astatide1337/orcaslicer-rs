@@ -114,6 +114,9 @@ pub struct PrintSettings {
     pub full_config: DynamicConfig,
     /// The values that filaments put in place of those of the printer.
     pub filament_overrides: DynamicConfig,
+    /// The window of the original applies the settings again after every change. Overrides that a former time put
+    /// in place no longer count as a difference then, and custom G-code sees the values of the printer.
+    pub applied_before: bool,
     /// Before the values of filaments were expanded.
     pub original_full_config: DynamicConfig,
     pub is_bbl_printer: bool,
@@ -149,6 +152,7 @@ impl Default for Print {
                 default_object_config: PrintObjectConfig::default(),
                 default_region_config: PrintRegionConfig::default(),
                 filament_overrides: DynamicConfig::default(),
+                applied_before: false,
                 full_config: DynamicConfig::default(),
                 original_full_config: DynamicConfig::default(),
                 is_bbl_printer: false,

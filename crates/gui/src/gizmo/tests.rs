@@ -220,7 +220,7 @@ fn saved_edit_matches_cli() {
         .unwrap();
     let result = loop {
         if let job::Event::Done(out) = job.events.recv().unwrap() {
-            break out;
+            break *out;
         }
     };
     assert!(cli.wait().unwrap().success());

@@ -154,8 +154,9 @@ impl App {
                     b.reset_project_embedded_presets();
                     if let Ok(c) = b.full_config_secure() {
                         scene.config = c;
+                        crate::nozzles::seed(&mut scene.config);
                         scene.artwork = crate::settings::artwork(&self.root, b, &scene.config);
-                        if let Err(e) = scene.refresh_bed() {
+                        if let Err(e) = scene.apply_bed().and_then(|_| scene.default_towers(0, true)) {
                             self.message = e;
                             return;
                         }

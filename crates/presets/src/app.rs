@@ -573,6 +573,42 @@ impl PresetBundle {
         Ok(())
     }
 
+    /// Restore the selected base printer's saved nozzle volumes, filling missing entries from the preset.
+    pub fn restore_nozzle_volumes(&mut self, app: &AppConfig) -> Result<()> {
+        let printer = self.printers.selected()?;
+        let mut option =
+            printer.config.get("default_nozzle_volume_type").cloned().unwrap_or_else(|| Value::Enums(vec![0]).into());
+        let defaults = printer.config.enums("default_nozzle_volume_type").unwrap_or(&[0]);
+        let base = self.printers.base_of(printer).unwrap_or(printer);
+        let saved = field(&app.settings["nozzle_volume_types"], &base.name);
+        if !saved.is_empty() {
+            let mut restored = option.clone();
+            if restored.deserialize(saved, false).unwrap_or(false) {
+                option = restored;
+            }
+        }
+        if let Value::Enums(values) = &mut option.value {
+            values.extend(defaults.iter().skip(values.len()));
+        }
+        self.project_config.insert("nozzle_volume_type", option);
+        Ok(())
+    }
+
+    /// `load_installed_filaments`: the usual filaments of the printers that have none yet.
+    pub fn default_filaments(&self, visible: impl Fn(&Preset) -> bool, have: &BTreeSet<String>) -> BTreeSet<String> {
+        let mut all = BTreeSet::new();
+        let installed: Vec<_> = have.iter().filter_map(|name| self.filaments.find(name)).collect();
+        for p in self.printers.presets.values().filter(|p| visible(p)) {
+            let Some(vendor) = p.vendor.as_ref().and_then(|id| self.vendors.get(id)) else { continue };
+            let Some(model) = p.config.string("printer_model").and_then(|id| vendor.models.get(id)) else { continue };
+            if !installed.iter().any(|f| f.compatible_with(p)) {
+                let usual = model.default_materials.iter().filter_map(|name| self.filaments.find(name));
+                all.extend(usual.filter(|f| f.vendor.is_some()).map(|f| f.name.clone()));
+            }
+        }
+        all
+    }
+
     /// Restore a saved FFF selection after loading installed and user profiles.
     pub fn load_selections(&mut self, app: &AppConfig) -> Result<()> {
         let presets = &app.settings["presets"];
@@ -584,11 +620,46 @@ impl PresetBundle {
             .flatten()
             .find(|v| field(v, "machine") == name)
             .unwrap_or(presets);
-        self.printers.select(name, true)?;
-        self.prints.edited = self.prints.find(field(row, "process")).cloned();
+        let models = app.settings["models"].as_array();
+        let printer_visible = |p: &Preset| {
+            let Some(vendor) = &p.vendor else { return true };
+            let model = p.config.string("printer_model").unwrap_or_default();
+            let variant = p.config.string("printer_variant").unwrap_or_default();
+            models.is_none_or(|rows| {
+                rows.iter().any(|row| {
+                    field(row, "vendor") == vendor
+                        && field(row, "model") == model
+                        && list(field(row, "nozzle_diameter")).iter().any(|v| v == variant)
+                })
+            })
+        };
+        let machine = self
+            .printers
+            .find(name)
+            .filter(|p| printer_visible(p))
+            .or_else(|| self.printers.ordered().find(|p| printer_visible(p)))
+            .ok_or_else(|| format!("unknown preset {name}"))?
+            .name
+            .clone();
+        self.printers.select(&machine, true)?;
+        // Strict selection does not consult renamed system presets.
+        self.prints.edited = self.prints.presets.get(field(row, "process")).cloned();
+        let mut installed: BTreeSet<String> = app.settings["filaments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect();
+        let defaults = self.default_filaments(printer_visible, &installed);
+        installed.extend(defaults);
+        let visible = |p: &Preset| {
+            p.vendor.is_none()
+                || installed.is_empty()
+                || std::iter::once(&p.name).chain(&p.renamed_from).any(|name| installed.contains(name))
+        };
         let legacy = row["filaments"].as_array();
         let first = legacy.and_then(|v| v.first()?.as_str()).unwrap_or_else(|| field(row, "filament"));
-        self.filaments.edited = self.filaments.find(first).cloned();
+        self.filaments.edited = self.filaments.presets.get(first).filter(|p| visible(p)).cloned();
         self.filament_names = vec![first.into()];
         for i in 1..1000 {
             let f = legacy.and_then(|v| v.get(i)?.as_str()).unwrap_or_else(|| field(row, &format!("filament_{i:02}")));
@@ -597,8 +668,17 @@ impl PresetBundle {
             }
             self.filament_names.push(f.strip_suffix(".ini").unwrap_or(f).to_owned());
         }
-        self.extruder_ams_count =
-            field(row, "extruder_ams_count").split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        let ams: Vec<_> = field(row, "extruder_ams_count").split(',').take(2).map(str::to_owned).collect();
+        // The sidebar initializes both AMS cards, inserting zeros for the supported sizes.
+        use orca_config::variants::{get_extruder_ams_count, save_extruder_ams_count_to_string};
+        let mut counts = get_extruder_ams_count(&ams).unwrap_or_default();
+        counts.resize_with(2, BTreeMap::new);
+        for row in &mut counts {
+            for slots in [1, 4] {
+                row.entry(slots).or_insert(0);
+            }
+        }
+        self.extruder_ams_count = save_extruder_ams_count_to_string(&counts);
         let n = self.filament_names.len();
         let c = &mut self.project_config;
         for key in FLUSH {
@@ -635,10 +715,14 @@ impl PresetBundle {
             values.resize(n, String::new());
             c.insert(key, Value::Strings(values));
         }
-        for (key, default) in [("filament_map", 1), ("filament_nozzle_map", 0), ("filament_volume_map", 0)] {
+        self.update_compatible_selections(visible)?;
+        self.restore_nozzle_volumes(app)?;
+        let n = self.filament_names.len();
+        let c = &mut self.project_config;
+        let first_volume = c.enums("nozzle_volume_type").and_then(|v| v.first()).copied().unwrap_or_default();
+        for (key, default) in [("filament_map", 1), ("filament_nozzle_map", 0), ("filament_volume_map", first_volume)] {
             c.insert(key, Value::Ints(vec![default; n]));
         }
-        self.select_printer(name)?;
         self.restore_bed(app)?;
         let physical = field(presets, "physical_printer");
         self.physical_printers.select(physical.strip_suffix(".ini").unwrap_or(physical));
@@ -680,5 +764,112 @@ fn restore_per_printer_slots() -> Result<()> {
     ] {
         assert_eq!(saved.settings["orca_presets"][0][key], app.settings["orca_presets"][0][key]);
     }
+    Ok(())
+}
+
+#[test]
+fn startup_reselects_missing_process_and_restores_tool_changer_slots() -> Result<()> {
+    let mut b = PresetBundle::default();
+    let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+    for (kind, data) in [
+        (
+            Kind::Machine,
+            r#"{"version":"2.5.5","name":"Z-Bolt S600 0.4 nozzle","default_print_profile":"0.20mm Standard @Z-Bolt S600"}"#,
+        ),
+        (Kind::Process, r#"{"version":"2.5.5","name":"0.12mm Fine @Z-Bolt 0.4 nozzle","layer_height":"0.12"}"#),
+        (Kind::Process, r#"{"version":"2.5.5","name":"0.20mm Standard @Z-Bolt 0.4 nozzle","layer_height":"0.20"}"#),
+        (
+            Kind::Machine,
+            r#"{"version":"2.5.5","name":"Xplorer IQEX 0.6 nozzle","nozzle_diameter":["0.6","0.6","0.6","0.6"],"single_extruder_multi_material":"0","default_nozzle_volume_type":["High Flow","High Flow","High Flow","High Flow"],"extruder_variant_list":["Direct Drive High Flow","Direct Drive High Flow","Direct Drive High Flow","Direct Drive High Flow"],"default_print_profile":"0.30mm Standard @Xplorer 0.6"}"#,
+        ),
+        (Kind::Process, r#"{"version":"2.5.5","name":"0.30mm Standard @Xplorer 0.6","layer_height":"0.30"}"#),
+        (Kind::Filament, r#"{"version":"2.5.5","name":"PLA","filament_type":["PLA"]}"#),
+    ] {
+        let collection = b.collection_mut(kind);
+        let p = collection.parse_user(kind, data.as_bytes(), &mut ctx)?;
+        collection.presets.insert(p.name.clone(), p);
+    }
+    b.prints.renamed.insert("0.20mm Standard @Z-Bolt S600".into(), "0.20mm Standard @Z-Bolt 0.4 nozzle".into());
+    let mut app = AppConfig::parse(
+        r##"{"presets":{"machine":"Z-Bolt S600 0.4 nozzle"},"orca_presets":[
+            {"machine":"Z-Bolt S600 0.4 nozzle","process":"0.20mm Standard @Z-Bolt S600","filament":"PLA"},
+            {"machine":"Xplorer IQEX 0.6 nozzle","process":"0.30mm Standard @Xplorer 0.6","filament":"PLA","filament_colors":"#26A69A"}
+        ]}"##,
+    )?;
+    b.load_selections(&app)?;
+    assert_eq!(b.prints.selected()?.name, "0.12mm Fine @Z-Bolt 0.4 nozzle");
+
+    app.settings["presets"]["machine"] = "Xplorer IQEX 0.6 nozzle".into();
+    // Startup opens a fresh bundle with the default flush multiplier.
+    b.project_config = PresetBundle::default().project_config;
+    b.load_selections(&app)?;
+    let c = b.full_config_secure()?;
+    assert_eq!(c.ints("printer_extruder_id").unwrap(), [1, 2, 3, 4]);
+    assert_eq!(c.enums("nozzle_volume_type").unwrap(), [1; 4]);
+    assert_eq!(c.ints("filament_volume_map").unwrap(), [1; 4]);
+    assert_eq!(c.strings("filament_colour").unwrap(), ["#26A69A"; 4]);
+    assert_eq!(c.strings("filament_multi_colour").unwrap(), ["#26A69A"; 4]);
+    assert_eq!(c.strings("extruder_ams_count").unwrap(), ["1#0|4#0"; 2]);
+    assert_eq!(c.floats("flush_multiplier").unwrap(), [0.3, 1., 1., 1.]);
+    assert_eq!(c.floats("flush_volumes_vector").unwrap(), [140.; 8]);
+    let block = [0., 280., 280., 280., 280., 0., 280., 280., 280., 280., 0., 280., 280., 280., 280., 0.];
+    assert_eq!(c.floats("flush_volumes_matrix").unwrap(), block.repeat(4));
+
+    app.settings["nozzle_volume_types"] = serde_json::json!({"Xplorer IQEX 0.6 nozzle":"Standard,High Flow"});
+    b.load_selections(&app)?;
+    assert_eq!(b.project_config.enums("nozzle_volume_type").unwrap(), [0, 1, 1, 1]);
+    Ok(())
+}
+
+#[test]
+fn startup_installs_model_materials_when_the_configured_material_is_incompatible() -> Result<()> {
+    let mut b = PresetBundle::default();
+    let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+    for (kind, data) in [
+        (
+            Kind::Machine,
+            r#"{"version":"2.5.5","name":"Snapmaker A250 Dual (0.8 nozzle)","printer_model":"Snapmaker A250 Dual","printer_variant":"0.8","nozzle_diameter":["0.8","0.8"],"single_extruder_multi_material":"0","default_filament_profile":["Snapmaker PLA"]}"#,
+        ),
+        (Kind::Process, r#"{"version":"2.5.5","name":"0.24 Standard @Snapmaker (0.8 nozzle)"}"#),
+        (
+            Kind::Filament,
+            r#"{"version":"2.5.5","name":"Snapmaker PLA","filament_type":["PLA"],"compatible_printers":["Snapmaker A250 (0.8 nozzle)"]}"#,
+        ),
+        (
+            Kind::Filament,
+            r#"{"version":"2.5.5","name":"Snapmaker Dual PLA","filament_type":["PLA"],"compatible_printers":["Snapmaker A250 Dual (0.8 nozzle)"]}"#,
+        ),
+        (Kind::Filament, r#"{"version":"2.5.5","name":"Generic PLA @System","filament_type":["PLA"]}"#),
+    ] {
+        let c = b.collection_mut(kind);
+        let mut p = c.parse_user(kind, data.as_bytes(), &mut ctx)?;
+        p.vendor = Some("Snapmaker".into());
+        c.presets.insert(p.name.clone(), p);
+    }
+    let model = "Snapmaker A250 Dual";
+    b.vendors.insert(
+        "Snapmaker".into(),
+        VendorProfile {
+            name: "Snapmaker".into(),
+            version: "2.5.5".into(),
+            config_update_url: String::new(),
+            models: BTreeMap::from([(
+                model.into(),
+                PrinterModel::parse(&serde_json::json!({
+                    "name":model,"nozzle_diameter":"0.8","default_materials":"Snapmaker Dual PLA"
+                })),
+            )]),
+            order: vec![model.into()],
+        },
+    );
+    let app = AppConfig::parse(
+        r#"{"presets":{"machine":"Snapmaker A250 Dual (0.8 nozzle)"},
+            "models":[{"vendor":"Snapmaker","model":"Snapmaker A250 Dual","nozzle_diameter":"0.8"}],
+            "filaments":["Snapmaker PLA"],"orca_presets":[
+                {"machine":"Snapmaker A250 Dual (0.8 nozzle)","filament":"Snapmaker PLA"}
+            ]}"#,
+    )?;
+    b.load_selections(&app)?;
+    assert_eq!(b.filament_names, ["Snapmaker Dual PLA"; 2]);
     Ok(())
 }

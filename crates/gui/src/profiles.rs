@@ -137,15 +137,26 @@ impl App {
     pub fn refresh_profiles(&mut self) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         b.limit_purge_mode();
-        let next = b.full_config_secure()?;
+        let mut next = b.full_config_secure()?;
+        let switched = self.editor.scene.config.string("printer_settings_id") != next.string("printer_settings_id");
+        if !switched && let Some(stats) = self.editor.scene.config.get("extruder_nozzle_stats") {
+            next.insert("extruder_nozzle_stats", stats.clone());
+        }
+        crate::nozzles::seed(&mut next);
         let artwork = settings::artwork(&self.root, b, &next);
         let count = b.filament_names.len();
         self.editor.configure_fields(|s| {
             s.plates.plates.iter_mut().for_each(|p| p.update_first_layer_print_sequence(count));
             s.config = next;
             s.artwork = artwork;
-            s.refresh_bed()
+            if switched {
+                s.apply_bed()?;
+                s.default_towers(0, false)
+            } else {
+                s.refresh_bed()
+            }
         })?;
+        self.tower_notices();
         self.fit = true;
         self.settings.persist(&mut self.desktop)
     }
@@ -193,6 +204,7 @@ impl App {
                 } else {
                     b.select_printer(&switch.name)?;
                 }
+                b.restore_nozzle_volumes(&self.desktop.config)?;
                 b.restore_bed(&self.desktop.config)?;
                 if let Some(full) = switch.physical {
                     b.physical_printers.select(&full);

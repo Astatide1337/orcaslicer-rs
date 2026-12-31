@@ -1,7 +1,7 @@
 //! GLCanvas3D::render_thumbnail_internal and shaders/140/thumbnail.{vs,fs}.
 //! Orthographic projection, bottom-up rows and a software depth buffer.
 use crate::{Picture, Project};
-use glam::{Mat3, Vec2, Vec3};
+use glam::{I64Vec2, Mat3, Vec2, Vec3};
 use orca_config::DynamicConfig;
 use orca_mesh::IndexedTriangleSet;
 use orca_model::{ModelObject, TriangleSelector};
@@ -22,6 +22,9 @@ pub enum View {
     Pick,
 }
 
+/// Steps of a pixel to which the driver rounds the corners of a triangle.
+const GRID: i64 = 256;
+
 struct Part {
     mesh: IndexedTriangleSet,
     rgb: Vec3,
@@ -33,6 +36,8 @@ struct Part {
 #[derive(Default)]
 pub struct Scene {
     parts: Vec<Part>,
+    /// The window's pick picture shows what is below the bed; the command line's does not.
+    pub pick_below_bed: bool,
 }
 
 fn color(code: &str) -> (Vec3, u8) {
@@ -101,12 +106,11 @@ impl Scene {
             return image;
         }
         // The source requests half the driver's sample limit, except for exact pick IDs.
-        let offsets: &[_] = if view == View::Pick {
-            &[[0.5, 0.5]]
-        } else {
-            &[[0.375, 0.125], [0.875, 0.375], [0.125, 0.625], [0.625, 0.875]]
-        };
+        let offsets: &[_] =
+            if view == View::Pick { &[[128, 128]] } else { &[[96, 32], [224, 96], [32, 160], [160, 224]] };
         let samples = offsets.len();
+        let pick = view == View::Pick;
+        let clip = !(pick && self.pick_below_bed);
         let mut depth = vec![f32::NEG_INFINITY; width * height * samples];
         let mut colors = vec![[0u8; 4]; depth.len()];
         for part in &self.parts {
@@ -115,29 +119,53 @@ impl Scene {
                 let pts = face.map(|i| Vec3::from(vertices[i]));
                 let [a, b, c] = pts.map(|v| rotation * (v - center));
                 let normal = (b - a).cross(c - a);
-                if normal.z <= 0. {
+                if normal.z <= 0. && !pick {
                     continue;
                 }
                 let rgba = part.shade(view, normal.normalize(), (a + b + c) / 3.);
-                let [p, q, r] = [a, b, c].map(|v| v.truncate() * scale + size * 0.5);
-                let lo = p.min(q).min(r).floor().max(Vec2::ZERO).as_uvec2();
-                let hi = p.max(q).max(r).ceil().min(size).as_uvec2();
-                let (u, v) = (q - p, r - p);
-                let area = u.perp_dot(v);
-                if area <= 0. {
+                // Corners lie on a grid of 1/256 of a pixel, so that a sample on a common edge belongs to one side.
+                let mut face = [0, 1, 2].map(|i| {
+                    let at = ([a, b, c][i].truncate() * scale + size * 0.5) * GRID as f32;
+                    (
+                        I64Vec2::new(at.x.round_ties_even() as i64, at.y.round_ties_even() as i64),
+                        [a, b, c][i].z,
+                        pts[i].z,
+                    )
+                });
+                let area = (face[1].0 - face[0].0).perp_dot(face[2].0 - face[0].0);
+                if area == 0 || area < 0 && !pick {
                     continue;
                 }
+                if area < 0 {
+                    face.swap(1, 2);
+                }
+                let [p, q, r] = face.map(|v| v.0);
+                let lo = p.min(q).min(r).div_euclid(I64Vec2::splat(GRID)).max(I64Vec2::ZERO);
+                let hi = p.max(q).max(r).div_euclid(I64Vec2::splat(GRID)) + 1;
+                let hi = hi.min(I64Vec2::new(width as i64, height as i64));
+                let edges = [(q, r), (r, p), (p, q)].map(|(from, to)| (from, to - from));
+                let weights = |at: I64Vec2| edges.map(|(from, along): (I64Vec2, I64Vec2)| along.perp_dot(at - from));
+                let mix = |w: [i64; 3], v: [f32; 3]| {
+                    (w[0] as f32 * v[0] + w[1] as f32 * v[1] + w[2] as f32 * v[2]) / area.abs() as f32
+                };
                 for y in lo.y..hi.y {
                     for x in lo.x..hi.x {
-                        for (sample, &[dx, dy]) in offsets.iter().enumerate() {
-                            let d = Vec2::new(x as f32 + dx, y as f32 + dy) - p;
-                            let s = d.perp_dot(v) / area;
-                            let t = u.perp_dot(d) / area;
-                            let w = 1. - s - t;
-                            if s < 0. || t < 0. || w < 0. || w * pts[0].z + s * pts[1].z + t * pts[2].z < 0. {
+                        let corner = I64Vec2::new(x, y) * GRID;
+                        // The shader drops what is below the bed. It runs once for each pixel, at the
+                        // middle, which can lie outside the triangle for a pixel on an edge.
+                        if clip && mix(weights(corner + GRID / 2), face.map(|v| v.2)) < 0. {
+                            continue;
+                        }
+                        for (sample, &offset) in offsets.iter().enumerate() {
+                            let w = weights(corner + I64Vec2::from(offset));
+                            let covers = |i: usize| {
+                                let along = edges[i].1;
+                                w[i] > 0 || w[i] == 0 && (along.y < 0 || along.y == 0 && along.x < 0)
+                            };
+                            if !(0..3).all(covers) {
                                 continue;
                             }
-                            let z = w * a.z + s * b.z + t * c.z;
+                            let z = mix(w, face.map(|v| v.1));
                             let i = (y as usize * width + x as usize) * samples + sample;
                             if z > depth[i] {
                                 depth[i] = z;
@@ -150,7 +178,10 @@ impl Scene {
         }
         for (pixel, group) in image.pixels.chunks_exact_mut(4).zip(colors.chunks_exact(samples)) {
             for (channel, out) in pixel.iter_mut().enumerate() {
-                *out = ((group.iter().map(|p| p[channel] as usize).sum::<usize>() + samples / 2) / samples) as u8;
+                // Sums in the order and precision of the driver, which decide where a half goes.
+                let sum = group.iter().fold(0., |sum, sample| sum + sample[channel] as f32 * (1. / 255.));
+                let mean = sum * (1. / samples as f32);
+                *out = (mean * 255.).round_ties_even() as u8;
             }
         }
         image
@@ -189,7 +220,7 @@ impl Project {
     /// Desktop saves replace previous pictures. CLI export can reuse valid source parts.
     pub fn render_plate(&mut self, index: usize, bed: [[f64; 3]; 2], mode: SaveMode, skip_useless_pick: bool) {
         let plate = &mut self.plates[index];
-        let mut scene = Scene::default();
+        let mut scene = Scene { pick_below_bed: mode != SaveMode::Cli, ..Default::default() };
         for &(o, i) in &plate.objects_and_instances {
             if let Some(obj) = self.model.objects.get(o) {
                 if plate.sliced.as_ref().is_some_and(|s| {

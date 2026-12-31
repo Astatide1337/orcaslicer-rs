@@ -46,7 +46,9 @@ pub(crate) fn parser_of(print: &Print) -> PlaceholderParser {
             parser.config.insert(key, value.clone());
         }
     }
-    parser.apply_config(&settings.filament_overrides);
+    if !settings.applied_before {
+        parser.apply_config(&settings.filament_overrides);
+    }
     parser.update_timestamp();
     parser.update_user_name();
     object_placeholders(print, &mut parser.config);

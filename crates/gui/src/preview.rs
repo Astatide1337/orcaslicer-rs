@@ -27,6 +27,8 @@ pub(super) struct Tab {
     source: Option<PathBuf>,
     plates: Vec<usize>,
     cards: std::collections::BTreeMap<usize, plates::Card>,
+    /// The revision that the cards show.
+    listed: u64,
     all: bool,
     plate: usize,
     revision: Option<u64>,
@@ -368,6 +370,16 @@ impl Tab {
         let plate = editor.scene.current + 1;
         self.show(out.preview(plate)?, plate, Some(editor))?;
         self.source = None;
+        self.list_plates(out, editor)
+    }
+    /// The toolpaths shown stay valid after an edit if their plate kept its result.
+    pub fn keep(&mut self, out: &job::Output, old: u64, new: u64) {
+        if self.revision == Some(old) && self.plate > 0 && out.contains(self.plate - 1) {
+            self.revision = Some(new);
+        }
+    }
+    fn list_plates(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
+        self.listed = editor.revision;
         self.plates = editor
             .scene
             .plates
@@ -525,6 +537,14 @@ impl App {
             {
                 self.message = e;
             }
+        }
+        if tab.source.is_none()
+            && tab.listed != self.editor.revision
+            && tab.current_for(&self.editor)
+            && let Some((_, out)) = &self.output
+            && let Err(e) = tab.list_plates(out, &self.editor)
+        {
+            self.message = e;
         }
         if !tab.current_for(&self.editor) {
             if self.job.is_none()
