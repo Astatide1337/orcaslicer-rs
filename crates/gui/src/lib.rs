@@ -39,6 +39,7 @@ mod help;
 mod hints;
 mod import;
 mod job;
+mod keys_dialog;
 mod layers;
 mod lines;
 mod links;
@@ -1240,17 +1241,7 @@ impl App {
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);
-        let mut open = self.keys;
-        Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
-            Grid::new("keys").striped(true).show(ui, |ui| {
-                for (id, name, key) in shortcuts().filter(|r| r.0 != "deselect_all") {
-                    ui.add_enabled(self.enabled(id), Label::new(self.tr(name)));
-                    ui.monospace(key);
-                    ui.end_row();
-                }
-            });
-        });
-        self.keys = open;
+        self.shortcuts_dialog(ctx);
         self.file_dialogs(ctx, rs);
         self.operation_dialog(ctx);
         self.poll_edit(ctx);

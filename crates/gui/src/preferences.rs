@@ -24,9 +24,9 @@ fn rows() -> impl Iterator<Item = [&'static str; 6]> {
     })
 }
 /// The tabs of `TabCtrl`: the chosen one bold over a line.
-fn tabs(ui: &mut Ui, names: &[String], now: &mut usize) {
+pub(crate) fn tabs(ui: &mut Ui, names: &[String], now: &mut usize) {
     let look = Look::of(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(SIZE.x, 35.), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 35.), Sense::hover());
     let line = rect.bottom() - 1.;
     ui.painter().hline(rect.x_range(), line, Stroke::new(1., look.line));
     let mut x = rect.left() + 13.;
