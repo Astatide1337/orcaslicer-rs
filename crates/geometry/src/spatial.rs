@@ -667,7 +667,7 @@ impl<'a> AabbTreeTriangles<'a> {
         }
         let id = 1. / det;
         let t = dot(e2, q) * id;
-        (t > 0.).then(|| RayHit { face, t: t as f32, u: (u * id) as f32, v: (v * id) as f32 })
+        (t > 0.).then_some(RayHit { face, t: t as f32, u: (u * id) as f32, v: (v * id) as f32 })
     }
 }
 
