@@ -91,7 +91,15 @@ fn works(id: &str) -> bool {
         || feature_of(id).is_some()
         || matches!(
             id,
-            "sketch" | "sk_construct" | "sk_delete" | "edit_feature" | "delete" | "delete_body" | "constrain"
+            "sketch"
+                | "sk_text"
+                | "sk_svg"
+                | "sk_construct"
+                | "sk_delete"
+                | "edit_feature"
+                | "delete"
+                | "delete_body"
+                | "constrain"
         )
 }
 
@@ -236,6 +244,8 @@ impl App {
         } else {
             match id {
                 "sketch" => self.design.choose_plane(),
+                "sk_text" => self.open_design_text(d)?,
+                "sk_svg" => self.import_svg(d)?,
                 "sk_construct" => {
                     self.design.toggle_construction();
                 }
@@ -248,5 +258,20 @@ impl App {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_verbs_that_work_are_in_the_table() {
+        let all: Vec<Verb> = verbs().collect();
+        assert_eq!(all.len(), include_str!("offer.tsv").lines().count());
+        assert_eq!(all.iter().filter(|v| mode_of(v.id).is_some()).count(), 11);
+        for id in ["sketch", "extrude", "sk_text", "sk_svg", "sk_delete", "delete_body"] {
+            assert!(all.iter().any(|v| v.id == id && works(v.id)), "{id}");
+        }
     }
 }

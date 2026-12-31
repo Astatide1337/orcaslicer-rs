@@ -355,7 +355,7 @@ fn constrain(f: &mut Feature, defs: Vec<Relation>) -> Result<(), &'static str> {
 }
 
 impl Design {
-    fn keep(&mut self) {
+    pub(super) fn keep(&mut self) {
         if let Some(f) = &self.draft {
             self.session.undo.push(f.clone());
         }

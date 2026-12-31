@@ -7,6 +7,7 @@ mod offer;
 mod panel;
 mod planes;
 mod session;
+mod text;
 mod tools;
 mod view;
 use orca_cad::{Body, CadFeatureType as Kind, Document, EntityType, Feature, SketchEntity, SketchShape};
@@ -34,6 +35,7 @@ pub struct Design {
     row: Option<usize>,
     body_row: Option<usize>,
     body_visible: Vec<bool>,
+    text: Option<text::Text>,
     variable: Option<panel::Variable>,
 }
 
@@ -189,7 +191,8 @@ impl App {
         self.design_bar(ui, &d, &bodies)?;
         self.design_panel(ui, &d, &bodies)?;
         self.design_canvas(ui, rs, &d, &bodies)?;
-        self.variable_dialog(ui.ctx(), &d)
+        self.variable_dialog(ui.ctx(), &d)?;
+        self.text_dialog(ui.ctx(), &d)
     }
 }
 
