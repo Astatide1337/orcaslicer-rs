@@ -472,6 +472,8 @@ With "by object" the Prepare view outlines the room around each object: filled a
 
 Subdivision mesh (Lost color) in the object and part menus splits every triangle in four with libigl's Loop rules, warns above a million faces and is greyed for meshes with open edges. `oracle/smooth/compare.py ORACLE` matched every vertex bit and triangle of 509 closed STL meshes (seed 7071, 300 random and the reference's own); 86 open meshes are left out, as the menu is greyed for them.
 
+STL and Draco export take negative parts away as `Plater::export_stl` does, and say so when only the positive parts could be kept. `oracle/export_stl/compare.py ORACLE target/release/examples/export_replay WORK` matches the STL bytes in 10 of 13 cases; see DECISIONS.md for the other three. There is no "export selected object" command yet.
+
 Brim ears can be placed and dragged on the Prepare canvas. Release commits
 one point move. Multi-point rectangle selection is not implemented.
 

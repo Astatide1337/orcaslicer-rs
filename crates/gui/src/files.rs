@@ -342,7 +342,11 @@ impl App {
                     if pipeline { Some(&mut process) } else { None },
                 )?;
             }
-            "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
+            "export_stl" | "export_drc" => {
+                if let Some(e) = mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())? {
+                    self.notices.error(e.into());
+                }
+            }
             "export_toolpaths" => {
                 if !self.enabled(id) {
                     return Err("Slice again before export".into());

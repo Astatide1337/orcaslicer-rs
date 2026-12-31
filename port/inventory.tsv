@@ -113,8 +113,8 @@ src/libslic3r/CAD/ThreadStandards.cpp	97	partial	crates/cad/src/standards.rs	cra
 src/libslic3r/CAD/ThreadStandards.hpp	41	partial	crates/cad/src/standards.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
 src/libslic3r/CSGMesh/CSGMesh.hpp	125	todo		
 src/libslic3r/CSGMesh/CSGMeshCopy.hpp	84	todo		
-src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	todo		
-src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	todo		
+src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	partial	crates/edit/src/export.rs	oracle/export_stl/compare.py
+src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	partial	crates/edit/src/export.rs	oracle/export_stl/compare.py
 src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	todo		
 src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo		
 src/libslic3r/Channel.hpp	104	na		std::sync::mpsc
