@@ -377,13 +377,9 @@ impl Gizmo {
             "gizmo_mesh_boolean" => return Ok(self.boolean.controls(ui, o)),
             "gizmo_measure" | "gizmo_assembly" => {
                 let assembly = self.id == "gizmo_assembly";
-                if !assembly {
-                    if crate::controls::tick(ui, &mut self.points, "Pick points").changed() {
-                        self.picks.clear()
-                    }
-                    crate::controls::tick(ui, &mut self.centers, "Use centers");
+                if assembly {
+                    ui.label("Pick two faces on separate parts");
                 }
-                ui.label(if assembly { "Pick two faces on separate parts" } else { "Pick two features" });
                 self.selection_rows(ui, assembly);
                 if let [a, b] = self.picks.as_slice() {
                     if !assembly {
@@ -404,7 +400,7 @@ impl Gizmo {
                         }
                     }
                 }
-                if ui.button("Restart selection").clicked() {
+                if !self.picks.is_empty() && ui.button("Restart selection").clicked() {
                     self.picks.clear()
                 }
             }
@@ -473,6 +469,8 @@ impl App {
                 let result = if matches!(g.id, "gizmo_measure" | "gizmo_assembly")
                     && self.editor.scene.selected.contains(&h.object)
                 {
+                    // Shift picks a point instead of the feature under the pointer.
+                    g.points = ui.input(|i| i.modifiers.shift);
                     g.select(&self.editor.scene, h)
                 } else {
                     if g.id == "gizmo_mesh_boolean" && h.object == i {
@@ -554,7 +552,22 @@ impl App {
                     Err(e) => self.message = e,
                 }
                 crate::panel::separator(ui);
-                open &= !ui.button(self.tr("Done")).clicked();
+                let width = ui.min_rect().width().max(180.);
+                ui.set_min_width(width);
+                ui.horizontal(|ui| {
+                    if g.id == "gizmo_measure" {
+                        let rows = [
+                            ("Left mouse button", "Select"),
+                            ("Shift+Left mouse button", "Select point"),
+                            ("Delete", "Restart selection"),
+                            ("Esc", "Cancel a feature until exit"),
+                        ];
+                        let rows: Vec<_> = rows.map(|(keys, what)| (self.tr(keys), self.tr(what))).into();
+                        let icon = self.icon("toolbar_tooltip");
+                        crate::panel::help(ui, icon, &rows);
+                    }
+                    open &= !crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
+                });
             });
         }
         if g.parts.as_ref().is_some_and(|p| !p.valid(&g)) {

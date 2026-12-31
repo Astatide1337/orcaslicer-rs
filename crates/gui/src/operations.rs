@@ -629,8 +629,12 @@ impl App {
 
         let mut selected = None;
         let mut closed = false;
-        let tr = |label| self.cat.tr(label).to_owned();
         let ears = matches!(op, Operation::Ears { .. });
+        if let Operation::Ears { radius, detection, angle, .. } = &mut op {
+            let anchor = self.tool_anchor(ctx.available_rect());
+            (selected, closed) = self.ears_panel(ctx, anchor, i, [radius, angle, detection]);
+        }
+        let tr = |label| self.cat.tr(label).to_owned();
         let controls = |ui: &mut Ui| {
             match &mut op {
                 Operation::Assemble { planes, selected: indices } => {
@@ -835,40 +839,11 @@ impl App {
                         selected = Some(0);
                     }
                 }
-                Operation::Ears { radius, detection, angle, xy } => {
-                    crate::controls::title(ui, tr("Brim ears"));
-                    ui.add(Slider::new(radius, 0.1..=100.).text(tr("Radius")).suffix(" mm"));
-                    ui.add(Slider::new(detection, 0.0..=100.).text(tr("Detection radius")).suffix(" mm"));
-                    ui.add(Slider::new(angle, 0.0..=180.).text(tr("Max angle")).suffix("°"));
-                    ui.horizontal(|ui| {
-                        for (v, label) in xy.iter_mut().zip(["X ", "Y "]) {
-                            ui.add(DragValue::new(v).speed(0.1).prefix(label).suffix(" mm"));
-                        }
-                        if ui.button(tr("Add point")).clicked() {
-                            selected = Some(2);
-                        }
-                    });
-                    let obj = &self.editor.scene.model.objects[i];
-                    ScrollArea::vertical().max_height(140.).show(ui, |ui| {
-                        for (j, p) in obj.brim_points.iter().enumerate() {
-                            let [x, y, _] = obj.instances[0].transform.transform_point_f32(p.pos);
-                            if ui.button(format!("{} ({x:.2}, {y:.2})", tr("Remove"))).clicked() {
-                                selected = Some(j + 3);
-                            }
-                        }
-                    });
-                    if ui.button(tr("Auto-generate")).clicked() {
-                        selected = Some(1);
-                    }
-                    if ui.button(format!("{} {}", tr("Remove"), tr("All"))).clicked() {
-                        selected = Some(0);
-                    }
-                }
+                Operation::Ears { .. } => (),
             }
-            closed = ui.button(tr(if ears { "Done" } else { "Cancel" })).clicked();
+            closed = ui.button(tr("Cancel")).clicked();
         };
         let dismiss = if ears {
-            Window::new(tr("Brim ears")).default_pos(pos2(8., 110.)).show(ctx, controls);
             ctx.input(|i| i.key_pressed(Key::Escape))
         } else {
             Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
