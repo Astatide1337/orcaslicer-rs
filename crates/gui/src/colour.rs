@@ -554,12 +554,16 @@ fn favorites_migrate_once_and_preserve_unknown_versions() -> orca_presets::Resul
     Ok(())
 }
 /// The colour of a filament with its number, as `PlaterPresetComboBox::clr_picker`.
+/// The colour of a number on a filament: `wxColour::GetLuminance` below 0.51 gets white.
+pub fn ink([red, green, blue]: [u8; 3]) -> Color32 {
+    let light = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) >= 130_050;
+    if light { Color32::BLACK } else { Color32::WHITE }
+}
 pub fn numbered(ui: &mut Ui, c: &DynamicConfig, slot: usize) -> Response {
     let colours = initial(c, slot).0;
     let r = swatch(ui, &colours, Vec2::splat(20.));
     let [red, green, blue, _] = colours.first().copied().unwrap_or([255; 4]);
-    let light = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) > 153_000;
-    let colour = if light { Color32::BLACK } else { Color32::WHITE };
+    let colour = ink([red, green, blue]);
     let font = FontId::proportional(13.);
     ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, slot + 1, font, colour);
     r

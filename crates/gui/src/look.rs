@@ -290,6 +290,22 @@ pub fn switch(ui: &mut Ui, words: [&str; 2], second: &mut bool) -> Response {
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, words[usize::from(*second)]));
     response
 }
+/// A button of the style `ButtonType::Compact`; one that warns is grey with an orange edge.
+pub fn compact(ui: &mut Ui, text: &str, warns: bool) -> Response {
+    let text = ui.painter().layout_no_wrap(text.into(), FontId::proportional(11.), Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(vec2(text.size().x + 18., 19.), Sense::click());
+    let look = Look::of(ui);
+    let (fill, edge, ink) = match (warns, response.hovered()) {
+        (true, false) => (look.track, Color32::from_rgb(0xFF, 0x6F, 0x00), look.text),
+        (true, true) => (look.hover, Color32::from_rgb(0xFF, 0x6F, 0x00), look.text),
+        (false, false) => (TEAL, TEAL, Color32::WHITE),
+        (false, true) => (Color32::from_rgb(0x26, 0xA6, 0x9A), Color32::from_rgb(0x26, 0xA6, 0x9A), Color32::WHITE),
+    };
+    ui.painter().rect(rect, 8., fill, Stroke::new(1., edge), StrokeKind::Inside);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text.text()));
+    ui.painter().galley(rect.center() - text.size() / 2., text, ink);
+    response
+}
 /// `ModeSwitchButton`: three stops for simple, advanced and expert.
 pub fn modes(ui: &mut Ui, mode: &mut Mode) -> Response {
     let look = Look::of(ui);

@@ -3,7 +3,7 @@ use crate::{
     App,
     fields::{Change, Scope},
     look::{self, Look},
-    rules, settings, widgets,
+    rules, settings, tool_switch, widgets,
 };
 use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
@@ -47,6 +47,13 @@ impl App {
         });
         (bambu, wrapping)
     }
+    /// `get_toolhead_display_name`: what the two nozzles of a printer of Bambu Lab are called, the left one first.
+    pub fn tool_heads(&self, c: &orca_config::DynamicConfig) -> Option<[String; 2]> {
+        let model = c.string("printer_model").unwrap_or_default();
+        let id = &self.settings.bundle.as_ref()?.vendors.get("BBL")?.models.get(model)?.model_id;
+        let named = self.settings.tool_heads.get(id).cloned();
+        Some(named.unwrap_or_else(|| ["Left Nozzle", "Right Nozzle"].map(String::from)))
+    }
     /// `Sidebar::should_show_SEMM_buttons`
     pub fn changes_filaments(&self) -> bool {
         let c = &self.editor.scene.config;
@@ -55,6 +62,7 @@ impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
         let edit_icon = self.icon("edit");
+        let sign = self.icon("multi_extruder");
         let mut pictures = std::collections::HashMap::new();
         for (_, group, _) in settings::fields(self.settings.tab) {
             if !pictures.contains_key(group)
@@ -125,33 +133,19 @@ impl App {
             Kind::Process => orca_config::variants::PROCESS,
             Kind::Filament => orca_config::variants::FILAMENT,
         };
-        let variants = c.strings(columns.variant).unwrap_or_default();
+        let count = c.strings(columns.variant).map_or(0, <[String]>::len);
         let ids = c.ints(columns.id).unwrap_or_default();
-        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(variants.len());
+        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(count);
         let selected_slot = self.settings.profiles.filament;
         if kind == Kind::Filament && ids.get(self.settings.variant).copied() != Some(selected_slot as i32 + 1) {
             self.settings.variant = ids.iter().position(|&id| id == selected_slot as i32 + 1).unwrap_or(selected_slot);
         }
         self.settings.variant = self.settings.variant.min(count - 1);
-        // `Tab::update_extruder_variants`
-        let (different, nozzles) = c.support_different_extruders();
-        let switch = match kind {
-            Kind::Process => nozzles > 1 && different,
-            Kind::Machine => nozzles > 1,
-            Kind::Filament => ids.iter().filter(|&&id| id == selected_slot as i32 + 1).count() > 1,
-        };
-        if switch {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(self.cat.tr("Extruder"));
-                for i in 0..count {
-                    let id = ids.get(i).copied().unwrap_or(i as i32 + 1);
-                    if kind == Kind::Filament && id != selected_slot as i32 + 1 {
-                        continue;
-                    }
-                    let name = variants.get(i).map_or("", String::as_str);
-                    ui.selectable_value(&mut self.settings.variant, i, format!("{id} {name}"));
-                }
-            });
+        let heads = self.tool_heads(c);
+        let tags = tool_switch::tags(&self.cat, c, kind, selected_slot, heads.as_ref());
+        let chosen = tool_switch::selected(&tags, c, kind, self.settings.variant);
+        if let Some(tag) = chosen {
+            self.settings.variant = tags[tag].column;
         }
         let variant = self.settings.variant;
         let (bambu, wrapping) = self.printer_kind(c);
@@ -227,6 +221,29 @@ impl App {
         self.settings.show = show.map(|(key, since)| (key, since.or(Some(now))));
         if show.is_some() {
             ui.ctx().request_repaint();
+        }
+        if let Some(chosen) = chosen {
+            // `update_extruder_switch_colors`
+            const MARKED: [&str; 6] =
+                ["Speed", "Motion ability", "Filament", "Setting Overrides", "Multimaterial", "Extruder"];
+            let saved = self.settings.bundle.as_ref().and_then(|b| {
+                let collection = b.collection(kind);
+                Some(&collection.find(&collection.edited.as_ref()?.name)?.config)
+            });
+            let differs = |key: &str, column: usize| {
+                let (Some(now), Some(before)) = (c.get(key), saved.and_then(|c| c.get(key))) else { return false };
+                let same = |i| crate::fields::text(now, i) == crate::fields::text(before, i);
+                match columns.pairs.contains(&key) {
+                    true => !(same(2 * column) && same(2 * column + 1)),
+                    false => columns.keys.contains(&key) && !same(column),
+                }
+            };
+            let page = self.settings.page;
+            let own = || settings::fields(tab).filter(|f| f.0 == page && MARKED.contains(&page));
+            let changed: Vec<_> = tags.iter().map(|tag| own().any(|f| differs(f.2, tag.column))).collect();
+            if let Some(tag) = tool_switch::show(ui, &tags, chosen, &changed, sign) {
+                self.settings.variant = tags[tag].column;
+            }
         }
         let mut action = None;
         let mut modes = None;

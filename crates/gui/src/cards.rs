@@ -418,12 +418,15 @@ impl App {
                     if free && n > 1 && app.picture(ui, "delete_filament", 16., "Remove last filament").clicked() {
                         app.change_filaments(false);
                     }
-                    if free && n > 1 && ui.button(app.tr("Flushing volumes")).clicked() {
-                        app.settings.profiles.flush = true;
+                    if free && n > 1 {
+                        let changed = app.flush_changed();
+                        if look::compact(ui, &app.tr("Flushing volumes"), changed).clicked() {
+                            app.settings.profiles.flush = true;
+                        }
                     }
                     if let Some(b) = app.settings.bundle.as_ref()
                         && b.purge_modes().contains(&true)
-                        && ui.button(app.tr("Purge mode")).clicked()
+                        && look::compact(ui, &app.tr("Purge mode"), false).clicked()
                     {
                         app.settings.profiles.purge_mode = Some(
                             b.project_config

@@ -657,7 +657,13 @@ impl App {
         }
         if focused {
             manager.counted = Some(now);
-            if let Some(wait) = manager.count(dt) {
+            let before = manager.items.len();
+            let wait = manager.count(dt);
+            // Without another frame the last trace of a faded notice would stay.
+            if manager.items.len() < before {
+                ctx.request_repaint();
+            }
+            if let Some(wait) = wait {
                 ctx.request_repaint_after(wait);
             }
         }

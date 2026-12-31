@@ -24,6 +24,8 @@ pub struct Profiles {
     pub filament: usize,
     pub wizard: Option<crate::guide::Guide>,
     pub flush: bool,
+    /// Whether the flushing volumes are not the calculated ones, at a revision of the project.
+    pub flush_changed: Option<(u64, bool)>,
     /// The mode that is selected in its open dialog
     pub purge_mode: Option<orca_config::enums::PrimeVolumeMode>,
     pub picker: Option<crate::colour::Picker>,

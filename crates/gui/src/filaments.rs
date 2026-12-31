@@ -164,6 +164,21 @@ impl App {
             self.message = e.to_string();
         }
     }
+    /// `is_flush_config_modified`
+    pub fn flush_changed(&mut self) -> bool {
+        let revision = self.editor.revision;
+        if let Some((_, changed)) = self.settings.profiles.flush_changed.filter(|known| known.0 == revision) {
+            return changed;
+        }
+        let c = &self.editor.scene.config;
+        let multiplied = c.floats("flush_multiplier").is_some_and(|v| v.iter().any(|m| *m != 1.));
+        let given = c.floats("flush_volumes_matrix").unwrap_or_default();
+        let mut usual = given.to_vec();
+        recalculate(&self.root, c, c.strings("filament_colour").unwrap_or_default(), &mut usual);
+        let changed = multiplied || usual != given;
+        self.settings.profiles.flush_changed = Some((revision, changed));
+        changed
+    }
     pub fn flush_dialog(&mut self, ctx: &Context) {
         if !self.settings.profiles.flush {
             return;

@@ -85,6 +85,7 @@ mod section;
 mod send;
 mod settings;
 mod sidebar;
+mod tool_switch;
 mod tree;
 mod update;
 mod vendor_updates;
