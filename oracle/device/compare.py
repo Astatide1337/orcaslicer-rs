@@ -114,7 +114,7 @@ def cases(seed, count):
                    "external":[i % 3 != 0, True], "prefer_ams":i % 4 == 0}}
         yield {"sequence":rng.randrange(1 << 30), "messages":reports, "mapping":mapping, "model":rng.choice(["BL-P001","C12","N2S","O1D"]), "firmware":"01.08.00.00",
                "commands":[["pause"], ["resume"], ["stop"], ["cancel",f"é 漢 \"{i}"], ["skip",[i,42]],
-                           ["buzzer"], ["nozzle",i % 2,rng.randrange(180,290)], ["refresh"],
+                           ["buzzer"], ["nozzle",i % 2,rng.randrange(180,290)], ["refresh"], ["select_extruder",i % 2],
                            ["chamber",rng.randrange(100)], ["speed",rng.randrange(1,5)], ["dry_stop"],
                            ["filament", rng.choice([0,1,7,128,254,255]), rng.randrange(4), f"材質{i}",
                             f"filament-{i}", "F123ABFF", rng.choice(["PLA","PETG","ABS"]), 180, 240,

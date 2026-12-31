@@ -23,6 +23,7 @@ mod ears;
 mod edit_worker;
 mod fields;
 mod filament_grouping;
+mod filament_order;
 mod filaments;
 mod files;
 mod fit;
@@ -46,6 +47,7 @@ mod mixed_dialog;
 mod mode;
 mod modes_editor;
 mod notifications;
+mod nozzle_warning;
 mod nozzles;
 mod pages;
 mod plate_controls;
@@ -55,6 +57,7 @@ mod texture_import;
 mod texture_library;
 pub use links::is_link;
 mod chooser;
+mod clearance;
 mod clone;
 mod imex_picker;
 mod object_rules;
@@ -236,6 +239,8 @@ struct App {
     publish: publish::Publish,
     message: String,
     notices: notifications::Manager,
+    /// resources/info/nozzle_incompatibles.json, read once.
+    nozzle_table: Option<serde_json::Value>,
 }
 /// An SVG with white in place of every colour written as hexadecimal digits.
 fn whiten(svg: &str) -> String {
@@ -305,6 +310,7 @@ impl App {
             publish: Default::default(),
             message: String::new(),
             notices: Default::default(),
+            nozzle_table: None,
         }
     }
     fn tr(&self, msg: &str) -> String {
@@ -983,6 +989,7 @@ impl App {
         }
         self.arrange_notices();
         self.tower_notices();
+        self.nozzle_notice();
         self.vendor_update_tick(ctx);
         self.cloud_tick(ctx);
         self.notifications(ctx);

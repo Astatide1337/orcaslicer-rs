@@ -192,6 +192,8 @@ pub enum Command {
     },
     RefreshNozzle,
     ReadRack,
+    /// `DevCtrl::command_select_extruder`: 0 is the right nozzle, 1 the left one.
+    SelectExtruder(i32),
     Extrude {
         index: i32,
         length: i32,
@@ -367,6 +369,7 @@ impl Command {
                 ("set_extrusion_length", json!({"extruder_index":index,"length":length}))
             }
             Self::RefreshNozzle => ("refresh_nozzle", json!({})),
+            Self::SelectExtruder(id) => ("select_extruder", json!({"extruder_index":id})),
             Self::SetChamber(temp) => ("set_ctt", json!({"ctt_val":temp})),
             Self::PrintSpeed(level) => {
                 return (

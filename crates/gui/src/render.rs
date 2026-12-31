@@ -496,6 +496,7 @@ impl View {
         let mut ghosts = vec![];
         if !bed_only && brush.is_none() {
             imex_and_towers(scene, &mut data, &mut ghosts);
+            crate::clearance::draw(scene, &mut data);
         }
         if let Some(section) = brush.and_then(|b| b.section) {
             for o in &scene.model.objects {
