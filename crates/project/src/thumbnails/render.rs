@@ -178,12 +178,9 @@ impl Scene {
         }
         for (pixel, group) in image.pixels.chunks_exact_mut(4).zip(colors.chunks_exact(samples)) {
             for (channel, out) in pixel.iter_mut().enumerate() {
-                // The arithmetic of the driver decides which way a half is rounded.
-                let sample = |i: usize| group[i][channel] as f32 * (1. / 255.);
-                let mean = match samples {
-                    1 => sample(0),
-                    _ => ((sample(0) + sample(1)) + (sample(2) + sample(3))) * 0.25,
-                };
+                // Sums in the order and precision of the driver, which decide where a half goes.
+                let sum = group.iter().fold(0., |sum, sample| sum + sample[channel] as f32 * (1. / 255.));
+                let mean = sum * (1. / samples as f32);
                 *out = (mean * 255.).round_ties_even() as u8;
             }
         }
