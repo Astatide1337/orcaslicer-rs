@@ -105,6 +105,25 @@ pub(super) fn fused_walls(lengths: &[usize], upper: &[[u32; 3]], lower: &[[u32; 
     out
 }
 
+/// The corners of the one loop that the lines make, in the order of the first
+/// line. The solver leaves joints apart by rounding, so they meet within a hair.
+fn chain(edges: &[&SketchEntity]) -> Option<Vec<V>> {
+    if edges.iter().any(|e| e.kind != EntityType::Line) {
+        return None;
+    }
+    let near = |a: V, b: V| a.distance(b) < 1e-6;
+    let mut left: Vec<(V, V)> = edges.iter().skip(1).map(|e| (e.p0.into(), e.p1.into())).collect();
+    let first = edges.first()?;
+    let (start, mut end) = (V::from(first.p0), V::from(first.p1));
+    let mut ring = vec![start];
+    while !left.is_empty() {
+        let k = left.iter().position(|&(a, b)| near(a, end) || near(b, end))?;
+        let (a, b) = left.remove(k);
+        ring.push(end);
+        end = if near(a, end) { b } else { a };
+    }
+    near(start, end).then_some(ring)
+}
 impl Section {
     fn circle(center: V, r: f64) -> Result<Self> {
         if !center.is_finite() || !r.is_finite() || r <= 0. {
@@ -124,12 +143,7 @@ impl Section {
             {
                 return Self::circle(e.center.into(), e.radius);
             }
-            for (i, e) in edges.iter().enumerate() {
-                if e.kind != EntityType::Line || e.p1 != edges[(i + 1) % edges.len()].p0 {
-                    return Err("Expected one circle or an ordered closed line loop");
-                }
-            }
-            edges.into_iter().map(|e| e.p0.into()).collect()
+            chain(&edges).ok_or("Expected one circle or an ordered closed line loop")?
         } else if !f.profile.points.is_empty() {
             f.profile.points.iter().copied().map(V::from).collect()
         } else if f.shape == SketchShape::Circle {
@@ -200,7 +214,7 @@ impl Section {
     }
 }
 impl Body {
-    fn build(sk: &Feature, op: &Feature) -> Result<Self> {
+    pub(crate) fn build(sk: &Feature, op: &Feature) -> Result<Self> {
         if let Some(body) = prism::regions(sk, op)? {
             return Ok(body);
         }
@@ -345,6 +359,7 @@ impl Feature {
                 Extrude | Revolve => self.mode == BooleanMode::New,
                 Transform => self.xf_copy,
                 Mirror => self.mirror_keep_original && self.mode == BooleanMode::New,
+                Import => true,
                 _ => false,
             }
     }
@@ -354,10 +369,27 @@ impl Document {
     /// Feature indices in body order. A replacing mirror removes the target
     /// and appends a new body, unlike an in-place transform.
     pub fn body_features(&self) -> Vec<usize> {
+        self.makers(self.recipe.features.len())
+    }
+
+    /// How many bodies there are before a step.
+    pub fn bodies_before(&self, step: usize) -> usize {
+        self.makers(step).len()
+    }
+
+    fn makers(&self, end: usize) -> Vec<usize> {
         let mut makers = Vec::new();
-        for (i, f) in self.recipe.features.iter().enumerate() {
+        for (i, f) in self.recipe.features.iter().take(end).enumerate() {
             if f.adds_body() {
                 makers.push(i);
+            } else if f.enabled && f.kind == CadFeatureType::Cut && f.cut_keep_upper && f.cut_keep_lower {
+                // The second piece stands after the one that was cut.
+                let target = usize::try_from(f.target_body).unwrap_or(makers.len().saturating_sub(1));
+                makers.insert((target + 1).min(makers.len()), i);
+            } else if f.enabled && f.kind == CadFeatureType::Boolean && !f.bool_keep_tool {
+                if let Some(tool) = usize::try_from(f.bool_tool_body).ok().filter(|&t| t < makers.len()) {
+                    makers.remove(tool);
+                }
             } else if f.replaces_with_mirror() {
                 let target = if f.target_body < 0 { makers.len().saturating_sub(1) } else { f.target_body as usize };
                 if target < makers.len() {
@@ -369,7 +401,7 @@ impl Document {
         makers
     }
     pub fn recompute(&self) -> Result<Vec<Body>> {
-        let mut bodies = Vec::new();
+        let mut bodies: Vec<Body> = Vec::new();
         let features = self.recipe.evaluated()?;
         for (i, f) in features.iter().enumerate() {
             if !f.enabled {
@@ -377,10 +409,23 @@ impl Document {
             }
             match f.kind {
                 CadFeatureType::Sketch => continue,
-                CadFeatureType::Extrude | CadFeatureType::Revolve => {
-                    if f.mode != BooleanMode::New {
-                        return Err("Boolean operations require the solid kernel");
+                CadFeatureType::Boolean => crate::combine::apply(&mut bodies, f)?,
+                CadFeatureType::Cut => crate::combine::split(&mut bodies, f)?,
+                CadFeatureType::Import => bodies.push(crate::Import::read(&f.brep)?.body),
+                CadFeatureType::Extrude if f.extrude_src_face >= 0 => {
+                    let index = if f.target_body < 0 {
+                        bodies.len().checked_sub(1).ok_or("Feature needs a body")?
+                    } else {
+                        f.target_body as usize
+                    };
+                    let next = bodies.get(index).ok_or("Invalid body index")?.push_pull(f)?;
+                    if f.mode == BooleanMode::New {
+                        bodies.push(next);
+                    } else {
+                        bodies[index] = next;
                     }
+                }
+                CadFeatureType::Extrude | CadFeatureType::Revolve => {
                     let mut sk = if f.sketch_ref < 0 && (!f.entities.is_empty() || !f.profile.points.is_empty()) {
                         let mut s = f.clone();
                         s.kind = CadFeatureType::Sketch;
@@ -393,7 +438,14 @@ impl Document {
                             .clone()
                     };
                     sk.solve_sketch()?;
-                    bodies.push(Body::build(&sk, f)?);
+                    let built = Body::build(&sk, f)?;
+                    if f.mode == BooleanMode::New {
+                        bodies.push(built);
+                    } else {
+                        let index = usize::try_from(f.target_body).ok().or_else(|| bodies.len().checked_sub(1));
+                        let target = index.and_then(|i| bodies.get_mut(i)).ok_or("Feature needs a body")?;
+                        *target = crate::combine::combine(target, &built, f.mode)?;
+                    }
                 }
                 CadFeatureType::Fillet
                 | CadFeatureType::Chamfer

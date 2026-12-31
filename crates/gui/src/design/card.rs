@@ -19,6 +19,8 @@ fn title(kind: Kind) -> &'static str {
         Kind::Pattern => "Pattern",
         Kind::Mirror => "Mirror",
         Kind::Transform => "Move",
+        Kind::Boolean => "Boolean",
+        Kind::Cut => "Cut",
         _ => "Feature",
     }
 }
@@ -34,6 +36,8 @@ pub(super) fn icon_of(kind: Kind) -> &'static str {
         Kind::Pattern => "design_pattern",
         Kind::Mirror => "design_mirror",
         Kind::Transform => "design_move",
+        Kind::Boolean => "design_boolean",
+        Kind::Cut => "design_cut",
         _ => "design_sketch",
     }
 }
@@ -76,7 +80,15 @@ impl App {
             name: format!("{} {}", self.cat.context("Design", title(kind)), d.recipe.features.len() + 1),
             ..Default::default()
         };
-        if matches!(kind, Kind::Extrude | Kind::Revolve) {
+        let picked = self.design.solid.clone();
+        if kind == Kind::Extrude
+            && let pick::Solid::Face(body, face) = picked
+        {
+            // Push/pull: the face is the profile, and it grows its own body.
+            f.extrude_src_face = face as i32;
+            f.target_body = body as i32;
+            f.mode = BooleanMode::Add;
+        } else if matches!(kind, Kind::Extrude | Kind::Revolve) {
             let sketch = self
                 .design
                 .row
@@ -92,6 +104,15 @@ impl App {
             };
             f.sketch_ref = sketch as i32;
             f.distance2 = 5.;
+        } else if kind == Kind::Boolean {
+            if count < 2 {
+                let text = self.tr("Boolean needs two bodies — add or import a second one");
+                return self.design.fail(text);
+            }
+            let target = self.design.body_row.filter(|&i| i < count).unwrap_or(0);
+            f.target_body = target as i32;
+            f.bool_tool_body = i32::from(target == 0);
+            f.mode = BooleanMode::Add;
         } else {
             if count == 0 {
                 let text = self.tr("Thicken needs a solid body — add or import one first");
@@ -100,22 +121,37 @@ impl App {
             f.target_body = self.design.body_row.filter(|&i| i < count).unwrap_or(count - 1) as i32;
             f.dressup_size = 2.;
             f.mirror_keep_original = true;
+            // Both pieces stay; one can be deleted afterwards.
+            f.cut_keep_lower = kind == Kind::Cut;
+            if kind == Kind::Cut
+                && let Ok(bodies) = bodies
+                && let Some(body) = bodies.get(f.target_body as usize)
+            {
+                // The plane starts through the middle, so that there are two pieces to see.
+                let z = body.vertices.iter().map(|p| p[2]);
+                let (low, high) = z.fold((f64::MAX, f64::MIN), |(low, high), z| (low.min(z), high.max(z)));
+                f.cut_offset = (low + high) / 2.;
+            }
+            if let pick::Solid::Edge(_, set) = &picked
+                && matches!(kind, Kind::Fillet | Kind::Chamfer)
+            {
+                f.dressup_edges = set.iter().map(|&n| n as i32).collect();
+                f.dressup_edge = set.last().map_or(-1, |&n| n as i32);
+            }
         }
         self.design.card = Some(Card { feature: f, edit: None });
         self.design.view.stamp += 1;
     }
 
     /// The bodies with the card's feature, while it can be built.
-    pub(super) fn card_preview(&mut self, d: &Document) -> Option<Vec<Body>> {
-        let card = self.design.card.as_ref()?;
-        match candidate(d, card).recompute() {
-            Ok(bodies) => Some(bodies),
-            Err(e) => {
-                let text = self.tr(e);
-                self.design.fail(text);
-                None
-            }
+    pub(super) fn card_preview(&mut self, d: &Document) -> Option<Built> {
+        let built = self.design.card_bodies(d)?;
+        if let Err(e) = &*built.bodies {
+            let text = self.tr(e);
+            self.design.fail(text);
+            return None;
         }
+        Some(built)
     }
 
     pub(super) fn confirm_card(&mut self, d: &Document) -> Result<(), String> {
@@ -137,9 +173,15 @@ impl App {
     /// The fields of the card, inside its frame.
     pub(super) fn card_rows(&mut self, ui: &mut Ui, d: &Document) {
         let Some(mut card) = self.design.card.take() else { return };
+        // The bodies that the card's step starts from.
+        let count = d.bodies_before(card.edit.unwrap_or(d.recipe.features.len()));
+        let editing = card.edit.is_some();
         let f = &mut card.feature;
         let mut changed = false;
-        if matches!(f.kind, Kind::Extrude | Kind::Revolve) {
+        if f.kind == Kind::Extrude && f.extrude_src_face >= 0 {
+            ui.label(self.tr("Face %d (push/pull)").replace("%d", &f.extrude_src_face.to_string()));
+            ui.add_space(14.);
+        } else if matches!(f.kind, Kind::Extrude | Kind::Revolve) {
             let name = d.recipe.features.get(f.sketch_ref as usize).map_or("—", |s| s.name.as_str());
             ui.label(self.tr("Sketch: ") + name);
             ui.add_space(14.);
@@ -155,7 +197,7 @@ impl App {
                 ui.label(app.tr(label));
                 let c = crate::controls::ComboBox::from_id_salt(label)
                     .width(320.)
-                    .show_index(ui, now, names.len(), |i| names[i].clone())
+                    .show_index(ui, now, names.len(), |i| names.get(i).cloned().unwrap_or_default())
                     .changed();
                 ui.end_row();
                 c
@@ -209,13 +251,67 @@ impl App {
                         f.kind = if kind == 1 { Kind::Chamfer } else { Kind::Fillet };
                         changed = true;
                     }
+                    let edges = f.dressup_edges.len();
+                    ui.label(self.tr("Edge"));
+                    ui.label(match edges {
+                        0 => self.tr("(no edge picked — group below)"),
+                        1 => self.tr("Edge %d").replace("%d", &f.dressup_edge.to_string()),
+                        n => self.cat.plural("%zu edge", "%zu edges", n as u32).replace("%zu", &n.to_string()),
+                    });
+                    ui.end_row();
                     let groups = ["Top", "Bottom", "Lateral", "All"].map(|s| self.tr(s));
                     let mut group = f.face_group as usize;
-                    if pick(self, ui, "Edges", &groups, &mut group) {
+                    ui.label(self.tr("Edges"));
+                    let combo = crate::controls::ComboBox::from_id_salt("Edges").width(320.);
+                    let chosen = ui.add_enabled_ui(edges == 0, |ui| {
+                        combo.show_index(ui, &mut group, groups.len(), |i| groups[i].clone()).changed()
+                    });
+                    ui.end_row();
+                    if chosen.inner {
                         f.face_group = [FaceGroup::Top, FaceGroup::Bottom, FaceGroup::Lateral, FaceGroup::All][group];
                         changed = true;
                     }
                     changed |= number(self, ui, "Size (r/dist)", &mut f.dressup_size, 0.1..=1000.);
+                }
+                Kind::Cut => {
+                    let names: Vec<String> =
+                        (1..=count).map(|n| self.tr("Body %zu").replace("%zu", &n.to_string())).collect();
+                    let mut body = usize::try_from(f.target_body).unwrap_or(0);
+                    if pick(self, ui, "Body", &names, &mut body) {
+                        f.target_body = body as i32;
+                        changed = true;
+                    }
+                    let planes = planes::NAMES.map(str::to_owned);
+                    let mut base = f.plane_base.clamp(0, 2) as usize;
+                    if pick(self, ui, "Plane", &planes, &mut base) {
+                        f.plane_base = base as i32;
+                        f.plane = planes::plane(base);
+                        changed = true;
+                    }
+                    changed |= number(self, ui, "Offset", &mut f.cut_offset, -10000.0..=10000.);
+                }
+                Kind::Boolean => {
+                    let operations = [
+                        self.cat.context("Boolean Mode", "Join").to_owned(),
+                        self.tr("Subtract"),
+                        self.tr("Intersect"),
+                    ];
+                    let modes = [BooleanMode::Add, BooleanMode::Cut, BooleanMode::Intersect];
+                    let mut operation = modes.iter().position(|&m| m == f.mode).unwrap_or(0);
+                    if pick(self, ui, "Operation", &operations, &mut operation) {
+                        f.mode = modes[operation];
+                        changed = true;
+                    }
+                    let names: Vec<String> =
+                        (1..=count).map(|n| self.tr("Body %zu").replace("%zu", &n.to_string())).collect();
+                    for (label, body) in [("Target (kept)", &mut f.target_body), ("Tool", &mut f.bool_tool_body)] {
+                        let mut now = usize::try_from(*body).unwrap_or(0);
+                        if pick(self, ui, label, &names, &mut now) {
+                            *body = now as i32;
+                            changed = true;
+                        }
+                    }
+                    changed |= tick(self, ui, "Keep tool body", &mut f.bool_keep_tool);
                 }
                 Kind::Hole => {
                     changed |= number(self, ui, "Diameter", &mut f.hole_diameter, 0.1..=1000.);
@@ -274,10 +370,93 @@ impl App {
                 changed |= tick(self, ui, "Flip direction", &mut f.flip);
             }
         });
+        if editing {
+            changed |= self.expression_rows(ui, d, &mut card);
+        }
         if changed {
             self.design.view.stamp += 1;
             self.design.failed = false;
         }
         self.design.card = Some(card);
+    }
+}
+
+/// The values of a feature that an expression can drive.
+fn expression_fields(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Extrude => &["distance", "distance2", "taper_deg"],
+        Kind::Revolve => &["revolve_angle"],
+        Kind::Fillet | Kind::Chamfer => &["dressup_size"],
+        Kind::Hole => &["hole_diameter", "hole_depth", "hole_x", "hole_y"],
+        Kind::Pattern => &["pattern_count", "pattern_spacing", "pattern_angle"],
+        _ => &[],
+    }
+}
+
+impl App {
+    /// Binds a value of the feature being edited to an expression; true when that changed it.
+    fn expression_rows(&mut self, ui: &mut Ui, d: &Document, card: &mut Card) -> bool {
+        let fields = expression_fields(card.feature.kind);
+        if fields.is_empty() {
+            return false;
+        }
+        ui.add_space(14.);
+        ui.label(self.tr("Expression"));
+        ui.separator();
+        let mut field = self.design.expression.0.min(fields.len() - 1);
+        let mut text = std::mem::take(&mut self.design.expression.1);
+        let (mut set, mut clear) = (false, false);
+        Grid::new("design_expression").num_columns(2).spacing([8., 9.]).min_col_width(93.).show(ui, |ui| {
+            ui.label(self.tr("Field"));
+            crate::controls::ComboBox::from_id_salt("expression_field").width(320.).show_index(
+                ui,
+                &mut field,
+                fields.len(),
+                |i| fields[i],
+            );
+            ui.end_row();
+            ui.label(self.tr("Expression"));
+            crate::controls::field(ui, &mut text, 220.);
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            set = ui.button(self.tr("Set")).clicked();
+            clear = ui.button(self.tr("Clear")).clicked();
+        });
+        let before = card.feature.expr.clone();
+        if set && !text.trim().is_empty() {
+            card.feature.expr.insert(fields[field].into(), text.trim().into());
+        }
+        if clear && card.feature.expr.remove(fields[field]).is_none() {
+            let text = self.tr("No binding for that field");
+            self.design.fail(text);
+        }
+        let mut changed = card.feature.expr != before;
+        // A binding that does not evaluate is not kept.
+        if changed && let Err(e) = candidate(d, card).recompute() {
+            let text = self.tr(e);
+            self.design.fail(text);
+            card.feature.expr = before;
+            changed = false;
+        } else if changed && set {
+            text.clear();
+        }
+        let bound: Vec<String> = card.feature.expr.iter().map(|(f, e)| format!("{f} = {e}")).collect();
+        ui.label(if bound.is_empty() { self.tr("(no bindings)") } else { bound.join("; ") });
+        self.design.expression = (field, text);
+        changed
+    }
+}
+
+#[test]
+fn every_field_offered_for_an_expression_can_be_driven() {
+    for kind in [Kind::Extrude, Kind::Revolve, Kind::Fillet, Kind::Chamfer, Kind::Hole, Kind::Pattern] {
+        for &field in expression_fields(kind) {
+            let mut d = Document::default();
+            let mut f = Feature { kind, ..Default::default() };
+            f.expr.insert(field.into(), "2+1".into());
+            d.recipe.features.push(f);
+            assert!(d.recipe.evaluated().is_ok(), "{field}");
+        }
     }
 }

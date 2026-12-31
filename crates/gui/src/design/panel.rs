@@ -66,6 +66,17 @@ impl App {
         r.tip(tip.clone()).clicked() && on
     }
 
+    /// Sketch: on the picked face when it is flat, else wait for a click.
+    pub(super) fn new_sketch(&mut self, d: &Document) {
+        let flat = matches!(self.design.solid, pick::Solid::Face(b, f)
+            if self.design.shapes.as_ref().and_then(|s| s.get(b)?.1.plane(f)).is_some());
+        if flat && self.design.draft.is_none() && self.design.card.is_none() {
+            self.sketch_on_face(d);
+        } else {
+            self.design.choose_plane();
+        }
+    }
+
     pub(super) fn sketch_on(&mut self, d: &Document, base: usize) {
         let mut plane: SketchPlane = planes::plane(base);
         plane.origin = self.design_origin(d);
@@ -139,6 +150,9 @@ impl App {
         if ctx.wants_keyboard_input() || self.design.variable.is_some() {
             return Ok(());
         }
+        if self.design.draft.is_none() && self.section_keys(ctx) {
+            return Ok(());
+        }
         let pressed = |key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, key));
         if pressed(Key::Z, Modifiers::COMMAND) || pressed(Key::Y, Modifiers::COMMAND) {
             let redo = ctx.input(|i| i.key_down(Key::Y));
@@ -169,6 +183,11 @@ impl App {
             if self.design.draft.is_some() && self.design.finish_chain() {
                 return Ok(());
             }
+            if self.design.draft.is_some() && self.design.session.op.ready(self.design.session.mode) {
+                let result = self.design.confirm_op();
+                self.design_report(result);
+                return Ok(());
+            }
             if self.design.draft.is_some() || self.design.card.is_some() {
                 return self.confirm(d);
             }
@@ -179,11 +198,17 @@ impl App {
                 self.design.cancel_entry();
             } else if !self.design.session.points.is_empty() {
                 self.design.session.points.clear();
+            } else if self.design.session.op.step(self.design.session.mode) > 0 {
+                self.design.session.op = Default::default();
+                self.design.selection.clear();
             } else if self.design.draft.is_some() && self.design.session.mode != Mode::Select {
-                self.design.tool(Mode::Select);
+                let result = self.design.tool(Mode::Select);
+                self.design_report(result);
             } else if !self.design.selection.is_empty() {
                 self.design.selection.clear();
             } else {
+                self.design.solid = Default::default();
+                self.design.view.stamp += 1;
                 self.cancel();
                 self.design.row = None;
                 self.design.body_row = None;
@@ -201,11 +226,17 @@ impl App {
         if self.design.draft.is_some() {
             for (key, mode) in Mode::KEYS {
                 if pressed(key, Modifiers::NONE) {
-                    self.design.tool(mode);
+                    let result = self.design.tool(mode);
+                    self.design_report(result);
                 }
             }
             if pressed(Key::G, Modifiers::NONE) {
-                self.design.tool(Mode::Polygon);
+                let result = self.design.tool(Mode::Polygon);
+                self.design_report(result);
+            }
+            if pressed(Key::V, Modifiers::NONE) {
+                let result = self.design.edit_value();
+                self.design_report(result);
             }
             if pressed(Key::Q, Modifiers::NONE) {
                 self.design.toggle_construction();
@@ -217,7 +248,16 @@ impl App {
             return Ok(());
         }
         if pressed(Key::S, Modifiers::SHIFT) {
-            self.design.choose_plane();
+            self.new_sketch(d);
+        }
+        if pressed(Key::F, Modifiers::NONE) {
+            self.place_on_face();
+        }
+        if pressed(Key::F2, Modifiers::NONE) {
+            self.start_rename(d);
+        }
+        if pressed(Key::B, Modifiers::SHIFT) {
+            self.open_card(d, bodies, Kind::Boolean);
         }
         for (key, kind) in [
             (Key::E, Kind::Extrude),
@@ -227,6 +267,7 @@ impl App {
             (Key::N, Kind::Pattern),
             (Key::Z, Kind::Mirror),
             (Key::Y, Kind::Transform),
+            (Key::X, Kind::Cut),
         ] {
             if pressed(key, Modifiers::SHIFT) {
                 self.open_card(d, bodies, kind);
@@ -269,30 +310,32 @@ impl App {
             self.design.reset_body_view();
             self.editor.keep_design(&Document::default())?;
         }
-        self.design_button(ui, "design_step", 40., 34., false, "Import STEP (editable B-rep solid)");
-        self.design_button(
-            ui,
-            "design_import_mesh",
-            40.,
-            34.,
-            false,
-            "Import mesh (STL/OBJ) as an editable B-rep solid",
-        );
-        self.design_button(ui, "design_export", 40., 34., false, "Export STEP…");
+        if self.design_button(ui, "design_step", 40., 34., !sketching, "Import STEP (editable B-rep solid)") {
+            self.pick_import(d, true)?;
+        }
+        let tip = "Import mesh (STL/OBJ) as an editable B-rep solid";
+        if self.design_button(ui, "design_import_mesh", 40., 34., !sketching, tip) {
+            self.pick_import(d, false)?;
+        }
+        if self.design_button(ui, "design_export", 40., 34., !sketching, "Export STEP…") {
+            self.export_step(bodies.as_deref().unwrap_or_default())?;
+        }
         bar_separator(ui);
         if sketching {
             self.sketch_bar(ui);
         } else {
             if self.design_button(ui, "design_new_sketch", 40., 34., true, "Create a new sketch") {
-                self.design.choose_plane();
+                self.new_sketch(d);
             }
             bar_separator(ui);
-            for (icon, tip) in [
-                ("toolbar_flatten", "Place on face"),
-                ("split_parts", "Section view"),
-                ("design_mirror", "Flip section"),
-            ] {
-                self.design_button(ui, icon, 40., 34., false, tip);
+            if self.design_button(ui, "toolbar_flatten", 40., 34., count > 0, "Place on face") {
+                self.place_on_face();
+            }
+            if self.design_button(ui, "split_parts", 40., 34., count > 0, "Section view") {
+                self.toggle_section(bodies.as_deref().unwrap_or_default());
+            }
+            if self.design_button(ui, "design_mirror", 40., 34., self.design.section.is_some(), "Flip section") {
+                self.flip_section();
             }
         }
         // The right end: how the bodies go to the plate, and the answers of what is open.
@@ -413,10 +456,11 @@ impl App {
     fn cards(&mut self, ui: &mut Ui, d: &Document, bodies: &Result<Vec<Body>, &'static str>) -> Result<(), String> {
         if let Some(f) = self.design.draft.clone() {
             self.card(ui, "design_sketch", f.name.clone(), |app, ui| {
-                let number = app.design.session.index.unwrap_or(d.recipe.features.len());
-                let plane = d_plane(&f.plane);
-                let _ = number;
-                ui.label(app.tr("Sketch plane: %s.\nPick a tool, or press Menu for the list.").replace("%s", plane));
+                let plane = match &app.design.session.face {
+                    Some(face) => face.clone(),
+                    None => d_plane(&f.plane).to_owned(),
+                };
+                ui.label(app.tr("Sketch plane: %s.\nPick a tool, or press Menu for the list.").replace("%s", &plane));
                 Ok(())
             })?;
             let title = self.tr("Constraints (%d)").replace("%d", &f.entity_constraints.len().to_string());
@@ -665,6 +709,8 @@ impl App {
                     if r.clicked() {
                         self.design.row = Some(i);
                         self.design.body_row = None;
+                        self.design.solid = Default::default();
+                        self.design.view.stamp += 1;
                     }
                     if r.double_clicked() {
                         chosen = Some((i, Do::Edit));
@@ -779,6 +825,8 @@ impl App {
                         if ui.selectable_label(app.design.body_row == Some(i), name).clicked() {
                             app.design.body_row = Some(i);
                             app.design.row = None;
+                            app.design.solid = pick::Solid::Body(i);
+                            app.design.view.stamp += 1;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if app.design_button(ui, "design_delete", 20., 15., true, "Delete Body") {
@@ -858,6 +906,51 @@ impl App {
         next.recipe.evaluated()?;
         self.editor.keep_design(next)?;
         self.design.view.stamp += 1;
+        Ok(())
+    }
+
+    /// Opens the name of the picked feature, or of the one that makes the picked body.
+    pub(super) fn start_rename(&mut self, d: &Document) {
+        let body = self.design.body_row.or_else(|| self.design.solid.body());
+        let row = self.design.row.or_else(|| body.and_then(|b| d.body_features().get(b).copied()));
+        match row.and_then(|i| Some((i, d.recipe.features.get(i)?.name.clone()))) {
+            Some(open) => self.design.renaming = Some(open),
+            None => {
+                let text = self.tr("Select a feature, or a body, first — then rename it");
+                self.design.say(text);
+            }
+        }
+    }
+
+    pub(super) fn rename(&mut self, d: &Document, row: usize, name: &str) -> Result<(), String> {
+        let mut next = d.clone();
+        let Some(f) = next.recipe.features.get_mut(row) else { return Ok(()) };
+        f.name = name.to_owned();
+        self.editor.keep_design(&next)?;
+        self.design.view.stamp += 1;
+        Ok(())
+    }
+
+    pub(super) fn rename_dialog(&mut self, ctx: &Context, d: &Document) -> Result<(), String> {
+        let Some((row, mut name)) = self.design.renaming.take() else { return Ok(()) };
+        let (mut ok, mut cancel) = (false, false);
+        let shown = crate::controls::Modal::new(Id::new("design_rename_dialog")).show(ctx, |ui| {
+            crate::controls::title(ui, self.tr("Rename"));
+            let field = crate::controls::field(ui, &mut name, 260.);
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if !field.has_focus() && !field.lost_focus() {
+                field.request_focus();
+            }
+            crate::controls::answers(ui, |ui| {
+                ok = crate::controls::main(ui, !name.trim().is_empty(), self.tr("OK")).clicked() || entered;
+                cancel = crate::controls::other(ui, true, self.tr("Cancel")).clicked();
+            });
+        });
+        if ok && !name.trim().is_empty() {
+            self.rename(d, row, name.trim())?;
+        } else if !cancel && !shown.should_close() {
+            self.design.renaming = Some((row, name));
+        }
         Ok(())
     }
 
