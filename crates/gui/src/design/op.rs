@@ -633,8 +633,9 @@ mod tests {
         click(&mut d, 8., 0.);
         assert!(near(entities(&d)[0].p1, [6., 0.]));
         d.tool(Mode::Extend).unwrap();
-        d.undo_sketch();
-        assert!(near(entities(&d)[0].p1, [10., 0.]));
+        // `undo_last_entity` knows shapes and not cuts: the last line goes, and the cut stays.
+        assert!(d.step_sketch(false));
+        assert_eq!((entities(&d).len(), entities(&d)[0].p1), (1, [6., 0.]));
         let mut d = open(Mode::Extend, vec![line([0., 0.], [4., 0.]), line([6., -5.], [6., 5.])]);
         click(&mut d, 3., 0.);
         assert!(near(entities(&d)[0].p1, [6., 0.]));
@@ -737,7 +738,8 @@ mod tests {
         };
         for mode in [Mode::Fillet, Mode::Chamfer, Mode::Offset, Mode::Mirror, Mode::Move, Mode::Array, Mode::Dimension]
         {
-            for take in [Design::undo_sketch, Design::delete_picked] {
+            let undo = |d: &mut Design| assert!(d.step_sketch(false));
+            for take in [undo as fn(&mut Design), Design::delete_picked] {
                 let mut d = armed(mode);
                 if mode == Mode::Dimension {
                     d.cancel_entry();

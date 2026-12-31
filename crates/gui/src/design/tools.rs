@@ -276,7 +276,15 @@ mod tests {
                             d.recipe.features.push(f);
                             editor.commit_design(&d).unwrap();
                             *s = Selection::Badge(7);
-                            design.history(&mut editor, "undo").unwrap();
+                            assert!(
+                                design
+                                    .history(
+                                        &mut editor,
+                                        false,
+                                        &Language::load(Path::new("../../resources"), "en").unwrap()
+                                    )
+                                    .is_some()
+                            );
                             assert_eq!(design.tools.selection, Selection::None);
                             assert!(editor.design_doc().unwrap().recipe.features.is_empty());
                         }

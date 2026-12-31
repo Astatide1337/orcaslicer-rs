@@ -144,7 +144,7 @@ mod tests {
         design.draft = Some(Feature::default());
         assert!(design.add_to_sketch(&square));
         assert_eq!(design.draft.as_ref().unwrap().entities.len(), 4);
-        design.undo_sketch();
+        design.step_sketch(false);
         assert!(design.draft.unwrap().entities.is_empty());
     }
 

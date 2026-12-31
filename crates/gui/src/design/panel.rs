@@ -154,14 +154,9 @@ impl App {
             return Ok(());
         }
         let pressed = |key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, key));
-        if pressed(Key::Z, Modifiers::COMMAND) || pressed(Key::Y, Modifiers::COMMAND) {
-            let redo = ctx.input(|i| i.key_down(Key::Y));
-            if self.design.draft.is_some() && !redo {
-                self.design.undo_sketch();
-            } else {
-                self.design.history(&mut self.editor, if redo { "redo" } else { "undo" })?;
-                self.design.view.stamp += 1;
-            }
+        let redo = pressed(Key::Y, Modifiers::COMMAND) || pressed(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+        if redo || pressed(Key::Z, Modifiers::COMMAND) {
+            self.step_design(redo);
             return Ok(());
         }
         if pressed(Key::P, Modifiers::COMMAND | Modifiers::SHIFT) {

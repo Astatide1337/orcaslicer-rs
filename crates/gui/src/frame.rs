@@ -72,9 +72,10 @@ impl App {
             ("undo", "topbar_undo", "Undo"),
             ("redo", "topbar_redo", "Redo"),
         ] {
-            let on = self.enabled(id) && (id == "save_project" || !self.home && !self.preview.active);
+            let design = self.design_shown() && id != "save_project";
+            let on = self.enabled(id) && (id == "save_project" || design || !self.home && !self.preview.active);
             // `EnableUndoRedoItems` switches both together.
-            let icon = if on || !self.home && !self.preview.active || id == "save_project" {
+            let icon = if on || !design && !self.home && !self.preview.active || id == "save_project" {
                 icon.to_owned()
             } else {
                 format!("{icon}_inactive")
@@ -256,20 +257,23 @@ impl App {
     fn tab_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let bar = ui.max_rect();
-        let current = if self.home {
-            self.pages.selected.unwrap_or("Home")
-        } else if self.preview.active {
-            "Preview"
-        } else {
-            "Prepare"
-        };
+        let current = self.tab();
+        // `MainFrame::show_option`: the Design tab has no slicing buttons.
+        if !self.home || !matches!(current, "Home" | "Design") {
+            let mut right = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
+            self.pills(&mut right);
+            self.pills_width = bar.right() - right.min_rect().left();
+        }
         let tabs = self.tabs();
-        let room = bar.width() - 49. - 334.;
-        // Words that do not fit are hidden, like `MainFrame::fit_tab_labels`.
-        let wide = (room / (tabs.len() - 1) as f32).min(163.);
+        // `MainFrame::fit_tab_labels`: the last ones lose their word until the buttons have room.
+        let room = bar.width() - self.pills_width - 15.;
+        let worded = (0..tabs.len())
+            .rev()
+            .find(|&n| 49. + 163. * n as f32 + 49. * ((tabs.len() - 1 - n) as f32) < room)
+            .unwrap_or_default();
         let mut left = bar.left();
-        for (name, icon) in tabs {
-            let width = if name == "Home" { 49. } else { wide };
+        for (i, (name, icon)) in tabs.into_iter().enumerate() {
+            let width = if i == 0 || i > worded { 49. } else { 163. };
             let rect = Rect::from_min_size(pos2(left, bar.top()), vec2(width, bar.height()));
             left += width;
             let r = ui.interact(rect, Id::new(("tab", name)), Sense::click());
@@ -280,7 +284,7 @@ impl App {
             }
             let word = self.tr(name);
             let mut text = ui.painter().layout_no_wrap(word.clone(), FontId::proportional(14.5), Color32::WHITE);
-            if name == "Home" || text.size().x + 34. > width {
+            if width < 163. || text.size().x + 34. > width {
                 text = ui.painter().layout_no_wrap(String::new(), FontId::proportional(14.5), Color32::WHITE);
             }
             let all = if text.size().x > 0. { 28. + text.size().x } else { 20. };
@@ -295,15 +299,6 @@ impl App {
                 self.open_tab(name, &ctx);
             }
         }
-        if self.home && matches!(self.pages.selected, None | Some("Home")) {
-            return;
-        }
-        // `MainFrame::show_option`: the Design tab has no slicing buttons.
-        if self.home && self.pages.selected == Some("Design") {
-            return;
-        }
-        let mut right = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
-        self.pills(&mut right);
     }
     fn pills(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();

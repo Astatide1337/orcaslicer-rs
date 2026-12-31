@@ -245,6 +245,8 @@ pub(super) struct Session {
     /// The quotes that still want their value.
     queue: Vec<Quote>,
     undo: Vec<Feature>,
+    /// What the steps back have replaced, and how many entities and constraints each of them left.
+    redo: Vec<(Feature, [usize; 2])>,
     /// The endpoint under the drag: entity and role.
     pub grabbed: Option<(usize, Role)>,
 }
@@ -804,15 +806,39 @@ impl Design {
         0
     }
 
-    pub(super) fn undo_sketch(&mut self) {
-        if let Some(f) = self.session.undo.pop() {
-            self.draft = Some(f);
+    pub(super) fn can_step_sketch(&self, redo: bool) -> bool {
+        self.draft.as_ref().is_some_and(|f| {
+            // The sketch moved on since the last step back: there is nothing to do again.
+            let size = [f.entities.len(), f.entity_constraints.len()];
+            if redo { self.session.redo.last().is_some_and(|(_, left)| *left == size) } else { size[0] > 0 }
+        })
+    }
+    /// `DesignSketchTool::undo_last_entity`: the shape drawn last goes away, and comes back.
+    pub(super) fn step_sketch(&mut self, redo: bool) -> bool {
+        if !self.can_step_sketch(true) {
+            self.session.redo.clear();
+        }
+        if !self.can_step_sketch(redo) {
+            return false;
+        }
+        if redo {
+            self.keep();
+            self.draft = self.session.redo.pop().map(|(f, _)| f);
             self.drop_op();
             self.selection.clear();
             self.session.quotes.clear();
-            self.session.points.clear();
-            self.cancel_entry();
+        } else if let Some(before) = self.draft.clone() {
+            let count = before.entities.len();
+            let first = self.session.undo.iter().rev().map(|f| f.entities.len()).find(|&n| n < count);
+            self.selection = (first.unwrap_or(count - 1)..count).collect();
+            self.delete_picked();
+            let left = self.draft.as_ref().map_or([0; 2], |f| [f.entities.len(), f.entity_constraints.len()]);
+            self.session.redo.push((before, left));
         }
+        self.tools.selection.clear();
+        self.session.points.clear();
+        self.cancel_entry();
+        true
     }
 
     pub(super) fn grab(&mut self, at: [f64; 2], tolerance: f64) {
@@ -925,9 +951,12 @@ mod tests {
         let f = d.draft.as_ref().unwrap();
         assert_eq!(f.entity_constraints.len(), 10);
         assert!((Quote::Length(1).value(f).unwrap() - 12.).abs() < 1e-6);
-        d.undo_sketch();
-        // Undo takes back the last answer only.
-        assert_eq!(d.draft.unwrap().entity_constraints.len(), 9);
+        // Undo takes the whole shape with its answers, and redo brings it back, as seen in the original.
+        for (redo, size) in [(false, [0, 0]), (true, [4, 10])] {
+            assert!(d.step_sketch(redo));
+            let f = d.draft.as_ref().unwrap();
+            assert_eq!([f.entities.len(), f.entity_constraints.len()], size);
+        }
     }
 
     #[test]
