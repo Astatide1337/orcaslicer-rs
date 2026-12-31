@@ -314,7 +314,10 @@ impl App {
             ui.ctx().request_repaint();
         }
         let screen = Screen { rect, m: camera.matrix(size) };
-        let preview = self.card_preview(d);
+        let mut preview = self.card_preview(d);
+        if let Some(bodies) = &mut preview {
+            self.design.lay_bodies(bodies);
+        }
         let alpha = if preview.is_some() { 0.75 } else { 1. };
         let shapes = self.design_shapes(preview, bodies);
         let taken = self.design_pointer(ui, &response, &screen, d, &shapes)?;
@@ -341,7 +344,13 @@ impl App {
             }
             if let Some(view) = &state.drawn {
                 let shown = crate::render::Shown { grid: true, axes: false, overhangs: None };
-                view.paint(rs, ui.painter(), rect, screen.m, crate::render::Extra { section: None, shown, lines: &[] });
+                view.paint(
+                    rs,
+                    ui.painter(),
+                    rect,
+                    screen.m,
+                    crate::render::Extra { section: self.design.section.map(files::Cut::plane), shown, lines: &[] },
+                );
             }
         }
         let painter = ui.painter_at(rect);
@@ -956,8 +965,11 @@ impl App {
                 }
             }
             for edge in topology.edges.iter().filter(|e| e.faces.iter().any(|f| front.contains(f))) {
-                let points = edge.points.iter().map(|&p| screen.at(W::from(p).as_vec3())).collect();
-                painter.add(Shape::line(points, Stroke::new(2., dark)));
+                // Cut away by the section view, an edge goes with its faces.
+                for part in edge.points.split(|&p| self.design.section.is_some_and(|cut| !cut.keeps(p))) {
+                    let points = part.iter().map(|&p| screen.at(W::from(p).as_vec3())).collect();
+                    painter.add(Shape::line(points, Stroke::new(2., dark)));
+                }
             }
         }
         // `quiet` is the promise under the pointer; the other one is the selection.

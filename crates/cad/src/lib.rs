@@ -279,9 +279,11 @@ impl Document {
         Ok(d)
     }
 }
+mod exchange;
 mod mass;
 mod solid;
 mod topology;
+pub use exchange::{Import, step_text};
 pub use solid::Body;
 pub use topology::{Edge, Face, Topology};
 pub mod import;

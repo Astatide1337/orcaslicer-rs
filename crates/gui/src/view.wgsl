@@ -66,7 +66,11 @@ struct Part {
     let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
     let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
     // Interpolation may miss the exact number.
-    if (v.bed > 3.5) { return vec4f(v.color, v.bed - 4.); }
+    // The section view of the Design tab cuts its faces, which are marked in `uv`.
+    if (v.bed > 3.5) {
+        if (v.uv.x > 0.5 && dot(v.world,camera.section.xyz) > camera.section.w) { discard; }
+        return vec4f(v.color, v.bed - 4.);
+    }
     if (v.bed > 2.5) { return vec4f(v.color, 0.66); }
     if (v.bed <= 0. && dot(v.world,camera.section.xyz) > camera.section.w) { discard; }
     if (v.bed > 1.5) { if (v.world.z < -0.001) { discard; } return vec4f(v.color, 1.); }

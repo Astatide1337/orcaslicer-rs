@@ -150,6 +150,9 @@ impl App {
         if ctx.wants_keyboard_input() || self.design.variable.is_some() {
             return Ok(());
         }
+        if self.design.draft.is_none() && self.section_keys(ctx) {
+            return Ok(());
+        }
         let pressed = |key, m: Modifiers| ctx.input_mut(|i| i.consume_key(m, key));
         if pressed(Key::Z, Modifiers::COMMAND) || pressed(Key::Y, Modifiers::COMMAND) {
             let redo = ctx.input(|i| i.key_down(Key::Y));
@@ -244,6 +247,9 @@ impl App {
         if pressed(Key::S, Modifiers::SHIFT) {
             self.new_sketch(d);
         }
+        if pressed(Key::F, Modifiers::NONE) {
+            self.place_on_face();
+        }
         for (key, kind) in [
             (Key::E, Kind::Extrude),
             (Key::R, Kind::Revolve),
@@ -294,16 +300,16 @@ impl App {
             self.design.reset_body_view();
             self.editor.keep_design(&Document::default())?;
         }
-        self.design_button(ui, "design_step", 40., 34., false, "Import STEP (editable B-rep solid)");
-        self.design_button(
-            ui,
-            "design_import_mesh",
-            40.,
-            34.,
-            false,
-            "Import mesh (STL/OBJ) as an editable B-rep solid",
-        );
-        self.design_button(ui, "design_export", 40., 34., false, "Export STEP…");
+        if self.design_button(ui, "design_step", 40., 34., !sketching, "Import STEP (editable B-rep solid)") {
+            self.pick_import(d, true)?;
+        }
+        let tip = "Import mesh (STL/OBJ) as an editable B-rep solid";
+        if self.design_button(ui, "design_import_mesh", 40., 34., !sketching, tip) {
+            self.pick_import(d, false)?;
+        }
+        if self.design_button(ui, "design_export", 40., 34., !sketching, "Export STEP…") {
+            self.export_step(bodies.as_deref().unwrap_or_default())?;
+        }
         bar_separator(ui);
         if sketching {
             self.sketch_bar(ui);
@@ -312,12 +318,14 @@ impl App {
                 self.new_sketch(d);
             }
             bar_separator(ui);
-            for (icon, tip) in [
-                ("toolbar_flatten", "Place on face"),
-                ("split_parts", "Section view"),
-                ("design_mirror", "Flip section"),
-            ] {
-                self.design_button(ui, icon, 40., 34., false, tip);
+            if self.design_button(ui, "toolbar_flatten", 40., 34., count > 0, "Place on face") {
+                self.place_on_face();
+            }
+            if self.design_button(ui, "split_parts", 40., 34., count > 0, "Section view") {
+                self.toggle_section(bodies.as_deref().unwrap_or_default());
+            }
+            if self.design_button(ui, "design_mirror", 40., 34., self.design.section.is_some(), "Flip section") {
+                self.flip_section();
             }
         }
         // The right end: how the bodies go to the plate, and the answers of what is open.

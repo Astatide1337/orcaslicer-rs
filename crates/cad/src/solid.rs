@@ -391,6 +391,7 @@ impl Document {
             }
             match f.kind {
                 CadFeatureType::Sketch => continue,
+                CadFeatureType::Import => bodies.push(crate::Import::read(&f.brep)?.body),
                 CadFeatureType::Extrude if f.extrude_src_face >= 0 => {
                     let index = if f.target_body < 0 {
                         bodies.len().checked_sub(1).ok_or("Feature needs a body")?

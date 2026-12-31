@@ -3,6 +3,7 @@
 use super::*;
 mod arrow;
 mod card;
+mod files;
 mod offer;
 mod op;
 mod panel;
@@ -41,6 +42,9 @@ pub struct Design {
     body_row: Option<usize>,
     /// Sides of the next polygon (0 is the hexagon), and whether it is measured to its flats.
     polygon: (u32, bool),
+    /// How each body was moved to lie on a face.
+    placed: Vec<Option<glam::DAffine3>>,
+    section: Option<files::Cut>,
     /// The face, edge or corner that is picked on a solid, and the one under the pointer.
     solid: pick::Solid,
     hover: pick::Solid,
@@ -53,6 +57,8 @@ pub struct Design {
 
 impl Design {
     pub(super) fn reset_body_view(&mut self) {
+        self.placed.clear();
+        self.section = None;
         self.body_visible.clear();
         self.body_row = None;
         self.solid = Default::default();
@@ -200,7 +206,10 @@ impl App {
             }
         };
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        let bodies = d.recompute();
+        let mut bodies = d.recompute();
+        if let Ok(bodies) = &mut bodies {
+            self.design.lay_bodies(bodies);
+        }
         self.design_keys(ui.ctx(), &d, &bodies)?;
         self.design_bar(ui, &d, &bodies)?;
         self.design_panel(ui, &d, &bodies)?;
