@@ -1,4 +1,5 @@
 //! Moving, turning and sizing what is selected, as Selection.cpp and `GLCanvas3D::do_move` and its siblings do it.
+mod grabber;
 pub mod tools;
 use crate::scene::{Editor, Scene, Tool};
 use glam::DVec3;

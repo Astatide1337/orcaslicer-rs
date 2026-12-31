@@ -34,17 +34,189 @@ fn style(ui: &mut Ui) {
     for (w, fill) in [(&mut w.inactive, look.panel), (&mut w.hovered, look.hover), (&mut w.active, look.hover)] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
-        w.bg_stroke = Stroke::new(1., look.line);
+        w.bg_stroke = Stroke::new(1., border());
+        w.fg_stroke.color = ink(look);
         w.corner_radius = CornerRadius::same(2);
         w.expansion = 0.;
     }
+    w.noninteractive.fg_stroke.color = ink(look);
+    // `COL_GREEN_LIGHT`
+    style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0, 156, 136, 64);
+    style.visuals.selection.stroke.color = ink(look);
+}
+fn ink(look: Look) -> Color32 {
+    look.pick(0x323A3D, 0xE6E6E7)
+}
+/// `ImGuiCol_Border` of ImGui's dark colours, which no style replaces.
+fn border() -> Color32 {
+    Color32::from_rgba_unmultiplied(110, 110, 128, 128)
+}
+/// The width of a text in the panels as `ImGui::CalcTextSize` gives it, where each letter takes whole pixels.
+pub(crate) fn width(ui: &Ui, text: &str) -> f32 {
+    let font = FontId::proportional(TEXT);
+    ui.fonts_mut(|f| text.chars().map(|c| f.glyph_width(&font, c).round()).sum())
+}
+/// Writes at the left end of a row of 24.
+pub(crate) fn write(ui: &Ui, row: Pos2, text: &str) {
+    let colour = ink(Look::of(ui));
+    ui.painter().text(row + vec2(0., 12.), Align2::LEFT_CENTER, text, FontId::proportional(TEXT), colour);
+}
+
+/// Whether a field of a panel had the cursor in this frame or the one before, so that Escape is for the field.
+pub(crate) fn typing(ctx: &Context) -> bool {
+    let last: Option<u64> = ctx.data(|d| d.get_temp(Id::new("panel typing")));
+    last.is_some_and(|last| last + 1 >= ctx.cumulative_pass_nr())
+}
+/// `ImGui::BBLInputDouble` in a box of 24. Gives the number once it is typed.
+pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, Option<f64>) {
+    let shown = format!("{value:.2}");
+    let kept = ui.data(|d| d.get_temp::<String>(id)).filter(|_| ui.memory(|m| m.has_focus(id)));
+    let mut text = kept.unwrap_or_else(|| shown.clone());
+    if ui.memory(|m| m.has_focus(id)) {
+        let frame = ui.ctx().cumulative_pass_nr();
+        ui.data_mut(|d| d.insert_temp(Id::new("panel typing"), frame));
+        // `ImGuiInputTextFlags_CharsScientific`
+        ui.input_mut(|i| {
+            i.events.retain_mut(|e| match e {
+                Event::Text(t) | Event::Paste(t) => {
+                    t.retain(|c| c.is_ascii_digit() || ".-+*/eE".contains(c));
+                    !t.is_empty()
+                }
+                _ => true,
+            });
+        });
+    }
+    let edit = TextEdit::singleline(&mut text).id(id).frame(false).margin(Margin::symmetric(4, 3));
+    let edit = edit.font(FontId::proportional(TEXT)).vertical_align(Align::Center);
+    let r = ui.put(rect, edit.desired_width(rect.width()));
+    if r.gained_focus() {
+        crate::controls::select_all(ui, &r, &text);
+    }
+    let line = if r.has_focus() || r.hovered() { TEAL } else { border() };
+    ui.painter().rect_stroke(rect, 2., Stroke::new(1., line), StrokeKind::Inside);
+    let typed = r.lost_focus() && text != shown && !ui.input(|i| i.key_pressed(Key::Escape));
+    let next = if typed { calculate(&text, value) } else { None };
+    ui.data_mut(|d| d.insert_temp(id, text));
+    (r, next)
+}
+/// `ImGui::DataTypeApplyOpFromText`: a sign in front adds to, multiplies or divides what was there.
+fn calculate(text: &str, now: f64) -> Option<f64> {
+    let text = text.trim();
+    let (sign, rest) = match text.chars().next()? {
+        c @ ('+' | '*' | '/') => (c, text[1..].trim_start()),
+        _ => (' ', text),
+    };
+    let v: f64 = rest.parse().ok()?;
+    let v = match sign {
+        '+' => now + v,
+        '*' => now * v,
+        '/' if v == 0. => return None,
+        '/' => now / v,
+        _ => v,
+    };
+    v.is_finite().then_some(v)
+}
+
+/// `ImGui::BBLBeginCombo` in `push_combo_style`. Gives the row that was picked.
+pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize) -> (Response, Option<usize>) {
+    let r = ui.interact(rect, ui.id().with(id), Sense::click());
+    let look = Look::of(ui);
+    let teal = Color32::from_rgba_unmultiplied(0, 150, 136, 153);
+    let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r));
+    let hovered = r.hovered() && !open;
+    if hovered {
+        ui.painter().rect_filled(rect, 1., look.hover);
+    } else if open {
+        ui.painter().rect_filled(rect.with_max_x(rect.left() + 24.), 1., look.hover);
+    }
+    let line = if hovered { teal } else { border() };
+    ui.painter().rect_stroke(rect, 1., Stroke::new(1., line), StrokeKind::Inside);
+    look::chevron(ui.painter(), rect.left_center() + vec2(12., 0.), ink(look));
+    write(ui, rect.min + vec2(28., 0.), rows.get(now).map_or("", |s| s));
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, rows.get(now).map_or("", |s| s)));
+    let mut picked = None;
+    let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., border())).inner_margin(Margin::symmetric(3, 6));
+    Popup::menu(&r).gap(0.).width(rect.width() - 8.).frame(frame).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.;
+        let wide = rows.iter().map(|s| width(ui, s)).fold(rect.width() - 8., f32::max);
+        for (i, text) in rows.iter().enumerate() {
+            let (row, item) = ui.allocate_exact_size(vec2(wide, 24.), Sense::click());
+            if i == now {
+                ui.painter().rect_filled(row, 0., Color32::from_rgba_unmultiplied(0, 150, 136, 64));
+            }
+            if item.hovered() {
+                ui.painter().rect_stroke(row, 0., Stroke::new(1., teal), StrokeKind::Inside);
+            }
+            write(ui, row.min, text);
+            item.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, i == now, text));
+            if item.clicked() {
+                picked = Some(i);
+            }
+        }
+    });
+    (r, picked)
+}
+
+/// `ImGui::BBLCheckbox` with its text.
+pub(crate) fn tick(ui: &mut Ui, at: Pos2, on: &mut bool, text: &str) -> Response {
+    let square = 18.72;
+    let size = vec2(square + 4. + width(ui, text), 24.);
+    let mut r = ui.allocate_rect(Rect::from_min_size(at, size), Sense::click());
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
+    let mark = Rect::from_min_size(at + vec2(0., 2.), Vec2::splat(square));
+    let look = Look::of(ui);
+    let fill = if *on {
+        TEAL
+    } else if r.hovered() {
+        look.pick(0xEEEEEE, 0x54545A)
+    } else {
+        look.panel
+    };
+    ui.painter().rect(mark, 2., fill, Stroke::new(1., border()), StrokeKind::Inside);
+    if *on {
+        // `RenderCheckMark` with a margin of 3.
+        let size = square - 6.;
+        let thick = size / 5.;
+        let (size, start) = (size - thick / 2., mark.min + Vec2::splat(3. + thick / 4.));
+        let bottom = start + vec2(size / 3., size - size / 6.);
+        let line = vec![bottom - Vec2::splat(size / 3.), bottom, bottom + vec2(2. * size / 3., -2. * size / 3.)];
+        ui.painter().add(Shape::line(line, Stroke::new(thick, Color32::WHITE)));
+    }
+    write(ui, pos2(mark.right() + 4., mark.top() - 3.), text);
+    r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, text));
+    r
+}
+
+/// `ImGuiWrapper::tooltip` while a panel is drawn: beside the pointer, or below it if there is no room.
+pub(crate) fn tip(r: &Response, canvas: Rect, text: &str) {
+    // An open list keeps the pointer to itself.
+    let over = r.contains_pointer() && !Popup::is_any_open(&r.ctx);
+    let (Some(at), false) = (r.ctx.pointer_hover_pos().filter(|_| over), text.is_empty()) else {
+        return;
+    };
+    let painter = r.ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("panel tip")));
+    let galley = painter.layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::WHITE);
+    let size = galley.size() + vec2(40., 20.);
+    let most = canvas.max - size - vec2(3., 3.);
+    let place = if at.x + 24. <= most.x { vec2(24., 0.) } else { vec2(0., 24.) };
+    let rect = Rect::from_min_size((at + place).min(most).max(canvas.min), size);
+    let stroke = Stroke::new(1., border());
+    painter.rect(rect, 3., Color32::from_rgba_unmultiplied(20, 20, 20, 240), stroke, StrokeKind::Inside);
+    painter.galley(rect.min + vec2(20., 10.), galley, Color32::WHITE);
 }
 
 /// `ImGui::Separator` with the spacing around it.
 pub(crate) fn separator(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.min_rect().width(), 1.), Sense::hover());
-    let x = rect.x_range();
-    ui.painter().hline(x, rect.center().y, Stroke::new(1., Look::of(ui).line));
+    rule(ui, rect.x_range(), rect.top());
+}
+/// The line of a separator, which reaches into the margins of the window.
+pub(crate) fn rule(ui: &Ui, x: Rangef, y: f32) {
+    let line = Rect::from_x_y_ranges(x.min - 10.0..=x.max + 10., y..=y + 1.);
+    ui.painter().rect_filled(line, 0., Look::of(ui).pick(0xEDEDED, 0x3D3D45));
 }
 
 /// A button in the teal of `GLGizmoUtils::push_orca_button_style`.
@@ -97,6 +269,9 @@ pub(crate) fn gauge(
 /// The round button that lists what keys and pointer do, in `render_tooltip_button`.
 pub(crate) fn help(ui: &mut Ui, icon: Option<Image<'static>>, rows: &[(String, String)]) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(21.), Sense::hover());
+    help_at(ui, rect, r, icon, rows);
+}
+fn help_at(ui: &Ui, rect: Rect, r: Response, icon: Option<Image<'static>>, rows: &[(String, String)]) {
     ui.painter().circle_filled(rect.center(), 10.5, TEAL);
     if let Some(icon) = icon {
         icon.paint_at(ui, rect.shrink(3.));
@@ -114,4 +289,17 @@ pub(crate) fn help(ui: &mut Ui, icon: Option<Image<'static>>, rows: &[(String, S
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_field_calculates_with_a_sign_in_front() {
+        let typed = |text| super::calculate(text, 8.);
+        assert_eq!(
+            [typed("+2"), typed("* 2"), typed("/4"), typed("-3"), typed("1e1")],
+            [10., 16., 2., -3., 10.].map(Some)
+        );
+        assert_eq!([typed("/0"), typed("a"), typed(""), typed("inf")], [None; 4]);
+    }
 }

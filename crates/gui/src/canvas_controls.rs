@@ -210,19 +210,10 @@ impl App {
         let size = icon_size(self.toolbar_scale());
         // The gap to the next icon belongs to both of them.
         let (rect, r) = ui.allocate_exact_size(vec2(size + 4., size + 8.), sense);
-        let place = Rect::from_center_size(rect.center(), Vec2::splat(size + 2.));
-        if active {
-            ui.painter().rect_filled(place, 2., TEAL);
-        } else if on && r.hovered() {
-            ui.painter().rect_filled(place, 2., Look::of(ui).hover);
-        }
+        // The icon of the open tool and of the one under the pointer keep the colours of the file.
         let look = Look::of(ui);
-        let (white, tint) = match (active, on, r.hovered()) {
-            (true, ..) => (true, Color32::WHITE),
-            (_, false, _) => (true, look.toolbar_icon(false)),
-            (_, _, true) => (false, Color32::WHITE),
-            _ => (true, look.toolbar_icon(true)),
-        };
+        let coloured = on && (active || r.hovered());
+        let (white, tint) = if coloured { (false, Color32::WHITE) } else { (true, look.toolbar_icon(on)) };
         let kind = if white { ":white" } else { "" };
         let dark = if self.dark { self.icon(&format!("{icon}_dark{kind}")) } else { None };
         if let Some(image) = dark.or_else(|| self.icon(&format!("{icon}{kind}"))) {
@@ -230,7 +221,8 @@ impl App {
         }
         let tip = self.tr(tip);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, &tip));
-        r.tip(tip)
+        canvas_tip(&r, &tip);
+        r
     }
     /// The button that hides the sidebar, at the corner of the canvas.
     pub fn collapse_button(&mut self, ui: &mut Ui, rect: Rect) {
@@ -691,4 +683,32 @@ pub(crate) fn preview_number(ui: &Ui, scene: &scene::Scene, m: Mat4, rect: Rect)
     };
     let factor = icon_factor(b.max[0] - b.min[0], b.max[1] - b.min[1]);
     plate_number(ui, scene.current, b.min[1], b.max[0], factor, &project);
+}
+
+/// `GLCanvas3D::Tooltip`: below the pointer once it has rested for half a second.
+pub(crate) fn canvas_tip(r: &Response, text: &str) {
+    let over = r.contains_pointer() || r.dragged();
+    let at = r.ctx.pointer_hover_pos().filter(|_| over);
+    let id = Id::new("canvas tip");
+    let now = r.ctx.input(|i| i.time);
+    let Some(at) = at else {
+        // The next tool under the pointer starts to wait again only after a gap.
+        return;
+    };
+    let frame = r.ctx.cumulative_pass_nr();
+    let (since, last): (f64, u64) = r.ctx.data(|d| d.get_temp(id)).unwrap_or((now, frame));
+    let since = if last + 1 < frame { now } else { since };
+    r.ctx.data_mut(|d| d.insert_temp(id, (since, frame)));
+    if now - since < 0.5 {
+        r.ctx.request_repaint_after_secs((0.5 - (now - since)) as f32);
+        return;
+    }
+    let painter = r.ctx.layer_painter(LayerId::new(Order::Tooltip, id));
+    let galley = painter.layout_no_wrap(text.into(), FontId::proportional(crate::panel::TEXT), Color32::WHITE);
+    let size = galley.size() + vec2(16., 16.);
+    let most = r.ctx.content_rect().max - size;
+    let rect = Rect::from_min_size((at + vec2(0., 16.)).min(most), size);
+    let line = Stroke::new(1., Color32::from_rgba_unmultiplied(110, 110, 128, 128));
+    painter.rect(rect, 0., Color32::from_rgba_unmultiplied(26, 26, 26, 204), line, StrokeKind::Inside);
+    painter.galley(rect.min + vec2(8., 8.), galley, Color32::WHITE);
 }
