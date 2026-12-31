@@ -70,7 +70,7 @@ impl App {
                     selected.retain(|&s| s != j);
                 }
                 // Shift adds or takes out, Alt takes out.
-                if !alt && !(shift && was) {
+                if !(alt || shift && was) {
                     selected.push(j);
                 }
                 on_ear = true;
