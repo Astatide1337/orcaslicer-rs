@@ -413,6 +413,7 @@ pub(super) fn closed(
     let mut removed = 0;
     let mut stats = RepairStats::default();
     let mut combined;
+    let mut patches = vec![];
     let mesh = if dirty {
         // Coincident vertices connect damaged regions for duplicate cancellation.
         // A closed shell touching the soup at the same coordinates stays separate.
@@ -438,9 +439,10 @@ pub(super) fn closed(
         if let Some(m) = split {
             soup = m;
         }
-        if let Some((m, filled)) = super::region::fill(&soup, tolerance) {
-            soup = m;
-            stats.filled_holes += filled;
+        if let Some(filled) = super::region::fill(&soup, tolerance, progress)? {
+            soup = filled.mesh;
+            stats.filled_holes += filled.rims;
+            patches = filled.patches;
         }
         if soup.face_neighbors().iter().flatten().any(Option::is_none) {
             if pinched || !intact.is_empty() || stats.welded_vertices > 0 || soup.is_splittable() {
@@ -449,6 +451,7 @@ pub(super) fn closed(
                     ranks
                 });
                 soup = close_parts(&soup, tolerance, &mut stats, order.as_ref(), &cuts)?;
+                patches.clear();
             } else {
                 return Ok(None);
             }
@@ -482,6 +485,14 @@ pub(super) fn closed(
     let mut points = mesh.vertices().to_vec();
     let mut seen = vec![false; neighbors.len()];
     let mut shells = vec![];
+    let mut patch_ids = vec![];
+    if !patches.is_empty() {
+        let offset = mesh.indices().len() - patches.last().unwrap().end;
+        patch_ids.resize(mesh.indices().len(), 0);
+        for (i, range) in patches.into_iter().enumerate() {
+            patch_ids[range.start + offset..range.end + offset].fill(i + 1);
+        }
+    }
     let mut flat = 0;
     let mut owner = vec![None; points.len()];
     for start in 0..neighbors.len() {
@@ -507,7 +518,8 @@ pub(super) fn closed(
                 return Err("pinched shell repair unavailable");
             }
         }
-        let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, |_, _| {
+        let patch_ids = if patch_ids.is_empty() { vec![] } else { group.iter().map(|&i| patch_ids[i]).collect() };
+        let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, &patch_ids, |_, _| {
             progress(if dirty { 60 } else { 10 }, 100)
         })?
         else {

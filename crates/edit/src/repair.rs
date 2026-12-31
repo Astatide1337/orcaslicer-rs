@@ -318,7 +318,7 @@ pub fn repair_mesh(
     if dirty && !progress(60, 100) {
         return Err("repair cancelled");
     }
-    let reverse = shell::inward(&mut faces, &mut stats, &mut points, shell::tolerance(mesh), |_, _| {
+    let reverse = shell::inward(&mut faces, &mut stats, &mut points, shell::tolerance(mesh), &[], |_, _| {
         progress(if dirty { 60 } else { 10 }, 100)
     })?
     .ok_or("The mesh does not enclose any volume.")?;

@@ -21,15 +21,30 @@ def obj(name):
 
 
 def tube(n, radii, height):
+    return open_cap([(n, r, 0, 0) for r in radii], height)
+
+
+def open_cap(rims, height):
     points, faces = [], []
-    for j, r in enumerate(radii):
+    for j, (n, r, x, y) in enumerate(rims):
+        offset = len(points)
         for i in range(n):
             angle = math.tau * i / n
-            points.extend((r * math.cos(angle), r * math.sin(angle), z) for z in (0, height))
-            a, b = 2 * (j * n + i), 2 * (j * n + (i + 1) % n)
+            points.extend((x + r * math.cos(angle), y + r * math.sin(angle), z) for z in (0, height))
+            a, b = offset + 2 * i, offset + 2 * ((i + 1) % n)
             for t in [(a, b, b + 1), (a, b + 1, a + 1)]:
                 faces.append(t[::-1] if j else t)
     return points, faces
+
+
+def perforated_cap(rng):
+    rims = [(rng.randint(24, 64), 10, 0, 0)]
+    holes = rng.randint(2, 4)
+    phase = rng.uniform(0, math.tau)
+    for i in range(holes):
+        angle = phase + math.tau * i / holes
+        rims.append((rng.randint(8, 24), rng.uniform(1, 2.5), 5 * math.cos(angle), 5 * math.sin(angle)))
+    return open_cap(rims, rng.uniform(5, 20))
 
 
 def folded_cap(tip):
@@ -102,10 +117,12 @@ def run(binary, rows):
 
 def main(cpp, rust, seed, count):
     rng = random.Random(int(seed))
+    caps_rng = random.Random(f"perforated:{seed}")
     samples = {}
     for _ in range(int(count)):
         for family, points, faces in cases(rng):
             samples.setdefault(family, []).append(encode(points, faces))
+        samples.setdefault("perforated", []).append(encode(*perforated_cap(caps_rng)))
     failed = False
     for family, rows in samples.items():
         first, second, got = (run(binary, rows) for binary in (cpp, cpp, rust))

@@ -151,6 +151,55 @@ fn annular_caps() {
     solid(&Mesh::new(points, faces).unwrap(), 20. * 0.5 * n as f64 * (100. - 49.) * angle.sin());
 }
 
+fn perforated_tube(rims: &[(usize, f64, f64)]) -> Mesh {
+    let mut points = vec![];
+    let mut faces = vec![];
+    for (j, &(segments, radius, x)) in rims.iter().enumerate() {
+        let offset = points.len();
+        for i in 0..segments {
+            let angle = std::f64::consts::TAU * i as f64 / segments as f64;
+            for z in [0., 5.] {
+                points.push([(x + radius * angle.cos()) as f32, (radius * angle.sin()) as f32, z]);
+            }
+            let a = offset + 2 * i;
+            let b = offset + 2 * ((i + 1) % segments);
+            for mut face in [[a, b, b + 1], [a, b + 1, a + 1]] {
+                if j != 0 {
+                    face.reverse();
+                }
+                faces.push(face);
+            }
+        }
+    }
+    Mesh::new(points, faces).unwrap()
+}
+
+#[test]
+fn both_holes_stay_open_in_each_cap() {
+    let mesh = perforated_tube(&[(32, 10., 0.), (12, 2., -5.), (13, 2., 5.)]);
+    let area = |n: f64, r: f64| 0.5 * n * r * r * (std::f64::consts::TAU / n).sin();
+    let (fixed, stats) = solid(&mesh, 5. * (area(32., 10.) - area(12., 2.) - area(13., 2.)));
+    assert_eq!(fixed.indices().len(), 232);
+    assert_eq!(fixed.split().len(), 1);
+    assert_eq!(stats.filled_holes, 6);
+    assert_eq!(stats.reversed_shells, 0);
+}
+
+#[test]
+fn annular_cap_triangulation_reports_progress_and_cancels() {
+    let mesh = perforated_tube(&[(96, 10., 0.), (96, 7., 0.)]);
+    let mut progress = Vec::new();
+    let result = repair_mesh(&mesh, |step, total| {
+        assert_eq!(total, 100);
+        progress.push(step);
+        step < 35
+    });
+    assert_eq!(result.unwrap_err(), "repair cancelled");
+    assert!(progress.contains(&30));
+    assert!(progress.windows(2).all(|steps| steps[0] <= steps[1]));
+    assert!((35..60).contains(progress.last().unwrap()));
+}
+
 #[test]
 fn stray_triangle_and_flat_sheet() {
     let mut m = cube(20., [0.; 3]);
