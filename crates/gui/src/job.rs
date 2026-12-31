@@ -151,9 +151,12 @@ impl Output {
         self.seams.get(&plate).copied().unwrap_or_default()
     }
     /// Reads the finished toolpaths before the window needs them.
-    fn read(&mut self, current: usize) -> Result<(), String> {
+    fn read(&mut self, current: usize, control: &Mutex<Control>) -> Result<(), String> {
         let sources: Vec<_> = self.plates.iter().map(|&p| (p, self.path(p - 1), self.seam(p))).collect();
-        for sources in sources.chunks(4) {
+        for sources in sources.chunks(2) {
+            if control.lock().unwrap().cancelled {
+                return Err("Slicing cancelled".into());
+            }
             let read = std::thread::scope(|scope| {
                 let open = |(plate, path, seam): &(usize, PathBuf, f32)| {
                     let preview = open(path, *plate, *seam)?;
@@ -382,7 +385,7 @@ fn slice(
         check()?;
         save_new(&dir.path().join("sliced.gcode.3mf"), &archive)?;
         let mut output = Output { patterns, names, warnings, seams, ..Output::new(dir, plates, all) };
-        output.read(scene.current + 1)?;
+        output.read(scene.current + 1, control)?;
         return Ok(output);
     }
     let path = dir.path().join("project.3mf");
@@ -495,7 +498,7 @@ fn slice(
         }
         output.conflicts.push(Conflict { plate, height, names, layer: 0 });
     }
-    output.read(plate)?;
+    output.read(plate, control)?;
     Ok(output)
 }
 impl Job {

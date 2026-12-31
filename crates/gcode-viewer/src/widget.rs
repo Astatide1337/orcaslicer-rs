@@ -20,6 +20,10 @@ pub struct Controls {
     destination: usize,
     pub icons: [Option<egui::Image<'static>>; 5],
     pub one_layer: bool,
+    /// Lengths in inches and weights in ounces.
+    pub inches: bool,
+    /// The names of the presets in a file that was opened on its own.
+    pub ids: Option<Vec<(String, String)>>,
     pub lock_icon: Option<egui::Image<'static>>,
     pub tick_icons: [Option<egui::Image<'static>>; 3],
     saved_layer: usize,
@@ -410,20 +414,21 @@ impl Controls {
                 }
                 let step = if i.modifiers.command || i.modifiers.shift { 5 } else { 1 };
                 if i.key_pressed(Key::Home) && i.modifiers.is_none() {
-                    end = lo;
+                    end = ends[0];
                     start = lo;
                 }
                 if i.key_pressed(Key::End) && i.modifiers.is_none() {
                     end = hi;
                 }
                 if i.key_pressed(Key::ArrowLeft) {
-                    if end == lo && s.layers[1] > 0 {
+                    if end <= ends[0] && s.layers[1] > 0 {
                         s.layers[1] -= 1;
                         s.layers[0] = s.layers[0].min(s.layers[1]);
                         start = 0;
                         end = usize::MAX;
                     } else {
-                        end = end.saturating_sub(step).max(start);
+                        let at = ends.partition_point(|&i| i < end);
+                        end = ends[at.saturating_sub(step)].max(start);
                     }
                 }
                 if i.key_pressed(Key::ArrowRight) {
@@ -432,7 +437,8 @@ impl Controls {
                         start = 0;
                         end = 0;
                     } else {
-                        end = end.saturating_add(step).min(hi);
+                        let at = ends.partition_point(|&i| i < end);
+                        end = ends[(at + step).min(ends.len() - 1)];
                     }
                 }
                 if self.one_layer {
@@ -477,6 +483,7 @@ mod tests {
             .replace(";LAYER_CHANGE", "; CHANGE_LAYER");
         std::fs::write(file.path(), gcode).unwrap();
         let mut preview = Preview::open(file.path(), 1).unwrap();
+        let ids: Vec<_> = preview.vertices.iter().map(|v| v.gcode_id).collect();
         let mut controls = Controls::default();
         let ctx = egui::Context::default();
         let mut press = |key, modifiers| {
@@ -493,8 +500,14 @@ mod tests {
         let (layers, home) = press(Key::Home, Modifiers::NONE);
         assert!(layers[1] > 0);
         assert_eq!(home.visible[1], home.enabled[0]);
+        // The keys step from one line of the file to the next.
+        let line = |i: usize| ids[i];
+        let mut lines: Vec<_> = (home.enabled[0]..=home.enabled[1]).map(line).collect();
+        lines.dedup();
         let (_, next) = press(Key::ArrowRight, Modifiers::SHIFT);
-        assert_eq!(next.visible[1], (home.enabled[0] + 5).min(home.enabled[1]));
+        assert_eq!(line(next.visible[1]), lines[5.min(lines.len() - 1)]);
+        let (_, next) = press(Key::ArrowLeft, Modifiers::NONE);
+        assert_eq!(line(next.visible[1]), lines[4.min(lines.len() - 2)]);
         let (_, end) = press(Key::End, Modifiers::NONE);
         assert_eq!(end.visible[1], end.enabled[1]);
         let (lower, f) = press(Key::ArrowDown, Modifiers::NONE);

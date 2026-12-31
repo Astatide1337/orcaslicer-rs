@@ -330,15 +330,23 @@ impl App {
             ("show_plate_gridlines", "Gridlines", true),
             ("", "", true),
             ("show_labels", "Labels", !preview),
+            ("", "", preview && self.preview.belt()),
+            ("raw_belt", "Show raw G-code (belt only)", preview && self.preview.belt()),
         ] {
+            if key == "raw_belt" && !on {
+                continue;
+            }
             if key.is_empty() {
-                ui.separator();
+                if on {
+                    ui.separator();
+                }
                 continue;
             }
             let shown = match key {
                 "wireframe" => self.prepare.wireframe,
                 "perspective" => self.camera.perspective,
                 "show_labels" => self.prepare.labels,
+                "raw_belt" => self.preview.controls.raw_belt,
                 "show_overhang" => self.desktop.flag(key),
                 _ => self.shown(key),
             };
@@ -368,6 +376,7 @@ impl App {
                         self.view = None;
                     }
                     "perspective" => self.camera.set_type(!self.camera.perspective, &mut self.desktop),
+                    "raw_belt" => self.preview.controls.raw_belt = !shown,
                     "show_labels" => self.action("show_labels", ui.ctx()),
                     "show_overhang" => {
                         self.desktop.config.settings["app"][key] = (!shown).into();
