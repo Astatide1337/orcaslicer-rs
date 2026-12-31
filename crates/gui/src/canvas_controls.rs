@@ -152,9 +152,16 @@ impl App {
             }
         }
         for (id, name, icon, key) in tools {
-            let active = self.prepare.window().is_some_and(|g| g.id == id) || self.tool.is_some_and(|t| t.id() == id);
+            let active = self.prepare.window().is_some_and(|g| g.id == id)
+                || self.tool.is_some_and(|t| t.id() == id)
+                || self.prepare.brush.as_ref().is_some_and(|b| b.tool() == id)
+                || self.prepare.operation.as_ref().is_some_and(|o| o.2.tool() == Some(id));
             let tip = if key.is_empty() { self.tr(name) } else { format!("{} [{key}]", self.tr(name)) };
-            if self.tool_button(ui, icon, &tip, self.enabled(id), active).clicked() {
+            let r = self.tool_button(ui, icon, &tip, self.enabled(id), active);
+            if active {
+                self.prepare.anchor = Some(r.rect.left_bottom());
+            }
+            if r.clicked() {
                 self.action(id, ui.ctx());
             }
         }
@@ -162,6 +169,35 @@ impl App {
         if self.tool_button(ui, "toolbar_assemble", "Assembly View", self.can_assemble(), false).clicked() {
             self.open_assembly();
         }
+    }
+    /// Where the panel of a tool starts: under its icon.
+    pub(crate) fn tool_anchor(&self, canvas: Rect) -> Pos2 {
+        self.prepare.anchor.unwrap_or_else(|| canvas.left_top() + vec2(8., 30.))
+    }
+    /// Sizes the brush with Ctrl and the wheel, and moves the section of the object with Alt and the wheel.
+    pub(crate) fn brush_wheel(&mut self, ui: &Ui) {
+        let (turn, keys) = ui.input(|i| {
+            let turn: f32 = i
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::MouseWheel { delta, .. } => Some(delta.x + delta.y),
+                    _ => None,
+                })
+                .sum();
+            (turn, i.modifiers)
+        });
+        let Some(brush) = self.prepare.brush.as_mut().filter(|_| turn != 0.) else { return };
+        if keys.command {
+            brush.wheel(turn > 0.);
+        } else if let Some(o) = self.editor.scene.selected.first().map(|&i| &self.editor.scene.model.objects[i]) {
+            let now = brush.section.map_or(0., |s| s.ratio);
+            let eye = self.camera.rotation().transpose().transform_vector3(Vec3::Z);
+            let normal = brush.section.map_or(eye, |s| s.normal);
+            brush.section = Section::new(o, normal, (now + 0.01 * turn.signum()).clamp(0., 1.));
+            self.view = None;
+        }
+        ui.ctx().request_repaint();
     }
     /// How large the icons of the toolbar are, in percent.
     fn toolbar_scale(&self) -> i32 {
@@ -217,10 +253,13 @@ impl App {
     /// What the canvas menu has switched on.
     pub fn shown_parts(&self) -> render::Shown {
         let c = &self.editor.scene.config;
+        // Support painting highlights the faces that overhang more than its slider says.
+        let painted = self.prepare.brush.as_ref().and_then(|b| b.overhang).filter(|&a| a > 0.);
+        let painted = painted.map(|a| -a.min(89.).to_radians().cos());
         render::Shown {
             grid: self.shown("show_plate_gridlines"),
             axes: self.shown("show_axes"),
-            overhangs: self.desktop.flag("show_overhang").then(|| overhang_normal(c)),
+            overhangs: painted.or_else(|| self.desktop.flag("show_overhang").then(|| overhang_normal(c))),
         }
     }
     fn toggle(&mut self, key: &str) {

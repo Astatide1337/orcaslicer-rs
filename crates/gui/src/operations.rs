@@ -256,6 +256,19 @@ impl Layout {
     }
 }
 
+impl Operation {
+    /// The entry of the toolbar that opened it.
+    pub(super) fn tool(&self) -> Option<&'static str> {
+        match self {
+            Self::Face(_) => Some("gizmo_flatten"),
+            Self::Boolean => Some("gizmo_mesh_boolean"),
+            Self::Assemble { .. } => Some("gizmo_assembly"),
+            Self::Text { .. } | Self::Svg(_) => Some("gizmo_emboss"),
+            Self::Ears { .. } => Some("gizmo_brim_ears"),
+            Self::Window(g) => Some(g.id),
+        }
+    }
+}
 pub(super) enum Operation {
     Face(Vec<orca_edit::Plane>),
     Boolean,

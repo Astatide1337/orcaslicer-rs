@@ -25,6 +25,8 @@ pub(super) struct Prepare {
     pub collisions: bool,
     pub object_focus: bool,
     pub brush: Option<painting::Brush>,
+    /// The lower left corner of the icon of the open tool.
+    pub anchor: Option<Pos2>,
 
     pub wireframe: bool,
     pub dial: Option<Box<dial::Dial>>,

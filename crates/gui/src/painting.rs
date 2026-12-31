@@ -1,5 +1,6 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
 mod settings;
+mod panel;
 mod uv_editor;
 use super::*;
 use crate::section::Section;
@@ -12,13 +13,22 @@ pub(super) struct Brush {
     pub slot: usize,
     pub kind: &'static str,
     radius: f32,
+    height: f32,
+    gap: f32,
     state: u8,
+    pub vertical: bool,
+    pub horizontal: bool,
+    edge_detection: bool,
+    overhang_only: bool,
+    remap: Vec<u8>,
     pub previous: Option<Hit>,
     pub section: Option<Section>,
     last_section: Option<Section>,
     angle: f32,
     split: bool,
-    overhang: f32,
+    pub overhang: Option<f32>,
+    /// Where the button went down, for the vertical and horizontal brush.
+    pub start: Option<Pos2>,
     textures: Box<[Texture; 8]>,
     options: orca_edit::texture::Options,
     library: texture_library::Library,
@@ -44,6 +54,14 @@ pub(super) struct Hit {
     pub facet: usize,
     pub world: Vec3,
     eye: Vec3,
+}
+pub(super) fn facets_mut(v: &mut ModelVolume, channel: PaintChannel) -> &mut FacetsAnnotation {
+    match channel {
+        PaintChannel::Support => &mut v.supported_facets,
+        PaintChannel::Seam => &mut v.seam_facets,
+        PaintChannel::Colour => &mut v.mmu_segmentation_facets,
+        PaintChannel::FuzzySkin => &mut v.fuzzy_skin_facets,
+    }
 }
 pub(super) fn hit(scene: &scene::Scene, m: Mat4, p: V2) -> Option<Hit> {
     section_hit(scene, m, p, None)
@@ -98,17 +116,35 @@ impl Brush {
             slot: 0,
             kind: "paint_tool_circle",
             radius: 1.,
+            height: 0.2,
+            gap: 0.,
             state: 1,
+            vertical: false,
+            horizontal: false,
+            edge_detection: true,
+            overhang_only: false,
+            remap: vec![],
             previous: None,
             section: None,
             last_section: None,
             angle: 30.,
             split: true,
-            overhang: 0.,
+            overhang: None,
+            start: None,
             textures: Box::default(),
             options: Default::default(),
             library: Default::default(),
             owner: None,
+        }
+    }
+    /// The entry of the toolbar that opened the brush.
+    pub fn tool(&self) -> &'static str {
+        match self.channel {
+            Some(PaintChannel::Support) => "gizmo_fdm_supports",
+            Some(PaintChannel::Seam) => "gizmo_seam",
+            Some(PaintChannel::Colour) => "gizmo_mmu_segmentation",
+            Some(PaintChannel::FuzzySkin) => "gizmo_fuzzy_skin",
+            None => "gizmo_displacement",
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -130,9 +166,11 @@ impl Brush {
             "paint_tool_sphere" if prev.is_some() => PaintTool::Capsule3D { radius, end },
             "smart_fill" => PaintTool::SmartFill(self.angle),
             "paint_tool_sphere" => PaintTool::Sphere(self.radius),
-            "paint_tool_fill" => PaintTool::Bucket { angle: self.angle, propagate: true },
-            "paint_tool_gap_fill" => PaintTool::GapFill(self.radius),
-            "paint_tool_height_range" => PaintTool::HeightRange { z: h.world.z, height: self.radius },
+            "paint_tool_fill" => {
+                PaintTool::Bucket { angle: if self.edge_detection { self.angle } else { -1. }, propagate: true }
+            }
+            "paint_tool_gap_fill" => PaintTool::GapFill(self.gap),
+            "paint_tool_height_range" => PaintTool::HeightRange { z: h.world.z, height: self.height },
             "paint_tool_triangle" => PaintTool::Bucket { angle: 0., propagate: false },
             _ => PaintTool::Circle(self.radius),
         };
@@ -154,7 +192,7 @@ impl Brush {
             state,
             split: self.split,
             partial: false,
-            highlight_degrees: self.overhang,
+            highlight_degrees: self.overhang.filter(|_| self.overhang_only).unwrap_or(0.),
             up: [0., 0., 1.],
         };
         if let Some(channel) = self.channel {
@@ -429,23 +467,6 @@ impl App {
             if matches!(brush.kind, "paint_tool_circle" | "paint_tool_sphere" | "paint_tool_height_range") {
                 crate::controls::tick(ui, &mut brush.split, self.cat.tr("Split triangles"));
             }
-            if matches!(brush.channel, Some(PaintChannel::Support | PaintChannel::Seam)) {
-                let (enforce, block) = if matches!(brush.channel, Some(PaintChannel::Seam)) {
-                    ("Enforce seam", "Block seam")
-                } else {
-                    ("Enforce supports", "Block supports")
-                };
-                crate::controls::radio_value(ui, &mut brush.state, 1, self.cat.tr(enforce));
-                crate::controls::radio_value(ui, &mut brush.state, 2, self.cat.tr(block));
-            }
-            if matches!(brush.channel, Some(PaintChannel::Support)) {
-                ui.add(
-                    DragValue::new(&mut brush.overhang)
-                        .range(0.0..=90.)
-                        .prefix(self.cat.tr("Highlight overhangs"))
-                        .suffix("°"),
-                );
-            }
             if let Some(&i) = self.editor.scene.selected.first() {
                 let o = &self.editor.scene.model.objects[i];
                 let mut ratio = brush.section.map_or(0., |s| s.ratio);
@@ -463,10 +484,6 @@ impl App {
                     brush.last_section = brush.section.or(brush.last_section);
                     self.view = None;
                 }
-            }
-            if matches!(brush.channel, Some(PaintChannel::Colour)) {
-                let n = self.settings.bundle.as_ref().map_or(1, |b| b.filament_names.len()).clamp(1, 32) as u8;
-                ui.add(DragValue::new(&mut brush.state).range(1..=n).prefix(self.cat.tr("Filament")));
             }
             if brush.channel.is_none() {
                 for (index, t) in brush.textures.iter().enumerate() {

@@ -527,16 +527,10 @@ impl App {
         let mut hover = None;
         #[cfg(test)]
         let fields = std::cell::RefCell::new(vec![]);
-        let title = self.tr(now.title);
-        Window::new(title)
-            .id(Id::new("tool_window"))
-            .fixed_pos(rect.min + vec2(8., 8.))
-            .constrain(false)
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        let anchor = self.tool_anchor(rect);
+        crate::panel::show(ctx, "tool_window", anchor, rect, |ui| {
                 ui.spacing_mut().interact_size.x = 56.;
-                Grid::new("tool_values").num_columns(6).spacing([6., 6.]).show(ui, |ui| {
+                Grid::new("tool_values").num_columns(6).spacing([8., 7.]).show(ui, |ui| {
                     self.space_choice(ui, tool);
                     for (name, color) in NAMES.into_iter().zip(COLORS) {
                         ui.vertical_centered(|ui| ui.colored_label(color, name));
@@ -549,7 +543,7 @@ impl App {
                             let mut next = v;
                             let field =
                                 DragValue::new(&mut next).speed(0.).fixed_decimals(2).update_while_editing(false);
-                            let r = ui.add_sized([60., 20.], field);
+                            let r = ui.add_sized([72., 23.], field);
                             #[cfg(test)]
                             fields.borrow_mut().push(r.id);
                             if r.changed() && next != v {
@@ -625,11 +619,12 @@ impl App {
                     self.prepare.tools.uniform = uniform;
                 }
                 if tool == Tool::Move {
-                    ui.separator();
+                    crate::panel::separator(ui);
                     hover = self.align_controls(ui);
                     out = out.or(self.prepare.tools.pressed.take());
                 }
-                ui.separator();
+                crate::panel::separator(ui);
+                let width = ui.min_rect().width();
                 ui.horizontal(|ui| {
                     self.tool_help(ui, tool);
                     if tool == Tool::Move {
@@ -641,11 +636,9 @@ impl App {
                             out = Some(Edit::Drop);
                         }
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        close = ui.button(self.tr("Done")).clicked();
-                    });
+                    close = crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
                 });
-            });
+        });
         #[cfg(test)]
         self.prepare.tools.fields.splice(.., fields.into_inner());
         if self.prepare.tools.hover != hover {
@@ -784,7 +777,7 @@ impl App {
             }
         }
         let button = Button::image(image.fit_to_exact_size(Vec2::splat(16.))).frame(false);
-        let r = ui.add_enabled(on, button);
+        let r = ui.add_enabled_ui(on, |ui| ui.add_sized(Vec2::splat(22.), button)).inner;
         if r.hovered() && on {
             *hover = Some((axis, how));
         }
@@ -793,7 +786,7 @@ impl App {
         }
     }
     /// The question mark that lists what the pointer does.
-    fn tool_help(&self, ui: &mut Ui, tool: Tool) {
+    fn tool_help(&mut self, ui: &mut Ui, tool: Tool) {
         let click = self.tr("Left mouse button");
         let menu = self.tr("Context Menu");
         let mut rows = vec![(format!("Alt+{click}"), "Part selection")];
@@ -809,16 +802,9 @@ impl App {
             ]),
         }
         rows.push((menu, "Toggle Auto-Drop"));
-        let r = ui.add(Button::new(RichText::new("?").color(Color32::WHITE)).fill(TEAL).corner_radius(11.));
-        r.on_hover_ui(|ui| {
-            Grid::new("tool_help").num_columns(2).show(ui, |ui| {
-                for (keys, what) in rows {
-                    ui.colored_label(TEAL, format!("{keys}:"));
-                    ui.label(self.tr(what));
-                    ui.end_row();
-                }
-            });
-        });
+        let rows: Vec<_> = rows.into_iter().map(|(keys, what)| (keys, self.tr(what))).collect();
+        let icon = self.icon("toolbar_tooltip");
+        crate::panel::help(ui, icon, &rows);
     }
 }
 
