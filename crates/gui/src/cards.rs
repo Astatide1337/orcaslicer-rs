@@ -114,7 +114,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.add_space(13.);
             ui.spacing_mut().item_spacing.x = 4.;
-            let extra = if bambu {
+            let extra = if dual {
                 82.
             } else if beds {
                 160.
