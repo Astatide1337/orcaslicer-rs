@@ -1,5 +1,7 @@
-//! Linux system file dialogs. No user input passes through a shell.
-use std::{io::ErrorKind, path::PathBuf, process::Command};
+//! File dialogs of the system. No user input passes through a shell.
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+use std::{io::ErrorKind, process::Command};
 pub fn open() -> Result<Vec<PathBuf>, String> {
     choose(
         None,
@@ -25,6 +27,7 @@ pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
 pub fn pick_many(filter: &str) -> Result<Vec<PathBuf>, String> {
     choose(None, filter, true)
 }
+#[cfg(target_os = "linux")]
 pub fn folder() -> Result<Option<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers: [(&str, &[&str]); 2] =
@@ -41,7 +44,9 @@ pub fn folder() -> Result<Option<PathBuf>, String> {
     }
     Err(MISSING.into())
 }
+#[cfg(target_os = "linux")]
 const MISSING: &str = "Install KDialog or Zenity to choose a file.";
+#[cfg(target_os = "linux")]
 /// The chosen paths, or none if this helper is not installed.
 fn run(mut cmd: Command, helper: &str, multiple: bool) -> Result<Option<Vec<PathBuf>>, String> {
     let output = match cmd.output() {
@@ -63,19 +68,13 @@ fn run(mut cmd: Command, helper: &str, multiple: bool) -> Result<Option<Vec<Path
         .split(|b| *b == b'\n' && multiple)
         .filter(|s| !s.is_empty())
         .map(|s| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::ffi::OsStrExt;
-                Ok(PathBuf::from(std::ffi::OsStr::from_bytes(s)))
-            }
-            #[cfg(not(unix))]
-            {
-                std::str::from_utf8(s).map(PathBuf::from).map_err(|e| e.to_string())
-            }
+            use std::os::unix::ffi::OsStrExt;
+            Ok(PathBuf::from(std::ffi::OsStr::from_bytes(s)))
         })
         .collect::<Result<_, _>>()
         .map(Some)
 }
+#[cfg(target_os = "linux")]
 fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers = ["kdialog", "zenity"];
@@ -106,4 +105,44 @@ fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Ve
         }
     }
     Err(MISSING.into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn folder() -> Result<Option<PathBuf>, String> {
+    Ok(rfd::FileDialog::new().pick_folder())
+}
+/// The extensions of a filter such as `*.3mf *.3MF`, each once.
+#[cfg(any(not(target_os = "linux"), test))]
+fn extensions(filter: &str) -> Vec<String> {
+    let mut all: Vec<String> = vec![];
+    for ext in filter.split_whitespace().filter_map(|p| p.strip_prefix("*.")).map(str::to_ascii_lowercase) {
+        if !all.contains(&ext) {
+            all.push(ext)
+        }
+    }
+    all
+}
+#[cfg(not(target_os = "linux"))]
+fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, String> {
+    let mut dialog = rfd::FileDialog::new();
+    if let Some((path, ext)) = save {
+        let path = std::path::Path::new(path);
+        dialog = dialog.add_filter(ext, &[ext]);
+        if let Some(name) = path.file_name() {
+            dialog = dialog.set_file_name(name.to_string_lossy())
+        }
+        return Ok(dialog.save_file().into_iter().collect());
+    }
+    let extensions = extensions(filter);
+    if !extensions.is_empty() {
+        let label = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+        dialog = dialog.add_filter(label, &extensions)
+    }
+    Ok(if multiple { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() })
+}
+
+#[test]
+fn filters_name_each_extension_once() {
+    assert_eq!(extensions("*.3mf *.3MF *.stl *.STL"), ["3mf", "stl"]);
+    assert_eq!(extensions(""), <[String; 0]>::default());
 }

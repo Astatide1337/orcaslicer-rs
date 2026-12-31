@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
 seed, count = int(sys.argv[1]), int(sys.argv[2]); jobs = int(sys.argv[3]) if len(sys.argv) > 3 else 6; most = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 filaments = int(sys.argv[5]) if len(sys.argv) > 5 else 1; tower = sys.argv[6] if len(sys.argv) > 6 else '0'; objects = int(sys.argv[7]) if len(sys.argv) > 7 else 1
-root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/reference/resources/profiles'
+root = os.environ.get('ORCA_ROOT', os.path.expanduser('~/.local/share/orcaslicer-rs')); prof = root + '/reference/resources/profiles'
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
@@ -233,6 +233,7 @@ def run(args):
     ok = os.path.exists(d + '/plate_1.gcode')
     if not ok: open(d + '/error', 'w').write(out)
     return ok
-t = time.time(); cases = [(n, case(n)) for n in range(count)]
-with ThreadPoolExecutor(jobs) as ex: res = list(ex.map(run, cases))
-print(f'{sum(res)} of {count} sliced in {time.time()-t:.0f}s')
+if __name__ == '__main__':
+    t = time.time(); cases = [(n, case(n)) for n in range(count)]
+    with ThreadPoolExecutor(jobs) as ex: res = list(ex.map(run, cases))
+    print(f'{sum(res)} of {count} sliced in {time.time()-t:.0f}s')

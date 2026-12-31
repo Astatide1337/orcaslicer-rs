@@ -78,6 +78,10 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn place() {
     let actual = include_str!("../../../oracle/model/cases.txt").lines().map(replay).collect::<Vec<_>>().join("\n");
     assert_eq!(actual, include_str!("../../../oracle/model/place_expected.txt").trim());

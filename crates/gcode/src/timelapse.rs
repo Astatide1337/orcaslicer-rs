@@ -1,5 +1,5 @@
 //! TimelapsePosPicker.cpp. Instances carry the same unscaled boxes used by PrintInstance.
-use orca_clipper2::libstdcxx_sort::{pop_heap_by, push_heap_by, sort_by};
+use orca_clipper2::cxx_sort::{pop_heap_by, push_heap_by, sort_by};
 use orca_config::{
     enums::{PrintSequence, TimelapseType},
     static_config::PrintConfig,

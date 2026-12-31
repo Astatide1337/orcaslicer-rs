@@ -904,7 +904,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
-                    if self.tabs().iter().any(|t| t.0 == "Multi-device") && ui.available_width() < 210. {
+                    if ui.available_width() < 210. {
                         ui.menu_button(self.tr("Printer"), |ui| self.printer_buttons(ui));
                     } else {
                         self.printer_buttons(ui);

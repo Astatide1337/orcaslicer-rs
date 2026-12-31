@@ -55,7 +55,7 @@ impl Boundaries {
             .map(|(t, _)| along(a, v, t))
             .map(|p| (norm2(sub(p, a)), p))
             .collect();
-        orca_clipper2::libstdcxx_sort::sort_by(&mut hits, |a, b| a.0.total_cmp(&b.0));
+        orca_clipper2::cxx_sort::sort_by(&mut hits, |a, b| a.0.total_cmp(&b.0));
         hits.into_iter().map(|(_, p)| p).collect()
     }
 }

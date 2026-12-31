@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cxx.workspace = true
 orca-voronoi.workspace = true
 num-bigint = "0.4"
 orca-clipper2.workspace = true

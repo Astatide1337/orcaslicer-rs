@@ -1,7 +1,7 @@
 //! GCode/OrderingStrategies.cpp and ShortestPath.cpp point postprocessing.
 use super::*;
 use crate::segments_intersect;
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

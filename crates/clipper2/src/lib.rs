@@ -1,7 +1,7 @@
 //! OrcaSlicer Clipper2 2.0.1. The same sources compile with Z in [`z`].
 pub use orca_clipper2_z as z;
 pub mod core;
-pub mod libstdcxx_sort;
+pub mod cxx_sort;
 pub use core::*;
 mod engine;
 pub use engine::{ClipType, PathType};

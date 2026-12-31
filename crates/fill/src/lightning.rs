@@ -1,7 +1,7 @@
 //! Lightning trees use arena indices so that roots can change without
 //! changing the order of siblings or invalidating locator entries.
 use super::*;
-use crate::random::Random;
+use orca_cxx::random::{Engine, Mt19937_64 as Random};
 mod distance;
 mod propagate;
 use propagate::Boundary;

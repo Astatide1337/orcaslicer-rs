@@ -71,7 +71,7 @@ impl<'a> BridgeDetector<'a> {
             }
             scores.push((angle, total, longest));
         }
-        orca_clipper2::libstdcxx_sort::sort_by(&mut scores, |a, b| b.1.total_cmp(&a.1));
+        orca_clipper2::cxx_sort::sort_by(&mut scores, |a, b| b.1.total_cmp(&a.1));
         let mut best = scores[0];
         if best.1 == 0. {
             return false;
@@ -184,16 +184,6 @@ impl BridgeDetector<'_> {
 }
 
 // std::hash<double> on the reference's 64-bit libstdc++.
-fn angle_hash(a: f64) -> usize {
-    if a == 0. {
-        return 0;
-    }
-    const M: u64 = 0xc6a4a7935bd1e995;
-    let mix = |x: u64| x ^ (x >> 47);
-    let k = mix(a.to_bits().wrapping_mul(M)).wrapping_mul(M);
-    let h = (0xc70f6907 ^ 8u64.wrapping_mul(M) ^ k).wrapping_mul(M);
-    mix(mix(h).wrapping_mul(M)) as usize
-}
 pub fn detect_bridging_direction(real: &[Polygon], anchors: &[Polygon], s: Scale) -> ([f64; 2], f64) {
     let area = diff(real, anchors);
     let edges: Vec<_> = diff_pl(&outlines(area.iter()), &offset(anchors, s.scaled_epsilon() as f32, Join::MITER))
@@ -219,7 +209,7 @@ pub fn bridging_direction_from_edges(lines: &[Line], area: &[Polygon], s: Scale)
         }
     }
     let mut best = ([1., 1.], f64::MAX);
-    for (_, x, y) in crate::arachne::hash_order(directions, |(key, _, _)| angle_hash(key)) {
+    for (_, x, y) in orca_cxx::hash_order(directions, |(key, _, _)| orca_cxx::hash::double(key) as usize) {
         let mut cost = 0.;
         for line in lines {
             let d = line.vector();

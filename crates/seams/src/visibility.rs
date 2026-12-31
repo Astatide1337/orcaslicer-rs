@@ -1,6 +1,6 @@
 //! TriangleSetSampling.cpp and GCode/SeamPlacer.cpp.
 use crate::{Candidate, Mode};
-use orca_fill::random::Random;
+use orca_cxx::random::{Engine, Mt19937_64 as Random, shuffle};
 use orca_geometry::{AabbTreeTriangles, KDTreeIndirect, Vec3f as V};
 use rayon::prelude::*;
 use std::array::from_fn;
@@ -87,7 +87,7 @@ pub fn sample(
         return None;
     }
     let mut rng = Random::new(27644437);
-    let mut random = || ((rng.draw() as f64) / 18446744073709551616.).min(1f64.next_down());
+    let mut random = || rng.canonical();
     let directions: [V; 25] = from_fn(|i| {
         let x = (i / 5) as f32 * 0.2 + 0.1;
         let y = (i % 5) as f32 * 0.2 + 0.1;
@@ -150,21 +150,6 @@ pub fn sample(
 }
 
 // libstdc++ draws two positions at a time for a forward shuffle.
-fn shuffle(ids: &mut [usize], rng: &mut Random) {
-    let mut i = 1;
-    if ids.len().is_multiple_of(2) {
-        ids.swap(i, rng.index(2));
-        i += 1;
-    }
-    while i < ids.len() {
-        let n = i + 2;
-        let x = rng.index((i + 1) * n);
-        ids.swap(i, x / n);
-        ids.swap(i + 1, x % n);
-        i += 2;
-    }
-}
-
 fn root(parent: &mut [usize], mut v: usize) -> usize {
     while parent[v] != v {
         parent[v] = parent[parent[v]];

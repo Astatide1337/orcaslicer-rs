@@ -645,13 +645,13 @@ impl Delaunay {
             }
         }
         self.minima.clear();
-        crate::libstdcxx_sort::sort_by(&mut self.edge_order, |&a, &b| {
+        crate::cxx_sort::sort_by(&mut self.edge_order, |&a, &b| {
             self.vertices[self.edges[a].vl].pt.x.cmp(&self.vertices[self.edges[b].vl].pt.x)
         });
         if !self.fixup_edge_intersects() {
             return Err(TriangulateResult::PathsIntersect);
         }
-        crate::libstdcxx_sort::sort_by(&mut self.vertex_order, |&a, &b| {
+        crate::cxx_sort::sort_by(&mut self.vertex_order, |&a, &b| {
             let a = self.vertices[a].pt;
             let b = self.vertices[b].pt;
             b.y.cmp(&a.y).then_with(|| a.x.cmp(&b.x))

@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 orca-clipper2 = { path = "crates/clipper2" }
+orca-cxx = { path = "crates/cxx" }
 orca-voronoi = { path = "crates/voronoi" }
 orca-geometry = { path = "crates/geometry" }
 orca-config = { path = "crates/config" }
@@ -24,6 +25,7 @@ rayon = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(orca_cxx, values("msvc", "libcxx", "libstdcxx"))'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

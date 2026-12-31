@@ -12,11 +12,11 @@ mod chain;
 mod clip;
 mod clip_z;
 pub use clip_z::*;
+#[doc(hidden)]
+pub mod cxx_sort;
 mod decomposition;
 mod geometry;
 mod grid;
-#[doc(hidden)]
-pub mod libstdcxx_sort;
 mod line;
 mod medial_axis;
 pub use medial_axis::medial_axis;

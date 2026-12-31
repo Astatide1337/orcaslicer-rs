@@ -74,7 +74,7 @@ impl Print {
     pub fn copies_in_turn(&self) -> Vec<(usize, usize)> {
         let copies = self.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j)));
         let mut copies: Vec<_> = copies.collect();
-        orca_clipper2::libstdcxx_sort::sort_by(&mut copies, |a, b| {
+        orca_clipper2::cxx_sort::sort_by(&mut copies, |a, b| {
             self.model_index(&self.objects[a.0]).cmp(&self.model_index(&self.objects[b.0]))
         });
         copies

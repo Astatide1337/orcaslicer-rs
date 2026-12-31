@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-clipper2.workspace = true
+orca-cxx.workspace = true
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 orca-geometry.workspace = true
 orca-regex = { path = "../regex" }
