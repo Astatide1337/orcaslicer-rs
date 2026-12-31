@@ -10,6 +10,24 @@ use eframe::egui::*;
 use orca_config::{Value, defs::PRINT_CONFIG};
 use orca_presets::{Kind, PresetBundle};
 
+/// `ImageDPIFrame`: the chosen plate, large, beside its card while the pointer is on it.
+fn bed_popup(ctx: &Context, card: Rect, title: &str, art: Option<&TextureHandle>) {
+    let place = pos2(card.right() + 3., card.top());
+    Area::new(Id::new("bed picture")).order(Order::Tooltip).fixed_pos(place).interactable(false).show(ctx, |ui| {
+        let look = Look::of(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(268., 286.), Sense::hover());
+        ui.painter().rect(rect, 0., look.panel, Stroke::new(1., look.line), StrokeKind::Inside);
+        let at = pos2(rect.center().x, rect.top() + 19.);
+        ui.painter().text(at, Align2::CENTER_CENTER, title, look::bold(ui, look::TEXT), look.text);
+        if let Some(art) = art {
+            let place = Rect::from_min_size(rect.min + vec2(14., 36.), Vec2::splat(240.));
+            Image::new(art).fit_to_exact_size(place.size()).paint_at(ui, place);
+        }
+        ui.interact(rect, ui.id().with("name"), Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, title));
+    });
+}
+
 /// `bed_type_thumbnails`, in the order of BedType without the default.
 const BEDS: [&str; 6] =
     ["bed_cool", "bed_engineering", "bed_high_templ", "bed_pei", "bed_pei_cool", "bed_cool_supertack"];
@@ -173,8 +191,7 @@ impl App {
             let def = PRINT_CONFIG.get("curr_bed_type").unwrap();
             let title = self.tr(def.enum_labels[bed - 1]);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &title));
-            let r = r.tip(title);
-            crate::controls::list(&r, |ui| {
+            let open = crate::controls::list(&r, |ui| {
                 for (i, label) in def.enum_labels.iter().enumerate() {
                     if refused.iter().any(|v| v.as_str() == def.enum_values[i]) {
                         continue;
@@ -184,6 +201,11 @@ impl App {
                     }
                 }
             });
+            if open.is_none() && r.hovered() {
+                let big = self.root.join(format!("images/big_{}.png", BEDS[bed - 1]));
+                let art = self.thumbnail(ui.ctx(), &big);
+                bed_popup(ui.ctx(), rect, &title, art.as_ref());
+            }
         });
         action = action.or(self.nozzle_cards(ui, edges, &others));
         ui.add_space(9.);
