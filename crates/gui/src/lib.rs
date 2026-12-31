@@ -30,6 +30,7 @@ mod filament_order;
 mod filaments;
 mod files;
 mod fit;
+mod flush_dialog;
 mod frame;
 mod gcode_dialog;
 mod gizmo;
