@@ -183,9 +183,14 @@ pub fn other(ui: &mut Ui, enabled: bool, text: impl AsRef<str>) -> Response {
 }
 /// `ButtonType::Choice`.
 pub fn answer(ui: &mut Ui, enabled: bool, first: bool, text: &str) -> Response {
-    let look = Look::of(ui);
     let label = ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::PLACEHOLDER);
     let size = vec2((label.size().x + 24.).max(100.), 32.);
+    button(ui, enabled, first, text, size)
+}
+/// `ButtonStyle::Regular` of the size given, as an expanded button has it.
+pub fn button(ui: &mut Ui, enabled: bool, first: bool, text: &str, size: Vec2) -> Response {
+    let look = Look::of(ui);
+    let label = ui.painter().layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::PLACEHOLDER);
     let enabled = enabled && ui.is_enabled();
     let (rect, r) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
