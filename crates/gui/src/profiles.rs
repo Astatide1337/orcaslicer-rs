@@ -343,7 +343,7 @@ impl App {
                     Some(_) => then.map(|d| *d),
                     None => Some(Dialog::Note { title, text, then }),
                 };
-            return;
+            return self.after_question(Ok(()));
         }
         let mut answer = None;
         let modal = Modal::new(Id::new("preset change")).show(ctx, |ui| {
@@ -373,7 +373,11 @@ impl App {
             self.settings.profiles.modal = Some(dialog);
             return;
         };
-        let mut done = self.answer_profile(dialog, answer);
+        let done = self.answer_profile(dialog, answer);
+        self.after_question(done);
+    }
+    /// Goes on with what waited for the questions once the last one is answered.
+    pub(super) fn after_question(&mut self, mut done: Result<()>) {
         if self.settings.profiles.modal.is_none() {
             done = done.and_then(|()| self.finish_delete()).and_then(|()| self.continue_copies());
         }

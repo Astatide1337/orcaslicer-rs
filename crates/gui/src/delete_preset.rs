@@ -22,6 +22,8 @@ pub struct Deleted {
     kind: Kind,
     name: String,
     next: String,
+    /// The changes of the preset itself, which come back if it stays.
+    edits: Option<Preset>,
 }
 
 /// The texts of `Tab::delete_preset`.
@@ -107,7 +109,9 @@ impl App {
     pub fn delete_preset(&mut self, kind: Kind, name: String) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         // The changes of the deleted preset are not worth a question.
+        let mut edits = None;
         if b.collection(kind).selected()?.name == name {
+            edits = b.collection(kind).edited.clone();
             b.collection_mut(kind).select(&name, true)?;
         }
         let installed = guide::is_installed(&self.desktop);
@@ -120,26 +124,25 @@ impl App {
             Kind::Process => p.compatible_with(&printer),
         });
         let next = next.ok_or("No replacement preset")?;
-        self.settings.profiles.deleted = Some(Deleted { kind, name, next });
-        self.finish_delete()
-    }
-    /// Deletes the preset if nothing is left to ask and the other one is selected.
-    pub fn finish_delete(&mut self) -> Result<()> {
-        let Some(deleted) = self.settings.profiles.deleted.take() else { return Ok(()) };
-        let Deleted { kind, name, next } = &deleted;
-        let there = |app: &Self| {
-            let b = app.settings.bundle.as_ref();
-            b.and_then(|b| b.collection(*kind).selected().ok()).is_some_and(|p| p.name == *next)
-        };
-        if !there(self) {
-            let slot = self.settings.profiles.filament;
-            self.choose(Switch { kind: *kind, name: next.clone(), slot }, false)?;
-            if self.settings.profiles.modal.is_some() {
-                self.settings.profiles.deleted = Some(deleted);
-                return Ok(());
-            }
+        let slot = self.settings.profiles.filament;
+        let switch = Switch { kind, name: next.clone(), slot };
+        let here = self.settings.bundle.as_ref().and_then(|b| b.collection(kind).selected().ok());
+        let there = here.is_some_and(|p| p.name == next);
+        self.settings.profiles.deleted = Some(Deleted { kind, name, next, edits });
+        if !there {
+            self.choose(switch, false)?;
         }
-        if !there(self) {
+        if self.settings.profiles.modal.is_some() { Ok(()) } else { self.finish_delete() }
+    }
+    /// Deletes the preset once the other one is selected. If the user kept their changes instead, it stays.
+    pub fn finish_delete(&mut self) -> Result<()> {
+        let Some(Deleted { kind, name, next, edits }) = self.settings.profiles.deleted.take() else { return Ok(()) };
+        let (kind, name) = (&kind, &name);
+        let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
+        if b.collection(*kind).selected()?.name != next {
+            if edits.is_some() && b.collection(*kind).selected()?.name == *name {
+                b.collection_mut(*kind).edited = edits;
+            }
             return Ok(());
         }
         let profiles = &self.settings.profiles;
@@ -212,6 +215,33 @@ mod tests {
         assert!(b.printers.find("Mine").is_none() && b.filaments.find("My PLA").is_none());
         assert!(b.prints.find("My walls").is_none() && !b.filament_names.contains(&"My PLA".to_owned()));
         assert!(!app.settings.profiles.user.join("filament/My PLA.json").exists());
+    }
+    #[test]
+    fn a_kept_change_keeps_the_preset_with_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        for answer in ["Cancel", "Discard"] {
+            let mut app = app(dir.path());
+            let b = app.settings.bundle.as_mut().unwrap();
+            for (kind, key, value) in [
+                (Kind::Machine, "printable_height", Value::Float(77.)),
+                (Kind::Filament, "filament_cost", Value::Floats(vec![99.])),
+            ] {
+                b.collection_mut(kind).edited.as_mut().unwrap().config.insert(key, value);
+            }
+            app.delete_preset(Kind::Machine, "Mine".into()).unwrap();
+            let Some(dialog @ crate::profiles::Dialog::Unsaved(..)) = app.settings.profiles.modal.take() else {
+                panic!("the filament has changes");
+            };
+            let done = app.answer_profile(dialog, answer);
+            app.after_question(done);
+            assert!(app.message.is_empty(), "{}", app.message);
+            assert!(app.settings.profiles.deleted.is_none() && app.settings.profiles.modal.is_none());
+            let b = app.settings.bundle.as_ref().unwrap();
+            let kept = answer == "Cancel";
+            assert_eq!(b.printers.find("Mine").is_some(), kept);
+            let height = b.printers.selected().unwrap().config.float("printable_height");
+            assert_eq!(height == Some(77.), kept);
+        }
     }
     #[test]
     fn a_parent_stays() {

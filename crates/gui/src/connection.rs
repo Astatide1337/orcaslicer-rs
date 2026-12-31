@@ -265,7 +265,7 @@ impl App {
             }
         }
     }
-    fn connection_error(&mut self, text: String) {
+    pub(super) fn connection_error(&mut self, text: String) {
         self.settings.errors.push_back(crate::typed::error(&self.cat, text));
     }
     fn connection_success(&mut self, text: String) {

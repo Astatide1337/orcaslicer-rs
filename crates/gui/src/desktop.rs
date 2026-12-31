@@ -319,8 +319,8 @@ impl Desktop {
                         current.settings["app"][key] = value.clone();
                     }
                 }
-                // The Speed Dial and the camera have sections of their own.
-                for section in [dial::SECTION, device::CAMERA] {
+                // The Speed Dial, the camera and what was chosen last have sections of their own.
+                for section in [dial::SECTION, device::CAMERA, "recent"] {
                     for (key, value) in self.config.settings[section].as_object().into_iter().flatten() {
                         if self.baseline[section][key] != *value {
                             current.settings[section][key] = value.clone();

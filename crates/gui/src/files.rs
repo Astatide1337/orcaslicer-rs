@@ -118,6 +118,7 @@ impl App {
     }
     fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
+            Next::Close if self.printers.keeps_open() => {}
             Next::Close => {
                 self.plugins.event("ProjectClosed", "");
                 self.desktop.finish_close();
@@ -215,6 +216,8 @@ impl App {
             if self.dirty() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.files.pending = Some(Next::Close);
+            } else if self.printers.keeps_open() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             } else {
                 self.desktop.finish_close();
             }

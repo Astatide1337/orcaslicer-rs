@@ -13,6 +13,18 @@ use crate::{Connection, HostError, PostUploadAction, PrintHost, Result, START_PR
 
 pub struct CrealityPrint(pub Connection);
 
+/// What the window for sending a file asks a printer: `CrealityPrintHostSendDialog::start_cfs_query`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CrealityPrinter {
+    pub reachable: bool,
+    /// Whether it may have several filaments.
+    pub multi_color: bool,
+    pub no_cfs: bool,
+    pub model_name: String,
+    /// The answer to `boxsInfo`.
+    pub boxes: String,
+}
+
 impl CrealityPrint {
     fn request(&self, agent: &ureq::Agent, method: &str, route: &str) -> ureq::Request {
         agent
@@ -31,6 +43,15 @@ impl CrealityPrint {
 
     fn socket(&self) -> Result<WebSocket<TcpStream>> {
         crate::websocket::connect(self.host(), 9999, "/", "Boost.Beast/351 websocket-client-coro", true)
+    }
+
+    pub fn read_printer(&self) -> CrealityPrinter {
+        let Ok(model) = self.model() else { return CrealityPrinter::default() };
+        let Some(name) = model_name(&model) else {
+            return CrealityPrinter { reachable: true, ..Default::default() };
+        };
+        let (boxes, no_cfs) = self.query_boxes_info();
+        CrealityPrinter { reachable: true, multi_color: true, no_cfs, model_name: name.into(), boxes }
     }
 
     /// Returns the unchanged boxsInfo reply and whether the printer reported

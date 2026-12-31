@@ -36,7 +36,7 @@ mod websocket;
 use std::{collections::BTreeMap, fmt, path::PathBuf, time::Duration};
 
 pub use console::{ConsoleMessage, TcpConsole};
-pub use creality::CrealityPrint;
+pub use creality::{CrealityPrint, CrealityPrinter};
 pub use digest::DigestCredentials;
 pub use duet::Duet;
 pub use elegoo::ElegooLink;

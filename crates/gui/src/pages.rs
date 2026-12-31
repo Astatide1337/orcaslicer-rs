@@ -391,7 +391,7 @@ impl App {
         if self.pages.section == 0 {
             self.printer_buttons(ui);
         } else {
-            self.printers.tasks(ui, self.pages.section == 2);
+            self.printers.tasks(ui, self.pages.section == 2, &self.cat);
         }
     }
 }

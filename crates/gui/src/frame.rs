@@ -374,8 +374,10 @@ impl App {
         let printer = config.string("printer_settings_id").unwrap_or_default();
         let chosen = self.buttons.print.as_ref().filter(|(of, id)| of == printer && kinds.contains(id));
         remembered.flatten().or(chosen.map(|c| c.1)).unwrap_or_else(|| {
-            let host =
-                ["print_host_webui", "print_host"].iter().any(|k| config.string(k).is_some_and(|v| !v.is_empty()));
+            // The settings of the scene come without the address.
+            let edited = self.settings.bundle.as_ref().and_then(|b| b.printers.edited.as_ref());
+            let known = |k: &&str| edited.and_then(|p| p.config.string(k)).is_some_and(|v| !v.is_empty());
+            let host = ["print_host_webui", "print_host"].iter().any(known);
             match (self.printer_kind(config).0, host, config.bool("use_3mf") == Some(true)) {
                 (true, ..) => "print_plate",
                 (_, true, _) => "send_gcode",

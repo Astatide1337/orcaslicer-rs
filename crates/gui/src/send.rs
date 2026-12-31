@@ -5,29 +5,23 @@ use orca_hosts::{self as hosts, JobEvent, PostUploadAction as Action, Storage, U
 use std::sync::mpsc;
 use tempfile::NamedTempFile;
 
+mod dialog;
+mod queue;
+use dialog::SendFile;
+use queue::{Row, State};
+
 #[derive(Default)]
 pub(super) struct Printers {
     /// The connection of the selected printer preset.
     config: DynamicConfig,
     data: Option<std::path::PathBuf>,
-    queue_open: bool,
     queue: Option<hosts::JobQueue>,
+    window: queue::Table,
     jobs: Vec<Row>,
-    pending: Option<mpsc::Receiver<Result<Reply, String>>>,
+    pending: Option<mpsc::Receiver<Result<SendFile, String>>>,
     send: Option<SendFile>,
+    /// Shown in a box of its own.
     notice: String,
-}
-#[derive(Default)]
-struct SendFile {
-    bundle: bool,
-    revision: (u64, usize),
-    name: String,
-    groups: Vec<String>,
-    storage: Vec<Storage>,
-    group: usize,
-    store: usize,
-    print: bool,
-    confirm: Option<Action>,
 }
 // Only the basename is suggested. A directory in a local template must not
 // select a remote upload folder.
@@ -41,75 +35,13 @@ fn upload_name(template: &str, bundle: bool) -> String {
     name.to_string_lossy().into_owned()
 }
 
-impl SendFile {
-    fn suffix(&self) -> &'static str {
-        if self.bundle { ".3mf" } else { ".gcode" }
-    }
-
-    fn upload(&self, source: &Path, action: Action) -> Upload {
-        let mut upload = Upload {
-            source: source.to_owned(),
-            destination: self.name.clone(),
-            action,
-            storage: self.storage.get(self.store).map(|s| s.path.clone()).unwrap_or_default(),
-            group: self.groups.get(self.group).cloned().unwrap_or_default(),
-            use_3mf: self.bundle,
-            ..Default::default()
-        };
-        if self.bundle {
-            upload.extended.insert("plateindex".into(), (self.revision.1 + 1).to_string());
-        }
-        upload
-    }
-}
-enum Reply {
-    Send(SendFile),
-}
-struct Row {
-    job: hosts::Job,
-    file: Option<NamedTempFile>,
-    host: String,
-    name: String,
-    size: u64,
-    progress: u8,
-    status: &'static str,
-    message: String,
-}
-impl Row {
-    fn poll(&mut self) {
-        while self.file.is_some() {
-            match self.job.events.try_recv() {
-                Ok(JobEvent::Started) => self.status = "Uploading",
-                Ok(JobEvent::Progress(n)) => self.progress = n,
-                Ok(JobEvent::Info { message, .. }) => self.message = message,
-                Ok(JobEvent::Finished(result)) => {
-                    self.file = None;
-                    self.status = match result {
-                        Ok(()) => "Completed",
-                        Err(hosts::HostError::Cancelled) => "Canceled",
-                        Err(e) => {
-                            self.message = format!("Error uploading to print host: {e}");
-                            "Error"
-                        }
-                    };
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(_) => {
-                    self.status = "Error";
-                    self.message = "Upload worker disconnected".into();
-                    self.file = None;
-                }
-            }
-        }
-    }
-}
 impl Printers {
-    pub fn tasks(&self, ui: &mut Ui, finished: bool) {
+    pub fn tasks(&self, ui: &mut Ui, finished: bool, cat: &Language) {
         Grid::new("Tasks").striped(true).show(ui, |ui| {
             for row in self.jobs.iter().filter(|r| r.file.is_none() == finished) {
                 ui.label(&row.host);
                 ui.label(&row.name);
-                ui.label(row.status);
+                ui.label(cat.tr(row.state.text()));
                 ui.label(format!("{}%", row.progress));
                 ui.label(&row.message);
                 ui.end_row();
@@ -143,29 +75,20 @@ impl Printers {
     fn configured(&self) -> bool {
         self.config.string("print_host").is_some_and(|h| !h.trim().is_empty())
     }
-    fn worker(&mut self, run: impl FnOnce() -> Result<Reply, String> + Send + 'static) {
+    fn prepare(&mut self, revision: (u64, usize), bundle: bool, name: String, elegoo: bool) {
+        let (c, data) = (self.config.clone(), self.data.clone());
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
-        self.notice.clear();
+        let run = move || {
+            let host = hosts::from_config(&c, "en", data.as_deref()).map_err(|e| e.to_string())?;
+            let groups = host.groups().unwrap_or_default();
+            let storage = host.storages().map_err(|e| e.to_string())?;
+            let print = host.post_upload_actions().contains(&Action::StartPrint);
+            let extra = dialog::extra(&c, elegoo)?;
+            Ok(SendFile { revision, groups, storage, bundle, name, print, extra, ..Default::default() })
+        };
         std::thread::spawn(move || {
             let _ = tx.send(run());
-        });
-    }
-    fn prepare(&mut self, revision: (u64, usize), bundle: bool, name: String) {
-        let (c, data) = (self.config.clone(), self.data.clone());
-        self.worker(move || {
-            let host = hosts::from_config(&c, "en", data.as_deref()).map_err(|e| e.to_string())?;
-            let groups = host.groups().map_err(|e| e.to_string())?;
-            let storage = host.storages().map_err(|e| e.to_string())?;
-            Ok(Reply::Send(SendFile {
-                revision,
-                groups,
-                storage,
-                bundle,
-                name,
-                print: host.post_upload_actions().contains(&Action::StartPrint),
-                ..Default::default()
-            }))
         });
     }
     fn enqueue(
@@ -205,158 +128,72 @@ impl Printers {
             name: send.name.clone(),
             size,
             progress: 0,
-            status: "Queued",
+            state: State::Queued,
             message: String::new(),
+            switch: send.switch,
         });
-        self.queue_open = true;
         Ok(())
-    }
-    fn draw(
-        &mut self,
-        ctx: &Context,
-        output: Option<&job::Output>,
-        revision: (u64, usize),
-        process: impl FnMut(&Path, &Path) -> Result<(), String>,
-    ) {
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => {
-                    Window::new("Print Host upload").show(ctx, |ui| {
-                        ui.spinner();
-                    });
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                }
-                result => {
-                    self.pending = None;
-                    match result {
-                        Ok(Ok(Reply::Send(file))) => self.send = Some(file),
-                        Ok(Err(e)) => self.notice = e,
-                        Err(_) => self.notice = "Printer worker disconnected".into(),
-                    }
-                }
-            }
-        }
-        if let Some(mut send) = self.send.take() {
-            let mut open = true;
-            let mut action = None;
-            let mut canceled = false;
-            Window::new("Send G-code to printer host").open(&mut open).collapsible(false).show(ctx, |ui| {
-                ui.label(self.config.string("print_host").unwrap_or_default());
-                ui.label("Upload to Printer Host with the following filename:");
-                if let Some(a) = send.confirm {
-                    ui.label(format!(
-                        "Upload filename doesn't end with \"{}\". Do you wish to continue?",
-                        send.suffix()
-                    ));
-                    ui.label(&send.name);
-                    if ui.button("Yes").clicked() {
-                        action = Some(a);
-                    }
-                    if ui.button("No").clicked() {
-                        send.confirm = None;
-                    }
-                    return;
-                }
-                ui.text_edit_singleline(&mut send.name);
-                ui.label("Use forward slashes ( / ) as a directory separator if needed.");
-                if !send.groups.is_empty() {
-                    ComboBox::from_label("Group")
-                        .show_index(ui, &mut send.group, send.groups.len(), |i| &send.groups[i]);
-                }
-                if !send.storage.is_empty() {
-                    ComboBox::from_label("Upload to storage").show_index(
-                        ui,
-                        &mut send.store,
-                        send.storage.len(),
-                        |i| &send.storage[i].name,
-                    );
-                }
-                ui.horizontal(|ui| {
-                    ui.add_enabled_ui(!send.name.trim().is_empty(), |ui| {
-                        if ui.button("Upload").clicked() {
-                            action = Some(Action::None);
-                        }
-                        if send.print && ui.button("Upload and Print").clicked() {
-                            action = Some(Action::StartPrint);
-                        }
-                    });
-                    if ui.button("Cancel").clicked() {
-                        canceled = true;
-                    }
-                });
-                if !send.name.to_lowercase().ends_with(send.suffix()) {
-                    send.confirm = action.take();
-                }
-            });
-            if let Some(a) = action {
-                if let Some(out) = output.filter(|_| revision == send.revision) {
-                    if let Err(e) = self.enqueue(&out.path(revision.1), &send, a, process) {
-                        self.notice = e;
-                    }
-                } else {
-                    self.notice = "Plate changed. Slice again.".into();
-                }
-            } else if open && !canceled {
-                self.send = Some(send);
-            }
-        }
-        for row in &mut self.jobs {
-            row.poll();
-            if row.file.is_some() {
-                ctx.request_repaint_after(std::time::Duration::from_millis(100));
-            }
-        }
-        Window::new("Print host upload queue").open(&mut self.queue_open).hscroll(true).vscroll(true).show(ctx, |ui| {
-            Grid::new("uploads").striped(true).show(ui, |ui| {
-                for label in ["ID", "Progress", "Status", "Host", "Size", "Filename", "Message"] {
-                    ui.strong(label);
-                }
-                ui.end_row();
-                for row in &mut self.jobs {
-                    ui.label((row.job.id + 1).to_string());
-                    ui.add(ProgressBar::new(f32::from(row.progress) / 100.).desired_width(110.).show_percentage());
-                    ui.label(row.status);
-                    ui.label(&row.host);
-                    ui.label(format!("{} B", row.size));
-                    ui.label(&row.name);
-                    ui.label(&row.message);
-                    if row.file.is_some() && ui.button("Cancel selected").clicked() {
-                        row.job.cancel();
-                        row.status = "Canceling";
-                    }
-                    ui.end_row();
-                }
-            });
-        });
-        if !self.notice.is_empty() {
-            Window::new("Print Host").show(ctx, |ui| {
-                ui.label(&self.notice);
-                if ui.button("OK").clicked() {
-                    self.notice.clear();
-                }
-            });
-        }
     }
 }
 impl App {
     pub fn printer_ui(&mut self, ctx: &Context) {
         self.printers.config = self.connection_settings();
         self.printers.data = self.settings.profiles.data.clone();
-        let p = &mut self.printers;
-        let rev = (self.editor.revision, self.editor.scene.current);
-        p.draw(
-            ctx,
-            self.output
-                .as_ref()
-                .filter(|o| o.0.0 == rev.0 && o.1.contains(rev.1) && !self.preview.external())
-                .map(|o| &o.1),
-            rev,
-            |file, name| self.plugins.process(file, name, &self.editor.scene.config),
-        );
+        let failed = std::mem::take(&mut self.printers.notice);
+        if !failed.is_empty() {
+            self.connection_error(self.tr(&failed));
+        }
+        if let Some(rx) = &self.printers.pending {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.set_cursor_icon(CursorIcon::Wait);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                result => {
+                    self.printers.pending = None;
+                    match result {
+                        Ok(Ok(send)) => self.open_send(ctx, send),
+                        Ok(Err(error)) => self.connection_error(self.tr(&error)),
+                        Err(_) => {}
+                    }
+                }
+            }
+        }
+        self.send_window(ctx);
+        self.follow_uploads(ctx);
+        self.queue_window(ctx);
+    }
+    fn finish_send(&mut self, send: SendFile, action: Action) {
+        let plate = self.editor.scene.current;
+        let current = (self.editor.revision, plate) == send.revision && !self.preview.external();
+        let output = self
+            .output
+            .as_ref()
+            .filter(|((rev, _), out)| current && *rev == self.editor.revision && out.contains(plate));
+        let Some((_, out)) = output else {
+            return self.connection_error(self.tr("Plate changed. Slice again."));
+        };
+        let config = &self.editor.scene.config;
+        let process = |file: &Path, name: &Path| self.plugins.process(file, name, config);
+        match self.printers.enqueue(&out.path(plate), &send, action, process) {
+            Ok(()) => {
+                let row = self.printers.jobs.last().unwrap();
+                self.notices.upload(row.job.id, row.megabytes(), format!("{} -> {}", row.name, row.host));
+            }
+            Err(error) => self.connection_error(error),
+        }
+    }
+    /// `get_current_printer_type`
+    fn elegoo_with_choices(&self) -> bool {
+        let model = self.editor.scene.config.string("printer_model").unwrap_or_default();
+        self.settings.bundle.as_ref().is_some_and(|b| {
+            let mut models = b.vendors.values().flat_map(|v| v.models.values());
+            models.any(|m| m.name == model && matches!(m.model_id.as_str(), "Elegoo-CC" | "Elegoo-C"))
+        })
     }
     pub fn printer_buttons(&mut self, ui: &mut Ui) {
         if ui.button("Queue").clicked() {
-            self.printers.queue_open = true;
+            self.printers.window.open = true;
         }
         if ui.add_enabled(self.enabled("print_plate"), Button::new("Send")).clicked() {
             self.action("print_plate", ui.ctx());
@@ -379,7 +216,8 @@ impl App {
             }
             None => upload_name(&format!("plate_{}.gcode", plate + 1), bundle),
         };
-        self.printers.prepare((self.editor.revision, plate), bundle, name);
+        let elegoo = self.elegoo_with_choices();
+        self.printers.prepare((self.editor.revision, plate), bundle, name, elegoo);
     }
     pub fn device(&mut self, ctx: &Context) {
         if self.monitor.is_some()
@@ -397,7 +235,7 @@ impl App {
         }
     }
     pub fn queue(&mut self) {
-        self.printers.queue_open = true;
+        self.printers.window.open = true;
     }
     pub fn can_send(&self) -> bool {
         self.connection.is_none()
@@ -436,8 +274,7 @@ mod tests {
             app.editor.scene.calibration =
                 calibration.then(|| (orca_calibration::Mode::PressureTower, Default::default()));
             app.print();
-            let reply = app.printers.pending.take().unwrap().recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-            let Reply::Send(send) = reply;
+            let send = app.printers.pending.take().unwrap().recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
             assert_eq!(send.bundle, !calibration);
             assert_eq!(send.name, if calibration { "plate_1.gcode" } else { "plate_1.gcode.3mf" });
         }
@@ -561,7 +398,7 @@ mod tests {
         }
         p.queue.take().unwrap().drain().unwrap();
         p.jobs[0].poll();
-        assert_eq!(p.jobs[0].status, "Completed");
+        assert_eq!(p.jobs[0].state, State::Completed);
         assert_eq!(p.jobs[0].progress, 100);
         assert!(p.jobs[0].file.is_none());
     }

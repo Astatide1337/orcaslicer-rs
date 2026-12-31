@@ -106,7 +106,7 @@ impl Modal {
         Shown { close, inner: r.inner.0, backdrop_response: r.backdrop_response }
     }
 }
-fn title_bar(ui: &Ui, bar: Rect, name: &str, fixed: bool) -> (bool, Vec2) {
+pub fn title_bar(ui: &Ui, bar: Rect, name: &str, fixed: bool) -> (bool, Vec2) {
     let look = Look::of(ui);
     let id = ui.id().with("title bar");
     let drag = ui.interact(bar, id, Sense::drag());
@@ -432,27 +432,6 @@ impl ComboBox {
             InnerResponse::new(inner, r)
         })
         .inner
-    }
-    pub fn show_index<T: Into<WidgetText>>(
-        mut self,
-        ui: &mut Ui,
-        now: &mut usize,
-        len: usize,
-        get: impl Fn(usize) -> T,
-    ) -> Response {
-        self.text = get(*now).into().text().to_owned();
-        let mut changed = false;
-        let mut r = self
-            .show_ui(ui, |ui| {
-                for i in 0..len {
-                    changed |= row_value(ui, now, i, get(i)).changed();
-                }
-            })
-            .response;
-        if changed {
-            r.mark_changed();
-        }
-        r
     }
 }
 /// `TextInput`: a line of text in a box that turns teal.

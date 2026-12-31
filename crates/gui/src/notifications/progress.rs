@@ -38,7 +38,7 @@ impl Pictures {
         ];
         Self(names.into_iter().filter_map(|name| Some((name, app.icon(name)?))).collect())
     }
-    fn paint(&self, ui: &Ui, name: &str, center: Pos2, size: Vec2, tint: Color32) {
+    pub fn paint(&self, ui: &Ui, name: &str, center: Pos2, size: Vec2, tint: Color32) {
         if let Some(picture) = self.0.get(name) {
             picture.clone().tint(tint).paint_at(ui, Rect::from_center_size(center, size));
         }
