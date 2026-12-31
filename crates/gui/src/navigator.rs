@@ -38,7 +38,7 @@ fn piece_at(turn: Mat4, pointer: Pos2) -> Option<Vec3> {
 /// The other half of an axis is behind the cube.
 fn axis_shows(turn: Mat4, axis: usize) -> bool {
     let middle = Vec3::NEG_ONE + Vec3::AXES[axis];
-    (1..=2).any(|j| turn.transform_vector3(middle + Vec3::AXES[(axis + j) % 3]).z > 0.)
+    (1..=2).any(|j| turn.transform_vector3(middle + Vec3::AXES[(axis + j) % 3]).z > 1e-4)
 }
 
 impl App {

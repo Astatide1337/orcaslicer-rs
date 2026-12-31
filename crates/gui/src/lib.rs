@@ -637,7 +637,7 @@ impl App {
                     inventory: self.grouping_inventory(),
                     filename_base: name.unwrap_or_default().to_owned(),
                     allow_mixed_temperatures: self.desktop.flag("enable_high_low_temp_mixed_printing"),
-                    before: self.history.before(),
+                    before: self.history.before(&self.editor.scene),
                 };
                 let mut job = job::Job::with_options(snapshot, self.editor.revision, exe, id == "slice_all", options);
                 let scene = &self.editor.scene;

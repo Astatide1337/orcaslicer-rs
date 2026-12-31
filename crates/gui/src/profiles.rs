@@ -480,6 +480,36 @@ mod tests {
     }
 
     #[test]
+    fn a_project_lists_changes_from_the_system_preset() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[])?);
+        app.start_profiles()?;
+        local_profiles(&mut app)?;
+        let prints = &mut app.settings.bundle.as_mut().unwrap().prints;
+        let mut system = prints.selected()?.clone();
+        system.name = "System".into();
+        system.vendor = Some("Vendor".into());
+        prints.presets.insert(system.name.clone(), system);
+        prints.select("System", true)?;
+        let c = app.settings.bundle.as_ref().unwrap().full_config_secure()?;
+        assert!(!c.has("different_settings_to_system"));
+        let edit = |app: &mut App, loops: i32| {
+            let old = app.editor.scene.config.clone();
+            app.editor.scene.config.set("wall_loops", Value::Int(loops))?;
+            app.sync_edits(&old, Kind::Process)
+        };
+        let loops = c.int("wall_loops").unwrap();
+        app.editor.scene.config = c;
+        edit(&mut app, 8)?;
+        let changes = app.editor.scene.config.strings("different_settings_to_system").unwrap();
+        assert_eq!(changes, ["wall_loops", "", ""]);
+        edit(&mut app, loops)?;
+        assert!(!app.editor.scene.config.has("different_settings_to_system"));
+        Ok(())
+    }
+
+    #[test]
     fn dirty_save_reload_delete_and_resize() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let mut app = App::new(temp.path());
@@ -488,19 +518,9 @@ mod tests {
         local_profiles(&mut app)?;
         let b = app.settings.bundle.as_mut().unwrap();
         let c = b.full_config_secure()?;
-        assert!(!c.has("different_settings_to_system"));
-        let edit = |app: &mut App, loops: i32| {
-            let old = app.editor.scene.config.clone();
-            app.editor.scene.config.set("wall_loops", Value::Int(loops))?;
-            app.sync_edits(&old, Kind::Process)
-        };
-        app.editor.scene.config = c.clone();
-        edit(&mut app, 8)?;
-        let changes = app.editor.scene.config.strings("different_settings_to_system").unwrap();
-        assert_eq!(changes, ["wall_loops", "", ""], "the project lists the change");
-        edit(&mut app, c.int("wall_loops").unwrap())?;
-        assert!(!app.editor.scene.config.has("different_settings_to_system"));
-        edit(&mut app, 8)?;
+        let mut next = c.clone();
+        next.set("wall_loops", Value::Int(8))?;
+        app.settings.sync_edits(&c, &next, Kind::Process)?;
         assert!(app.settings.bundle.as_ref().unwrap().prints.dirty_options().iter().any(|k| k == "wall_loops"));
         app.settings.save_preset(&crate::save_preset::Form::named(Kind::Process, "Eight walls"))?;
         let b = app.settings.bundle.as_mut().unwrap();

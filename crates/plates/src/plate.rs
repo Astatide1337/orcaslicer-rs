@@ -4,6 +4,7 @@ use orca_config::enums::{ConfigEnum, FilamentMapMode};
 use orca_config::{DynamicConfig, Value};
 use orca_geometry::{BoundingBox, Polygon, Safety, Scale, intersection_clipped};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Clone, Debug, Default)]
 pub struct Shapes {
     pub bed: Vec<[f64; 2]>,
@@ -33,6 +34,8 @@ impl Shapes {
 #[derive(Clone)]
 pub struct PartPlate {
     pub index: usize,
+    /// The number of its print, which it keeps when plates before it come and go.
+    print: usize,
     pub origin: [f64; 3],
     pub size: [f64; 3],
     pub volume: BuildVolume,
@@ -46,9 +49,14 @@ pub struct PartPlate {
     excluded: Vec<Polygon>,
 }
 impl PartPlate {
+    pub fn print(&self) -> usize {
+        self.print
+    }
     pub fn new(index: usize, origin: [f64; 3], size: [f64; 3], s: &Shapes) -> Self {
+        static PRINTS: AtomicUsize = AtomicUsize::new(0);
         let mut plate = Self {
             index,
+            print: PRINTS.fetch_add(1, Ordering::Relaxed),
             origin,
             size,
             scale: s.scale,
