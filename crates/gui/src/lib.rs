@@ -511,14 +511,19 @@ impl App {
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
                 }
-                self.job = Some(job::Job::with_inventory(
+                let mut job = job::Job::with_inventory(
                     snapshot,
                     self.editor.revision,
                     exe,
                     id == "slice_all",
                     self.grouping_inventory(),
                     self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
-                ));
+                );
+                let scene = &self.editor.scene;
+                let plates =
+                    if id == "slice_all" { 0..scene.plates.plates.len() } else { scene.current..scene.current + 1 };
+                job.inputs = plates.filter_map(|i| Some((i + 1, job::Input::new(scene, i)?))).collect();
+                self.job = Some(job);
                 self.message.clear();
             }
             Err(e) => self.message = e.to_string(),
@@ -813,6 +818,7 @@ impl App {
                                 model.custom_gcode = pattern.clone();
                             }
                             model.plates_custom_gcodes.append(&mut patterns);
+                            output.inputs = std::mem::take(&mut job.inputs);
                             if !output.all
                                 && let Some(((revision, _), old)) = self.output.take()
                                 && revision == job.revision.0
@@ -935,6 +941,7 @@ impl App {
         self.benchmark_step(ctx);
         self.poll_device(ctx);
         self.poll_fleet(ctx);
+        self.keep_results();
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);

@@ -1,9 +1,14 @@
 //! Plater background processing. Pass a private project snapshot to our own
 //! CLI so validation, warnings, preset loading and export use one code path.
 mod archive;
-use crate::scene::Scene;
+mod input;
+use crate::{preview::plates::Card, scene::Scene};
+pub use input::Input;
+use orca_gcode_viewer::Preview;
 use orca_project::{Project, SaveStrategy, store_bbs_3mf};
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     fs,
     io::Write,
     io::{BufRead, BufReader},
@@ -94,22 +99,96 @@ pub enum Export {
 pub struct Output {
     pub conflicts: Vec<Conflict>,
     /// Refreshed PA commands by zero-based plate index.
-    pub patterns: std::collections::BTreeMap<usize, orca_model::custom_gcode::Info>,
+    pub patterns: BTreeMap<usize, orca_model::custom_gcode::Info>,
     pub warnings: String,
     dir: TempDir,
     plates: Vec<usize>,
     // A later single-plate job may share an earlier batch directory with several plates.
-    retained: std::collections::BTreeMap<usize, Arc<TempDir>>,
-    pub names: std::collections::BTreeMap<usize, Result<String, String>>,
+    retained: BTreeMap<usize, Arc<TempDir>>,
+    pub names: BTreeMap<usize, Result<String, String>>,
     /// The finished prime towers by plate number, as triangles.
     pub towers: Vec<(usize, Vec<[[f32; 3]; 3]>)>,
     /// The whole project was sliced, not one plate.
     pub all: bool,
+    /// Gaps and scarf joints of all seams by plate number. The toolpaths alone don't tell them.
+    seams: BTreeMap<usize, f32>,
+    /// What each plate was sliced from.
+    pub inputs: BTreeMap<usize, Input>,
+    /// What the plate toolbar shows of each plate.
+    cards: BTreeMap<usize, Card>,
+    /// The toolpaths of the selected plate, until Preview takes them.
+    preview: RefCell<Option<(usize, Preview)>>,
+}
+fn open(path: &Path, plate: usize, seam: f32) -> Result<Preview, String> {
+    let mut preview = Preview::open(path, plate).map_err(|e| e.to_string())?;
+    preview.set_seams(seam);
+    Ok(preview)
 }
 impl Output {
+    fn new(dir: TempDir, plates: Vec<usize>, all: bool) -> Self {
+        Self {
+            dir,
+            plates,
+            all,
+            conflicts: vec![],
+            patterns: Default::default(),
+            warnings: String::new(),
+            retained: Default::default(),
+            names: Default::default(),
+            towers: vec![],
+            seams: Default::default(),
+            inputs: Default::default(),
+            cards: Default::default(),
+            preview: Default::default(),
+        }
+    }
+    /// The toolpaths of a plate by its number.
+    pub fn preview(&self, plate: usize) -> Result<Preview, String> {
+        if let Some(preview) = self.preview.borrow_mut().take_if(|p| p.0 == plate) {
+            return Ok(preview.1);
+        }
+        open(&self.path(plate - 1), plate, self.seam(plate))
+    }
+    pub fn card(&self, plate: usize) -> Result<Card, String> {
+        self.cards.get(&plate).map_or_else(|| Ok(Card::from_preview(&self.preview(plate)?)), |card| Ok(card.clone()))
+    }
+    fn seam(&self, plate: usize) -> f32 {
+        self.seams.get(&plate).copied().unwrap_or_default()
+    }
+    /// Reads the finished toolpaths before the window needs them.
+    fn read(&mut self, current: usize) -> Result<(), String> {
+        let sources: Vec<_> = self.plates.iter().map(|&p| (p, self.path(p - 1), self.seam(p))).collect();
+        for sources in sources.chunks(4) {
+            let read = std::thread::scope(|scope| {
+                let open = |(plate, path, seam): &(usize, PathBuf, f32)| {
+                    let preview = open(path, *plate, *seam)?;
+                    let layers: Vec<_> = preview.layers.iter().map(|l| l.z).collect();
+                    let card = Card::from_preview(&preview);
+                    Ok((*plate, layers, card, (*plate == current).then_some(preview)))
+                };
+                let threads: Vec<_> = sources.iter().map(|source| scope.spawn(move || open(source))).collect();
+                threads.into_iter().map(|t| t.join().unwrap()).collect::<Result<Vec<_>, String>>()
+            })?;
+            for (plate, layers, card, preview) in read {
+                // GCodeViewer::load uses the layers actually written, including Z offsets.
+                for conflict in self.conflicts.iter_mut().filter(|c| c.plate == plate) {
+                    conflict.layer = layers.partition_point(|&z| z <= conflict.height);
+                }
+                self.cards.insert(plate, card);
+                if let Some(preview) = preview {
+                    self.preview = RefCell::new(Some((plate, preview)));
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn path(&self, current: usize) -> std::path::PathBuf {
         let dir = self.retained.get(&(current + 1)).map_or(&self.dir, Arc::as_ref);
         dir.path().join(format!("plate_{}.gcode", current + 1))
+    }
+    /// The numbers of the plates with a result.
+    pub fn finished(&self) -> Vec<usize> {
+        self.plates.iter().chain(self.retained.keys()).copied().collect()
     }
     pub fn contains(&self, current: usize) -> bool {
         self.plates.contains(&(current + 1)) || self.retained.contains_key(&(current + 1))
@@ -120,6 +199,10 @@ impl Output {
         self.plates.retain(|&p| p != plate);
         self.retained.remove(&plate);
         self.names.remove(&plate);
+        self.seams.remove(&plate);
+        self.inputs.remove(&plate);
+        self.cards.remove(&plate);
+        self.preview.get_mut().take_if(|p| p.0 == plate);
         self.conflicts.retain(|c| c.plate != plate);
         self.towers.retain(|(p, _)| *p != plate);
     }
@@ -131,6 +214,9 @@ impl Output {
         }
         self.retained.retain(|p, _| !self.plates.contains(p));
         self.names.extend(old.names.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
+        self.inputs.extend(old.inputs.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
+        self.seams.extend(old.seams.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
+        self.cards.extend(old.cards.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
     }
@@ -216,6 +302,8 @@ pub enum Event {
 }
 pub struct Job {
     pub revision: (u64, usize),
+    /// The plates it slices, by number.
+    pub inputs: BTreeMap<usize, Input>,
     pub events: mpsc::Receiver<Event>,
     pub progress: Option<(usize, u32, String)>,
     control: Arc<Mutex<Control>>,
@@ -257,8 +345,9 @@ fn slice(
             export_plate: (!all).then_some(scene.current),
             ..Default::default()
         };
-        let mut patterns = std::collections::BTreeMap::new();
-        let mut names = std::collections::BTreeMap::new();
+        let mut patterns = BTreeMap::new();
+        let mut names = BTreeMap::new();
+        let mut seams = BTreeMap::new();
         let mut plates = vec![];
         let mut warnings = String::new();
         for current in range {
@@ -288,6 +377,7 @@ fn slice(
             project.render_plate(current, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Sliced, false);
             save_new(&dir.path().join(format!("plate_{plate}.gcode")), got.gcode.as_bytes())?;
             plates.push(plate);
+            seams.insert(plate, got.seams);
             names.insert(plate, got.filename);
             if !got.warnings.is_empty() {
                 if !warnings.is_empty() {
@@ -304,17 +394,9 @@ fn slice(
             .map_err(|e| e.to_string())?;
         check()?;
         save_new(&dir.path().join("sliced.gcode.3mf"), &archive)?;
-        return Ok(Output {
-            conflicts: vec![],
-            patterns,
-            dir,
-            names,
-            retained: Default::default(),
-            plates,
-            warnings,
-            towers: vec![],
-            all,
-        });
+        let mut output = Output { patterns, names, warnings, seams, ..Output::new(dir, plates, all) };
+        output.read(scene.current + 1)?;
+        return Ok(output);
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -352,9 +434,10 @@ fn slice(
         state.child = Some(child);
         stderr
     };
-    let mut names = std::collections::BTreeMap::new();
+    let mut names = BTreeMap::new();
     let mut warnings = String::new();
     let mut towers = vec![];
+    let mut seams = BTreeMap::new();
     let mut conflicts = vec![];
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
         if let Some(event @ ("SliceStarted" | "SliceGeometryFinished" | "GCodeExportStarted" | "GCodeExportFinished")) =
@@ -370,6 +453,9 @@ fn slice(
             && let Ok((plate, name)) = serde_json::from_str::<(usize, Result<String, String>)>(details)
         {
             names.insert(plate, name);
+        } else if let Some(seam) = line.strip_prefix("ORCA_SEAMS ").and_then(|s| serde_json::from_str(s).ok()) {
+            let (plate, length): (usize, f32) = seam;
+            seams.insert(plate, length);
         } else if let Some(details) = line.strip_prefix("ORCA_CONFLICT ") {
             conflicts.push(serde_json::from_str::<(usize, f32, [String; 2])>(details));
         } else if let Some(event) = progress(&line) {
@@ -414,27 +500,15 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    let mut output = Output {
-        conflicts: vec![],
-        patterns: Default::default(),
-        dir,
-        names,
-        retained: Default::default(),
-        plates,
-        warnings,
-        towers,
-        all,
-    };
+    let mut output = Output { names, warnings, towers, seams, ..Output::new(dir, plates, all) };
     for details in conflicts {
         let (plate, height, names) = details.map_err(|e| e.to_string())?;
         if !output.plates.contains(&plate) {
             return Err("Missing preview for conflicting paths".into());
         }
-        // GCodeViewer::load uses the layers actually written, including Z offsets.
-        let preview = orca_gcode_viewer::Preview::open(&output.path(plate - 1), plate).map_err(|e| e.to_string())?;
-        let layer = preview.layers.partition_point(|l| l.z <= height);
-        output.conflicts.push(Conflict { plate, height, names, layer });
+        output.conflicts.push(Conflict { plate, height, names, layer: 0 });
     }
+    output.read(plate)?;
     Ok(output)
 }
 impl Job {
@@ -483,7 +557,7 @@ impl Job {
             let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
             let _ = tx.send(Event::Done(result));
         });
-        Self { revision, events, progress: None, control, worker: Some(worker) }
+        Self { revision, inputs: Default::default(), events, progress: None, control, worker: Some(worker) }
     }
 }
 
@@ -509,17 +583,7 @@ mod tests {
         app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
         app.editor.command("add_plate").unwrap();
         app.editor.command("add_plate").unwrap();
-        let out = Output {
-            conflicts: vec![],
-            patterns: Default::default(),
-            warnings: String::new(),
-            dir: tempfile::tempdir().unwrap(),
-            names: Default::default(),
-            retained: Default::default(),
-            plates: vec![1, 2],
-            towers: vec![],
-            all: true,
-        };
+        let out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
         for (i, name) in ["small", "offset"].iter().enumerate() {
             std::fs::copy(format!("../gcode-viewer/tests/{name}.gcode"), out.path(i)).unwrap();
         }
@@ -566,17 +630,7 @@ mod tests {
         let mut app = crate::App::new(root.path());
         app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
         app.editor.command("add_plate").unwrap();
-        let out = Output {
-            conflicts: vec![],
-            patterns: Default::default(),
-            warnings: String::new(),
-            dir: tempfile::tempdir().unwrap(),
-            names: Default::default(),
-            retained: Default::default(),
-            plates: vec![1, 2],
-            towers: vec![],
-            all: true,
-        };
+        let out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
         for i in 0..2 {
             fs::copy("../gcode-viewer/tests/small.gcode", out.path(i)).unwrap();
         }
@@ -598,18 +652,61 @@ mod tests {
     }
 
     #[test]
-    fn replacing_individual_slices_keeps_the_right_files_until_the_last_user() {
-        let batch = |numbers: Vec<usize>| Output {
-            conflicts: vec![],
-            patterns: Default::default(),
-            warnings: String::new(),
-            dir: tempfile::tempdir().unwrap(),
-            names: Default::default(),
-            retained: Default::default(),
-            plates: numbers,
-            towers: vec![],
-            all: false,
+    fn an_edit_drops_only_the_results_that_it_touches() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.editor.load(cube).unwrap();
+        app.editor.command("add_plate").unwrap();
+        app.editor.scene.current = 1;
+        app.editor.load(cube).unwrap();
+        let places = [0, 1].map(|i| app.editor.scene.plates.plates[i].instances().count());
+        assert_eq!(places, [1, 1]);
+        let kept = |app: &mut crate::App, edit: &dyn Fn(&mut Scene)| {
+            let mut out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
+            out.inputs = [1, 2].map(|i| (i, Input::new(&app.editor.scene, i - 1).unwrap())).into();
+            app.output = Some(((app.editor.revision, 0), out));
+            app.editor
+                .edit(|s| {
+                    edit(s);
+                    Ok(())
+                })
+                .unwrap();
+            app.keep_results();
+            let ((revision, _), out) = app.output.as_ref().unwrap();
+            assert_eq!(*revision, app.editor.revision);
+            assert!(!out.all || out.contains(0) && out.contains(1));
+            [out.contains(0), out.contains(1)]
         };
+        assert_eq!(kept(&mut app, &|s| s.model.objects[0].name = "Renamed".into()), [true, true]);
+        assert_eq!(kept(&mut app, &|s| s.plates.plates[1].locked = true), [true, true]);
+        let shift = |s: &mut Scene, o: usize| {
+            let t = &mut s.model.objects[o].instances[0].transform;
+            let [x, y, z] = t.offset();
+            t.set_offset([x + 5., y, z]);
+        };
+        assert_eq!(kept(&mut app, &|s| shift(s, 1)), [true, false]);
+        assert_eq!(kept(&mut app, &|s| shift(s, 0)), [false, true]);
+        assert_eq!(kept(&mut app, &|s| s.model.objects[1].printable = false), [true, false]);
+        let layers = |s: &mut Scene, value| s.config.set("layer_height", orca_config::Value::Float(value)).unwrap();
+        assert_eq!(kept(&mut app, &|s| layers(s, 0.13)), [false, false]);
+        let walls = |c: &mut orca_config::DynamicConfig| c.set("wall_loops", orca_config::Value::Int(7)).unwrap();
+        assert_eq!(kept(&mut app, &|s| walls(&mut s.model.objects[0].config)), [false, true]);
+        assert_eq!(kept(&mut app, &|s| walls(&mut s.model.objects[1].volumes[0].config)), [true, false]);
+        // The places of all towers are one setting.
+        let tower =
+            |s: &mut Scene, at| s.config.set("wipe_tower_x", orca_config::Value::Floats(vec![15., at])).unwrap();
+        tower(&mut app.editor.scene, 20.);
+        assert_eq!(kept(&mut app, &|s| tower(s, 30.)), [true, false]);
+        // Undo is an edit too.
+        app.output.as_mut().unwrap().1.inputs.clear();
+        app.editor.command("undo").unwrap();
+        app.keep_results();
+        assert!(!app.output.as_ref().unwrap().1.contains(0));
+    }
+    #[test]
+    fn replacing_individual_slices_keeps_the_right_files_until_the_last_user() {
+        let batch = |numbers: Vec<usize>| Output::new(tempfile::tempdir().unwrap(), numbers, false);
         let mut all = batch(vec![1, 2, 3]);
         all.all = true;
         all.names.insert(1, Ok("first.gcode".into()));
@@ -655,6 +752,7 @@ mod tests {
         let (tx, events) = mpsc::channel();
         app.job = Some(Job {
             revision: (app.editor.revision, 0),
+            inputs: Default::default(),
             events,
             progress: None,
             control: Default::default(),
@@ -679,21 +777,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = crate::App::new(root.path());
         let (tx, events) = mpsc::channel();
-        let output = Output {
-            conflicts: vec![],
-            patterns: Default::default(),
-            dir: tempfile::tempdir().unwrap(),
-            names: Default::default(),
-            retained: Default::default(),
-            plates: vec![1],
-            warnings: String::new(),
-            towers: vec![],
-            all: false,
-        };
+        let output = Output::new(tempfile::tempdir().unwrap(), vec![1], false);
         let dir = output.dir.path().to_owned();
         tx.send(Event::Done(Ok(output))).unwrap();
         let job = Job {
             revision: (app.editor.revision, 0),
+            inputs: Default::default(),
             events,
             progress: None,
             control: Default::default(),
@@ -735,17 +824,7 @@ mod tests {
 
 #[test]
 fn export_failure_keeps_previous_file_and_preview() {
-    let output = Output {
-        conflicts: vec![],
-        patterns: Default::default(),
-        warnings: String::new(),
-        dir: tempfile::tempdir().unwrap(),
-        names: Default::default(),
-        retained: Default::default(),
-        plates: vec![1],
-        towers: vec![],
-        all: false,
-    };
+    let output = Output::new(tempfile::tempdir().unwrap(), vec![1], false);
     let path = output.dir.path().join("export.gcode");
     fs::write(&path, "previous").unwrap();
     fs::write(output.path(0), "preview").unwrap();

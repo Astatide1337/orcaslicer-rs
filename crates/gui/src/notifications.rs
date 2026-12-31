@@ -133,6 +133,12 @@ impl Manager {
     pub fn warn(&mut self, text: String) {
         self.push(Level::Warning, text, Action::None, None);
     }
+    /// The notices of a result that is still valid after an edit.
+    pub fn keep(&mut self, old: u64, new: u64) {
+        for notice in self.items.iter_mut().filter(|n| n.revision == Some(old)) {
+            notice.revision = Some(new);
+        }
+    }
     pub fn cancelled(&mut self, revision: u64) {
         self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
     }

@@ -1,6 +1,6 @@
 //! GUI_Preview.cpp, Plater.cpp: one active plate and a read-only standalone viewer.
 mod belt;
-mod plates;
+pub mod plates;
 use super::*;
 use glam::Mat4;
 use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
@@ -17,6 +17,8 @@ pub(super) struct Tab {
     source: Option<PathBuf>,
     plates: Vec<usize>,
     cards: std::collections::BTreeMap<usize, plates::Card>,
+    /// The revision that the cards show.
+    listed: u64,
     all: bool,
     plate: usize,
     revision: Option<u64>,
@@ -266,7 +268,9 @@ impl Tab {
         self.active && self.source.is_some()
     }
     fn load(&mut self, path: &Path, plate: usize, editor: Option<&Editor>) -> Result<(), String> {
-        let mut data = Preview::open(path, plate).map_err(|e| e.to_string())?;
+        self.show(Preview::open(path, plate).map_err(|e| e.to_string())?, plate, editor)
+    }
+    fn show(&mut self, mut data: Preview, plate: usize, editor: Option<&Editor>) -> Result<(), String> {
         if data.layers.is_empty() {
             return Err("No moves".into());
         }
@@ -347,8 +351,19 @@ impl Tab {
     }
     pub fn sliced(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
         self.failed_plate = Some((editor.revision, editor.scene.current));
-        self.load(&out.path(editor.scene.current), editor.scene.current + 1, Some(editor))?;
+        let plate = editor.scene.current + 1;
+        self.show(out.preview(plate)?, plate, Some(editor))?;
         self.source = None;
+        self.list_plates(out, editor)
+    }
+    /// The toolpaths shown stay valid after an edit if their plate kept its result.
+    pub fn keep(&mut self, out: &job::Output, old: u64, new: u64) {
+        if self.revision == Some(old) && self.plate > 0 && out.contains(self.plate - 1) {
+            self.revision = Some(new);
+        }
+    }
+    fn list_plates(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
+        self.listed = editor.revision;
         self.plates = editor
             .scene
             .plates
@@ -364,7 +379,7 @@ impl Tab {
             let card = if id == self.plate {
                 plates::Card::from_preview(&self.data)
             } else if out.contains(id - 1) {
-                plates::Card::from_preview(&Preview::open(&out.path(id - 1), id).map_err(|e| e.to_string())?)
+                out.card(id)?
             } else {
                 plates::Card::default()
             };
@@ -506,6 +521,14 @@ impl App {
             {
                 self.message = e;
             }
+        }
+        if tab.source.is_none()
+            && tab.listed != self.editor.revision
+            && tab.current_for(&self.editor)
+            && let Some((_, out)) = &self.output
+            && let Err(e) = tab.list_plates(out, &self.editor)
+        {
+            self.message = e;
         }
         if !tab.current_for(&self.editor) {
             if self.job.is_none()

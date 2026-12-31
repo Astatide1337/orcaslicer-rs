@@ -327,17 +327,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("sliced.gcode.3mf");
         sliced_project(&source);
-        let output = Output {
-            dir,
-            plates: vec![1, 2],
-            all: true,
-            patterns: Default::default(),
-            warnings: String::new(),
-            conflicts: vec![],
-            towers: vec![],
-            names: Default::default(),
-            retained: Default::default(),
-        };
+        let output = Output::new(dir, vec![1, 2], true);
         assert_eq!(read(&source, "Auxiliaries/private.txt"), "private");
         let mut upload = zip::ZipArchive::new(
             output
