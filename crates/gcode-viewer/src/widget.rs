@@ -3,6 +3,7 @@ use super::*;
 use egui::{Align2, Area, Button, Color32, Rect, Ui, Window, vec2};
 use std::sync::Arc;
 mod legend;
+pub use legend::{duration, weight};
 mod slider;
 use slider::Rail;
 #[derive(Default)]

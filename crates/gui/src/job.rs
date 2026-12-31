@@ -348,15 +348,19 @@ pub enum Event {
     Lifecycle(String),
     Slicing,
     Progress(usize, u32, String),
+    PlateChecked(usize, bool),
     Done(Box<Result<Output, String>>),
 }
 pub struct Job {
+    pub all: bool,
     pub revision: (u64, usize),
     /// The plates it slices, by number.
     pub inputs: BTreeMap<usize, Input>,
     pub labels: input::Labels,
     pub events: mpsc::Receiver<Event>,
     pub progress: Option<(usize, u32, String)>,
+    /// Completed plates and whether their toolpaths are printable, by one-based number.
+    pub checked: BTreeMap<usize, bool>,
     control: Arc<Mutex<Control>>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
@@ -428,6 +432,9 @@ fn slice(
             project.render_plate(current, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Sliced, false);
             save_new(&dir.path().join(format!("plate_{plate}.gcode")), got.gcode.as_bytes())?;
             plates.push(plate);
+            if all {
+                let _ = tx.send(Event::PlateChecked(plate, true));
+            }
             seams.insert(plate, got.seams);
             names.insert(plate, got.filename);
             if !got.warnings.is_empty() {
@@ -520,6 +527,8 @@ fn slice(
         } else if let Some((plate, check)) =
             line.strip_prefix("ORCA_SLICE_CHECK ").and_then(|v| serde_json::from_str(v).ok())
         {
+            let check: orca_export::check::PreviewCheck = check;
+            let _ = tx.send(Event::PlateChecked(plate, check.ready()));
             checks.insert(plate, check);
         } else if let Some(event) = progress(&line) {
             let _ = tx.send(event);
@@ -616,11 +625,13 @@ impl Job {
             let _ = tx.send(Event::Done(Box::new(result)));
         });
         Self {
+            all,
             revision,
             inputs: Default::default(),
             labels: Default::default(),
             events,
             progress: None,
+            checked: Default::default(),
             control,
             worker: Some(worker),
         }
@@ -737,15 +748,25 @@ mod tests {
 
     #[test]
     fn completed_but_unprintable_plate_keeps_its_raw_export() {
+        use eframe::egui;
+
         let root = tempfile::tempdir().unwrap();
         let mut app = crate::App::new(root.path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
         app.editor.command("add_plate").unwrap();
         let mut out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
         out.checks
             .insert(1, orca_export::check::PreviewCheck { first_layer_incompatible: vec![0], ..Default::default() });
-        fs::copy("../gcode-viewer/tests/small.gcode", out.path(0)).unwrap();
+        for plate in 0..2 {
+            fs::copy("../gcode-viewer/tests/small.gcode", out.path(plate)).unwrap();
+        }
         app.editor.scene.current = 0;
         app.output = Some(((app.editor.revision, 0), out));
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.show_preview(ui, None));
+        });
+        assert_eq!(app.plate_items()[0].state, crate::preview::plates::State::Failed);
         assert!(app.sliced());
         assert!(!app.enabled("print_plate"));
         assert!(!app.enabled("export_gcode"));
@@ -877,11 +898,13 @@ mod tests {
         let mut app = crate::App::new(root.path());
         let (tx, events) = mpsc::channel();
         app.job = Some(Job {
+            all: false,
             revision: (app.editor.revision, 0),
             inputs: Default::default(),
             labels: Default::default(),
             events,
             progress: None,
+            checked: Default::default(),
             control: Default::default(),
             worker: None,
         });
@@ -908,11 +931,13 @@ mod tests {
         let dir = output.dir.path().to_owned();
         tx.send(Event::Done(Box::new(Ok(output)))).unwrap();
         let job = Job {
+            all: false,
             revision: (app.editor.revision, 0),
             inputs: Default::default(),
             labels: Default::default(),
             events,
             progress: None,
+            checked: Default::default(),
             control: Default::default(),
             worker: None,
         };
