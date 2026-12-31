@@ -438,13 +438,13 @@ def drive():
                     return list(native_printer.root.glob('*.3mf'))
 
                 click_label('native-print-button', 'Print', '140x170+0+306', phrase=True)
-                until(lambda: 'Send print job' in text('native-send-dialog', '500x210+0+75'))
+                until(lambda: 'Send print job' in text('native-send-dialog', '470x150+18+83'))
                 click(99, 258)  # Send only
                 until(lambda: 'File uploaded' in text('native-sent'))
                 assert not any(packet.get('print', {}).get('command') == 'project_file' for packet in reports())
 
                 click_label('native-print-again', 'Print', '140x170+0+306', phrase=True)
-                until(lambda: 'Send print job' in text('native-print-dialog', '500x210+0+75'))
+                until(lambda: 'Send print job' in text('native-print-dialog', '470x150+18+83'))
                 click(40, 258)  # Print
                 if 'Confirm' in text('native-confirmation'):
                     click_label('native-confirm-button', 'Confirm', '900x650+100+50')
