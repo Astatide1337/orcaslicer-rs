@@ -256,8 +256,18 @@ impl Monitor {
         Ok(())
     }
     fn run_motion(&mut self, motion: motion::Motion, core_xy: bool) -> Result<(), String> {
-        if let motion::Motion::Extrude { index, length } = motion {
-            return self.send(Command::Extrude { index, length });
+        match motion {
+            motion::Motion::Extrude { index, length } => return self.send(Command::Extrude { index, length }),
+            motion::Motion::SelectExtruder(id) => {
+                let sent = self.send(Command::SelectExtruder(id));
+                if sent.is_err() {
+                    self.motion.asked = None;
+                }
+                return sent;
+            }
+            motion::Motion::RetrySwitch => return self.send(Command::AmsControl("resume")),
+            motion::Motion::QuitSwitch => return self.send(Command::AmsControl("abort")),
+            motion::Motion::Home | motion::Motion::Move(..) => {}
         }
         if !self.live {
             return Err("Printer offline".into());
@@ -271,7 +281,7 @@ impl Monitor {
                 let movement = orca_device::AxisMove { name, unit: 1., distance, speed };
                 self.device.move_axis(&mut self.link, &mut self.sequence, core_xy, movement).map(|_| ())
             }
-            motion::Motion::Extrude { .. } => Ok(()),
+            _ => Ok(()),
         }
         .map_err(|e| format!("{e:?}"))
     }

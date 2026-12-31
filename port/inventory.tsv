@@ -825,14 +825,14 @@ src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	todo
 src/slic3r/GUI/DeviceCore/DevConfig.h	85	todo		
 src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	partial	Codex	crates/device; printer configuration reading
-src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	todo		
-src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo		
+src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	ported	crates/device/src/command.rs,crates/gui/src/device/motion.rs	oracle/device/run.sh
+src/slic3r/GUI/DeviceCore/DevCtrl.h	54	ported	crates/device/src/command.rs,crates/gui/src/device/motion.rs	oracle/device/run.sh
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
-src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	todo		
+src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	ported	crates/gui/src/device.rs	cargo test -p orca-gui motion_buttons
 src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFan.h	164	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		

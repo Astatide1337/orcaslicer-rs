@@ -8,7 +8,14 @@ const MIN_EXTRUDE: f32 = 170.;
 pub(super) enum Motion {
     Home,
     Move(&'static str, f64),
-    Extrude { index: i32, length: i32 },
+    Extrude {
+        index: i32,
+        length: i32,
+    },
+    /// The nozzle buttons and those of a failed change.
+    SelectExtruder(i32),
+    RetrySwitch,
+    QuitSwitch,
 }
 
 #[derive(Default)]
@@ -17,6 +24,8 @@ pub(super) struct Panel {
     recenter: bool,
     /// axis_ctrl_e_hint
     cold: bool,
+    /// targ_nozzle_id_from_pc: the extruder in use when another was asked for.
+    pub asked: Option<i32>,
 }
 
 impl Panel {
@@ -31,6 +40,9 @@ impl Panel {
     ) -> Option<Motion> {
         let mut out = None;
         let [x_home, y_home, z_home] = s.axis.at_home();
+        if s.extruder_count() >= 2 {
+            out = self.extruders(ui, cat, s);
+        }
         ui.add_enabled_ui(ready, |ui| {
             ui.horizontal(|ui| {
                 // The XY pad does not move an axis that was not homed.
@@ -49,7 +61,7 @@ impl Panel {
                         ui.end_row();
                     }
                 });
-                if ui.button("⌂").on_hover_text(cat.tr("Go Home")).clicked() {
+                if ui.button("🏠").on_hover_text(cat.tr("Go Home")).clicked() {
                     out = Some(Motion::Home);
                 }
                 // Z moves first and then asks to home, as upstream does.
@@ -82,7 +94,7 @@ impl Panel {
             Window::new(cat.tr("Confirm")).id("recenter".into()).collapsible(false).show(ui.ctx(), |ui| {
                 ui.label(
                     cat.tr("Please home all axes (click %1%) to locate the toolhead's position. This prevents device moving beyond the printable boundary and causing equipment wear.")
-                        .replace("%1%", "⌂"),
+                        .replace("%1%", "🏠"),
                 );
                 ui.horizontal(|ui| {
                     if ui.button(cat.tr("Go Home")).clicked() {
@@ -103,6 +115,43 @@ impl Panel {
                 }
             });
         }
+        out
+    }
+    /// The nozzle switch of `StatusPanel` and `ExtruderSwithingStatus`.
+    fn extruders(&mut self, ui: &mut Ui, cat: &Language, s: &MachineStatus) -> Option<Motion> {
+        let (current, state) = (s.current_extruder(), s.switch_state());
+        if self.asked.is_some_and(|before| before != current || state == 3) {
+            self.asked = None;
+        }
+        let paused = s.print_state == "PAUSE";
+        let printing = matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "SLICING");
+        // AMS_STATUS_MAIN_FILAMENT_CHANGE
+        let changing = s.job.get("ams_status").and_then(serde_json::Value::as_i64).is_some_and(|v| v >> 8 & 0xff == 1);
+        let mut out = None;
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(!printing && !changing && self.asked.is_none(), |ui| {
+                // The deputy nozzle is on the left, the main one on the right.
+                for (id, side) in [(1, "Left"), (0, "Right")] {
+                    if ui.selectable_label(current == id, cat.context("Nozzle position", side)).clicked()
+                        && current != id
+                    {
+                        self.asked = Some(current);
+                        out = Some(Motion::SelectExtruder(id));
+                    }
+                }
+            });
+            if state == 2 {
+                ui.label(cat.tr("Switching..."));
+            } else if state == 3 {
+                ui.colored_label(ui.visuals().error_fg_color, cat.tr("Switching failed"));
+                if !printing && !paused && ui.button(cat.context("Quit_Switching", "Quit")).clicked() {
+                    out = Some(Motion::QuitSwitch);
+                }
+                if ui.button(cat.tr("Retry")).clicked() {
+                    out = Some(Motion::RetrySwitch);
+                }
+            }
+        });
         out
     }
 }

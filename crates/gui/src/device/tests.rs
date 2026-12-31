@@ -236,4 +236,13 @@ fn motion_buttons_publish_upstream_commands() {
     assert_eq!(sent(&mut monitor, motion::Motion::Move("E", -10.))["param"], "M83 \nG0 E-10.0 F900\n");
     let extrude = sent(&mut monitor, motion::Motion::Extrude { index: 1, length: 10 });
     assert_eq!((&extrude["command"], &extrude["extruder_index"]), (&json!("set_extrusion_length"), &json!(1)));
+    let select = sent(&mut monitor, motion::Motion::SelectExtruder(1));
+    assert_eq!((&select["command"], &select["extruder_index"]), (&json!("select_extruder"), &json!(1)));
+    assert_eq!(sent(&mut monitor, motion::Motion::RetrySwitch)["param"], "resume");
+    assert_eq!(sent(&mut monitor, motion::Motion::QuitSwitch)["param"], "abort");
+    // Two extruders, the left one in use after a change that failed.
+    tx.send(json!({"print":{"command":"push_status","device":{"extruder":{"state":0x3012}}}}).to_string()).unwrap();
+    monitor.poll().unwrap();
+    let s = &monitor.device.status;
+    assert_eq!((s.extruder_count(), s.current_extruder(), s.switch_state()), (2, 1, 3));
 }

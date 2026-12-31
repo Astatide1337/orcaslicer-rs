@@ -649,3 +649,8 @@ Plate Settings sets the filament print sequence of the first layer and of ranges
 dragging one filament onto another, and the 3MF keeps them as the original does. A project saved by
 `ORCA_GUI_ORDER=1 python3 oracle/gui/flow.py OUTPUT` (with the release resources) sliced to the
 same G-code with the official command line and with ours.
+
+On a printer with two nozzles the Device page has the "Left"/"Right" switch of `StatusPanel`, with
+"Switching...", "Switching failed", "Quit" and "Retry". The command matched the original's in
+`oracle/device/run.sh` (477/477), and `ORCA_GUI_DEVICE=1 ORCA_GUI_SWITCH=1 python3
+oracle/gui/flow.py OUTPUT` changes the nozzle over a loopback printer. No physical printer was tried.

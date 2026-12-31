@@ -456,6 +456,7 @@ json replay(const json& input)
         else if (name == "buzzer") device.command_stop_buzzer();
         else if (name == "nozzle") device.command_set_nozzle_new(command.at(1), command.at(2));
         else if (name == "refresh") device.command_refresh_nozzle();
+        else if (name == "select_extruder") device.command_select_extruder(command.at(1));
         else if (name == "chamber") device.command_set_chamber(command.at(1));
         else if (name == "speed") device.command_set_printing_speed(command.at(1));
         else if (name == "record") device.command_ipcam_record(command.at(1));

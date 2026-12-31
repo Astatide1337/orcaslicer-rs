@@ -1902,6 +1902,34 @@ def drive():
                         raise RuntimeError('Wrong thumbnail dimensions for ' + name)
                     (output / (name + '.png')).write_bytes(png)
             if device:
+                if os.environ.get('ORCA_GUI_SWITCH'):
+                    click(415, 45)
+                    # Two extruders, the right one in use.
+                    report('IDLE', device={'extruder': {'state': 0x002}})
+                    time.sleep(1.5)
+                    capture('nozzles')
+                    stream = client.makefile('rb')
+
+                    def sent(**expected):
+                        payload = json.loads(stream.readline())['print']
+                        if {key: payload.get(key) for key in expected} != expected:
+                            raise RuntimeError(('Payload differs', payload, expected))
+
+                    click(23, 554)  # Left
+                    sent(command='select_extruder', extruder_index=1)
+                    report('IDLE', device={'extruder': {'state': 0x2002}})
+                    time.sleep(1.5)
+                    capture('switching')
+                    report('IDLE', device={'extruder': {'state': 0x3002}})
+                    time.sleep(1.5)
+                    capture('failed_switch')
+                    click(*find('Retry'))
+                    sent(command='ams_control', param='resume')
+                    report('IDLE', device={'extruder': {'state': 0x012}})
+                    time.sleep(1.5)
+                    capture('left')
+                    print('Changed the extruder over LAN loopback')
+                    return
                 if os.environ.get('ORCA_GUI_FLEET'):
                     click(520, 45)
                     capture('fleet')
