@@ -45,7 +45,7 @@ impl<'a> SlicingAdaptive<'a> {
                 ([a.min(b).min(c), a.max(b).max(c)], i)
             })
             .collect();
-        orca_clipper2::libstdcxx_sort::sort_by(&mut order, |a, b| a.0.partial_cmp(&b.0).expect("finite vertices"));
+        orca_clipper2::cxx_sort::sort_by(&mut order, |a, b| a.0.partial_cmp(&b.0).expect("finite vertices"));
         let faces = order
             .into_iter()
             .map(|(span, i)| {

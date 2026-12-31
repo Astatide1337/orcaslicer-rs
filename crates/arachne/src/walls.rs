@@ -1,6 +1,7 @@
 //! Arachne/WallToolPaths.cpp.
 use crate::{ExtrusionLine, Strategy, extrusion::length, graph::Graph, outline::prepare, stitch};
 use orca_config::static_config::{PrintConfig, PrintObjectConfig};
+use orca_cxx::HashOrder;
 use orca_geometry::{FillRule, Polygon, Scale, union_filled};
 use orca_voronoi::BvError;
 use std::collections::{HashMap, HashSet};
@@ -150,7 +151,7 @@ impl WallToolPaths {
         }
         let size = (max as f32 * 1.9) as i64;
         let mut grid = HashMap::<_, Vec<_>>::new();
-        let mut order = CellOrder::default();
+        let mut order = CellOrder::new();
         for (i, l) in input.iter().enumerate() {
             for j in &l.junctions {
                 let key = (j.p.x / size, j.p.y / size);
@@ -161,12 +162,12 @@ impl WallToolPaths {
         }
         let mut seen = HashSet::new();
         let mut result = Vec::new();
-        for key in order.keys() {
-            for &(i, j) in grid[&key].iter().rev() {
+        for key in order.0.iter() {
+            for &(i, j) in orca_cxx::equal_range(&grid[&key]) {
                 for y in (j.p.y - size) / size..=(j.p.y + size) / size {
                     for x in (j.p.x - size) / size..=(j.p.x + size) / size {
                         let Some(other) = grid.get(&(x, y)) else { continue };
-                        for &(k, q) in other.iter().rev() {
+                        for &(k, q) in orca_cxx::equal_range(other) {
                             let (a, b) = (input[i].inset, input[k].inset);
                             if a.abs_diff(b) != 1 {
                                 continue;
@@ -189,82 +190,14 @@ impl WallToolPaths {
     }
 }
 
-// libstdc++ unordered_multimap places new buckets and new key groups at
-// the front. Rehash visits groups in the old iteration order.
 type Key = (i64, i64);
-#[derive(Default)]
-struct CellOrder {
-    count: usize,
-    limit: usize,
-    buckets: HashMap<usize, Vec<Key>>,
-    order: Vec<usize>,
-}
+/// In which order the cells of the multimap of the original are visited.
+struct CellOrder(HashOrder<Key>);
 impl CellOrder {
-    fn keys(&self) -> impl Iterator<Item = Key> + '_ {
-        self.order.iter().rev().flat_map(|i| self.buckets[i].iter().rev().copied())
-    }
-    fn bucket(key: Key, limit: usize) -> usize {
-        let hash = ((89 * 31 + key.0) * 31 + key.1) as usize;
-        hash % limit
-    }
-    fn push(&mut self, key: Key) {
-        let id = Self::bucket(key, self.limit);
-        let bucket = self.buckets.entry(id).or_default();
-        if bucket.is_empty() {
-            self.order.push(id)
-        }
-        bucket.push(key)
+    fn new() -> Self {
+        Self(HashOrder::multi())
     }
     fn insert(&mut self, key: Key, new: bool) {
-        const PRIMES: &[usize] = &[
-            13,
-            29,
-            59,
-            127,
-            257,
-            541,
-            1109,
-            2357,
-            5087,
-            10273,
-            20753,
-            42043,
-            85229,
-            172933,
-            351061,
-            712697,
-            1447153,
-            2938679,
-            5967347,
-            12117689,
-            24607243,
-            49969847,
-            101473717,
-            206062531,
-            418451333,
-            849749479,
-            1725587117,
-            3504151727,
-            8589934583,
-            25769803693,
-        ];
-        if self.count == self.limit {
-            let old = std::mem::take(self);
-            self.limit = PRIMES.iter().copied().find(|&x| x > old.limit).unwrap_or(usize::MAX);
-            self.count = old.count;
-            // During rehash a consecutive run in one new bucket stays
-            // in order, even if it spans several distinct keys.
-            let keys: Vec<_> = old.keys().collect();
-            let limit = self.limit;
-            for run in keys.chunk_by(|&a, &b| Self::bucket(a, limit) == Self::bucket(b, limit)) {
-                for &k in run.iter().rev() {
-                    self.push(k)
-                }
-            }
-        }
-        if new {
-            self.push(key)
-        }
-        self.count += 1
+        if new { self.0.insert(key, ((89 * 31 + key.0) * 31 + key.1) as usize) } else { self.0.count() }
     }
 }

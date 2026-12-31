@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 md5 = "0.8"
+ab_glyph = "0.2"
+ttf-parser = "0.25.1"
 chrono = {version="0.4",default-features=false,features=["clock"]}
 orca-cad = { path = "../cad" }
 orca-device = { path = "../device" }
@@ -53,6 +55,9 @@ rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { version = "27", default-features = false, features = ["metal"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "0.15", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "27", default-features = false, features = ["dx12"] }

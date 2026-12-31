@@ -762,6 +762,8 @@ mod tests {
                 assert!(std::time::Instant::now() < timeout && p.jobs[0].file.is_some(), "{}", p.jobs[0].message);
                 std::thread::sleep(Duration::from_millis(10));
             };
+            // Not every system gives the new socket the default mode.
+            socket.set_nonblocking(false).unwrap();
             socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut reader = BufReader::new(&socket);
             let mut first = String::new();

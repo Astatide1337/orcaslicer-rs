@@ -1,7 +1,7 @@
 //! The walls of a layer: the rest of Layer.cpp, LayerRegion::make_perimeters and PrintObject::make_perimeters.
 use super::layer::surfaces;
 use super::{Layer, LayerRegion, PrintObject, PrintRegion, PrintSettings, Result};
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_config::enums::{CounterboreHoleBridgingOption, PerimeterGeneratorType};
 use orca_config::option::get_at;
 use orca_config::placeholder::Mt19937;

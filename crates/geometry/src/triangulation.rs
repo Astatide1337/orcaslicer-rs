@@ -8,7 +8,7 @@ fn hilbert(ids: &mut [usize], pts: &[Point], axis: usize, x: bool, y: bool) {
     }
     let split = |slice: &mut [usize], axis: usize, rev: bool| {
         let mid = slice.len() / 2;
-        orca_clipper2::libstdcxx_sort::nth_element_by(slice, mid, |&i, &j| {
+        orca_clipper2::cxx_sort::nth_element_by(slice, mid, |&i, &j| {
             let k = |p: Point| if axis == 0 { p.x } else { p.y };
             let cmp = k(pts[i]).cmp(&k(pts[j]));
             if rev { cmp.reverse() } else { cmp }

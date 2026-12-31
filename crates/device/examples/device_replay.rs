@@ -580,6 +580,7 @@ fn replay(input: Value) -> Value {
             "buzzer" => Command::StopBuzzer,
             "nozzle" => Command::SetNozzle { extruder_index: int(1), target_temp: int(2) },
             "refresh" => Command::RefreshNozzle,
+            "select_extruder" => Command::SelectExtruder(int(1)),
             "chamber" => Command::SetChamber(int(1)),
             "speed" => Command::PrintSpeed(int(1)),
             "record" => Command::CameraRecord(command[1].as_bool().unwrap()),

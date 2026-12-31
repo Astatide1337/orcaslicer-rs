@@ -271,3 +271,42 @@ fn ams_sync_skips_only_preset_identity_differences() -> Result<()> {
     assert_eq!(app.editor.scene.config.strings("filament_colour").unwrap(), ["#FE1122"]);
     Ok(())
 }
+
+#[test]
+fn create_a_printer_from_the_templates() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut app = test_app(temp.path())?;
+    let resources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/resources");
+    let mut form = Create::new(app.settings.bundle.as_ref().unwrap(), Kind::Machine)?;
+    (form.existing, form.from_template) = (false, true);
+    (form.vendor, form.model, form.nozzle) = ("Local".into(), "Cube".into(), 0.2);
+    form.templates = Some(Box::new(template::Templates::load(&resources)?));
+    let error = form.save(&mut app).unwrap_err().to_string();
+    assert_eq!(error, "You need to select at least one filament preset.");
+    let templates = form.templates.as_mut().unwrap();
+    templates.filaments.insert("Generic PLA template".into());
+    templates.processes.insert("process template".into());
+    form.save(&mut app)?;
+
+    let b = app.settings.bundle.as_ref().unwrap();
+    let printer = "Local Cube 0.2 nozzle";
+    assert_eq!(b.printers.selected()?.name, printer);
+    let filament = b.filaments.find(&format!("Generic PLA template @{printer}")).unwrap();
+    assert_eq!(filament.config.strings("compatible_printers"), Some(&[printer.to_string()][..]));
+    assert!(filament.inherits().is_empty() && filament.filament_id.starts_with('P'));
+    // The values of `generate_process_presets_data` for a 0.2 mm nozzle.
+    let process = &b.prints.find(&format!("process template @{printer}")).unwrap().config;
+    assert_eq!(process.float("layer_height"), Some(0.1));
+    assert_eq!(process.float("initial_layer_print_height"), Some(0.1));
+    for key in ["wall_loops", "top_shell_layers", "bottom_shell_layers"] {
+        let expected = match key {
+            "wall_loops" => 4,
+            "top_shell_layers" => 10,
+            _ => 6,
+        };
+        assert_eq!(process.int(key), Some(expected), "{key}");
+    }
+    let user = &app.settings.profiles.user;
+    assert!(user.join(format!("process/base/process template @{printer}.json")).is_file());
+    Ok(())
+}

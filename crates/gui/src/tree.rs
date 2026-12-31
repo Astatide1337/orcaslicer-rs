@@ -49,6 +49,8 @@ enum Action {
     Assemble(bool),
     Repair,
     Simplify(usize),
+    /// The part to subdivide, or all parts of the object.
+    Subdivide(Option<ObjectId>),
     Filament(i32),
     Range([f64; 2]),
     RemoveRange(usize),
@@ -60,6 +62,25 @@ enum Action {
     InvalidRange,
     Separate,
 }
+/// Whether every edge has two triangles, which subdivision needs. Kept by egui, as the menu asks every frame.
+fn closed(ui: &Ui, v: &orca_model::ModelVolume) -> bool {
+    use std::sync::Arc;
+    if let Some(stats) = v.loaded_stats {
+        return stats.open_edges == 0;
+    }
+    let key = Id::new(("closed", v.id));
+    let known = ui.data(|d| d.get_temp::<(std::sync::Weak<_>, bool)>(key));
+    if let Some((mesh, closed)) = known
+        && std::ptr::eq(mesh.as_ptr(), Arc::as_ptr(&v.mesh))
+    {
+        return closed;
+    }
+    let closed = orca_mesh::TriangleMesh::new((*v.mesh).clone()).stats().open_edges == 0;
+    // The weak handle keeps the address from being given to another mesh.
+    ui.data_mut(|d| d.insert_temp(key, (Arc::downgrade(&v.mesh), closed)));
+    closed
+}
+
 fn range_config(o: &ModelObject, parent: &DynamicConfig) -> Result<DynamicConfig, String> {
     let height = o.config.float("layer_height").or(parent.float("layer_height")).ok_or("Layer height")?;
     let mut config = DynamicConfig::default();
@@ -290,6 +311,15 @@ impl Scene {
             }
             Action::Simplify(n) => {
                 orca_edit::simplify(&mut o.volumes[j], n, f32::MAX, true, |_, _| true)?;
+            }
+            Action::Subdivide(part) => {
+                for v in &mut o.volumes {
+                    if part.is_none_or(|id| v.id == id) {
+                        orca_edit::smooth::smooth_volume(v, keep_paint);
+                    }
+                }
+                o.ensure_on_bed(false);
+                self.focus = None;
             }
             Action::Range([lo, hi]) => {
                 if !lo.is_finite()
@@ -590,6 +620,9 @@ impl Choices {
         let len = v.mesh.indices().len();
         let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
         self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
+        let closed = o.volumes.iter().all(|v| closed(ui, v));
+        let label = cat.tr("Subdivision mesh (Lost color)").into();
+        self.item(ui, label, closed, Action::Subdivide(part.then_some(v.id)));
     }
     pub fn children(
         &mut self,
@@ -784,8 +817,23 @@ impl App {
             ask = self.desktop.flag("enable_primitive_size_dialog");
             self.prepare.tree.shape = ask.then_some(ShapeForm { uniform: false, save: false, hide: false });
         }
+        // The warning for more than a million triangles names what is subdivided.
+        let mut large = None;
+        if let Action::Subdivide(part) = a {
+            let s = &self.editor.scene;
+            if let Some(o) = s.selected.first().and_then(|&i| s.model.objects.get(i)) {
+                let chosen = o.volumes.iter().filter(|v| part.map_or(v.is_model_part(), |id| v.id == id));
+                if chosen.map(|v| v.mesh.indices().len()).sum::<usize>() * 4 > 1_000_000 {
+                    let name = o.volumes.iter().find(|v| Some(v.id) == part).map_or(&o.name, |v| &v.name);
+                    let text = self.tr("\"%s\" will exceed 1 million faces after this subdivision, which may increase slicing time. Do you want to continue?");
+                    let kind = self.tr(if part.is_some() { "Part" } else { "Object" });
+                    large = Some(format!("{kind} {}", text.replace("%s", name)));
+                }
+            }
+        }
         let title = match a {
             _ if !ask => None,
+            Action::Subdivide(_) => large.is_some().then_some("Warning"),
             Action::Rename(_) => Some("Renaming"),
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
@@ -843,11 +891,16 @@ impl App {
                         ui.label(self.tr("Triangles"));
                         ui.add(DragValue::new(n).range(4..=usize::MAX));
                     }
-                    _ => {}
+                    _ => {
+                        if let Some(text) = &large {
+                            ui.label(text);
+                        }
+                    }
                 }
+                let [yes, no] = if large.is_some() { ["Yes", "No"] } else { ["OK", "Cancel"] };
                 ui.horizontal(|ui| {
-                    ok |= ui.button(self.tr("OK")).clicked();
-                    if ui.button(self.tr("Cancel")).clicked() {
+                    ok |= ui.button(self.tr(yes)).clicked();
+                    if ui.button(self.tr(no)).clicked() {
                         ui.close();
                     }
                 });
@@ -964,6 +1017,20 @@ mod tests {
         let copy = reopen(&e)?;
         assert_eq!(copy.scene.model.objects[0].volumes[0].name, "Small");
         assert_eq!(copy.scene.model.objects[0].volumes[1].name, "Box");
+        Ok(())
+    }
+    #[test]
+    fn subdivision_splits_the_parts_and_undoes() -> Result<(), String> {
+        let mut e = cube()?;
+        let faces = e.scene.model.objects[0].volumes[0].mesh.indices().len();
+        e.edit(|s| s.tree_action(Action::Subdivide(None), None, false))?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), faces * 4);
+        assert_eq!(
+            e.scene.model.objects[0].instance_bounding_box(&e.scene.model.objects[0].instances[0], false).min[2],
+            0.
+        );
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), faces);
         Ok(())
     }
     #[test]

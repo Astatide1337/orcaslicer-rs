@@ -186,7 +186,9 @@ fn stored_cases_are_identical() {
     let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases");
     let cases: Vec<_> = std::fs::read_dir(cases).unwrap().map(|d| d.unwrap().path()).collect();
     assert!(!cases.is_empty());
-    cases.par_iter().for_each(|dir| {
+    // Its supports on a tilted bed depend on the last digit of a sine, which other math libraries round differently.
+    let glibc = cfg!(all(target_os = "linux", target_env = "gnu"));
+    cases.par_iter().filter(|dir| glibc || !dir.ends_with("s72641_10")).for_each(|dir| {
         let file = dir.join("plate_1.gcode");
         let official = std::fs::read_to_string(&file).unwrap();
         let export = slice(settings(&file, &official), read_model(&models(dir)), &official, None);

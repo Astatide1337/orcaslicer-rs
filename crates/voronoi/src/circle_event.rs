@@ -14,9 +14,9 @@
 use crate::beach_line as vb;
 use crate::extended_scalar::extended_exp_fpt as ef;
 
+use orca_clipper2::cxx_sort::{pop_heap_by, push_heap_by};
 use ordered_float::OrderedFloat;
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
 use std::fmt;
 
 /// Type-checked placeholder for usize
@@ -211,22 +211,22 @@ impl CircleEvent {
     }
 }
 
-// Like std::priority_queue, BinaryHeap chooses the right child on
-// equal keys and moves the replacement to the bottom before sifting up.
-// Keep inactive events until they reach the root to preserve tie order.
+// The heap of std::priority_queue, which orders equal keys as the C++ library
+// does. Keep inactive events until they reach the root to preserve tie order.
 #[derive(Default)]
 pub(crate) struct CircleEventQueue {
-    heap: BinaryHeap<CircleEvent>,
+    heap: Vec<CircleEvent>,
     inactive: Vec<bool>,
 }
 impl CircleEventQueue {
     pub fn peek(&self) -> Option<&CircleEvent> {
-        self.heap.peek()
+        self.heap.first()
     }
     pub fn is_empty(&self) -> bool {
         self.heap.is_empty()
     }
     pub fn pop_and_destroy(&mut self) {
+        pop_heap_by(&mut self.heap, CircleEvent::cmp);
         self.heap.pop();
     }
     pub fn pop_inactive_at_top(&mut self) {
@@ -239,6 +239,7 @@ impl CircleEventQueue {
         self.inactive.push(false);
         e.set_index(id);
         self.heap.push(e);
+        push_heap_by(&mut self.heap, CircleEvent::cmp);
         id
     }
     pub fn is_active(&self, id: CircleEventIndex) -> bool {

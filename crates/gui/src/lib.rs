@@ -10,6 +10,7 @@ mod calibration;
 mod camera;
 mod canvas_controls;
 mod cards;
+mod cloud_account;
 mod colour;
 mod device;
 mod drives;
@@ -22,6 +23,7 @@ mod ears;
 mod edit_worker;
 mod fields;
 mod filament_grouping;
+mod filament_order;
 mod filaments;
 mod files;
 mod fit;
@@ -45,6 +47,7 @@ mod mixed_dialog;
 mod mode;
 mod modes_editor;
 mod notifications;
+mod nozzle_warning;
 mod nozzles;
 mod pages;
 mod plate_controls;
@@ -54,6 +57,7 @@ mod texture_import;
 mod texture_library;
 pub use links::is_link;
 mod chooser;
+mod clearance;
 mod clone;
 mod imex_picker;
 mod object_rules;
@@ -81,10 +85,14 @@ mod settings;
 mod sidebar;
 mod tree;
 mod update;
+mod vendor_updates;
 mod viewport;
 mod widgets;
 
-use eframe::{egui::*, egui_wgpu::RenderState};
+use eframe::{
+    egui::{self, *},
+    egui_wgpu::RenderState,
+};
 use glam::{Vec2 as V2, Vec3};
 use orca_i18n::Language;
 use scene::{Editor, Tool};
@@ -210,6 +218,8 @@ struct App {
     control: Option<mcp::Server>,
     requests: links::Requests,
     help: help::Help,
+    cloud_account: cloud_account::Account,
+    vendor_updates: vendor_updates::Updates,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     thumbnails: HashMap<PathBuf, Option<TextureHandle>>,
@@ -242,10 +252,13 @@ struct App {
     v_pressed: bool,
     files: files::Files,
     prepare: prepare::Prepare,
+    emboss_fonts: operations::FontTools,
     grouping: Option<filament_grouping::Grouping>,
     publish: publish::Publish,
     message: String,
     notices: notifications::Manager,
+    /// resources/info/nozzle_incompatibles.json, read once.
+    nozzle_table: Option<serde_json::Value>,
 }
 /// An SVG with white in place of every colour written as hexadecimal digits.
 fn whiten(svg: &str) -> String {
@@ -276,6 +289,8 @@ impl App {
             control: None,
             requests: Default::default(),
             help: Default::default(),
+            cloud_account: Default::default(),
+            vendor_updates: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             thumbnails: Default::default(),
@@ -308,10 +323,12 @@ impl App {
             v_pressed: false,
             files: Default::default(),
             prepare: Default::default(),
+            emboss_fonts: Default::default(),
             grouping: None,
             publish: Default::default(),
             message: String::new(),
             notices: Default::default(),
+            nozzle_table: None,
         }
     }
     fn tr(&self, msg: &str) -> String {
@@ -1055,6 +1072,9 @@ impl App {
         }
         self.arrange_notices();
         self.tower_notices();
+        self.nozzle_notice();
+        self.vendor_update_tick(ctx);
+        self.cloud_tick(ctx);
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
@@ -1063,6 +1083,8 @@ impl App {
         self.modes_question(ctx);
         self.string_hell_question(ctx);
         self.profile_dialog(ctx);
+        self.vendor_update_dialog(ctx);
+        self.cloud_dialogs(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);

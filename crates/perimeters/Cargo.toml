@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cxx.workspace = true
 orca-geometry.workspace = true
 orca-clipper2.workspace = true
 orca-config.workspace = true

@@ -51,8 +51,15 @@ fn cover(ctx: &Context, path: &Path) -> Option<TextureHandle> {
     None
 }
 pub(crate) fn open_path(path: &Path) -> Result<(), String> {
-    let absolute = path.canonicalize().map_err(|e| e.to_string())?;
-    let mut child = std::process::Command::new("xdg-open").arg(absolute).spawn().map_err(|e| e.to_string())?;
+    let absolute = crate::files::absolute(path).map_err(|e| e.to_string())?;
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut child = std::process::Command::new(program).arg(absolute).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });
@@ -160,13 +167,14 @@ impl App {
         ui.add_space(10.);
         let (row, _) = ui.allocate_exact_size(vec2(220., 52.), Sense::hover());
         let account = row.shrink2(vec2(8., 0.));
+        let name = self.cloud_name().filter(|_| cloud);
         let login = self.tr("Login");
         let r = ui.interact(
             account,
             Id::new("Home Orca Cloud account"),
             if cloud { Sense::click() } else { Sense::hover() },
         );
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, cloud, &login));
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, cloud, name.as_ref().unwrap_or(&login)));
         if r.hovered() && cloud {
             ui.painter().rect_filled(account, 8., look.home_button_hover());
         }
@@ -187,11 +195,11 @@ impl App {
         ui.painter().text(
             row.left_center() + vec2(62., 0.),
             Align2::LEFT_CENTER,
-            "Orca Cloud",
+            name.as_deref().unwrap_or("Orca Cloud"),
             FontId::proportional(15.),
             look.home_label(),
         );
-        if cloud {
+        if cloud && name.is_none() {
             ui.painter().text(
                 row.right_center() - vec2(18., 0.),
                 Align2::RIGHT_CENTER,
@@ -200,9 +208,7 @@ impl App {
                 TEAL,
             );
         }
-        if r.clicked() {
-            ui.ctx().open_url(OpenUrl::new_tab("https://cloud.orcaslicer.com"));
-        }
+        self.cloud_menu(&r);
         ui.add_space(10.);
         let (line, _) = ui.allocate_exact_size(vec2(220., 1.), Sense::hover());
         ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1., look.line));

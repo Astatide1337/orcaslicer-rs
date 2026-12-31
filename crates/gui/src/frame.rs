@@ -181,8 +181,11 @@ impl App {
         if self.menu_item(ui, "Preset Bundle", "", "", self.settings.bundle.is_some()) {
             self.open_bundles();
         }
-        // Cloud sign-in and preset sync are served by OrcaCloud.
-        self.menu_item(ui, "Sync Presets", "", "", false);
+        let account = self.cloud_name().is_some() && !self.desktop.flag("stealth_mode");
+        if self.menu_item(ui, "Sync Presets", "", "", account) {
+            self.notices.regular("Syncing presets from cloud\u{2026}".into());
+            self.cloud_sync(ui.ctx());
+        }
         menu_separator(ui);
         if self.menu_item(ui, "Plugins", "", "", true) {
             self.open_plugins();

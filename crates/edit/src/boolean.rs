@@ -114,6 +114,45 @@ fn patch(m: &Mesh, reverse: bool) -> Result<Mesh, &'static str> {
     Mesh::new(points, faces).map_err(|_| "invalid boolean patch")
 }
 
+/// The mesh as CGAL writes it after copying it whole, as in a union with an empty mesh.
+pub fn cgal_copy(mesh: &Mesh) -> Result<Mesh, &'static str> {
+    patch(mesh, false)
+}
+
+/// The union or difference of meshes whose boundaries stay apart: CGAL keeps the faces of `a` and appends those of
+/// each shell of `b` that changes the solid. None when a shell of `b` cannot be shown to stay clear of one of `a`.
+pub(crate) fn combine_apart(a: &Mesh, b: &Mesh, op: BooleanOp) -> Option<Mesh> {
+    let shells = |m: &Mesh| if m.is_splittable() { m.split() } else { vec![m.clone()] };
+    let solids = shells(a);
+    let mut out = a.clone();
+    for mut tool in shells(b) {
+        let mut inside = false;
+        for solid in &solids {
+            let (lo, hi) = solid.bounds();
+            let (min, max) = tool.bounds();
+            if (0..3).any(|i| hi[i] < min[i] || max[i] < lo[i]) {
+                continue;
+            }
+            if contains(solid, &tool) {
+                inside = true;
+            } else if !separating_face(solid, &tool) && !separating_face(&tool, solid) {
+                return None;
+            }
+        }
+        match op {
+            BooleanOp::Union if !inside => out.merge(&tool),
+            BooleanOp::Difference if inside => {
+                let faces = tool.indices().iter().map(|&[x, y, z]| [z, y, x]).collect();
+                tool = Mesh::new(tool.vertices().to_vec(), faces).ok()?;
+                out.merge(&tool);
+            }
+            BooleanOp::Intersection => return None,
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
 pub fn boolean_mesh(
     a: &Mesh,
     b: &Mesh,

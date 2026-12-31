@@ -9,8 +9,6 @@ pub struct Command {
     pub icon: &'static str,
     files: &'static str,
 }
-/// Commands of the original whose function this program does not have yet. The list leaves them out.
-pub const MISSING: [&str; 1] = ["sync_presets"];
 pub fn catalogue() -> impl Iterator<Item = Command> {
     include_str!("commands.tsv").lines().map(|line| {
         let mut f = line.split('\t');
@@ -69,6 +67,12 @@ impl App {
             app.settings.mode = mode;
         };
         match key {
+            "sync_presets" => {
+                if self.cloud_name().is_none() {
+                    return Some("Sign in to sync presets.");
+                }
+                self.cloud_sync(ctx);
+            }
             "slice_and_preview" => {
                 if self.enabled("slice_plate") {
                     self.action("slice_plate", ctx);

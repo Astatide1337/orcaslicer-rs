@@ -288,7 +288,7 @@ impl App {
     }
     fn dial_actions(&self) -> Vec<Action> {
         let mut out = self.setting_actions();
-        for c in commands::catalogue().filter(|c| !commands::MISSING.contains(&c.key)) {
+        for c in commands::catalogue() {
             let action = Action {
                 id: format!("orca_command:{}:orca", c.key),
                 title: self.tr(c.title),

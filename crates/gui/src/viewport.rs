@@ -189,10 +189,15 @@ impl App {
             }
             self.view = None;
         }
+        let tool = self.editor.dragging();
         let section = self.prepare.brush.as_ref().and_then(|b| b.section).or_else(|| self.view_section());
         let shown = self.shown_parts();
         let scene = &mut self.editor.scene;
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
+        // A tool that is being dragged leaves them as they are until it lets go.
+        if !tool && crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some()) {
+            self.view = None;
+        }
         if let Some(rs) = rs {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };

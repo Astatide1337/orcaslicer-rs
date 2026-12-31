@@ -189,6 +189,15 @@ impl IndexedTriangleSet {
             self.reverse_all_facets()
         }
     }
+    /// its_transform with a Transform3f: the matrix is cut to floats first, and mirrored triangles are turned back.
+    pub fn transform_f32(&mut self, t: Transformation) {
+        for v in &mut self.vertices {
+            *v = t.transform_point_f32(*v)
+        }
+        if determinant(t) < 0. {
+            self.reverse_all_facets()
+        }
+    }
     /// admesh/util.cpp takes degrees even though TriangleMesh::rotate takes radians.
     pub fn rotate_degrees(&mut self, angle: f32, axis: Axis) {
         let (s, c) = (angle as f64 / 180. * std::f64::consts::PI).sin_cos();

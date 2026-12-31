@@ -424,6 +424,13 @@ impl App {
                     orca_presets::publish::remap_filaments(&mut scene.model, &moves);
                 }
                 move_tool_changes(&mut scene.model, deleted, &moves);
+                let count = b.filament_names.len();
+                for plate in &mut scene.plates.plates {
+                    match deleted {
+                        Some(slot) => plate.update_first_layer_print_sequence_when_delete_filament(slot),
+                        None => plate.update_first_layer_print_sequence(count),
+                    }
+                }
                 scene.config = next;
                 scene.artwork = artwork;
                 scene.refresh_bed()

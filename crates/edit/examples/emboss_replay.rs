@@ -19,12 +19,23 @@ fn replay(line: &str) -> String {
                 polygon(&mut out, &p)
             }
         }
-        "text" | "align" => {
-            let font = std::fs::read(it.next().unwrap()).unwrap();
+        "text" | "align" | "font" => {
+            let file = if mode == "font" { line.splitn(8, ' ').last().unwrap() } else { it.next().unwrap() };
+            let font = std::fs::read(file).unwrap();
             let size = it.next().unwrap().parse().unwrap();
             let gap = it.next().unwrap().parse().unwrap();
             use orca_model::{HorizontalAlign as H, VerticalAlign as V};
             let mut props = orca_model::FontProperties { char_gap: Some(gap), ..Default::default() };
+            if mode == "font" {
+                let index = it.next().unwrap().parse().unwrap();
+                let bold = it.next().unwrap().parse().unwrap();
+                let skew = it.next().unwrap().parse().unwrap();
+                props.collection_number = Some(index);
+                props.boldness = (bold != 0.).then_some(bold);
+                props.skew = (skew != 0.).then_some(skew);
+                let scale = text_scale_at(&font, size, index).unwrap();
+                write!(out, " {}", orca_config::cxx::format_g(scale, 17)).unwrap();
+            }
             if mode == "align" {
                 props.line_gap = Some(it.next().unwrap().parse().unwrap());
                 props.align = (
