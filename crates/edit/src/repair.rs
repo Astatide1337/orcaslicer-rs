@@ -6,6 +6,7 @@ mod local;
 mod refine;
 mod region;
 mod shell;
+pub(crate) use shell::crosses_itself;
 #[cfg(test)]
 mod tests;
 mod weld;

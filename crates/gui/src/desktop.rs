@@ -200,6 +200,20 @@ impl Desktop {
         }
         view
     }
+    /// `get_last_dir`: the folder of the files that were opened last.
+    pub fn last_folder(&self) -> &str {
+        let recent = &self.config.settings["recent"];
+        let mut folders = ["last_opened_folder", "settings_folder"].into_iter().filter_map(|key| recent[key].as_str());
+        folders.find(|folder| !folder.is_empty()).unwrap_or_default()
+    }
+    /// `update_skein_dir`
+    pub fn opened_from(&mut self, file: &Path) {
+        let folder = file.parent().filter(|p| !p.as_os_str().is_empty() && !self.is_backup(file));
+        if let Some(folder) = folder {
+            self.config.settings["recent"]["last_opened_folder"] = folder.to_string_lossy().into();
+            self.dirty = true;
+        }
+    }
     pub fn recent(&self) -> Vec<String> {
         Self::recent_files(&self.config)
     }

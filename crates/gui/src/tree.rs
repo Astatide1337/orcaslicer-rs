@@ -386,24 +386,6 @@ impl Scene {
                     o.volumes.push(v);
                 }
             }
-            Action::Replace => {
-                let mut m = orca_model::Model::default();
-                let path = path.ok_or("Select a file")?;
-                orca_project::load_stl(&mut m, path, None, 80).map_err(|e| e.to_string())?;
-                let mut v = m.objects.into_iter().flat_map(|o| o.volumes).next().ok_or("Empty STL")?;
-                let old = &o.volumes[j];
-                v.kind = old.kind;
-                v.config = old.config.clone();
-                v.transform = old.transform;
-                if o.volumes.len() == 1 {
-                    o.input_file = path.to_string_lossy().into_owned();
-                }
-                self.focus = Some(v.id);
-                o.volumes[j] = v;
-                if o.auto_drop {
-                    o.ensure_on_bed(false);
-                }
-            }
             _ => unreachable!(),
         }
         if !self.model.objects[i].volumes.iter().any(|v| v.is_model_part()) {
@@ -883,8 +865,11 @@ impl App {
             }
             return;
         }
-        if let Some(action) = choice.0 {
-            self.prepare.tree.pending = Some((action, self.editor.revision));
+        match choice.0 {
+            Some(Action::Replace) => return self.replace_part(),
+            Some(Action::Split(true)) => return self.split_to_objects(),
+            Some(action) => self.prepare.tree.pending = Some((action, self.editor.revision)),
+            None => {}
         }
         let Some((mut a, rev)) = self.prepare.tree.pending.take() else { return };
         if rev != self.editor.revision {
@@ -995,8 +980,8 @@ impl App {
             }
             return;
         }
-        let path = if matches!(a, Action::Replace | Action::Import(_)) {
-            match dialog::pick(if matches!(a, Action::Replace) { "*.stl *.STL" } else { "*.stl *.STL *.obj *.OBJ" }) {
+        let path = if matches!(a, Action::Import(_)) {
+            match dialog::pick("*.stl *.STL *.obj *.OBJ") {
                 Ok(Some(p)) => Some(p),
                 Ok(None) => return,
                 Err(e) => {

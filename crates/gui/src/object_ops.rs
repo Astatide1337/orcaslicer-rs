@@ -2,7 +2,7 @@
 //! `ObjectList::order_objects`, `Plater::set_number_of_copies`, `convert_unit` and `replace_all_with_stl`.
 use crate::{App, controls, scene::Scene};
 use eframe::egui::*;
-use orca_model::{ConversionType, Model, ModelVolume};
+use orca_model::ConversionType;
 use std::path::{Path, PathBuf};
 
 /// `ObjectOrder`
@@ -41,17 +41,6 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
         out
     }
     parts(a).cmp(&parts(b))
-}
-
-/// Reads the first part of a model file.
-fn read_part(path: &Path) -> Result<ModelVolume, String> {
-    let mut m = Model::default();
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")) {
-        orca_project::load_obj(&mut m, path, None).map_err(|e| e.to_string())?;
-    } else {
-        orca_project::load_stl(&mut m, path, None, 80).map_err(|e| e.to_string())?;
-    }
-    m.objects.into_iter().flat_map(|o| o.volumes).next().ok_or_else(|| "Empty file".into())
 }
 
 impl Scene {
@@ -109,7 +98,7 @@ impl Scene {
     }
 
     /// The volumes a command works on: the chosen parts, or all parts of the selected objects.
-    fn chosen_volumes(&self) -> Vec<(usize, Vec<usize>)> {
+    pub(crate) fn chosen_volumes(&self) -> Vec<(usize, Vec<usize>)> {
         let chosen = self.chosen();
         self.selected
             .iter()
@@ -183,27 +172,6 @@ impl Scene {
         Ok(())
     }
 
-    /// Puts the file in the place of a part, which keeps its kind, settings and position.
-    pub(crate) fn replace_volume(&mut self, object: usize, part: usize, path: &Path) -> Result<(), String> {
-        let mut v = read_part(path)?;
-        let o = self.model.objects.get_mut(object).ok_or("Missing object")?;
-        let old = o.volumes.get(part).ok_or("Missing part")?;
-        v.kind = old.kind;
-        v.config = old.config.clone();
-        v.transform = old.transform;
-        if o.volumes.len() == 1 {
-            o.input_file = path.to_string_lossy().into_owned();
-        }
-        if self.focus == Some(old.id) {
-            self.focus = Some(v.id);
-        }
-        o.volumes[part] = v;
-        if o.auto_drop {
-            o.ensure_on_bed(false);
-        }
-        Ok(())
-    }
-
     /// Every chosen part that was read from a file takes the file of the same name in `folder`.
     fn replacements(&self, folder: &Path) -> Vec<(usize, usize, String, Result<PathBuf, &'static str>)> {
         let mut found = vec![];
@@ -241,7 +209,12 @@ impl App {
 
     /// `replace_all_with_stl`: asks for a folder and reports what was replaced.
     pub(crate) fn replace_all(&mut self) {
-        match crate::dialog::folder() {
+        let chosen = self.editor.scene.chosen_volumes();
+        let sources = chosen.iter().flat_map(|(i, parts)| parts.iter().map(|&j| (*i, j)));
+        let sources = sources.map(|(i, j)| &self.editor.scene.model.objects[i].volumes[j].source.input_file);
+        let known = sources.filter_map(|file| Path::new(file).exists().then(|| Path::new(file).parent())?).next();
+        let title = format!("{}:", self.tr("Select folder to replace from"));
+        match crate::dialog::Chooser::new(title).at(known).folder() {
             Ok(Some(folder)) => self.replace_from(&folder),
             Ok(None) => {}
             Err(e) => self.message = e,
@@ -251,13 +224,15 @@ impl App {
     fn replace_from(&mut self, folder: &Path) {
         let found = self.editor.scene.replacements(folder);
         let mut status = format!("{}{}\n\n", self.tr("Replaced with 3D files from directory:\n"), folder.display());
-        let cat = &self.cat;
+        let (cat, keep) = (&self.cat, self.desktop.flag("keep_painting"));
         let result = self.editor.edit(|s| {
             for (i, j, name, new) in found {
-                let line = match new
-                    .and_then(|p| s.replace_volume(i, j, &p).map_err(|_| "✖ Skipped %s: failed to replace.\n"))
-                {
-                    Ok(()) => "✔ Replaced %s.\n",
+                let read = |p: PathBuf| crate::reload::single(&p).map_err(|_| "✖ Skipped %s: failed to replace.\n");
+                let line = match new.and_then(read) {
+                    Ok(part) => {
+                        s.replace_part(i, j, part, keep);
+                        "✔ Replaced %s.\n"
+                    }
                     Err(line) => line,
                 };
                 status += &cat.tr(line).replacen("%s", &name, 1);

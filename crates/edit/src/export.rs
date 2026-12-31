@@ -38,6 +38,30 @@ fn combine(a: Mesh, mut b: Mesh, op: BooleanOp) -> Result<Mesh, &'static str> {
         .or_else(|_| boolean_mesh(&a, &b, op, BooleanBackend::Mcut, |_, _| true))
 }
 
+/// `csg::BooleanFailReason`, with the name of the part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BooleanFailure {
+    Empty(String),
+    NotBoundAVolume(String),
+    SelfIntersect(String),
+    /// The parts are fine, but there is no result.
+    Unknown,
+}
+
+/// `csg::check_csgmesh_booleans`
+fn check(name: &str, mesh: &Mesh) -> Result<(), BooleanFailure> {
+    let name = || name.to_owned();
+    if mesh.indices().is_empty() {
+        Err(BooleanFailure::Empty(name()))
+    } else if orca_mesh::TriangleMesh::new(mesh.clone()).stats().open_edges > 0 {
+        Err(BooleanFailure::NotBoundAVolume(name()))
+    } else if crate::repair::crosses_itself(mesh) {
+        Err(BooleanFailure::SelfIntersect(name()))
+    } else {
+        Ok(())
+    }
+}
+
 /// The mesh, and whether the negative volumes could not be taken away, which leaves the positive parts only.
 pub fn export_mesh(o: &ModelObject) -> (Mesh, bool) {
     let parts: Vec<_> =
@@ -49,12 +73,9 @@ pub fn export_mesh(o: &ModelObject) -> (Mesh, bool) {
     if parts.iter().all(|v| v.is_model_part()) {
         return (positive, false);
     }
-    // An open mesh does not bound a volume.
-    let open = |v: &&ModelVolume| orca_mesh::TriangleMesh::new((*v.mesh).clone()).stats().open_edges > 0;
-    let subtracted = if parts.iter().any(open) {
-        Err("open mesh")
-    } else {
-        parts.iter().try_fold(Mesh::default(), |mesh, v| {
+    let checked = parts.iter().try_for_each(|v| shells(v).iter().try_for_each(|mesh| check(&v.name, mesh)));
+    let subtracted = checked.and_then(|()| {
+        let united = parts.iter().try_fold(Mesh::default(), |mesh, v| {
             let op = if v.is_model_part() { BooleanOp::Union } else { BooleanOp::Difference };
             let mut shells = shells(v);
             // A splittable volume's shells are united on their own first.
@@ -63,19 +84,54 @@ pub fn export_mesh(o: &ModelObject) -> (Mesh, bool) {
                 _ => shells.into_iter().try_fold(Mesh::default(), |g, s| combine(g, s, BooleanOp::Union))?,
             };
             combine(mesh, group, op)
-        })
-    };
+        });
+        united.ok().filter(|mesh| !mesh.indices().is_empty()).ok_or(BooleanFailure::Unknown)
+    });
     match subtracted {
-        Ok(mesh) if !mesh.indices().is_empty() => (mesh, false),
-        _ => {
-            let mut mesh = Mesh::default();
-            for v in o.volumes.iter().filter(|v| v.is_model_part()) {
-                let mut m = (*v.mesh).clone();
-                m.transform(v.transform, true);
-                mesh.merge(&m);
+        Ok(mesh) => (mesh, false),
+        Err(_) => (positive_parts(o), true),
+    }
+}
+
+fn positive_parts(o: &ModelObject) -> Mesh {
+    let mut mesh = Mesh::default();
+    for v in o.volumes.iter().filter(|v| v.is_model_part()) {
+        let mut m = (*v.mesh).clone();
+        m.transform(v.transform, true);
+        mesh.merge(&m);
+    }
+    mesh
+}
+
+/// `Plater::combine_mesh_fff` without the instances: the parts as one mesh, or the positive parts and why the
+/// others could not be used.
+pub fn combine_mesh(o: &ModelObject) -> (Mesh, Option<BooleanFailure>) {
+    let mut joined = Mesh::default();
+    let mut join = || {
+        let place = |v: &ModelVolume| {
+            let mut mesh = (*v.mesh).clone();
+            mesh.transform_f32(v.transform);
+            mesh
+        };
+        let used = |v: &&ModelVolume| v.is_model_part() || v.kind == ModelVolumeType::NegativeVolume;
+        let parts: Vec<_> = o.volumes.iter().filter(used).map(|v| (v, place(v))).collect();
+        parts.iter().try_for_each(|(v, mesh)| check(&v.name, mesh))?;
+        for (v, mesh) in parts {
+            match (v.is_model_part(), joined.indices().is_empty()) {
+                (true, true) => joined = mesh,
+                (false, true) => {}
+                (positive, false) => {
+                    let op = if positive { BooleanOp::Union } else { BooleanOp::Difference };
+                    joined = boolean_mesh(&joined, &mesh, op, BooleanBackend::Mcut, |_, _| true)
+                        .map_err(|_| BooleanFailure::Unknown)?;
+                }
             }
-            (mesh, true)
         }
+        if joined.indices().is_empty() { Err(BooleanFailure::Unknown) } else { Ok(()) }
+    };
+    match join() {
+        Ok(()) => (joined, None),
+        Err(failure) => (positive_parts(o), Some(failure)),
     }
 }
 
@@ -87,6 +143,13 @@ mod tests {
         let mut mesh = orca_mesh::its_make_cube(side, side, side);
         mesh.translate([at; 3]);
         o.add_volume(mesh, kind);
+    }
+    /// A cube with one corner pushed out through the opposite side.
+    fn crossing() -> Mesh {
+        let cube = orca_mesh::its_make_cube(4., 4., 4.);
+        let mut points = cube.vertices().to_vec();
+        points[0] = points[0].map(|v| if v == 0. { 9. } else { -5. });
+        Mesh::new(points, cube.indices().to_vec()).unwrap()
     }
     #[test]
     fn negative_volumes_are_taken_away_or_reported() {
@@ -100,7 +163,14 @@ mod tests {
         let mut open = (*o.volumes[1].mesh).clone();
         open = orca_mesh::IndexedTriangleSet::new(open.vertices().to_vec(), open.indices()[1..].to_vec()).unwrap();
         o.volumes[1].mesh = std::sync::Arc::new(open);
+        o.volumes[1].name = "lid".into();
         let (mesh, failed) = export_mesh(&o);
+        let open = BooleanFailure::NotBoundAVolume("lid".into());
         assert_eq!((mesh.indices(), failed), (o.volumes[0].mesh.indices(), true));
+        assert_eq!(combine_mesh(&o).1, Some(open));
+        o.volumes[1].mesh = std::sync::Arc::new(crossing());
+        assert_eq!(combine_mesh(&o).1, Some(BooleanFailure::SelfIntersect("lid".into())));
+        o.volumes[1].mesh = Default::default();
+        assert_eq!(combine_mesh(&o).1, Some(BooleanFailure::Empty("lid".into())));
     }
 }

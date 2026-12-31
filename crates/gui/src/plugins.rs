@@ -833,15 +833,17 @@ impl App {
     /// GUI_App::install_local_plugin: no plug-in window, the outcome is a notification.
     pub fn install_local_plugin(&mut self) {
         let Some(root) = self.plugin_folder() else { return };
-        let result = dialog::pick("*.py *.whl *.PY *.WHL").and_then(|source| {
-            let Some(source) = source else { return Ok(None) };
-            if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
-                self.plugins.confirm = Some(Confirmation::Overwrite(source));
-                return Ok(None);
-            }
-            self.plugins.install_file(&root, &source, false)?;
-            Ok(Some(()))
-        });
+        let result = dialog::Chooser::new(self.cat.tr("Select plugin package")).pick("*.py *.whl *.PY *.WHL").and_then(
+            |source| {
+                let Some(source) = source else { return Ok(None) };
+                if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
+                    self.plugins.confirm = Some(Confirmation::Overwrite(source));
+                    return Ok(None);
+                }
+                self.plugins.install_file(&root, &source, false)?;
+                Ok(Some(()))
+            },
+        );
         self.report_install(result);
     }
     fn report_install(&mut self, result: Result<Option<()>>) {
@@ -900,7 +902,11 @@ impl App {
                     }
                     if ui.button(tr("Install local plugin")).clicked() {
                         let result = (|| {
-                            let Some(source) = dialog::pick("*.py *.whl *.PY *.WHL")? else { return Ok(()) };
+                            let Some(source) = dialog::Chooser::new(self.cat.tr("Select plugin package"))
+                                .pick("*.py *.whl *.PY *.WHL")?
+                            else {
+                                return Ok(());
+                            };
                             if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
                                 plugins.confirm = Some(Confirmation::Overwrite(source));
                                 Ok(())

@@ -39,6 +39,8 @@ pub struct Files {
     pub start_pending: Vec<String>,
     multi: Option<Vec<PathBuf>>,
     closing: bool,
+    /// An export and the name for it that was refused.
+    again: Option<(String, PathBuf)>,
     remember_choice: bool,
 }
 impl Files {
@@ -297,47 +299,115 @@ impl App {
             self.mark_saved();
             return Ok(true);
         }
+        let path = if let Some(p) = self.files.project.clone().filter(|_| id == "save_project") {
+            p
+        } else {
+            let Some(path) = self.ask_export_path(id, None)? else { return Ok(false) };
+            path
+        };
+        self.save_as(id, &path)
+    }
+    /// The name that is suggested for an export, and its extension.
+    pub(crate) fn export_name(&self, id: &str) -> Result<(String, &'static str), String> {
+        let s = &self.editor.scene;
+        let sliced = matches!(id, "export_sliced_file" | "export_all_archive");
+        if sliced || matches!(id, "export_gcode" | "export_toolbar_gcode") {
+            let name = self.output.as_ref().and_then(|(_, out)| out.names.get(&(s.current + 1)));
+            let name = name.cloned().unwrap_or_else(|| Ok(format!("{}.gcode", self.project_stem())))?;
+            let mut name = PathBuf::from(orca_i18n::fold_utf8_to_ascii(&name, false));
+            let ext = if sliced { "gcode.3mf" } else { "gcode" };
+            if sliced {
+                name.set_extension(ext);
+            }
+            return Ok((name.file_name().unwrap_or_default().to_string_lossy().into_owned(), ext));
+        }
         let ext = match id {
             "export_stl" => "stl",
             "export_drc" => "drc",
             "export_config" => "json",
             "export_toolpaths" => "obj",
-            "export_gcode" | "export_toolbar_gcode" => "gcode",
-            "export_sliced_file" | "export_all_archive" => "gcode.3mf",
             _ => "3mf",
         };
-        let current = self.files.project.clone();
-        let path = if let Some(p) = current.filter(|_| id == "save_project") {
-            p
-        } else {
-            let stem = self.project_stem();
-            let suggested = format!("{stem}.{ext}");
-            let suggested = if matches!(
-                id,
-                "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive"
-            ) {
-                orca_i18n::fold_utf8_to_ascii(&suggested, false)
-            } else {
-                suggested
-            };
-            // Exports go where the last one went. A folder on a drive that is gone is not offered.
-            let last = Path::new(self.desktop.text("last_export_path"));
-            let suggested = if id.starts_with("export_") && last.is_dir() {
-                last.join(&suggested).to_string_lossy().into_owned()
-            } else {
-                suggested
-            };
-            let Some(path) = dialog::save(&suggested, ext)? else { return Ok(false) };
-            path
+        // `get_export_file_path` names a file after a selected object, but not after the first one.
+        let object = s.selected.first().filter(|&&i| ext == "stl" && i > 0 && s.selected.len() == 1);
+        let name = object.and_then(|&i| s.model.objects.get(i)).map(|o| o.name.clone());
+        let name = name.unwrap_or_else(|| format!("{}.", self.project_stem()));
+        let mut name = PathBuf::from(name);
+        name.set_extension(ext);
+        Ok((name.file_name().unwrap_or_default().to_string_lossy().into_owned(), ext))
+    }
+    /// Asks where to export to. `refused` is the path that was chosen before and had characters it must not have.
+    fn ask_export_path(&mut self, id: &str, refused: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+        let (mut name, ext) = match self.export_name(id) {
+            Ok(found) => found,
+            Err(e) => {
+                self.connection_error(e);
+                return Ok(None);
+            }
         };
-        self.write_file(id, &path)?;
+        let title = match ext {
+            "gcode" => "Save G-code file as:",
+            "gcode.3mf" => "Save Sliced file as:",
+            "stl" => "Export STL file:",
+            "drc" => "Export Draco file:",
+            "obj" => "Export OBJ file:",
+            _ => "Save file as",
+        };
+        let project = self.files.project.as_deref().and_then(Path::parent).map(Path::to_owned);
+        let last = PathBuf::from(self.desktop.text("last_export_path"));
+        let opened = PathBuf::from(self.desktop.last_folder());
+        // Projects are kept beside the opened one, G-code goes where the last export went.
+        let mut folders = if ext == "3mf" { vec![project.clone()] } else { vec![] };
+        folders.extend([Some(last), project.filter(|_| ext.starts_with("gcode")), Some(opened), std::env::home_dir()]);
+        if let Some(refused) = refused {
+            name = refused.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            folders.insert(0, refused.parent().map(Path::to_owned));
+        }
+        let folders = folders.into_iter().flatten().filter(|f| !f.as_os_str().is_empty());
+        let Some(path) = dialog::Chooser::new(self.tr(title)).at(folders).save(&name, ext)? else { return Ok(None) };
+        let bad = |c: char| "<>:/\\|?*\"".contains(c);
+        if ext == "gcode" && path.file_name().is_some_and(|name| name.to_string_lossy().contains(bad)) {
+            let [head, rest] = [
+                "The provided file name is not valid.",
+                "The following characters are not allowed by a FAT file system:",
+            ]
+            .map(|t| self.tr(t));
+            self.connection_error(format!("{head}\n{rest} <>:/\\|?*\""));
+            self.files.again = Some((id.to_owned(), path));
+            return Ok(None);
+        }
+        let words = ["Confirm Save As", "The file %s already exists.\nDo you want to replace it?"].map(|t| self.tr(t));
+        dialog::with_extension(path, ext, words.each_ref().map(String::as_str))
+    }
+    /// Asks again for a name once the user has read why the last one was refused.
+    fn export_again(&mut self) {
+        if !self.settings.errors.is_empty() {
+            return;
+        }
+        let Some((id, path)) = self.files.again.take() else { return };
+        let path = self.ask_export_path(&id, Some(path));
+        if let Err(e) = path.and_then(|path| path.map_or(Ok(false), |path| self.save_as(&id, &path))) {
+            self.message = e;
+        }
+    }
+    fn save_as(&mut self, id: &str, path: &Path) -> Result<bool, String> {
+        if id.starts_with("save_")
+            && let Err(e) = self.write_file(id, path)
+        {
+            self.desktop.record("error", &e);
+            let text = "Failed to save the project.\nPlease check whether the folder exists online or if other programs have the project file open.";
+            let (title, text) = (self.tr("Save project"), self.tr(text));
+            self.settings.errors.push_back(crate::typed::Message { title, text, logo: "exclamation" });
+            return Ok(false);
+        }
         if id.starts_with("export_") {
+            self.write_file(id, path)?;
             if let Some(folder) = path.parent() {
                 self.desktop.config.settings["app"]["last_export_path"] = folder.to_string_lossy().into();
             }
-            self.notices.exported(&path);
+            self.notices.exported(path);
         } else {
-            self.message = format!("Saved {}", path.display());
+            self.message.clear();
         }
         Ok(true)
     }
@@ -452,6 +522,7 @@ impl App {
         }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
+        self.export_again();
         if let Some(mut notice) = self.files.notices.pop_front() {
             if !notice.preference.is_some_and(|(key, _)| self.desktop.flag(key)) && !notice.show(self, ctx) {
                 self.files.notices.push_front(notice);
@@ -529,6 +600,23 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn exports_are_named_after_the_project_or_a_later_object() {
+        let mut app = App::new(Path::new("."));
+        app.load(&cube());
+        app.load(&cube());
+        app.editor.scene.model.objects[1].name = "Lid.obj".into();
+        let name = |app: &App, id| app.export_name(id).unwrap();
+        app.editor.scene.selected = [1].into();
+        assert_eq!(name(&app, "export_stl"), ("Lid.stl".into(), "stl"));
+        let project = format!("{}.stl", app.project_stem());
+        for chosen in [vec![0], vec![0, 1], vec![]] {
+            app.editor.scene.selected = chosen.into_iter().collect();
+            assert_eq!(name(&app, "export_stl"), (project.clone(), "stl"));
+        }
+        let (sliced, ext) = name(&app, "export_sliced_file");
+        assert!(sliced.ends_with(".gcode.3mf") && ext == "gcode.3mf", "{sliced}");
+    }
     #[test]
     fn startup_distinguishes_viewer_from_mixed_input() {
         let temp = tempfile::tempdir().unwrap();

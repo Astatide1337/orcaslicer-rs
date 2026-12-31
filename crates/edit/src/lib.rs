@@ -97,7 +97,7 @@ pub use boolean::*;
 pub mod bake;
 pub mod emboss;
 mod export;
-pub use export::export_mesh;
+pub use export::{BooleanFailure, combine_mesh, export_mesh};
 pub mod measure;
 pub mod smooth;
 pub mod texture;

@@ -346,17 +346,8 @@ impl Editor {
             "undo" => !self.past.is_empty(),
             "redo" => !self.future.is_empty(),
             "reload_from_disk" => {
-                !self.scene.selected.is_empty()
-                    && self.scene.original.is_none()
-                    && self.scene.selected.iter().all(|&i| {
-                        let obj = &self.scene.model.objects[i];
-                        let ext = Path::new(&obj.input_file)
-                            .extension()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_ascii_lowercase();
-                        obj.volumes.len() == 1 && matches!(ext.as_str(), "obj" | "stl")
-                    })
+                let s = &self.scene;
+                s.selected.iter().all(|&i| s.model.objects[i].cut_id.is_none()) && !s.reloadable().is_empty()
             }
             "fill_copies" | "fill_instances" => self.fill_source().is_some(),
             "move_plate_front" => self.scene.current > 0 && self.scene.calibration.is_none(),
@@ -490,29 +481,6 @@ impl Editor {
                     o.instances.remove(k);
                     s.focus = None;
                 }
-                "reload_from_disk" => {
-                    for &i in &s.selected {
-                        let obj = &mut s.model.objects[i];
-                        let path = Path::new(&obj.input_file);
-                        let mut model = Model::default();
-                        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("obj")) {
-                            project::load_obj(&mut model, path, None).map_err(|e| e.to_string())?;
-                        } else {
-                            project::load_stl(&mut model, path, None, 80).map_err(|e| e.to_string())?;
-                        }
-                        let mut source = model.objects.remove(0);
-                        source.center_around_origin(true);
-                        let mut volume = source.volumes.remove(0);
-                        let old = &obj.volumes[0];
-                        volume.id = old.id;
-                        volume.name.clone_from(&old.name);
-                        volume.config.clone_from(&old.config);
-                        obj.volumes[0] = volume;
-                        if obj.auto_drop {
-                            obj.ensure_on_bed(false);
-                        }
-                    }
-                }
                 "toggle_printable" | "toggle_auto_drop" => {
                     let target = s.printable_target();
                     let chosen = s.chosen();
@@ -554,8 +522,11 @@ impl Editor {
                     if id == "delete_all" {
                         s.model.objects.clear()
                     } else {
-                        for &i in s.selected.iter().rev() {
-                            s.model.objects.remove(i);
+                        let gone: Vec<_> = s.selected.iter().rev().map(|&i| s.model.objects.remove(i)).collect();
+                        // Pieces of a cut that lost one of them are objects of their own.
+                        for cut in gone.iter().filter_map(|o| o.cut_id.as_ref()) {
+                            let rest = s.model.objects.iter_mut().filter(|o| o.cut_id.as_ref() == Some(cut));
+                            rest.for_each(orca_model::ModelObject::invalidate_cut);
                         }
                     }
                     s.selected.clear();
@@ -591,7 +562,7 @@ impl Editor {
 /// Plater::load_model_objects gives an object without a position the exact
 /// middle of the bed. Moving its box there instead leaves a rounding error
 /// that can turn the direction of infill lines.
-fn place_new(object: &mut ModelObject, [x, y]: [f64; 2]) {
+pub(crate) fn place_new(object: &mut ModelObject, [x, y]: [f64; 2]) {
     object.center_around_origin(true);
     let z = -object.origin_translation[2];
     object.add_instance(Default::default());
@@ -741,6 +712,9 @@ impl Scene {
     pub fn center(&self) -> [f64; 3] {
         let [low, high] = self.plate_box(self.current);
         [(low[0] + high[0]) / 2., (low[1] + high[1]) / 2., 0.]
+    }
+    pub fn bed_size(&self) -> [f64; 2] {
+        [self.plates.size[0], self.plates.size[1]]
     }
     /// The lowest and the highest corner of a plate.
     pub fn plate_box(&self, plate: usize) -> [[f64; 2]; 2] {

@@ -1,48 +1,86 @@
 //! File dialogs of the system. No user input passes through a shell.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use std::{io::ErrorKind, process::Command};
-pub fn open() -> Result<Vec<PathBuf>, String> {
-    choose(
-        None,
-        "*.3mf *.3MF *.stl *.STL *.oltp *.OLTP *.obj *.OBJ *.step *.STEP *.stp *.STP *.svg *.SVG *.amf *.AMF *.xml *.XML *.gltf *.GLTF *.glb *.GLB *.fbx *.FBX *.drc *.DRC *.zip *.ZIP *.gcode *.GCODE",
-        true,
-    )
+/// The model files that can be imported.
+pub const MODELS: &str = "*.3mf *.3MF *.stl *.STL *.oltp *.OLTP *.stp *.STP *.step *.STEP *.svg *.SVG *.amf *.AMF *.obj *.OBJ *.gltf *.GLTF *.glb *.GLB *.fbx *.FBX *.drc *.DRC";
+/// What a file dialog says and where it starts.
+#[derive(Default)]
+pub struct Chooser {
+    title: String,
+    start: Option<PathBuf>,
+}
+impl Chooser {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self { title: title.into(), start: None }
+    }
+    /// The first of these folders that is there. Otherwise the dialog starts in the folder of the program.
+    pub fn at<P: AsRef<Path>>(mut self, folders: impl IntoIterator<Item = P>) -> Self {
+        self.start = folders.into_iter().map(|p| p.as_ref().to_owned()).find(|p| p.is_dir());
+        self
+    }
+    fn start(&self) -> Result<PathBuf, String> {
+        self.start.clone().map_or_else(|| std::env::current_dir().map_err(|e| e.to_string()), Ok)
+    }
+    pub fn pick(self, filter: &str) -> Result<Option<PathBuf>, String> {
+        Ok(choose(&self.title, &self.start()?, What::Open(filter, false))?.pop())
+    }
+    pub fn pick_many(self, filter: &str) -> Result<Vec<PathBuf>, String> {
+        choose(&self.title, &self.start()?, What::Open(filter, true))
+    }
+    pub fn folder(self) -> Result<Option<PathBuf>, String> {
+        Ok(choose(&self.title, &self.start()?, What::Folder)?.pop())
+    }
+    /// Files that are there are only replaced once the user agrees. The dialog asks that itself.
+    pub fn save(self, name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
+        choose(&self.title, &self.start()?, What::Save(name, ext)).map(|mut paths| paths.pop())
+    }
 }
 pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
-    let initial = std::env::current_dir().map_err(|e| e.to_string())?.join(name);
-    let Some(mut path) = choose(Some((&initial.to_string_lossy(), ext)), "", false)?.pop() else { return Ok(None) };
-    if path.extension().is_none() {
-        path.set_extension(ext);
-        // The native overwrite confirmation was for the unextended path.
-        if path.exists() {
-            return Err(format!("{} exists. Select it explicitly to overwrite.", path.display()));
-        }
+    let Some(path) = Chooser::default().save(name, ext)? else { return Ok(None) };
+    let text = "The file %s already exists.\nDo you want to replace it?";
+    with_extension(path, ext, ["Confirm Save As", text])
+}
+/// Adds a missing extension. The dialog did not ask about replacing a file with that name.
+pub fn with_extension(path: PathBuf, ext: &str, [title, text]: [&str; 2]) -> Result<Option<PathBuf>, String> {
+    let last = ext.rsplit('.').next().unwrap_or(ext);
+    if path.extension().is_some() && (last == ext || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(last))) {
+        return Ok(Some(path));
     }
-    Ok(Some(path))
-}
-pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
-    Ok(choose(None, filter, false)?.pop())
-}
-pub fn pick_many(filter: &str) -> Result<Vec<PathBuf>, String> {
-    choose(None, filter, true)
+    let mut whole = path.into_os_string();
+    whole.push(if Path::new(&whole).extension().is_some() { format!(".{last}") } else { format!(".{ext}") });
+    let path = PathBuf::from(whole);
+    Ok((!path.exists() || confirm(title, &text.replace("%s", &path.to_string_lossy()))?).then_some(path))
 }
 #[cfg(target_os = "linux")]
-pub fn folder() -> Result<Option<PathBuf>, String> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let mut helpers: [(&str, &[&str]); 2] =
-        [("kdialog", &["--getexistingdirectory", "."]), ("zenity", &["--file-selection", "--directory"])];
-    if desktop.contains("GNOME") {
-        helpers.reverse();
-    }
-    for (helper, args) in helpers {
+fn confirm(title: &str, text: &str) -> Result<bool, String> {
+    for (helper, kind) in [("kdialog", ["--warningyesno", text]), ("zenity", ["--question", "--text"])] {
         let mut cmd = Command::new(helper);
-        cmd.args(args);
-        if let Some(paths) = run(cmd, helper, false)? {
-            return Ok(paths.into_iter().next());
+        cmd.args(["--title", title]).args(kind);
+        if helper == "zenity" {
+            cmd.args([text, "--no-markup"]);
+        }
+        match cmd.status() {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            answer => return answer.map(|a| a.success()).map_err(|e| e.to_string()),
         }
     }
     Err(MISSING.into())
+}
+#[cfg(not(target_os = "linux"))]
+fn confirm(title: &str, text: &str) -> Result<bool, String> {
+    let dialog = rfd::MessageDialog::new().set_title(title).set_description(text);
+    let dialog = dialog.set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo);
+    Ok(dialog.show() == rfd::MessageDialogResult::Yes)
+}
+pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
+    Chooser::default().pick(filter)
+}
+enum What<'a> {
+    Save(&'a str, &'a str),
+    /// The filter, and whether several files may be chosen.
+    Open(&'a str, bool),
+    Folder,
 }
 #[cfg(target_os = "linux")]
 const MISSING: &str = "Install KDialog or Zenity to choose a file.";
@@ -75,7 +113,7 @@ fn run(mut cmd: Command, helper: &str, multiple: bool) -> Result<Option<Vec<Path
         .map(Some)
 }
 #[cfg(target_os = "linux")]
-fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, String> {
+fn choose(title: &str, start: &Path, what: What<'_>) -> Result<Vec<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers = ["kdialog", "zenity"];
     if desktop.contains("GNOME") {
@@ -83,34 +121,45 @@ fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Ve
     }
     for helper in helpers {
         let mut cmd = Command::new(helper);
-
-        match (helper, save) {
-            ("kdialog", Some((name, ext))) => cmd.args(["--getsavefilename", name, &format!("*.{ext}")]),
-            ("kdialog", None) if !multiple => cmd.args(["--getopenfilename", ".", filter]),
-            ("kdialog", None) => cmd.args(["--getopenfilename", ".", filter, "--multiple", "--separate-output"]),
-            (_, Some((name, ext))) => cmd.args([
-                "--file-selection",
-                "--save",
-                "--confirm-overwrite",
-                "--filename",
-                name,
-                "--file-filter",
-                &format!("*.{ext}"),
-            ]),
-            (_, None) if !multiple => cmd.args(["--file-selection", "--file-filter", filter]),
-            (_, None) => cmd.args(["--file-selection", "--multiple", "--separator=\n", "--file-filter", filter]),
-        };
-        if let Some(paths) = run(cmd, helper, multiple)? {
+        let kde = helper == "kdialog";
+        if !title.is_empty() {
+            cmd.args(["--title", title]);
+        }
+        match what {
+            What::Save(name, ext) if kde => {
+                cmd.arg("--getsavefilename").arg(start.join(name)).arg(format!("*.{ext}"));
+            }
+            What::Open(filter, many) if kde => {
+                cmd.arg("--getopenfilename").arg(start).arg(filter);
+                if many {
+                    cmd.args(["--multiple", "--separate-output"]);
+                }
+            }
+            What::Folder if kde => {
+                cmd.arg("--getexistingdirectory").arg(start);
+            }
+            What::Save(name, ext) => {
+                cmd.args(["--file-selection", "--save", "--confirm-overwrite", "--filename"]).arg(start.join(name));
+                cmd.args(["--file-filter", &format!("*.{ext}")]);
+            }
+            What::Open(filter, many) => {
+                // The end of the path tells it to be a folder.
+                cmd.args(["--file-selection", "--filename"]).arg(start.join("")).args(["--file-filter", filter]);
+                if many {
+                    cmd.args(["--multiple", "--separator=\n"]);
+                }
+            }
+            What::Folder => {
+                cmd.args(["--file-selection", "--directory", "--filename"]).arg(start.join(""));
+            }
+        }
+        if let Some(paths) = run(cmd, helper, matches!(what, What::Open(_, true)))? {
             return Ok(paths);
         }
     }
     Err(MISSING.into())
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn folder() -> Result<Option<PathBuf>, String> {
-    Ok(rfd::FileDialog::new().pick_folder())
-}
 /// The extensions of a filter such as `*.3mf *.3MF`, each once.
 #[cfg(any(not(target_os = "linux"), test))]
 fn extensions(filter: &str) -> Vec<String> {
@@ -123,24 +172,39 @@ fn extensions(filter: &str) -> Vec<String> {
     all
 }
 #[cfg(not(target_os = "linux"))]
-fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, String> {
-    let mut dialog = rfd::FileDialog::new();
-    if let Some((path, ext)) = save {
-        let path = std::path::Path::new(path);
-        dialog = dialog.add_filter(ext, &[ext]);
-        if let Some(name) = path.file_name() {
-            dialog = dialog.set_file_name(name.to_string_lossy())
-        }
-        return Ok(dialog.save_file().into_iter().collect());
+fn choose(title: &str, start: &Path, what: What<'_>) -> Result<Vec<PathBuf>, String> {
+    let mut dialog = rfd::FileDialog::new().set_directory(start);
+    if !title.is_empty() {
+        dialog = dialog.set_title(title);
     }
+    let (filter, many) = match what {
+        What::Save(name, ext) => {
+            // A native dialog knows the last part of an extension only.
+            let last = ext.rsplit('.').next().unwrap_or(ext);
+            let dialog = dialog.add_filter(ext, &[last]).set_file_name(name);
+            return Ok(dialog.save_file().into_iter().collect());
+        }
+        What::Folder => return Ok(dialog.pick_folder().into_iter().collect()),
+        What::Open(filter, many) => (filter, many),
+    };
     let extensions = extensions(filter);
     if !extensions.is_empty() {
         let label = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
         dialog = dialog.add_filter(label, &extensions)
     }
-    Ok(if multiple { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() })
+    Ok(if many { dialog.pick_files().unwrap_or_default() } else { dialog.pick_file().into_iter().collect() })
 }
 
+#[test]
+fn a_missing_extension_is_added() {
+    let words = ["", ""];
+    let whole = |name: &str, ext| with_extension(name.into(), ext, words).unwrap().unwrap();
+    assert_eq!(whole("/nowhere/a", "gcode"), Path::new("/nowhere/a.gcode"));
+    assert_eq!(whole("/nowhere/a.g", "gcode"), Path::new("/nowhere/a.g"));
+    assert_eq!(whole("/nowhere/a.gcode", "gcode.3mf"), Path::new("/nowhere/a.gcode.3mf"));
+    assert_eq!(whole("/nowhere/a.3mf", "gcode.3mf"), Path::new("/nowhere/a.3mf"));
+    assert_eq!(whole("/nowhere/a", "gcode.3mf"), Path::new("/nowhere/a.gcode.3mf"));
+}
 #[test]
 fn filters_name_each_extension_once() {
     assert_eq!(extensions("*.3mf *.3MF *.stl *.STL"), ["3mf", "stl"]);

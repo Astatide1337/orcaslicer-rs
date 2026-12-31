@@ -4,6 +4,7 @@ use super::{
     *,
 };
 use crate::look::{Look, TEAL};
+use orca_config::{DynamicConfig, enums::PrintSequence};
 use std::time::{Duration, Instant};
 pub(super) mod hints;
 mod live;
@@ -141,6 +142,8 @@ pub(super) struct Manager {
     live: live::Check,
     refusal: Option<live::Key>,
     slice_plate: Option<(u64, usize)>,
+    /// The settings seen last, to notice a change of them.
+    settings: Option<(u64, DynamicConfig)>,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
@@ -240,6 +243,26 @@ impl Manager {
             self.warn(text.clone());
         }
         self.standing = next;
+    }
+    /// `Plater::config_change_notification`, which every change of a setting and of a plate calls.
+    pub fn print_sequence(&mut self, sequence: Option<PrintSequence>, cat: &Language) {
+        let Some(sequence) = sequence else { return };
+        let text = cat.tr("Print By Object:\nWe suggest using auto-arrange to avoid collisions when printing.");
+        self.items.retain(|n| n.text != text);
+        if sequence == PrintSequence::ByObject {
+            self.push(Level::PrintInfo, text.to_owned(), Action::None, None);
+        }
+    }
+    fn watch_sequence(&mut self, editor: &Editor, cat: &Language) {
+        let config = &editor.scene.config;
+        if self.settings.as_ref().is_some_and(|(revision, _)| *revision == editor.revision) {
+            return;
+        }
+        let same = |old: &DynamicConfig| old.diff(config).iter().all(|k| k == "wipe_tower_x" || k == "wipe_tower_y");
+        if !self.settings.as_ref().is_some_and(|(_, old)| same(old)) {
+            self.print_sequence(config.enumeration("print_sequence"), cat);
+        }
+        self.settings = Some((editor.revision, config.clone()));
     }
     /// `bbl_show_3mf_warn_notification`
     pub fn check_project(&mut self, config: &orca_config::DynamicConfig, cat: &Language) {
@@ -486,6 +509,7 @@ impl App {
                 && (n.level != Level::ProgressBar || self.job.is_none())
         });
         manager.watch_drives(ctx);
+        manager.watch_sequence(&self.editor, &self.cat);
         let inches = self.desktop.flag("use_inches");
         if let Some(text) = manager.info.update(&self.editor, inches, &self.cat) {
             manager.items.retain(|n| !matches!(n.action, Action::Object(..)));
