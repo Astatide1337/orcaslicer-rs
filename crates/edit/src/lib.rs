@@ -5,7 +5,7 @@ pub use cut::*;
 use orca_model::ModelVolume;
 pub use orca_model::{PaintStroke, PaintTool};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaintChannel {
     Support,
     Seam,

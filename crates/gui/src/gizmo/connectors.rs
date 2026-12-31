@@ -2,6 +2,13 @@ use super::*;
 use orca_edit::{Connector, ConnectorShape::*};
 use orca_geometry::{Point, Scale};
 
+#[derive(Default)]
+pub(super) struct Invalid {
+    pub outside_contour: Vec<usize>,
+    pub outside_object: Vec<usize>,
+    pub overlap: bool,
+}
+
 impl Joinery {
     fn current(&self, kind: ConnectorKind) -> Connector {
         let [x, y] = self.xy;
@@ -22,42 +29,52 @@ impl Joinery {
             z_angle: 0.,
         }
     }
-    pub(super) fn pins(&self, kind: ConnectorKind) -> impl Iterator<Item = Connector> + '_ {
-        self.placed.iter().copied().chain(std::iter::once(self.current(kind)))
-    }
     pub(super) fn add_pin(&mut self, kind: ConnectorKind) {
         self.placed.push(self.current(kind));
-        self.xy[0] += 3. * f64::from(self.radius);
     }
-    pub(super) fn prepare(
-        &self,
-        kind: ConnectorKind,
-        o: &orca_model::ModelObject,
-        plane: Transformation,
-    ) -> Result<Vec<Connector>, String> {
+    /// The right button takes away the connector under it.
+    pub(super) fn remove_at(&mut self, [x, y]: [f64; 2]) {
+        let at = |c: &Connector| (c.position[0] - x).hypot(c.position[1] - y);
+        if let Some(i) = self.placed.iter().rposition(|c| at(c) <= f64::from(c.radius)) {
+            self.placed.remove(i);
+        }
+    }
+    /// The connectors that are out of the cut contour or of the object, and whether any overlap.
+    pub(super) fn invalid(&self, o: &orca_model::ModelObject, plane: Transformation) -> Invalid {
         let contours = orca_edit::cut_contours(o, 0, plane);
-        let bounds = o.raw_bounding_box().ok_or("Empty object")?;
         let inside = |x, y| {
             let q = Point::new(Scale::Standard.scaled(x), Scale::Standard.scaled(y));
             contours.iter().any(|p| p.contains(q, true))
         };
-        let mut pins: Vec<_> = self.pins(kind).collect();
-        for (i, c) in pins.iter().enumerate() {
+        let bounds = o.raw_bounding_box();
+        let mut out = Invalid::default();
+        for (i, c) in self.placed.iter().enumerate() {
             let [x, y, _] = c.position;
-            if !inside(x, y) || perimeter(c).any(|[a, b, _]| !inside(a, b)) {
-                return Err(format!("Connector {} is outside the cut contour", i + 1));
-            }
             let b = c.placement_bounds(plane, 0.3, 0.15);
-            if !bounds.contains(b.min) || !bounds.contains(b.max) {
-                return Err(format!("Connector {} is outside the object bounds", i + 1));
+            if !inside(x, y) || perimeter(c).any(|[a, b, _]| !inside(a, b)) {
+                out.outside_contour.push(i);
+            } else if !bounds.as_ref().is_some_and(|all| all.contains(b.min) && all.contains(b.max)) {
+                out.outside_object.push(i);
             }
-            if pins[..i]
-                .iter()
-                .any(|p| (DVec3::from(p.position) - DVec3::from(c.position)).length() < f64::from(p.radius + c.radius))
-            {
-                return Err(format!("Connector {} overlaps another connector", i + 1));
-            }
+            let close = |p: &Connector| {
+                (DVec3::from(p.position) - DVec3::from(c.position)).length() < f64::from(p.radius + c.radius)
+            };
+            out.overlap |= self.placed[..i].iter().any(close);
         }
+        out
+    }
+    pub(super) fn prepare(&self, o: &orca_model::ModelObject, plane: Transformation) -> Result<Vec<Connector>, String> {
+        let invalid = self.invalid(o, plane);
+        if let Some(i) = invalid.outside_contour.first() {
+            return Err(format!("Connector {} is outside the cut contour", i + 1));
+        }
+        if let Some(i) = invalid.outside_object.first() {
+            return Err(format!("Connector {} is outside the object bounds", i + 1));
+        }
+        if invalid.overlap {
+            return Err("Some connectors are overlapped".into());
+        }
+        let mut pins = self.placed.clone();
         for c in &mut pins {
             if c.kind == ConnectorKind::Dowel {
                 c.height *= 2.;

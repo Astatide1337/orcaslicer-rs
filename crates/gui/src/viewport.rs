@@ -6,7 +6,7 @@ impl App {
             self.assembly(ui, rs);
             return;
         }
-        let bar = self.prepare.brush.is_some();
+        let bar = self.prepare.brush.as_ref().is_some_and(|b| b.channel.is_none());
         if bar {
             self.brush_bar(ui);
         }
@@ -20,6 +20,7 @@ impl App {
         let sense = if covered { Sense::hover() } else { Sense::click_and_drag() };
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), sense);
         self.scene_canvas(ui, rs, rect, &r);
+        self.paint_panel(ui.ctx(), rect);
         if !bar {
             self.toolbar(ui, rect);
         }
@@ -78,7 +79,16 @@ impl App {
         {
             cam.drag(r, &mut self.desktop);
         }
-        cam.scroll(ui, r, 0.2 * fit, &self.desktop);
+        // Ctrl and Alt turn the wheel to the brush and its section, as in `GLGizmoPainterBase::gizmo_event`.
+        let wheel = self.prepare.brush.as_ref().is_some() && r.hovered() && {
+            ui.input(|i| i.modifiers.command || i.modifiers.alt)
+        };
+        if wheel {
+            self.brush_wheel(ui);
+        } else {
+            self.camera.scroll(ui, r, 0.2 * fit, &self.desktop);
+        }
+        let cam = &mut self.camera;
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         let ghost =
             !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, r, m);
@@ -99,12 +109,21 @@ impl App {
             if !r.dragged() || r.drag_started() {
                 brush.previous = None;
             }
+            if ui.input(|i| i.pointer.any_pressed()) {
+                brush.start = ui.input(|i| i.pointer.interact_pos());
+            }
             if (r.clicked()
                 || r.secondary_clicked()
                 || r.dragged_by(PointerButton::Primary)
                 || r.dragged_by(PointerButton::Secondary))
                 && let Some(pos) = r.interact_pointer_pos()
             {
+                // A vertical or horizontal brush stays on the line where the button went down.
+                let pos = match brush.start {
+                    Some(start) if brush.vertical => pos2(start.x, pos.y),
+                    Some(start) if brush.horizontal => pos2(pos.x, start.y),
+                    _ => pos,
+                };
                 let p = (pos - rect.center()) / rect.size();
                 if let Some(hit) = painting::section_hit(scene, m, V2::new(2. * p.x, -2. * p.y), brush.section)
                     && scene.selected.contains(&hit.object)
