@@ -11,6 +11,7 @@ use std::{
 };
 
 mod browser;
+mod new_printers;
 pub(crate) mod pages;
 use browser::Browser;
 
@@ -170,6 +171,9 @@ pub struct Guide {
     scroll: Option<String>,
     browser: Browser,
     custom: bool,
+    /// The list of vendors over the printers page.
+    sidebar: bool,
+    check: new_printers::Check,
     /// The question whether to take the default filaments, or what is missing.
     notice: bool,
     region: String,
@@ -197,6 +201,8 @@ impl Guide {
             scroll: None,
             browser: Browser::default(),
             custom: false,
+            sidebar: false,
+            check: Default::default(),
             notice: false,
             region: app.settings["app"]["region"].as_str().unwrap_or_default().to_owned(),
             stealth: stealth(app),
@@ -204,6 +210,15 @@ impl Guide {
             error: String::new(),
             covers: HashMap::new(),
         }
+    }
+    /// Reads the catalogue again after vendors were installed, and keeps the marks.
+    fn reload(&mut self, data: &Path, resources: &Path) {
+        let (tx, rx) = mpsc::channel();
+        let (system, resources) = (data.join("system"), resources.to_owned());
+        std::thread::spawn(move || {
+            _ = tx.send(Catalogue::load(&system, &resources).map_err(|e| e.to_string()));
+        });
+        self.loading = Some(rx);
     }
     /// Takes over the catalogue once it is there. Returns whether it still loads.
     fn wait(&mut self, app: &AppConfig) -> bool {
@@ -213,8 +228,14 @@ impl Guide {
             Err(e) => self.error = e.to_string(),
             Ok(Err(e)) => self.error = e,
             Ok(Ok(catalogue)) => {
+                let again = !self.catalogue.models.is_empty();
                 self.catalogue = catalogue;
                 self.catalogue.mark(&installed(app), &filaments(app));
+                // What was marked before the list was read again stays marked.
+                if again {
+                    self.loading = None;
+                    return false;
+                }
             }
         }
         self.loading = None;

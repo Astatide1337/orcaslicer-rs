@@ -11,7 +11,7 @@ use orca_cloud::{StagedVendor, VendorOffer, VendorUpdater};
 use orca_config::{SubstitutionContext, SubstitutionRule};
 use orca_presets::Kind;
 
-use crate::App;
+use crate::{App, desktop::Desktop};
 
 const LIBRARY: &str = "OrcaFilamentLibrary";
 const UPDATE_URL: &str = "https://check-version.orcaslicer.com/profile";
@@ -33,6 +33,15 @@ pub(super) struct Updates {
     startup: bool,
     pub(super) dialog: bool,
     incompatible: bool,
+}
+
+/// `profile_update_url`
+pub(crate) fn endpoint(desktop: &Desktop) -> String {
+    if let Ok(url) = std::env::var("ORCA_PROFILE_UPDATE_URL") {
+        return url;
+    }
+    let configured = desktop.text("orca_updater_url");
+    if configured.is_empty() { UPDATE_URL } else { configured }.to_owned()
 }
 
 impl Updates {
@@ -133,9 +142,7 @@ impl App {
             return;
         }
         if let Some(bundle) = &self.settings.bundle {
-            let endpoint = std::env::var("ORCA_PROFILE_UPDATE_URL").ok();
-            let configured = self.desktop.text("orca_updater_url");
-            let endpoint = endpoint.as_deref().unwrap_or(if configured.is_empty() { UPDATE_URL } else { configured });
+            let endpoint = &endpoint(&self.desktop);
             let printer_vendor = bundle.printers.edited.as_ref().and_then(|preset| preset.vendor.as_deref());
             let library = (!self.vendor_updates.startup).then_some(LIBRARY);
             self.vendor_updates.startup = true;
