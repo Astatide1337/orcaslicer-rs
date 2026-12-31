@@ -115,24 +115,28 @@ impl Styles {
     pub fn read(data: &Value, catalog: &fonts::Catalog, cat: &Language) -> Self {
         let mut styles = Self::default();
         let active = data["font"]["active_font"].as_str().and_then(|s| s.parse().ok()).unwrap_or(1);
+        let mut first = None;
         for i in 1.. {
             let Some(section) = data.get(format!("font:{i}")) else { break };
             if let Some(mut style) = Style::read(section) {
                 style.config.name = styles.unique_name(&style.config.name);
-                // Original style descriptors are native to the platform.
-                if let Some(face) = catalog.resolve(&style.config) {
+                // Original style descriptors are native to the platform. A style whose font is not installed stays in
+                // the list and in the settings, as in `StyleManager::init`.
+                let face = catalog.resolve(&style.config);
+                if let Some(face) = face {
                     let original = style.config.path.clone();
                     let collection = style.config.properties.collection_number;
                     face.describe(&mut style.config);
                     style.config.path = original;
                     style.config.properties.collection_number = collection;
-                    if i == active {
-                        styles.active = styles.items.len();
-                    }
-                    styles.items.push(style);
                 }
+                if face.is_some() && (i == active || first.is_none()) {
+                    first = Some(styles.items.len());
+                }
+                styles.items.push(style);
             }
         }
+        styles.active = first.unwrap_or(0);
         if styles.items.is_empty() {
             let defaults = [
                 (cat.tr("NORMAL"), &["Sans", "Segoe UI", "Helvetica"][..], 10., 400, 0),
@@ -349,4 +353,20 @@ fn native_style_keeps_optional_values_and_active_index() {
     assert_eq!(data["font"]["active_font"], "1");
     assert!(data.get("font:2").is_none());
     assert_eq!(data["app"]["version"], "2.5.5");
+}
+
+#[test]
+fn styles_without_an_installed_font_stay_in_the_settings() {
+    let mut data = json!({
+        "font": {"active_font": "2"},
+        "font:1": {"name": "A", "descriptor": "Missing One 10", "line_height": "8.000000", "depth": "1.000000"},
+        "font:2": {"name": "B", "descriptor": "Missing Two 10", "line_height": "9.000000", "depth": "2.000000"},
+    });
+    let before = data.clone();
+    let cat = Language::load(std::path::Path::new("."), "en").unwrap();
+    let styles = Styles::read(&data, &fonts::Catalog::default(), &cat);
+    assert_eq!(styles.items.iter().map(|s| s.config.name.as_str()).collect::<Vec<_>>(), ["A", "B"]);
+    styles.write(&mut data);
+    assert_eq!(data["font:1"], before["font:1"]);
+    assert_eq!(data["font:2"], before["font:2"]);
 }
