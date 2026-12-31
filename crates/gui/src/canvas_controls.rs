@@ -489,7 +489,7 @@ impl App {
                 plane_image(ui, &image, corners);
             }
             if over {
-                chosen = Some((index, "settings"));
+                chosen = Some((index, "name"));
                 tip = Some("Edit current plate name");
             }
         }
@@ -502,6 +502,7 @@ impl App {
             match id {
                 "delete_plate" if count == 1 => {}
                 "settings" => self.prepare.panels.request = Some(index),
+                "name" => self.open_rename(index),
                 "filament_grouping" => self.open_plate_grouping(),
                 "lock" => {
                     let result = self.editor.edit(|s| {

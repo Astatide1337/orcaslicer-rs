@@ -1,11 +1,22 @@
 //! Plate-specific overrides, arrangement controls and read-only assembly projection.
 use super::*;
 use orca_config::{DynamicConfig, Value, defs::PRINT_CONFIG, imex};
-use widgets::{Edit, Field};
+/// A row of a dialog: the words at the left, the control at the right.
+pub(super) fn line<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) {
+    let size = vec2(ui.available_width(), 27.);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().interact_size.y = 27.;
+        ui.label(label);
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+}
+
 #[derive(Default)]
 pub(super) struct Panels {
     pub request: Option<usize>,
     draft: Option<Plate>,
+    /// The plate whose name is edited, the name, and whether the field has yet to take the cursor.
+    pub rename: Option<(usize, String, bool)>,
     pub assembly: bool,
     projection: Assembly,
 }
@@ -47,9 +58,7 @@ struct Plate {
     index: usize,
     revision: u64,
     name: String,
-    locked: bool,
     config: DynamicConfig,
-    input: Option<(Id, String)>,
     orders: filament_order::Orders,
 }
 impl Plate {
@@ -60,7 +69,6 @@ impl Plate {
         e.edit(|s| {
             let p = &mut s.plates.plates[self.index];
             p.name = self.name;
-            p.locked = self.locked;
             p.config = self.config;
             Ok(())
         })
@@ -68,8 +76,6 @@ impl Plate {
 }
 impl App {
     fn plate_dialog(&mut self, ctx: &Context) {
-        let open = self.prepare.panels.request.is_some() || self.prepare.panels.draft.is_some();
-        let extra = if open { self.extra() } else { Default::default() };
         let panels = &mut self.prepare.panels;
         if let Some(index) = panels.request.take() {
             let Some(p) = self.editor.scene.plates.plates.get(index) else { return };
@@ -77,9 +83,7 @@ impl App {
                 index,
                 revision: self.editor.revision,
                 name: p.name.clone(),
-                locked: p.locked,
                 config: p.config.clone(),
-                input: None,
                 orders: filament_order::Orders::new(
                     &p.config,
                     self.editor.scene.config.strings("filament_colour").map_or(1, <[String]>::len),
@@ -87,15 +91,25 @@ impl App {
             });
         }
         let Some(mut p) = panels.draft.take() else { return };
+        let config = &self.editor.scene.config;
+        // The printers that have one kind of plate only keep the choice off.
+        let beds = self.printer_kind(config).0 || config.bool("support_multi_bed_types") == Some(true);
+        let model = config.string("printer_model").unwrap_or_default();
+        let refused = self
+            .settings
+            .bundle
+            .as_ref()
+            .and_then(|b| b.vendors.values().find_map(|v| v.models.values().find(|m| m.name == model)));
+        let refused = refused.map(|m| m.unsupported_beds.clone()).unwrap_or_default();
         let mut save = false;
         let cat = &self.cat;
-        let r = Modal::new(Id::new("plate-settings")).show(ctx, |ui| {
+        let r = Modal::new(Id::new("plate-settings")).margin(30).show(ctx, |ui| {
             crate::controls::title(ui, cat.tr("Plate Settings"));
-            ui.horizontal(|ui| {
-                ui.label(cat.tr("Plate name"));
-                ui.text_edit_singleline(&mut p.name);
-            });
-            crate::controls::tick(ui, &mut p.locked, cat.tr("Lock"));
+            crate::controls::keep_margin(ui);
+            ui.set_width(596.);
+            ui.spacing_mut().item_spacing.y = 15.;
+            ui.add_space(5.);
+            line(ui, cat.tr("Plate name"), |ui| crate::controls::field(ui, &mut p.name, 240.));
             for (key, label, inherit) in [
                 ("curr_bed_type", "Bed type", "Same as Global Plate Type"),
                 ("print_sequence", "Print sequence", "Same as Global Print Sequence"),
@@ -103,35 +117,38 @@ impl App {
             ] {
                 let Some(def) = PRINT_CONFIG.get(key) else { continue };
                 let Some(base) = self.editor.scene.config.get(key) else { continue };
-                let options: Vec<_> = if key == "spiral_mode" {
-                    vec![("1", "Enable"), ("0", "Disable")]
-                } else {
-                    def.enum_values
+                let options: Vec<_> = match key {
+                    "spiral_mode" => vec![("1", "Enable"), ("0", "Disable")],
+                    // `to_print_sequence_name`
+                    "print_sequence" => def.enum_values.iter().copied().zip(["By Layer", "By Object"]).collect(),
+                    _ => def
+                        .enum_values
                         .iter()
                         .enumerate()
-                        .filter(|(i, v)| !v.is_empty() && (key != "print_sequence" || *i < 2))
+                        .filter(|(_, v)| !v.is_empty() && !refused.iter().any(|r| r == **v))
                         .map(|(i, &v)| (v, def.enum_labels.get(i).copied().unwrap_or(v)))
-                        .collect()
+                        .collect(),
                 };
                 let value = p.config.get(key).and_then(|v| fields::text(v, 0));
                 let current =
                     options.iter().find(|(v, _)| Some(*v) == value.as_deref()).map_or(inherit, |(_, label)| *label);
-                ui.horizontal(|ui| {
-                    ui.add_sized([130., 20.], Label::new(cat.tr(label)));
-                    ComboBox::from_id_salt(key).width(240.).selected_text(cat.tr(current)).show_ui(ui, |ui| {
-                        if crate::controls::row(ui, current == inherit, cat.tr(inherit)).clicked() {
-                            p.config.remove(key);
-                        }
-                        for (v, name) in options {
-                            if crate::controls::row(ui, Some(v) == value.as_deref(), cat.tr(name)).clicked() {
-                                match fields::parse(base, 0, v) {
-                                    Ok(option) => {
-                                        p.config.insert(key, option);
+                line(ui, cat.tr(label), |ui| {
+                    ui.add_enabled_ui(key != "curr_bed_type" || beds, |ui| {
+                        ComboBox::from_id_salt(key).width(240.).selected_text(cat.tr(current)).show_ui(ui, |ui| {
+                            if crate::controls::row(ui, current == inherit, cat.tr(inherit)).clicked() {
+                                p.config.remove(key);
+                            }
+                            for (v, name) in options {
+                                if crate::controls::row(ui, Some(v) == value.as_deref(), cat.tr(name)).clicked() {
+                                    match fields::parse(base, 0, v) {
+                                        Ok(option) => {
+                                            p.config.insert(key, option);
+                                        }
+                                        Err(e) => self.message = e,
                                     }
-                                    Err(e) => self.message = e,
                                 }
                             }
-                        }
+                        });
                     });
                 });
             }
@@ -140,8 +157,7 @@ impl App {
                 let label = |mode: &str| if mode == imex::PRIMARY { cat.tr("Primary") } else { mode }.to_owned();
                 let current = p.config.string("imex_parallel_mode").filter(|m| !m.is_empty());
                 let current = current.unwrap_or(imex::PRIMARY).to_owned();
-                ui.horizontal(|ui| {
-                    ui.add_sized([130., 20.], Label::new(cat.tr("IDEX/IQEX mode")));
+                line(ui, cat.tr("IDEX/IQEX mode"), |ui| {
                     ComboBox::from_id_salt("imex").width(240.).selected_text(label(&current)).show_ui(ui, |ui| {
                         for mode in imex::choices(&self.editor.scene.config) {
                             if crate::controls::row(ui, mode == current, label(&mode)).clicked() {
@@ -155,47 +171,14 @@ impl App {
                     });
                 });
             }
-            for key in ["skirt_start_angle", "filament_map_mode"] {
-                let Some(def) = PRINT_CONFIG.get(key) else { continue };
-                let Some(base) = self.editor.scene.config.get(key) else { continue };
-                let option = p.config.get(key).unwrap_or(base);
-                let field = Field {
-                    labels: crate::mode::Labels::new(&self.desktop, self.dark),
-                    system: None,
-                    cat,
-                    def,
-                    base,
-                    option,
-                    slot: 0,
-                    own: 0,
-                    enabled: true,
-                    single_gantry: false,
-                    hint: crate::hints::text(cat, "Process", def, None),
-                    wiki: "",
-                    extra: &extra,
-                };
-                if let Some(edit) = ui.push_id(key, |ui| field.draw(ui, &mut p.input)).inner {
-                    match edit {
-                        Edit::Bed | Edit::Ramming(_) | Edit::Colour(_) => {}
-                        Edit::Reset(_) => {
-                            p.config.remove(key);
-                        }
-                        Edit::Text(text) => match fields::parse(option, 0, &text) {
-                            Ok(v) => {
-                                p.config.insert(key, v);
-                            }
-                            Err(e) => self.message = e,
-                        },
-                        Edit::Code(_) => {}
-                    }
-                }
-            }
-            ScrollArea::vertical().max_height(ui.ctx().content_rect().height() * 0.4).show(ui, |ui| {
+            let height = ui.ctx().content_rect().height() * 0.4;
+            ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
                 let c = &self.editor.scene.config;
                 let colors = c.strings("filament_colour").unwrap_or_default();
                 let mixed = c.bools("filament_is_mixed").is_some_and(orca_config::mixer::has_any_mixed_filament);
                 p.orders.draw(ui, cat, colors, mixed);
             });
+            ui.add_space(4.);
             crate::controls::answers(ui, |ui| {
                 save = crate::controls::main(ui, true, cat.tr("OK")).clicked();
                 if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
@@ -205,17 +188,71 @@ impl App {
         });
         if save && let Err(e) = p.orders.store(&mut p.config) {
             self.message = cat.tr(e).to_owned();
-            panels.draft = Some(p);
+            self.prepare.panels.draft = Some(p);
         } else if save {
             if let Err(e) = p.apply(&mut self.editor) {
                 self.message = e;
             }
         } else if !r.should_close() {
-            panels.draft = Some(p)
+            self.prepare.panels.draft = Some(p)
+        } else if p.revision == self.editor.revision {
+            // `Plater::open_platesettings_dialog` renames the plate however the dialog ends.
+            self.rename_plate(p.index, p.name);
+        }
+    }
+    fn rename_plate(&mut self, index: usize, name: String) {
+        if self.editor.scene.plates.plates.get(index).is_none_or(|p| p.name == name) {
+            return;
+        }
+        let renamed = self.editor.edit(|s| {
+            s.plates.plates[index].name = name;
+            Ok(())
+        });
+        if let Err(e) = renamed {
+            self.message = e;
+        }
+    }
+    pub(super) fn open_rename(&mut self, index: usize) {
+        let name = self.editor.scene.plates.plates.get(index).map(|p| p.name.clone());
+        self.prepare.panels.rename = name.map(|name| (index, name, true));
+    }
+    /// `PlateNameEditDialog`
+    fn name_dialog(&mut self, ctx: &Context) {
+        let Some((index, mut name, fresh)) = self.prepare.panels.rename.take() else { return };
+        let cat = &self.cat;
+        let mut save = false;
+        let r = Modal::new(Id::new("plate-name")).margin(30).show(ctx, |ui| {
+            crate::controls::title(ui, cat.tr("Edit Plate Name"));
+            crate::controls::keep_margin(ui);
+            ui.set_width(346.);
+            ui.add_space(10.);
+            line(ui, cat.tr("Plate name"), |ui| {
+                let r = crate::controls::field(ui, &mut name, 240.);
+                // Once the click that opened the dialog is over.
+                if fresh && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+                    r.request_focus();
+                }
+                save |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                name = name.chars().take(250).collect();
+            });
+            ui.add_space(30.);
+            crate::controls::answers(ui, |ui| {
+                save |= crate::controls::main(ui, true, cat.tr("OK")).clicked();
+                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
+                    ui.close();
+                }
+            });
+        });
+        if save {
+            self.rename_plate(index, name);
+        } else if !r.should_close() {
+            let waiting = fresh && ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
+            self.prepare.panels.rename = Some((index, name, waiting));
         }
     }
     pub(super) fn placement_dialogs(&mut self, ctx: &Context) {
         self.plate_dialog(ctx);
+        self.name_dialog(ctx);
         self.layer_panel(ctx);
     }
     pub(super) fn orient_menu(&mut self, ui: &mut Ui) {
@@ -369,8 +406,11 @@ mod tests {
         let mut config = DynamicConfig::default();
         config.insert("spiral_mode", orca_config::Value::Bool(true));
         let orders = filament_order::Orders::new(&config, 1);
-        Plate { index: 0, revision: e.revision, name: "Upper".to_owned(), locked: true, config, input: None, orders }
-            .apply(&mut e)?;
+        e.edit(|s| {
+            s.plates.plates[0].locked = true;
+            Ok(())
+        })?;
+        Plate { index: 0, revision: e.revision, name: "Upper".to_owned(), config, orders }.apply(&mut e)?;
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("plates.3mf");
         job::save_new(&f, &e.scene.project()?)?;
@@ -381,7 +421,7 @@ mod tests {
         assert!(p.locked);
         assert_eq!(p.config.bool("spiral_mode"), Some(true));
         e.command("undo")?;
-        assert!(!e.scene.plates.plates[0].locked);
+        assert_eq!(e.scene.plates.plates[0].name, "");
         Ok(())
     }
 }

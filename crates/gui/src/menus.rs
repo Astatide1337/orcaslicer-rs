@@ -486,7 +486,7 @@ impl App {
                 Ok(())
             }
             Pick::PlateName(plate) => {
-                self.prepare.panels.request = Some(plate);
+                self.open_rename(plate);
                 Ok(())
             }
             Pick::Lock(plate) => self.editor.edit(|s| {
