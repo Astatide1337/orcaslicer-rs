@@ -38,7 +38,7 @@ fn assert_smaller(input: &ExPolygon, width: f32, amount: f32) {
 
 #[test]
 fn contour_with_hole_keeps_its_parts() {
-    assert_smaller(&fixture("contour_with_hole"), 0.419999987, 0.2);
+    assert_smaller(&fixture("contour_with_hole"), 0.42, 0.2);
 }
 
 #[test]
@@ -53,14 +53,14 @@ fn tiny_contour_is_not_compensated() {
         (132991642, 95011087),
         (133206549, 94908304),
     ]);
-    assert_eq!(compensate(&tiny, 0.419999987, 0.2), tiny);
+    assert_eq!(compensate(&tiny, 0.42, 0.2), tiny);
 }
 
 #[test]
 fn large_box_and_thin_ring_shrink() {
     let large = expolygon(&[(50000000, 50000000), (0, 50000000), (0, 0), (50000000, 0)]);
-    assert_smaller(&large, 0.419999987, 0.21);
-    assert_smaller(&fixture("thin_ring"), 0.419999987, 0.25);
+    assert_smaller(&large, 0.42, 0.21);
+    assert_smaller(&fixture("thin_ring"), 0.42, 0.25);
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn rectangle_with_a_narrow_part_shrinks() {
 
 #[test]
 fn box_with_a_hole_close_to_the_wall_shrinks() {
-    assert_smaller(&fixture("box_with_hole_close_to_wall"), 0.419999987, 0.25);
+    assert_smaller(&fixture("box_with_hole_close_to_wall"), 0.42, 0.25);
 }
 
 #[test]
@@ -90,5 +90,5 @@ fn spirograph_wheel_shrinks() {
 
 #[test]
 fn vase_with_fins_shrinks() {
-    assert_smaller(&fixture("vase_with_fins"), 0.419999987, 0.41);
+    assert_smaller(&fixture("vase_with_fins"), 0.42, 0.41);
 }

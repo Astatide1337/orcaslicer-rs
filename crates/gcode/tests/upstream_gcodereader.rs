@@ -12,8 +12,7 @@ fn second_move_extrusion(reader: &mut GCodeReader) -> f32 {
 #[test]
 fn a_reader_measures_extrusion_as_relative_or_absolute_as_its_config_says() {
     for relative in [false, true] {
-        let mut config = PrintConfig::default();
-        config.use_relative_e_distances = relative;
+        let config = PrintConfig { use_relative_e_distances: relative, ..Default::default() };
         let mut reader = GCodeReader::new(&config);
         let mut copy = reader.clone();
         assert_eq!(copy.relative_e, relative);
