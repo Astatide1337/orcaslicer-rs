@@ -374,8 +374,9 @@ impl App {
                         ui.small(cat.tr(page));
                     }
                     if group != last && !frequent {
-                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 35.), Sense::hover());
-                        let y = rect.center().y + 2.;
+                        let height = if sidebar { 36. } else { 35. };
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+                        let y = rect.top() + 19.5;
                         if let Some(icon) = pictures.get(group) {
                             let place = Rect::from_center_size(pos2(rect.left() + 14., y), Vec2::splat(18.));
                             icon.clone().paint_at(ui, place);

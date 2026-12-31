@@ -16,6 +16,7 @@ mod controls;
 mod device;
 mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
+mod delete_preset;
 mod dependencies;
 mod design;
 mod desktop;

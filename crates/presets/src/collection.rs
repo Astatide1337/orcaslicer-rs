@@ -398,6 +398,23 @@ impl PresetCollection {
         }
         Ok(())
     }
+    /// The presets of a user that fit no other printer. One that a remaining preset inherits from is left out.
+    pub fn user_presets_for_printer(&self, printer: &str) -> Vec<&Preset> {
+        let own = |p: &&Preset| {
+            let names = p.config.strings("compatible_printers").unwrap_or_default();
+            p.vendor.is_none() && !names.is_empty() && names.iter().all(|name| name == printer)
+        };
+        let mut found: Vec<_> = self.ordered().filter(own).collect();
+        loop {
+            let kept = self.ordered().filter(|p| !p.inherits().is_empty() && !found.iter().any(|f| f.name == p.name));
+            let parents: BTreeSet<_> = kept.map(Preset::inherits).collect();
+            let before = found.len();
+            found.retain(|p| !parents.contains(p.name.as_str()));
+            if found.len() == before {
+                return found;
+            }
+        }
+    }
     /// Project presets have no files or sync metadata on disk.
     pub fn delete_from_project(&mut self, name: &str) -> Result<()> {
         if !self.is_embedded(name) || self.presets.values().any(|p| p.inherits() == name) {

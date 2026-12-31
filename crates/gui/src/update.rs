@@ -3,12 +3,16 @@
 use crate::rules::number;
 use orca_config::{DynamicConfig, FloatOrPercent, Value, enums::*};
 use orca_presets::Kind;
+/// A text whose `%d`, `%s` and `%1%` take these values in turn.
+pub type Part = (&'static str, Vec<String>);
 #[derive(Debug)]
 pub struct Prompt {
     pub text: &'static str,
     pub note: &'static str,
     pub choice: &'static str,
     pub limit: Option<f64>,
+    /// The message in place of `text` when it holds values.
+    pub parts: Vec<Part>,
 }
 #[derive(Default)]
 pub struct Answers {
@@ -26,7 +30,10 @@ impl Answers {
     pub fn ask(&mut self, text: &'static str, note: &'static str, choice: &'static str) -> Result<bool, Prompt> {
         let index = self.cursor;
         self.cursor += 1;
-        self.history.get(index).copied().ok_or(Prompt { text, note, choice, limit: None })
+        self.history.get(index).copied().ok_or(Prompt { text, note, choice, limit: None, parts: vec![] })
+    }
+    pub fn tell(&mut self, parts: Vec<Part>) -> Result<(), Prompt> {
+        self.warn("").map_err(|p| Prompt { parts, ..p })
     }
     pub fn warn(&mut self, text: &'static str) -> Result<(), Prompt> {
         self.ask(text, "", "").map(|_| ())

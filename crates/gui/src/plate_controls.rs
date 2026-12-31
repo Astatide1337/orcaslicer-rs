@@ -186,7 +186,7 @@ impl App {
                             }
                             Err(e) => self.message = e,
                         },
-                        Edit::Code(_) => {}
+                        Edit::Code(_) | Edit::Corrected(..) => {}
                     }
                 }
             }

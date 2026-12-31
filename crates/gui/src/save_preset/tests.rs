@@ -177,7 +177,7 @@ fn save_project_includes_current_embedded_presets() -> Result<()> {
     }
     std::fs::create_dir_all(local.parent().unwrap())?;
     std::fs::write(&local, "independent local file")?;
-    app.answer_profile(Dialog::Delete(Kind::Process, "Project walls".into()), "Delete")?;
+    app.delete_preset(Kind::Process, "Project walls".into())?;
     assert!(app.dirty());
     assert!(app.save_file("save_project")?);
     assert!(read_archive(&file, LoadStrategy::LOAD_CONFIG | LoadStrategy::LOAD_MODEL)?.presets.is_empty());

@@ -392,15 +392,16 @@ pub fn modes(ui: &mut Ui, mode: &mut Mode) -> Response {
         response.mark_changed();
     }
     let now = stops.iter().position(|m| m == mode).unwrap_or(2);
-    ui.painter().rect_filled(rect, 9., look.track);
+    ui.painter().rect_filled(rect, 9., look.pick(0xD9D9D9, 0x27272A));
     let done = Rect::from_min_max(rect.min, pos2(place(now).x + 9., rect.max.y));
     ui.painter().rect_filled(done, 9., TEAL);
     for i in 0..3 {
         if i != now {
-            ui.painter().circle_filled(place(i), 2., Color32::WHITE);
+            let dot = if i < now { look.pick(0xFFFEFE, 0xD8D9D9) } else { look.pick(0xEEEEEE, 0x4C4C55) };
+            ui.painter().circle_filled(place(i), 2., dot);
         }
     }
-    ui.painter().circle_filled(place(now), 6., Color32::WHITE);
+    ui.painter().circle_filled(place(now), 5.5, look.pick(0xFFFEFE, 0xD8D9D9));
     response
 }
 /// `SideButton`: a rounded button in the tab bar.
@@ -444,9 +445,6 @@ impl App {
         };
         let image = self.icon(&name);
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size + 8.), Sense::click());
-        if response.hovered() && ui.is_enabled() {
-            ui.painter().rect_filled(rect, 3., Look::of(ui).hover);
-        }
         if let Some(image) = image {
             let tint = if ui.is_enabled() { Color32::WHITE } else { Color32::from_white_alpha(90) };
             image.tint(tint).paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(size)));

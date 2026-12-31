@@ -51,7 +51,7 @@ fn number(text: &str) -> (f64, bool) {
     let text = text.trim_start();
     text.parse().map_or_else(|_| (stream_f64(text).value, false), |v| (v, true))
 }
-fn error(cat: &Language, text: String) -> Message {
+pub fn error(cat: &Language, text: String) -> Message {
     Message { title: cat.tr("%s error").replace("%s", "Orca Slicer"), text, error: true }
 }
 

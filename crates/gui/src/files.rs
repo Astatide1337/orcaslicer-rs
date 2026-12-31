@@ -1,7 +1,7 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
     App, dialog, job, mesh_export,
-    release_dialogs::{MESSAGE_TEXT_INSET, dialog_footer, message_dialog, message_text},
+    release_dialogs::message_box_with,
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -473,23 +473,10 @@ impl App {
             let logo = self.icon("OrcaSlicer");
             let message = self.tr("The current project has unsaved changes. Would you like to save before continuing?");
             let remember = self.tr("Remember my choice.");
-            let response = message_dialog(ctx, "save changes", 730.).show(ctx, |ui| {
-                let line = ui.painter().layout_no_wrap(
-                    message.clone(),
-                    FontId::proportional(crate::look::TEXT),
-                    ui.visuals().text_color(),
-                );
-                let width = (line.size().x + MESSAGE_TEXT_INSET + 10.).min(ctx.content_rect().width() - 24.);
-                ui.set_width(width);
-                message_text(ui, &title, &message, logo);
-                dialog_footer(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0, |ui| {
-                    ui.add_space(MESSAGE_TEXT_INSET);
-                    crate::controls::tick(ui, &mut self.files.remember_choice, remember);
-                })
-            });
-            let choice = response.inner;
-            let closed = response.should_close();
-            if choice.is_some() || closed {
+            let tick = Some((&mut self.files.remember_choice, remember));
+            let buttons = buttons.each_ref().map(String::as_str);
+            let choice = message_box_with(ctx, "save changes", (&title, &message), logo, &buttons, tick);
+            if choice.is_some() {
                 let remember = std::mem::take(&mut self.files.remember_choice);
                 if remember && let Some(answer @ (0 | 1)) = choice {
                     self.desktop.config.settings["app"]["save_project_choise"] =
@@ -504,7 +491,7 @@ impl App {
                     Err(e) => self.message = e,
                 },
                 Some(1) => self.proceed(next, ctx),
-                None if !closed => self.files.pending = Some(next),
+                None => self.files.pending = Some(next),
                 _ => {}
             }
         } else if let Some(paths) = self.files.multi.take() {

@@ -18,6 +18,8 @@ pub enum Edit {
     Text(String),
     Code(String),
     Reset(ConfigOption),
+    /// A value with a message about what was typed.
+    Corrected(ConfigOption, &'static str),
     Bed,
     Ramming(String),
 }
@@ -276,6 +278,7 @@ impl Field<'_> {
             _ => return None,
         };
         let mut next = now;
+        let mut wrong = None;
         let (fill, ink) = if ui.is_enabled() { (look.panel, look.text) } else { (look.disabled(), look.soft) };
         let whole = ui.max_rect();
         for (axis, icon) in ["inputbox_x", "inputbox_y"].into_iter().enumerate() {
@@ -306,14 +309,20 @@ impl Field<'_> {
             }
             if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
                 *draft = None;
-                if !ui.input(|i| i.key_pressed(Key::Escape))
-                    && let Ok(value) = text.trim().replace(',', ".").parse::<f64>()
-                {
-                    next[axis] = value.clamp(self.def.min.into(), self.def.max.into());
+                if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                    match text.trim().replace(',', ".").parse::<f64>() {
+                        Ok(value) => {
+                            if !self.def.is_value_valid(value) {
+                                wrong = Some("Value is out of range.");
+                            }
+                            next[axis] = value.clamp(self.def.min.into(), self.def.max.into());
+                        }
+                        Err(_) => wrong = Some("Invalid numeric."),
+                    }
                 }
             }
         }
-        if next == now {
+        if next == now && wrong.is_none() {
             return None;
         }
         let mut option = self.option.clone();
@@ -322,7 +331,10 @@ impl Field<'_> {
             Value::Points(v) => *v.get_mut(self.slot)? = next,
             _ => return None,
         }
-        Some(Edit::Reset(option))
+        Some(match wrong {
+            Some(text) => Edit::Corrected(option, text),
+            None => Edit::Reset(option),
+        })
     }
     /// The arrow of a changed value. A click takes the value back, which fails for an unknown element.
     fn reset(&self, ui: &mut Ui, place: Rect) -> Option<Option<Edit>> {
@@ -572,6 +584,10 @@ impl App {
                 return;
             }
             Edit::Reset(opt) => change.value = opt,
+            Edit::Corrected(opt, text) => {
+                self.settings.errors.push_back(crate::typed::error(&self.cat, self.tr(text)));
+                change.value = opt;
+            }
             Edit::Text(text) if change.key == "imex_mode_gcodes" => {
                 if change.revision != self.editor.revision {
                     self.message = "Project changed while editing settings".into();
@@ -670,7 +686,9 @@ impl App {
                 None => self.settings.code = Some((change, editor)),
             }
         }
-        if let Some((mut change, prompt)) = self.settings.pending.take() {
+        if self.settings.errors.is_empty()
+            && let Some((mut change, prompt)) = self.settings.pending.take()
+        {
             if let Some(yes) = self.correction_dialog(ctx, &prompt) {
                 change.answers.history.push(yes);
                 self.finish_field(change);
@@ -690,7 +708,17 @@ impl App {
         }
     }
     fn correction_dialog(&mut self, ctx: &Context, prompt: &crate::update::Prompt) -> Option<bool> {
-        let mut message = self.tr(prompt.text);
+        let mut message = if prompt.parts.is_empty() { self.tr(prompt.text) } else { String::new() };
+        for (text, values) in &prompt.parts {
+            let mut text = self.tr(text);
+            for value in values {
+                let place = ["%d", "%s", "%1%"].into_iter().filter_map(|p| Some((text.find(p)?, p.len()))).min();
+                if let Some((at, len)) = place {
+                    text.replace_range(at..at + len, value);
+                }
+            }
+            message += &text;
+        }
         if !prompt.note.is_empty() {
             if prompt.limit.is_some() || matches!(prompt.choice, "Yes" | "Enable") {
                 message.push_str("\n\n");
@@ -713,7 +741,8 @@ impl App {
         };
         let buttons: Vec<_> = std::iter::once(yes).chain(no).map(|b| self.tr(b)).collect();
         let buttons: Vec<_> = buttons.iter().map(String::as_str).collect();
-        let (title, logo) = (self.tr("Warning"), self.icon("exclamation"));
+        let (title, logo) = (crate::edited::title(prompt.text), self.icon("exclamation"));
+        let title = if title.is_empty() { self.tr("%s info").replace("%s", "Orca Slicer") } else { self.tr(title) };
         let answer =
             crate::release_dialogs::message_box(ctx, "configuration warning", (&title, &message), logo, &buttons);
         answer.map(|i| i == 0)

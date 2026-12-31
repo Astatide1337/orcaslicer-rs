@@ -3,7 +3,7 @@ use crate::controls::Tip;
 use crate::{
     App, chooser,
     look::{self, Look},
-    profiles::{Dialog, Switch},
+    profiles::Switch,
     settings,
 };
 use eframe::egui::*;
@@ -353,11 +353,12 @@ impl App {
     /// `ModeSwitchButton` with its picture.
     fn mode_switch(&mut self, ui: &mut Ui) {
         let mut mode = self.settings.mode;
-        let name = self.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
+        let name = self.tr(crate::mode::hint(mode));
         ui.spacing_mut().item_spacing.x = -7.;
         let draw = |app: &mut Self, ui: &mut Ui| app.picture(ui, "advanced", 16., "Mode");
         if ui.layout().prefer_right_to_left() {
             let r = look::modes(ui, &mut mode).tip(name);
+            ui.add_space(8.);
             draw(self, ui);
             if !r.changed() {
                 return;
@@ -412,7 +413,7 @@ impl App {
                 self.message = e.to_string();
             }
             if own && self.picture(ui, "cross", 16., "Delete preset").clicked() {
-                self.settings.profiles.modal = Some(Dialog::Delete(kind, name.clone()));
+                self.ask_delete(kind, name.clone());
             }
             ui.add_space(4.);
             if self.picture(ui, "search", 16., "Search in preset").clicked() {

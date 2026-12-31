@@ -3,7 +3,8 @@ use crate::{
     rules::number,
     update::{Answers, Context, Prompt, layer_height_limit, put},
 };
-use orca_config::{DynamicConfig, Value, enums::*};
+use orca_config::{DynamicConfig, Value, cxx::stream_f64, enums::*};
+use orca_export::material;
 
 const NOZZLE_CHANGE: &str = "Prime tower is required for nozzle changing. There may be flaws on the model without prime tower. Are you sure you want to disable prime tower?";
 const SMOOTH_NEEDS_TOWER: &str = "A prime tower is required for smooth timelapse mode. There may be flaws on the model without a prime tower. Are you sure you want to disable the prime tower?";
@@ -26,6 +27,26 @@ const ROTATION: &str = "Infill patterns are typically designed to handle rotatio
 const SURE: &str = "Are you sure you want to enable this option?";
 const CUT: &str = "Experimental feature: Retracting and cutting off the filament at a greater distance during filament changes to minimize flush. Although it can notably reduce flush, it may also elevate the risk of nozzle clogs or other printing complications.";
 const CUT_FILAMENT: &str = "Experimental feature: Retracting and cutting off the filament at a greater distance during filament changes to minimize flush. Although it can notably reduce flush, it may also elevate the risk of nozzle clogs or other printing complications. Please use with the latest printer firmware.";
+
+const NOZZLES: &str = "This is a single extruder multi-material printer, diameters of all extruders will be set to the new value. Do you want to proceed?";
+
+/// The title of the dialog with this text, if it has one of its own.
+pub fn title(text: &str) -> &'static str {
+    match text {
+        NOZZLE_CHANGE
+        | SMOOTH_NEEDS_TOWER
+        | CLUMPING_NEEDS_TOWER
+        | PRECISE_AND_TOWER
+        | CLUMPING_WITHOUT_TOWER
+        | TOWER_AND_PRECISE
+        | SMOOTH_AND_SPARSE
+        | SMOOTH_WITHOUT_TOWER
+        | SPARSE_AND_SMOOTH => "Warning",
+        SUPPORT_INTERFACE | SOLUBLE_INTERFACE => "Suggestion",
+        NOZZLES => "Nozzle diameter",
+        _ => "",
+    }
+}
 
 pub fn process(c: &mut DynamicConfig, key: &str, ctx: &Context<'_>, a: &mut Answers) -> Result<(), Prompt> {
     let on = c.bool(key) == Some(true);
@@ -147,7 +168,110 @@ fn support_interface(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) 
     Ok(())
 }
 
+/// `ConfigManipulation::check_nozzle_recommended_temperature_range` and the other checks of temperatures.
+fn temperatures(c: &mut DynamicConfig, key: &str, index: usize, a: &mut Answers) -> Result<(), Prompt> {
+    let whole = |c: &DynamicConfig, key, i| number(c, key, i) as i32;
+    let text = |v: i32| v.to_string();
+    let columns = c.ints("filament_self_index").filter(|v| c.get(key).is_some_and(|o| o.len() == Some(v.len())));
+    let slot = columns.and_then(|v| v.get(index)).map_or(index, |&f| (f - 1).max(0) as usize);
+    let types = c.strings("filament_type").unwrap_or_default();
+    let kind = types.get(slot).or(types.first()).cloned().unwrap_or_default();
+    let material = material::ALL.iter().find(|m| m.name == kind);
+    let low = whole(c, "nozzle_temperature_range_low", index);
+    let high = whole(c, "nozzle_temperature_range_high", index);
+    match key {
+        "nozzle_temperature_range_low" | "nozzle_temperature_range_high" => {
+            let (least, most) = material.map_or((190, 300), |m| m.temperature);
+            let name = if material.is_some() { kind } else { "Unknown".into() };
+            let mut parts = vec![];
+            if low < least {
+                let text = "A minimum temperature above %d℃ is recommended for %s.\n";
+                parts.push((text, vec![least.to_string(), name.clone()]));
+            }
+            if high > most {
+                parts.push(("A maximum temperature below %d℃ is recommended for %s.\n", vec![most.to_string(), name]));
+            }
+            if low > high {
+                let text =
+                    "The recommended minimum temperature cannot be higher than the recommended maximum temperature.\n";
+                parts.push((text, vec![]));
+            }
+            if !parts.is_empty() {
+                parts.push(("Please check.\n", vec![]));
+                a.tell(parts)?;
+            }
+        }
+        "nozzle_temperature" | "nozzle_temperature_initial_layer"
+            if !(low..=high.max(low)).contains(&whole(c, key, index)) || low > high =>
+        {
+            let range = "The recommended nozzle temperature for this filament type is [%d, %d] degrees Celsius.";
+            a.tell(vec![(CLOG, vec![]), (range, vec![text(low), text(high)])])?;
+        }
+        "chamber_temperature" | "chamber_minimal_temperature" => {
+            let target = whole(c, "chamber_temperature", index);
+            if key == "chamber_temperature"
+                && c.bool("support_chamber_temp_control") == Some(true)
+                && let Some(most) = material.map(|m| m.chamber.1).filter(|&most| most < target)
+            {
+                a.tell(vec![(CHAMBER, vec![text(most)])])?;
+            }
+            let least = whole(c, "chamber_minimal_temperature", index);
+            if least > target {
+                a.tell(vec![(CHAMBER_START, vec![text(least), text(target)])])?;
+                if let Some(Value::Ints(v)) = c.get_mut("chamber_minimal_temperature").map(|o| &mut o.value)
+                    && let Some(v) = v.get_mut(index)
+                {
+                    *v = target;
+                }
+            }
+        }
+        "adaptive_pressure_advance_model" => {
+            let models = c.strings(key).unwrap_or_default();
+            if let Some((text, line)) = models.get(index).or(models.first()).and_then(|model| invalid_model(model)) {
+                let title = "Adaptive Pressure Advance model validation failed:\n";
+                a.tell(vec![(title, vec![]), (text, vec![line.to_string()])])?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+/// `AdaptivePAProcessor::validate_adaptive_pa_model`: what is wrong with a model, and the number of the line.
+fn invalid_model(model: &str) -> Option<(&'static str, usize)> {
+    let lines = model.split('\n').enumerate();
+    let mut checked = lines.filter_map(|(i, line)| {
+        let fields: Vec<_> = line.split(',').map(|f| f.trim_matches([' ', '\t', '\r'])).collect();
+        if fields == [""] {
+            return None;
+        }
+        // A comma at the end counts only before another field.
+        let commas = if line.ends_with(',') { fields.len() - 2 } else { fields.len() - 1 };
+        let numbers: Vec<_> = fields.iter().map(|f| stream_f64(f)).collect();
+        let text = if fields.iter().any(|f| f.bytes().any(|c| !c.is_ascii_digit() && c != b'.')) {
+            "Line %1%: only numbers, commas and dots are allowed"
+        } else if commas != 2 {
+            "Line %1%: must contain exactly 3 comma-separated values (PA, flow, acceleration)"
+        } else if numbers.iter().any(|n| !n.ok) {
+            "Line %1%: invalid numeric value"
+        } else if numbers[0].value >= 2. {
+            "Line %1%: PA value must be less than 2"
+        } else if numbers[1].value <= numbers[0].value {
+            "Line %1%: flow value must be greater than PA value"
+        } else if numbers[2].value <= numbers[1].value {
+            "Line %1%: acceleration value must be greater than flow value"
+        } else {
+            return None;
+        };
+        Some((text, i + 1))
+    });
+    checked.next()
+}
+const CLOG: &str = "The nozzle may become clogged when the temperature is out of the recommended range.\nPlease make sure whether to use this temperature to print.\n\n";
+const CHAMBER: &str = "Current chamber temperature is higher than the material's safe temperature; this may result in material softening and nozzle clogs. The maximum safe temperature for the material is %d";
+const CHAMBER_START: &str = "The minimal chamber temperature (%d℃) is higher than the target chamber temperature (%d℃). The minimal value is the threshold at which printing starts while the chamber keeps heating toward the target, so it should not exceed it. It will be clamped to the target.";
+
 pub fn filament(c: &mut DynamicConfig, key: &str, index: usize, a: &mut Answers) -> Result<(), Prompt> {
+    temperatures(c, key, index, a)?;
     let value = number(c, key, index);
     let mut put = |key, value| {
         if let Some(Value::Floats(v)) = c.get_mut(key).map(|o| &mut o.value)
@@ -169,6 +293,17 @@ pub fn filament(c: &mut DynamicConfig, key: &str, index: usize, a: &mut Answers)
 pub fn printer(c: &mut DynamicConfig, key: &str, i: usize, bambu: bool, a: &mut Answers) -> Result<(), Prompt> {
     let count = c.floats("nozzle_diameter").map_or(0, <[f64]>::len);
     match key {
+        // With one extruder for several filaments all have its nozzle.
+        "nozzle_diameter" if count > 1 && !bambu && c.bool("single_extruder_multi_material") == Some(true) => {
+            let other = number(c, key, usize::from(i == 0));
+            if (number(c, key, i) - other).abs() > 1e-4 {
+                let all = a.ask(NOZZLES, "", "Yes")?;
+                if let Some(Value::Floats(v)) = c.get_mut(key).map(|o| &mut o.value) {
+                    let value = if all { v[i] } else { other };
+                    if all { v.fill(value) } else { v[i] = value }
+                }
+            }
+        }
         "long_retractions_when_cut" if number(c, key, i) == 1. => a.warn(CUT)?,
         "single_extruder_multi_material" if c.bool(key) == Some(false) => {
             put(c, "purge_in_prime_tower", Value::Bool(false));
@@ -295,5 +430,52 @@ mod tests {
         c.insert("max_layer_height", Value::Floats(vec![0.2, 0.28]));
         printer(&mut c, "max_layer_height", 0, true, &mut a).unwrap();
         assert_eq!(c.floats("max_layer_height"), Some(&[0.2, 0.2][..]));
+    }
+    #[test]
+    fn filament_temperatures_are_compared_with_the_material() {
+        let mut c = DynamicConfig::full_print_config();
+        c.insert("filament_type", Value::Strings(vec!["ABS".into()]));
+        c.insert("nozzle_temperature_range_low", Value::Ints(vec![180]));
+        c.insert("nozzle_temperature_range_high", Value::Ints(vec![310]));
+        c.insert("nozzle_temperature", Value::Ints(vec![320]));
+        c.insert("support_chamber_temp_control", Value::Bool(true));
+        c.insert("chamber_temperature", Value::Ints(vec![70]));
+        c.insert("chamber_minimal_temperature", Value::Ints(vec![80]));
+        let ask = |c: &mut DynamicConfig, key: &str, answers| {
+            filament(c, key, 0, &mut Answers::replay(answers)).map_err(|p| p.parts)
+        };
+        let parts = ask(&mut c, "nozzle_temperature_range_low", vec![]).unwrap_err();
+        assert_eq!(parts.len(), 3);
+        assert_eq!((&parts[0].1[..], &parts[1].1[0][..]), (&["190".to_owned(), "ABS".to_owned()][..], "300"));
+        assert_eq!(ask(&mut c, "nozzle_temperature", vec![]).unwrap_err()[1].1, ["180", "310"]);
+        assert_eq!(ask(&mut c, "chamber_temperature", vec![]).unwrap_err()[0].1, ["65"]);
+        assert_eq!(ask(&mut c, "chamber_temperature", vec![true]).unwrap_err()[0].1, ["80", "70"]);
+        ask(&mut c, "chamber_temperature", vec![true, true]).unwrap();
+        assert_eq!(c.ints("chamber_minimal_temperature"), Some(&[70][..]));
+        c.insert("nozzle_temperature", Value::Ints(vec![250]));
+        ask(&mut c, "nozzle_temperature", vec![]).unwrap();
+    }
+    #[test]
+    fn pressure_advance_models_are_checked_by_line() {
+        assert_eq!(invalid_model(""), None);
+        assert_eq!(invalid_model(" 0.04 , 3.96,3000\n\n0.033,3.96,10000"), None);
+        let line = |model| invalid_model(model).map(|(text, line)| (text.split(": ").nth(1).unwrap(), line));
+        assert_eq!(line("0.04,3.96,3000\n0.04,x,1"), Some(("only numbers, commas and dots are allowed", 2)));
+        assert_eq!(line("1,2").unwrap().0, "must contain exactly 3 comma-separated values (PA, flow, acceleration)");
+        assert_eq!(line("1,,2").unwrap().0, "invalid numeric value");
+        assert_eq!(line("2,3,4").unwrap().0, "PA value must be less than 2");
+        assert_eq!(line("1,1,4").unwrap().0, "flow value must be greater than PA value");
+        assert_eq!(line("1,3,3").unwrap().0, "acceleration value must be greater than flow value");
+    }
+    #[test]
+    fn one_shared_nozzle_keeps_one_diameter() {
+        let edit = |answer| {
+            let mut c = DynamicConfig::full_print_config();
+            c.insert("single_extruder_multi_material", Value::Bool(true));
+            c.insert("nozzle_diameter", Value::Floats(vec![0.4, 0.6, 0.4]));
+            printer(&mut c, "nozzle_diameter", 1, false, &mut Answers::replay(vec![answer])).unwrap();
+            c.floats("nozzle_diameter").unwrap().to_vec()
+        };
+        assert_eq!((edit(true), edit(false)), (vec![0.6; 3], vec![0.4; 3]));
     }
 }

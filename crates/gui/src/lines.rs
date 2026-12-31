@@ -183,11 +183,15 @@ pub struct Place {
 /// The left end of the names in a row.
 pub const LEFT: f32 = 34.;
 const FIELD: Vec2 = vec2(144., 33.);
+/// The fields of the sidebar are lower than those of a window.
+fn size(sidebar: bool) -> Vec2 {
+    vec2(FIELD.x, if sidebar { 27. } else { FIELD.y })
+}
 /// The sidebar has the arrow before the field, a window behind it.
 pub fn place(at: Pos2, sidebar: bool) -> Place {
     let left = if sidebar { at.x - 17. } else { at.x + FIELD.x + 2. };
-    let undo = Rect::from_center_size(pos2(left + 8., at.y + FIELD.y / 2.), Vec2::splat(16.));
-    Place { undo, field: Rect::from_min_size(at, FIELD) }
+    let undo = Rect::from_center_size(pos2(left + 8., at.y + size(sidebar).y / 2.), Vec2::splat(16.));
+    Place { undo, field: Rect::from_min_size(at, size(sidebar)) }
 }
 /// The texts that have the whole width of a window.
 fn wide(key: &str) -> bool {
@@ -220,14 +224,14 @@ pub fn point(key: &str) -> bool {
 pub fn single(ui: &mut Ui, sidebar: bool, (width, extra): (f32, f32), check: bool, text: &str) -> (Rect, Rect, Place) {
     let font = FontId::proportional(look::TEXT);
     let wraps = ui.painter().layout_no_wrap(text.into(), font, Color32::BLACK).size().x > width;
-    let height = if wraps { 50. } else { 33. - f32::from(u8::from(check)) };
+    let height = if wraps { 50. } else { 33. - f32::from(u8::from(check || sidebar)) };
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let start = (LEFT + extra + width + if sidebar { 16. } else { -3. }).min(row.width() - FIELD.x).max(0.);
     let name = Rect::from_min_max(
         row.min + vec2(LEFT, 0.),
         pos2(row.left() + (LEFT + extra + width).min(start), row.bottom()),
     );
-    let at = pos2(row.left() + start, row.center().y - FIELD.y / 2.);
+    let at = pos2(row.left() + start, row.center().y - size(sidebar).y / 2.);
     (row, name, place(at.round(), sidebar))
 }
 /// The height of the box of a text with several lines, and whether its row has a name.
