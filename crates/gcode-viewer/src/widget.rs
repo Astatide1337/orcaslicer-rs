@@ -4,20 +4,23 @@ use egui::{Align2, Area, Button, Color32, Rect, Ui, Window, vec2};
 use std::sync::Arc;
 mod legend;
 pub use legend::{duration, weight};
+mod commands;
 mod slider;
+pub use commands::Plate;
 use slider::Rail;
 #[derive(Default)]
 pub struct Controls {
     pub settings: Settings,
     pub show_marker: bool,
     pub show_text: bool,
-    pub read_only: bool,
-    pub has_template: bool,
+    /// What the commands at the layers depend on.
+    pub plate: Plate,
     pub collapsed: bool,
     pub raw_belt: bool,
     lower: bool,
-    jump: bool,
-    destination: usize,
+    menu: Option<egui::Pos2>,
+    jump: Option<commands::Draft>,
+    custom: Option<commands::Draft>,
     pub icons: [Option<egui::Image<'static>>; 5],
     pub one_layer: bool,
     /// Lengths in inches and weights in ounces.
@@ -27,9 +30,6 @@ pub struct Controls {
     pub lock_icon: Option<egui::Image<'static>>,
     pub tick_icons: [Option<egui::Image<'static>>; 3],
     saved_layer: usize,
-    custom: String,
-    color: [u8; 3],
-    tool: usize,
     cached: Option<(Settings, Arc<Frame>)>,
     move_ends: Option<([usize; 2], Vec<usize>)>,
 }
@@ -55,9 +55,6 @@ const ROLE_NAMES: [&str; 20] = [
     "Support transition",
     "Mixed",
 ];
-fn swatch(ui: &mut Ui, [r, g, b]: Rgb) {
-    ui.colored_label(Color32::from_rgb(r, g, b), "■");
-}
 fn time(t: f32) -> String {
     let s = t as u64;
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
@@ -117,17 +114,21 @@ pub fn usage_table(
     grand
 }
 impl Controls {
+    fn keys_are_free(&self, ctx: &egui::Context) -> bool {
+        self.jump.is_none() && self.custom.is_none() && !ctx.wants_keyboard_input()
+    }
     fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview, rect: Rect, tr: &dyn Fn(&str) -> String) {
+        let ctx = ui.ctx().clone();
+        // The dialogs of the commands keep the keys to themselves, as `BeginPopupModal` does.
+        let free = self.keys_are_free(&ctx);
         let s = &mut self.settings;
         let max = p.layers.len() - 1;
         let old = interval(s.layers, 0, max);
         s.layers = old;
-        let ctx = ui.ctx().clone();
         let key = |k| {
-            !ctx.wants_keyboard_input()
-                && ctx.input(|i| {
-                    i.key_pressed(k) && !i.modifiers.alt && !i.modifiers.command && i.modifiers.shift == (k == Key::G)
-                })
+            free && ctx.input(|i| {
+                i.key_pressed(k) && !i.modifiers.alt && !i.modifiers.command && i.modifiers.shift == (k == Key::G)
+            })
         };
         use egui::Key;
         let lock = Rect::from_center_size(rect.right_bottom() - vec2(28., 28.), vec2(36., 36.));
@@ -141,6 +142,7 @@ impl Controls {
         if p.belt_tilt > 0. && key(Key::B) {
             self.raw_belt = !self.raw_belt;
         }
+        let toggle = toggle && self.custom.is_none();
         if toggle {
             self.one_layer = !self.one_layer;
         }
@@ -148,17 +150,16 @@ impl Controls {
             self.show_text = !self.show_text;
         }
         if key(Key::G) {
-            self.jump = true;
-            self.destination = old[1] + 1;
+            self.jump.get_or_insert_with(|| commands::Draft::new(String::new()));
         }
         let delta = ui.input(|i| {
             if i.modifiers.alt {
                 return 0;
             }
-            (i.key_pressed(Key::ArrowUp) as isize - i.key_pressed(Key::ArrowDown) as isize)
+            (i.num_presses(Key::ArrowUp) as isize - i.num_presses(Key::ArrowDown) as isize)
                 * if i.modifiers.command || i.modifiers.shift { 5 } else { 1 }
         });
-        if !ui.ctx().wants_keyboard_input() {
+        if free {
             let k = usize::from(!self.lower || self.one_layer);
             s.layers[k] = s.layers[k].saturating_add_signed(delta).min(max);
             s.layers[0] = s.layers[0].min(s.layers[1]);
@@ -176,23 +177,72 @@ impl Controls {
                 s.layers = [0, max];
             }
         }
-        let rail = Rail::layers(rect, max);
-        let response = rail.draw(ui, &mut s.layers, &mut self.lower, self.one_layer);
+        let single = self.one_layer || max == 0;
+        let rail = Rail::layers(rect, max, single);
+        let ticks: Vec<_> = p.ticks.keys().copied().collect();
+        let response = rail.interact(ui, &mut s.layers, &mut self.lower, self.one_layer, &ticks);
+        let mouse = ui.input(|i| i.pointer.hover_pos()).filter(|_| response.contains_pointer());
+        let active = usize::from(!self.lower || self.one_layer);
+        let rail = rail.of(active);
+        rail.paint_groove(ui);
+        let mut described = None;
+        for (&i, tick) in &p.ticks {
+            if mouse.is_some_and(|pos| rail.tick_box(i).contains(pos)) {
+                let dark = ui.visuals().dark_mode;
+                let color = if dark { Color32::from_rgb(65, 65, 71) } else { Color32::from_rgb(219, 253, 231) };
+                ui.painter().rect_filled(rail.tick_box(i), 0., color);
+                rail.paint_groove(ui);
+                described = Some(commands::describe(p, &self.plate, i, tick, tr));
+            }
+        }
+        for (&i, tick) in &p.ticks {
+            let icon = match tick.kind {
+                Command::PausePrint => self.tick_icons[0].as_ref(),
+                Command::Custom | Command::Template => self.tick_icons[1].as_ref(),
+                _ => None,
+            };
+            rail.paint_tick(ui, i, &tr(commands::word(tick.kind)), icon);
+        }
+        let here = p.ticks.get(&s.layers[active]).cloned();
+        if let Some(tick) = &here {
+            rail.paint_tick(ui, s.layers[active], &tr(commands::word(tick.kind)), self.tick_icons[2].as_ref());
+            let icon = Rect::from_min_size(
+                rail.at(s.layers[active]) + vec2(16., -7.) * slider::SCALE,
+                vec2(14., 14.) * slider::SCALE,
+            );
+            if !self.plate.sequential
+                && mouse.is_some_and(|pos| icon.contains(pos))
+                && ui.input(|i| i.pointer.primary_pressed())
+            {
+                p.ticks.remove(&s.layers[active]);
+            }
+        }
+        let mut bands = vec![];
+        if p.ticks.values().any(|t| t.kind == Command::ToolChange) {
+            let filament = |n: u32| {
+                let color = self.plate.filaments.get(n.max(1) as usize - 1)?;
+                Color32::from_hex(color).ok()
+            };
+            bands.extend(filament(self.plate.only.unwrap_or(1)).map(|c| (0, c)));
+            let changes = p.ticks.iter().filter(|(_, t)| t.kind == Command::ToolChange);
+            bands.extend(changes.filter_map(|(&i, t)| Some((i, filament(t.extruder)?))));
+        }
+        rail.paint_range(ui, s.layers, &bands);
+        rail.paint_handles(ui, s.layers, self.lower, self.one_layer);
         for k in 0..2 {
-            if k == 0 && (self.one_layer || max == 0) {
+            if k == 0 && single {
                 continue;
             }
             let n = s.layers[k];
-            let offset = if self.one_layer || max == 0 {
+            let offset = if single {
                 0.
             } else if k == 0 {
                 19.
             } else {
                 -19.
             };
-            let label = rail
-                .label(ui, n, format!("{}\n{:.2}", n + 1, p.layers[n].z), offset)
-                .on_hover_text(time(p.layers[n].time[s.stealth as usize]));
+            let rail = rail.of(k);
+            let label = rail.label(ui, n, format!("{}\n{:.2}", n + 1, p.layers[n].z), offset);
             if label.is_pointer_button_down_on() {
                 self.lower = k == 0;
             }
@@ -201,151 +251,64 @@ impl Controls {
                 s.layers[1 - k] = s.layers[k];
             }
         }
-        if self.jump {
-            Window::new(tr("Jump to layer")).collapsible(false).show(ui.ctx(), |ui| {
-                ui.add(egui::DragValue::new(&mut self.destination).range(1..=max + 1));
-                if ui.button(tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                    s.layers[1] = self.destination.clamp(1, max + 1) - 1;
-                    s.layers[0] = s.layers[0].min(s.layers[1]);
-                    self.jump = false;
-                }
-                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    self.jump = false;
-                }
-            });
-        }
         if self.one_layer {
             s.layers[0] = s.layers[1];
         }
-        if old[1] != s.layers[1] || (delta != 0 && !self.lower && !ctx.wants_keyboard_input()) {
+        if old[1] != s.layers[1] || (delta != 0 && !self.lower && free) {
             s.moves = [0, usize::MAX];
         }
-        for (&i, tick) in &p.ticks {
-            let pos = rail.at(i);
-            let scale = slider::SCALE;
-            let hover = Rect::from_center_size(pos, vec2(52., 16.) * scale);
-            if ui.rect_contains_pointer(hover) {
-                let color = if ui.visuals().dark_mode {
-                    Color32::from_rgb(65, 65, 71)
-                } else {
-                    Color32::from_rgb(219, 253, 231)
-                };
-                for side in [-1., 1.] {
-                    ui.painter().rect_filled(
-                        Rect::from_center_size(pos + vec2(side * 16., 0.) * scale, vec2(20., 16.) * scale),
-                        0.,
-                        color,
-                    );
+        let layer = s.layers[active];
+        let busy = self.menu.is_some() || self.jump.is_some() || self.custom.is_some();
+        if let Some(pos) = mouse.filter(|_| response.hovered() && !busy && !ui.input(|i| i.pointer.any_down())) {
+            match described {
+                Some(text) => text.into_iter().for_each(|text| commands::tooltip(ui, rect, text)),
+                None => {
+                    rail.paint_mark(ui, rail.value(pos));
+                    commands::tooltip(ui, rect, commands::done_at(p, rail.value(pos)));
                 }
-                ui.interact(hover, ui.id().with(("tick", i)), egui::Sense::hover())
-                    .on_hover_text(format!("{:?} {} {}", tick.kind, tick.color, tick.extra));
             }
-            for side in [-1., 1.] {
-                ui.painter().line_segment(
-                    [pos + vec2(side * 22., 0.) * scale, pos + vec2(side * 14., 0.) * scale],
-                    egui::Stroke::new(scale, Color32::from_gray(144)),
-                );
-            }
-            let icon = match tick.kind {
-                Command::PausePrint => self.tick_icons[0].as_ref(),
-                Command::Custom | Command::Template => self.tick_icons[1].as_ref(),
-                _ => None,
+        }
+        if response.secondary_clicked()
+            && let Some(pos) = mouse.filter(|&pos| rail.on_handle(pos, layer))
+        {
+            self.menu = Some(pos);
+        }
+        let insert = |p: &mut Preview, kind, extruder: u32, extra: String| {
+            let extruder = if extruder > 0 { extruder } else { self.plate.only.unwrap_or(1) };
+            let color = match kind {
+                Command::ToolChange => self.plate.filaments.get(extruder as usize - 1).cloned().unwrap_or_default(),
+                _ => String::new(),
             };
-            if let Some(icon) = icon {
-                icon.paint_at(ui, Rect::from_min_size(pos + vec2(16., -7.) * scale, vec2(14., 14.) * scale));
-            }
-            if tick.kind == Command::ColorChange
-                && let Ok(color) = Color32::from_hex(&tick.color)
-            {
-                ui.painter().circle_filled(pos - vec2(18., 0.), 4., color);
-            }
-        }
-        let id = s.layers[usize::from(!self.lower || self.one_layer)];
-        let l = &p.layers[id];
-        let button_pos = rail.at(id);
-        let existing = p.ticks.get(&id);
-        let tooltip =
-            existing.map_or_else(|| tr("Layer commands"), |t| format!("{:?} {} {}", t.kind, t.color, t.extra));
-        let remove = existing.is_some() && !self.read_only;
-        let add_button = (!self.read_only).then(|| {
-            let rect = Rect::from_center_size(
-                button_pos - vec2(0., if self.lower && !self.one_layer { -17. } else { 17. }),
-                vec2(18., 18.),
-            );
-            let r = ui.interact(rect, ui.id().with("layer command"), egui::Sense::click());
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &tooltip));
-            if r.has_focus()
-                || ui.rect_contains_pointer(Rect::from_center_size(button_pos, vec2(26., 55.)))
-                || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r))
-            {
-                let stroke = egui::Stroke::new(1., Color32::WHITE);
-                ui.painter().circle_filled(rect.center(), 6., Color32::from_rgb(0, 150, 136));
-                if remove && let Some(icon) = &self.tick_icons[2] {
-                    icon.paint_at(ui, rect.shrink(2.));
-                } else {
-                    let c = rect.center();
-                    ui.painter().line_segment([c - vec2(3., 0.), c + vec2(3., 0.)], stroke);
-                    if !remove {
-                        ui.painter().line_segment([c - vec2(0., 3.), c + vec2(0., 3.)], stroke);
-                    }
-                }
-            }
-            r.on_hover_text(tooltip)
-        });
-        if remove && add_button.as_ref().is_some_and(egui::Response::clicked) {
-            p.ticks.remove(&id);
-        }
-        let mut menu = |ui: &mut Ui| {
-            if remove && ui.button(tr("Remove")).clicked() {
-                p.ticks.remove(&id);
-                ui.close();
-                return;
-            }
-
-            if !self.read_only && !p.ticks.contains_key(&id) {
-                ui.horizontal(|ui| {
-                    ui.color_edit_button_srgb(&mut self.color);
-                    ui.add(
-                        egui::DragValue::new(&mut self.tool)
-                            .range(1..=p.tools.len().max(1))
-                            .prefix(format!("{} ", tr("Tool"))),
-                    );
-                });
-                let [r, g, b] = self.color;
-                let mut add = |kind, color: String, extra: String| {
-                    p.ticks.insert(
-                        id,
-                        Tick { print_z: l.z.into(), kind, extruder: self.tool.max(1) as u32, color, extra },
-                    );
-                };
-                if ui.button(tr("Add Pause")).clicked() {
-                    add(Command::PausePrint, String::new(), String::new());
-                    ui.close();
-                }
-                ui.text_edit_multiline(&mut self.custom);
-                if ui.add_enabled(!self.custom.trim().is_empty(), egui::Button::new(tr("Add Custom G-code"))).clicked()
-                {
-                    add(Command::Custom, String::new(), std::mem::take(&mut self.custom));
-                    ui.close();
-                }
-                if self.has_template && ui.button(tr("Add Custom Template")).clicked() {
-                    add(Command::Template, String::new(), String::new());
-                    ui.close();
-                }
-                if ui.button(tr("Color change")).clicked() {
-                    add(Command::ColorChange, format!("#{r:02X}{g:02X}{b:02X}"), String::new());
-                    ui.close();
-                }
-            }
-            if ui.button(tr("Jump to layer")).clicked() {
-                self.jump = true;
-                self.destination = id + 1;
-                ui.close();
-            }
+            p.ticks.insert(layer, Tick { print_z: p.layers[layer].z.into(), kind, extruder, color, extra });
         };
-        response.context_menu(&mut menu);
-        if !remove && let Some(add_button) = add_button {
-            egui::Popup::menu(&add_button).show(menu);
+        match commands::menu(ui, &mut self.menu, here.as_ref(), &self.plate, (rect, tr)) {
+            Some(commands::Choice::Add(kind, extruder)) => insert(p, kind, extruder, String::new()),
+            Some(commands::Choice::Edit) => {
+                self.custom = Some(commands::Draft::new(here.map(|t| t.extra).unwrap_or_default()));
+            }
+            Some(commands::Choice::Delete) => {
+                p.ticks.remove(&layer);
+            }
+            Some(commands::Choice::Jump) => self.jump = Some(commands::Draft::new(String::new())),
+            None => {}
+        }
+        if let Some(mut draft) = self.custom.take() {
+            match commands::custom(ui, rect, &mut draft, tr) {
+                Some(true) => insert(p, Command::Custom, 0, draft.text),
+                Some(false) => {}
+                None => self.custom = Some(draft),
+            }
+        }
+        if let Some(mut draft) = self.jump.take() {
+            match commands::jump(ui, rect, &mut draft, max + 1, tr) {
+                Some(Some(n)) => {
+                    s.layers[active] = n - 1;
+                    s.layers[1 - active] = if active == 1 { s.layers[0].min(n - 1) } else { s.layers[1].max(n - 1) };
+                    s.moves = [0, usize::MAX];
+                }
+                Some(None) => {}
+                None => self.jump = Some(draft),
+            }
         }
     }
     pub fn show(&mut self, ui: &mut Ui, p: &mut Preview) -> Frame {
@@ -398,7 +361,7 @@ impl Controls {
         let moves = Rail::moves(rect, ends.len() - 1);
         let value = ends.partition_point(|&i| i < end);
         let mut local = [0, value];
-        let rail = moves.draw(ui, &mut local, &mut false, true);
+        let rail = moves.draw(ui, &mut local);
         let label = moves.label(ui, local[1], local[1].to_string(), 0.);
         moves.drag_label(&label, &mut local[1]);
         if local[1] != value || rail.clicked() || rail.dragged() {
@@ -406,7 +369,7 @@ impl Controls {
         }
         start = start.min(end);
         use egui::Key;
-        if !ui.ctx().wants_keyboard_input() {
+        if self.jump.is_none() && self.custom.is_none() && !ui.ctx().wants_keyboard_input() {
             ui.input(|i| {
                 if i.modifiers.alt {
                     return;
@@ -517,6 +480,94 @@ mod tests {
         assert_eq!(f.visible[1], f.enabled[0]);
         let (single, _) = press(Key::L, Modifiers::NONE);
         assert_eq!(single[0], single[1]);
+    }
+    #[test]
+    fn the_menu_of_a_layer_adds_edits_and_deletes_commands() {
+        use egui::{Event, Key, Modifiers, PointerButton, pos2};
+        let mut p = Preview::open(std::path::Path::new("tests/small.gcode"), 1).unwrap();
+        let last = p.layers.len() - 1;
+        let mut controls = Controls {
+            plate: Plate {
+                codes: ["M601".into(), String::new()],
+                filaments: vec!["#FF0000".into(), "#00FF00".into()],
+                only: Some(1),
+                can_change: true,
+                sequential: false,
+            },
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(pos2(0., 0.), vec2(1000., 700.));
+        let run = |controls: &mut Controls, p: &mut Preview, events: Vec<Event>| {
+            let input = egui::RawInput { events, screen_rect: Some(screen), ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    controls.show(ui, p);
+                });
+            });
+        };
+        let click = |controls: &mut Controls, p: &mut Preview, at: egui::Pos2| {
+            for _ in 0..3 {
+                run(controls, p, vec![Event::PointerMoved(at)]);
+            }
+            for pressed in [true, false] {
+                let modifiers = Modifiers::NONE;
+                run(
+                    controls,
+                    p,
+                    vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers }],
+                );
+            }
+        };
+        // The nth line of a menu that opened here.
+        let start = pos2(100., 100.);
+        let line = |n: usize| start + vec2(40., 15. + 24. * n as f32);
+        let open = |controls: &mut Controls| controls.menu = Some(start);
+        controls.settings.layers = [0, last];
+        open(&mut controls);
+        click(&mut controls, &mut p, line(0));
+        assert_eq!(p.ticks[&last].kind, Command::PausePrint);
+        assert!(controls.menu.is_none());
+        // Now the only line deletes it.
+        open(&mut controls);
+        click(&mut controls, &mut p, line(0));
+        assert!(p.ticks.is_empty());
+        open(&mut controls);
+        click(&mut controls, &mut p, line(1));
+        assert!(controls.custom.is_some());
+        // Without the cursor in its field the dialog still keeps the keys.
+        let before = (controls.settings.layers, controls.one_layer);
+        for key in [Key::ArrowDown, Key::ArrowLeft, Key::L, Key::G] {
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+            let modifiers = if key == Key::G { Modifiers::SHIFT } else { Modifiers::NONE };
+            run(
+                &mut controls,
+                &mut p,
+                vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }],
+            );
+        }
+        assert_eq!((controls.settings.layers, controls.one_layer), before);
+        assert!(controls.jump.is_none() && controls.custom.is_some());
+        run(&mut controls, &mut p, vec![Event::Text("M117 hi".into())]);
+        let escape = |pressed| Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        run(&mut controls, &mut p, vec![escape(true)]);
+        assert!(controls.custom.is_none() && p.ticks.is_empty());
+        // Printed object by object, the menu only jumps.
+        controls.plate.sequential = true;
+        open(&mut controls);
+        click(&mut controls, &mut p, line(0));
+        assert!(p.ticks.is_empty());
+        open(&mut controls);
+        click(&mut controls, &mut p, line(2));
+        assert!(controls.jump.is_some());
     }
     #[test]
     fn headless_controls() {

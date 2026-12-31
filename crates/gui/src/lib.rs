@@ -108,6 +108,7 @@ mod section;
 mod send;
 mod settings;
 mod sidebar;
+mod system_theme;
 mod tool_switch;
 mod tree;
 mod typed;
@@ -194,6 +195,12 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             #[cfg(unix)]
             app.start_control();
             app.preview.apply_preferences(&app.desktop);
+            if let Some(dark) = system_theme::dark()
+                && dark != app.desktop.flag("dark_color_mode")
+            {
+                app.desktop.config.settings["app"]["dark_color_mode"] = u8::from(dark).to_string().into();
+                app.desktop.dirty = true;
+            }
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
             app.prepare.labels = app.desktop.flag("show_labels");
@@ -443,10 +450,20 @@ impl App {
         });
         self.files.notices.extend(notices);
         if let Some(model) = geometry {
+            // `Plater::load_project` empties the plate first and takes the name of any file.
+            if !self.reset_project() {
+                return false;
+            }
             if let Err(error) = self.open_archive_geometry(path, model) {
                 self.message = error;
                 return false;
             }
+            if !self.desktop.is_backup(path) {
+                self.files.project = Some(path.into());
+                self.desktop.remember(&files::absolute(path).unwrap_or_else(|_| path.into()));
+            }
+            self.camera.select_view("view_plate", &mut self.desktop);
+            self.fit = Some(camera::Fit::Plates);
             return true;
         }
         match loaded {
@@ -969,15 +986,6 @@ impl App {
         self.view_flag(ui, "Show Overhang", "show_overhang", prepare, false);
         self.view_flag(ui, "Show Selected Outline (beta)", "show_outline", prepare, false);
         frame::menu_separator(ui);
-        if !cfg!(windows) {
-            if self.menu_item(ui, "Enable dark Mode", "", "", true) {
-                self.dark = !self.dark;
-                self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
-                self.desktop.dirty = true;
-                ui.ctx().request_repaint();
-            }
-            paint_menu_mark(ui, if self.dark { "✓" } else { "" });
-        }
         self.view_flag(ui, "Zoom to mouse position", "zoom_to_mouse", true, false);
     }
     fn view_flag(&mut self, ui: &mut Ui, label: &str, key: &str, on: bool, default: bool) {

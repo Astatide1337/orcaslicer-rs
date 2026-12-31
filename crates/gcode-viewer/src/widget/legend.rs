@@ -20,6 +20,9 @@ const OPTION_NAMES: [&str; 9] = [
     "Custom G-code",
 ];
 
+/// The width that the choice of views needs.
+const NARROWEST: f32 = 312.;
+
 fn overlay() -> egui::Frame {
     egui::Frame::new().fill(PANEL).corner_radius(8)
 }
@@ -128,11 +131,15 @@ impl Row {
         let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW - 4.), Sense::click());
         let p = ui.painter();
         let [red, green, blue] = self.color;
-        p.rect_filled(
-            Rect::from_center_size(r.left_center() + vec2(18., 0.), Vec2::splat(10.)),
-            0.,
-            Color32::from_rgb(red, green, blue),
-        );
+        if response.hovered() {
+            let frame =
+                Rect::from_x_y_ranges(r.left() + 10.0..=r.left() + x[5] + 20., r.y_range()).expand2(vec2(0., 1.));
+            p.rect_stroke(frame, 0., Stroke::new(1., TEAL), egui::StrokeKind::Inside);
+        }
+        if x[0] > 12. {
+            let square = Rect::from_center_size(r.left_center() + vec2(18., 0.), Vec2::splat(10.));
+            p.rect_filled(square, 0., Color32::from_rgb(red, green, blue));
+        }
         for (col, text) in self.cells.iter().enumerate() {
             p.text(r.left_center() + vec2(x[col], 0.), Align2::LEFT_CENTER, text, FontId::proportional(TEXT), INK);
         }
@@ -213,17 +220,36 @@ fn option_rows<'a>(
 struct Table {
     titles: Vec<String>,
     rows: Vec<(Option<Rgb>, Vec<String>)>,
+    /// More words that the first column has room for.
+    names: Vec<String>,
     /// The last row adds up the others.
     total: bool,
+    layout: Layout,
+}
+#[derive(PartialEq)]
+enum Layout {
+    Filaments,
+    Tools,
+    Commands,
 }
 impl Table {
     fn columns(&self, ui: &Ui) -> Vec<f32> {
-        let size = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), bold(ui), INK).size().x;
+        // The original measures bold titles as if they were not.
+        let size = |text: &str| regular(ui, text);
         let mut x = vec![32.];
+        if self.layout == Layout::Commands {
+            let words = self.titles.iter().take(1).chain(&self.names);
+            let wide = words.map(|t| size(t)).fold(0., f32::max) + 20.;
+            return vec![12., wide, wide * 1.5, wide * 1.5 + 60.];
+        }
         for col in 0..self.titles.len() {
             let cells = self.rows.iter().filter_map(|(_, cells)| cells.get(col));
-            let width = cells.chain([&self.titles[col]]).map(|text| size(text)).fold(0., f32::max);
-            x.push(x[col] + width + 12.);
+            let name = col == 0 && self.layout == Layout::Filaments;
+            let width = cells.filter(|_| !name).chain([&self.titles[col]]).map(|text| size(text)).fold(0., f32::max);
+            let next = if name { width + 30. } else { x[col] + width + 12. };
+            // `calculate_offsets` spreads few columns over the window. One more holds the eyes.
+            let even = (col + 1) as f32 * NARROWEST / (self.titles.len() + 1) as f32;
+            x.push(if self.layout == Layout::Filaments { next.max(even) } else { next });
         }
         x
     }
@@ -238,7 +264,10 @@ impl Table {
         );
         for (i, (color, cells)) in self.rows.iter().enumerate() {
             if self.total && i + 1 == self.rows.len() {
-                ui.separator();
+                let y = ui.cursor().top() - 2.;
+                let line = ui.max_rect().x_range().shrink(12.);
+                ui.painter().hline(line, y, ui.visuals().widgets.noninteractive.bg_stroke);
+                ui.add_space(2.);
             }
             let lines = cells.iter().map(|text| text.lines().count()).max().unwrap_or(1);
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), (ROW - 4.) * lines as f32), Sense::hover());
@@ -253,6 +282,10 @@ impl Table {
             }
         }
     }
+}
+
+fn regular(ui: &Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(TEXT), INK).size().x
 }
 
 /// Titles at their places over a rule.
@@ -291,7 +324,7 @@ fn filament_table(p: &Preview, inches: bool, tr: &dyn Fn(&str) -> String) -> Tab
     let line = |amounts: [[f64; 2]; 4]| {
         let mut cells = vec![];
         for (amounts, _) in amounts.into_iter().zip(used).filter(|(_, used)| *used) {
-            cells.push(amount(amounts, if more { "\n" } else { " " }));
+            cells.push(amount(amounts, if more { "\n" } else { "    " }));
         }
         if more {
             cells.push(amount(amounts.into_iter().fold([0., 0.], |[m, g], [a, b]| [m + a, g + b]), "\n"));
@@ -314,7 +347,7 @@ fn filament_table(p: &Preview, inches: bool, tr: &dyn Fn(&str) -> String) -> Tab
     if total {
         rows.push((None, [vec![tr("Total")], line([0, 1, 2, 3].map(|i| sum(p, i..i + 1)))].concat()));
     }
-    Table { titles, rows, total }
+    Table { titles, rows, names: vec![], total, layout: Layout::Filaments }
 }
 
 fn tool_table(p: &Preview, inches: bool, tr: &dyn Fn(&str) -> String) -> Table {
@@ -324,7 +357,13 @@ fn tool_table(p: &Preview, inches: bool, tr: &dyn Fn(&str) -> String) -> Table {
         let amount = format!("{} {}", metres(m, inches, " "), weight(g, inches));
         (color.or(Some([0; 3])), vec![format!("{} {}", tr("Extruder"), tool + 1), amount])
     };
-    Table { titles: vec![tr("Filament"), tr("Usage")], rows: p.usage.iter().map(row).collect(), total: false }
+    Table {
+        titles: vec![tr("Filament"), tr("Usage")],
+        rows: p.usage.iter().map(row).collect(),
+        names: vec![],
+        total: false,
+        layout: Layout::Tools,
+    }
 }
 
 /// The commands at layers of this plate.
@@ -341,13 +380,17 @@ fn command_table(p: &Preview, tr: &dyn Fn(&str) -> String) -> Table {
         (None, vec![tr(kind), (layer + 1).to_string(), duration(before)])
     };
     let titles = ["Custom G-code", "Layer", "Time"].map(tr).to_vec();
-    Table { titles, rows: p.ticks.iter().map(row).collect(), total: false }
+    let names = ["Pause", "Template", "Tool Change", "Custom", "Unknown"].map(tr).to_vec();
+    Table { titles, rows: p.ticks.iter().map(row).collect(), names, total: false, layout: Layout::Commands }
 }
 
 fn pairs(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
     ui.indent(id, |ui| {
         for (label, value) in rows {
-            ui.label(format!("{label}: {value}"));
+            ui.horizontal(|ui| {
+                ui.label(format!("{label}:"));
+                ui.label(value);
+            });
         }
     });
 }
@@ -378,7 +421,6 @@ impl Controls {
             _ => vec![],
         };
         let headers = [tr("Line Type"), tr("Time"), "%".into(), tr("Usage")];
-        let font = FontId::proportional(TEXT);
         let mut x = [32., 0., 0., 0., 0., 0.];
         let table = match view {
             View::ColorPrint => Some(filament_table(p, self.inches, tr)),
@@ -387,27 +429,37 @@ impl Controls {
         };
         let commands = command_table(p, tr);
         // The width of the choice of views, or of the widest row.
-        let mut width = 298_f32;
+        let mut width = NARROWEST;
         if feature {
-            let mut widths = [122_f32, 47., 30., 52., 37.];
-            for cells in rows.iter().map(|r| r.cells.as_slice()).chain(std::iter::once(headers.as_slice())) {
-                for (w, text) in widths.iter_mut().zip(cells) {
-                    *w = w.max(ui.painter().layout_no_wrap(text.clone(), font.clone(), INK).size().x);
+            // The rows of the options have no say in the width of the first columns, except the travel.
+            let wide = |col: usize| {
+                let shown = |r: &&Row| !r.option || r.slot == 0 && col > 1;
+                let cells = rows.iter().filter(shown).map(|r| r.cells[col].as_str());
+                let title = [headers[0].as_str(), &headers[1], &headers[2], "", ""][col];
+                cells.chain([title]).map(|text| regular(ui, text)).fold(0., f32::max)
+            };
+            let mut at = wide(0) + 14. + 30.;
+            for (col, x) in x.iter_mut().enumerate().skip(1) {
+                *x = at.max(col as f32 * width / 6.);
+                if col < 5 {
+                    at += wide(col) + if col == 4 { 9. } else { 12. };
                 }
-            }
-            for (i, (width, gap)) in widths.into_iter().zip([5., 12., 12., 10., 5.]).enumerate() {
-                x[i + 1] = x[i] + width + gap;
             }
             width = x[5] + 28.;
         } else {
             width = table.iter().chain([&commands]).map(|t| t.width(ui) - 3.).fold(width, f32::max);
-            x[5] = width - 22.;
+            // The eyes stand below the end of the choice.
+            x[5] = if width == NARROWEST { width - 29. } else { width - 22. };
         }
         let height = (0.75 * rect.height()).max(80.);
         // The bar for scrolling makes the panel wider.
         let bar = Id::new("the legend scrolls");
         let scrolls = ui.data(|d| d.get_temp(bar).unwrap_or(false));
-        let beside = if scrolls { 15. } else { 0. };
+        let mut beside = if scrolls { 15. } else { 0. };
+        if scrolls && !feature && width == NARROWEST {
+            // Nothing but the choice of views sets the width, and it leaves room for the bar on its side too.
+            beside -= 1.;
+        }
         width = width.min((anchor.x - rect.left() - 6.).max(255.) - beside);
         x[5] = x[5].min(width - 22.);
         let result = Area::new("Legend".into())
@@ -454,14 +506,15 @@ impl Controls {
                         } else if view != View::Summary {
                             let (name, digits) = range_style(view);
                             title(ui, std::iter::once((tr(name).as_str(), 12.)));
-                            ui.indent("scale", |ui| {
-                                for (value, color) in range.legend().into_iter().rev() {
-                                    ui.horizontal(|ui| {
-                                        swatch(ui, color);
-                                        ui.label(format!("{value:.digits$}"));
-                                    });
-                                }
-                            });
+                            ui.add_space(1.);
+                            for (value, [red, green, blue]) in range.legend().into_iter().rev() {
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(ui.available_width(), ROW - 4.), Sense::hover());
+                                let square = Rect::from_center_size(r.left_center() + vec2(18., 0.), Vec2::splat(10.));
+                                ui.painter().rect_filled(square, 0., Color32::from_rgb(red, green, blue));
+                                let (at, text) = (r.left_center() + vec2(32., 0.), format!("{value:.digits$}"));
+                                ui.painter().text(at, Align2::LEFT_CENTER, text, FontId::proportional(TEXT), INK);
+                            }
                         }
                         let cost = (tr("Cost"), format!("{:.2}", p.total_cost()));
                         if view == View::ColorPrint {
@@ -487,14 +540,14 @@ impl Controls {
                             pairs(ui, "settings", &rows);
                         }
                         if !commands.rows.is_empty() {
-                            ui.add_space(8.);
+                            ui.add_space(10.);
                             commands.show(ui);
                         }
                         self.estimation(ui, p, mode, feature, tr);
                         if view == View::ColorPrint {
                             self.options(ui, &rows, x, tr);
                         }
-                        ui.add_space(6.);
+                        ui.add_space(3.);
                     });
                     let needed = area.content_size.y > area.inner_rect.height() + 0.5;
                     if needed != scrolls {
@@ -508,10 +561,13 @@ impl Controls {
 
     /// The options of a view that shows no numbers for them.
     fn options(&mut self, ui: &mut Ui, rows: &[Row], x: [f32; 6], tr: &dyn Fn(&str) -> String) {
-        ui.add_space(6.);
+        // The views of speeds have no colour beside their one option.
+        let plain = self.settings.view != View::ColorPrint;
+        ui.add_space(5.5);
         title(ui, std::iter::once((tr("Options").as_str(), 12.)));
         for row in rows {
             let row = Row { cells: [row.cells[0].clone(), "".into(), "".into(), "".into(), "".into()], ..*row };
+            let x = if plain { [12., x[1], x[2], x[3], x[4], x[5]] } else { x };
             self.rows(ui, &[row], x);
         }
     }
@@ -573,8 +629,14 @@ impl Controls {
         if mode == 0 && both {
             name.push_str(&format!(" [{}]", tr("Normal mode")));
         }
-        ui.add_space(10.);
+        ui.add_space(match self.settings.view {
+            View::Summary => 10.,
+            View::ColorPrint if p.ticks.is_empty() => 10.,
+            View::ColorPrint => 9.,
+            _ => 11.,
+        });
         title(ui, std::iter::once((name.as_str(), 12.)));
+        ui.add_space(1.);
         let mut rows = vec![];
         if feature {
             let amount = |[m, g]: [f64; 2]| [metres(m, self.inches, " "), format!("  {}", weight(g, self.inches))];
@@ -589,7 +651,7 @@ impl Controls {
         rows.push(("Total time", [duration(total), String::new()]));
         let size = |text: String| ui.painter().layout_no_wrap(text, FontId::proportional(TEXT), INK).size().x;
         // The original leaves the colons out here.
-        let values = 20. + rows.iter().map(|row| size(tr(row.0))).fold(0., f32::max);
+        let values = 22. + rows.iter().map(|row| size(tr(row.0))).fold(0., f32::max);
         for (label, [value, more]) in rows {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.), Sense::hover());
             let text = |x: f32, text: String| {
@@ -600,11 +662,13 @@ impl Controls {
             let end = text(values, value).right();
             text(end - r.left() + 8., more);
         }
-        ui.indent("totals", |ui| {
-            if both && ui.button(tr(if mode == 0 { "Show stealth mode" } else { "Show normal mode" })).clicked() {
-                self.settings.stealth = !self.settings.stealth;
-            }
-        });
+        if both {
+            ui.indent("totals", |ui| {
+                if ui.button(tr(if mode == 0 { "Show stealth mode" } else { "Show normal mode" })).clicked() {
+                    self.settings.stealth = !self.settings.stealth;
+                }
+            });
+        }
     }
 }
 

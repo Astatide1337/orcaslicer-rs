@@ -159,11 +159,12 @@ def drive():
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
         root = Path(temp)
-        env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
+        env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp, GTK_THEME='Adwaita')
         env.pop('WAYLAND_DISPLAY', None)
         # Other desktop flows use a refused loopback port for automatic OTA requests.
         env['ORCA_PROFILE_UPDATE_URL'] = 'http://127.0.0.1:1/profile'
         if os.environ.get('ORCA_GUI_ARCHIVE'):
+            env['GTK_THEME'] = 'Adwaita:dark'  # The program follows the desktop.
             cube = root / 'multi.gcode.3mf'
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
@@ -2657,7 +2658,7 @@ def drive():
                 click(94, 10)  # View
                 time.sleep(1.5)
                 capture('view_menu')
-                click(90, 351)  # Enable dark Mode
+                key('Escape')
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)

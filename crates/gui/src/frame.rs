@@ -310,7 +310,16 @@ impl App {
         ui.spacing_mut().item_spacing.x = 0.;
         ui.add_space(38.);
         if self.enabled("reload_gcode") {
-            if look::pill(ui, &self.tr("Reload from disk"), 150., true, [true, true]).tip("F5").clicked() {
+            if look::pill(
+                ui,
+                &self.tr("Reload from disk"),
+                pill_width(ui, &self.tr("Reload from disk")),
+                true,
+                [true, true],
+            )
+            .tip("F5")
+            .clicked()
+            {
                 self.action("reload_gcode", &ctx);
             }
             return;
@@ -443,7 +452,7 @@ fn action_key(id: &str) -> &str {
 }
 fn pill_width(ui: &Ui, word: &str) -> f32 {
     let text = ui.painter().layout_no_wrap(word.into(), FontId::proportional(look::TEXT), Color32::WHITE);
-    (text.size().x + 30.).max(107.)
+    text.size().x + 38.
 }
 pub(super) fn menu_shortcut(id: &str) -> String {
     let key = shortcuts().find(|row| row.0 == id).map_or("", |row| row.2);

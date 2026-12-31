@@ -198,14 +198,15 @@ impl App {
                 let place = rect.center() - text.size() / 2. - vec2(0., 2.);
                 let marked = marked(page).then_some(labels.modified());
                 if *page == self.settings.page {
-                    ui.painter().galley_with_override_text_color(place, text, marked.unwrap_or(look.text));
+                    ui.painter().galley_with_override_text_color(place, text, marked.unwrap_or(look.home_label()));
                     let line = Rect::from_min_max(
                         pos2(place.x - 4., rect.bottom() - 3.),
                         pos2(rect.right() - gap / 2. + 4., rect.bottom()),
                     );
                     ui.painter().rect_filled(line, 1., look::TEAL);
                 } else {
-                    let colour = if r.hovered() { look::TEAL } else { marked.unwrap_or(look.soft) };
+                    let colour =
+                        if r.hovered() { look::TEAL } else { marked.unwrap_or(Color32::from_rgb(107, 107, 108)) };
                     let font = FontId::proportional(14.);
                     ui.painter().text(
                         rect.center() - vec2(0., 2.),
@@ -380,9 +381,9 @@ impl App {
                         }
                         let font = look::bold(ui, look::TEXT);
                         let place = pos2(rect.left() + 29., y);
-                        let text = ui.painter().text(place, Align2::LEFT_CENTER, cat.tr(group), font, look.text);
+                        let text = ui.painter().text(place, Align2::LEFT_CENTER, cat.tr(group), font, look.home_label());
                         let line = (text.right() + 8.)..=(rect.right() - 6.);
-                        ui.painter().hline(line, y, Stroke::new(1., look.header));
+                        ui.painter().hline(line, y, Stroke::new(1., look.hover));
                         last = group;
                     }
                     if page == "Dependencies" {

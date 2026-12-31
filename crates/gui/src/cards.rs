@@ -469,11 +469,11 @@ impl App {
             // The gap between the panes
             let whole = ui.max_rect();
             let strip = Rect::from_min_max(pos2(whole.right() + 1., whole.top()), whole.max + vec2(6., 0.));
-            ui.painter().with_clip_rect(strip).rect_filled(strip, 0., look.pane);
+            ui.painter().with_clip_rect(strip).rect_filled(strip, 0., look.strip);
             ui.spacing_mut().item_spacing.y = 0.;
             // The caption of the dockable pane
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 19.), Sense::hover());
-            ui.painter().rect_filled(rect, 0., look.pane);
+            ui.painter().rect_filled(rect, 0., look.strip);
             let printer = self.settings.bundle.as_ref().map(|b| self.printer_title(b)).unwrap_or_default();
             let [no_printer, no_filament] = self.prepare.folded;
             let title = self.tr("Printer") + &if no_printer { format!("  |  {printer}") } else { String::new() };

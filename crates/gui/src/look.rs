@@ -13,6 +13,8 @@ pub struct Look {
     pub panel: Color32,
     pub header: Color32,
     pub pane: Color32,
+    /// The caption of a dockable pane and the gap beside it.
+    pub strip: Color32,
     /// The line around a dockable pane.
     pub edge: Color32,
     pub canvas: Color32,
@@ -41,7 +43,8 @@ impl Look {
             panel: pick(0xFFFFFF, 0x2D2D31),
             header: pick(0xF5F5F5, 0x36363B),
             pane: pick(0xCECECE, 0x54545B),
-            edge: pick(0xA5A5A5, 0x54545B),
+            strip: pick(0xCECECE, 0x262E30),
+            edge: pick(0xA5A5A5, 0),
             canvas: pick(0xE7E7E7, 0x54545A),
             hover: pick(0xEEEEEE, 0x4C4C55),
             track: pick(0xCECECE, 0x818183),
@@ -146,6 +149,8 @@ impl Look {
     /// The controls of egui in the style of the original.
     pub fn visuals(self) -> Visuals {
         let mut v = if self.dark { Visuals::dark() } else { Visuals::light() };
+        // GTK and ImGui blend the letters without a correction for dark backgrounds.
+        v.text_alpha_from_coverage = epaint::AlphaFromCoverage::Linear;
         v.selection.bg_fill = self.accent();
         v.selection.stroke.color = Color32::WHITE;
         v.panel_fill = self.panel;
@@ -333,11 +338,11 @@ pub fn switch(ui: &mut Ui, words: [&str; 2], second: &mut bool) -> Response {
         *second = !*second;
         response.mark_changed();
     }
-    ui.painter().rect_filled(rect, 11., look.track);
+    ui.painter().rect_filled(rect, 11., look.pick(0xD9D9D9, 0x27272A));
     let split = rect.left() + widths[0];
     let halves =
         [Rect::from_min_max(rect.min, pos2(split, rect.max.y)), Rect::from_min_max(pos2(split, rect.min.y), rect.max)];
-    ui.painter().rect_filled(halves[usize::from(*second)], 11., TEAL);
+    ui.painter().rect_filled(halves[usize::from(*second)], 11., look.accent());
     for (i, text) in texts.into_iter().enumerate() {
         let colour = if (i == 1) == *second { Color32::WHITE } else { look.soft };
         let center = halves[i].center() - vec2(2. * i as f32, 0.);
@@ -352,10 +357,10 @@ pub fn compact(ui: &mut Ui, text: &str, warns: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(text.size().x + 17., 19.), Sense::click());
     let look = Look::of(ui);
     let (fill, edge, ink) = match (warns, response.hovered()) {
-        (true, false) => (look.track, Color32::from_rgb(0xFF, 0x6F, 0x00), look.text),
-        (true, true) => (look.hover, Color32::from_rgb(0xFF, 0x6F, 0x00), look.text),
-        (false, false) => (TEAL, TEAL, Color32::WHITE),
-        (false, true) => (Color32::from_rgb(0x26, 0xA6, 0x9A), Color32::from_rgb(0x26, 0xA6, 0x9A), Color32::WHITE),
+        (true, false) => (look.home_button(), look.pick(0xFF6F00, 0xD15B00), look.text),
+        (true, true) => (look.home_button_hover(), look.pick(0xFF6F00, 0xD15B00), look.text),
+        (false, false) => (look.accent(), look.accent(), Color32::WHITE),
+        (false, true) => (look.home_accent_hover(), look.home_accent_hover(), Color32::WHITE),
     };
     ui.painter().rect(rect, 8., fill, Stroke::new(1., edge), StrokeKind::Inside);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text.text()));
@@ -416,16 +421,17 @@ pub fn pill(ui: &mut Ui, text: &str, width: f32, enabled: bool, round: [bool; 2]
     };
     let look = Look::of(ui);
     let fill = match (enabled, response.hovered()) {
-        (false, _) => GREY,
+        (false, _) => look.soft,
         (_, true) => look.home_accent_hover(),
         _ => look.accent(),
     };
     ui.painter().rect_filled(rect, radius, fill);
-    let colour = if enabled { Color32::WHITE } else { Color32::from_rgb(172, 172, 172) };
+    let colour = if enabled { look.pick(0xFEFEFE, 0xC1C1CC) } else { look.pick(0xACACAC, 0xC1C1CC) };
     if text.is_empty() {
         chevron(ui.painter(), rect.center(), colour);
     } else {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(TEXT), colour);
+        let at = rect.left_center() + vec2(15., 0.);
+        ui.painter().text(at, Align2::LEFT_CENTER, text, FontId::proportional(TEXT), colour);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
     response

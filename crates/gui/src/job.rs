@@ -780,6 +780,39 @@ mod tests {
     }
 
     #[test]
+    fn a_plate_with_a_new_command_is_not_shown_as_another() {
+        use eframe::egui;
+
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        app.editor.command("add_plate").unwrap();
+        let out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
+        for plate in 0..2 {
+            fs::copy("../gcode-viewer/tests/small.gcode", out.path(plate)).unwrap();
+        }
+        app.output = Some(((app.editor.revision, 0), out));
+        let ctx = egui::Context::default();
+        let show = |app: &mut crate::App, plate| {
+            app.editor.scene.current = plate;
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.show_preview(ui, None));
+            });
+            app.preview.plate
+        };
+        assert_eq!(show(&mut app, 0), 1);
+        // A command on the first plate keeps its old paths in view.
+        app.editor
+            .edit(|s| {
+                s.model.plates_custom_gcodes.entry(0).or_default().check_mode();
+                Ok(())
+            })
+            .unwrap();
+        app.preview.stale = Some((app.editor.revision, 0));
+        assert_eq!([show(&mut app, 0), show(&mut app, 1), show(&mut app, 0)], [1, 2, 1]);
+    }
+
+    #[test]
     fn completed_but_unprintable_plate_keeps_its_raw_export() {
         use eframe::egui;
 
