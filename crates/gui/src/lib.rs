@@ -8,6 +8,9 @@ mod belt_tower;
 mod benchmark;
 mod calibration;
 mod camera;
+mod canvas_controls;
+mod cards;
+mod cloud_account;
 mod colour;
 mod device;
 mod drives;
@@ -24,6 +27,7 @@ mod filament_order;
 mod filaments;
 mod files;
 mod fit;
+mod frame;
 mod gcode_dialog;
 mod gizmo;
 mod guide;
@@ -33,6 +37,7 @@ mod job;
 mod layers;
 mod links;
 mod logging;
+mod look;
 mod manipulation;
 #[cfg(unix)]
 mod mcp;
@@ -80,6 +85,7 @@ mod settings;
 mod sidebar;
 mod tree;
 mod update;
+mod vendor_updates;
 mod viewport;
 mod widgets;
 
@@ -114,7 +120,12 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             return Ok(());
         }
     }
-    let mut options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
+    let mut options = eframe::NativeOptions {
+        depth_buffer: 24,
+        multisampling: render::SAMPLES as u16,
+        viewport: desktop.viewport(),
+        ..Default::default()
+    };
     if desktop.flag("prefer_discrete_gpu")
         && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
     {
@@ -125,13 +136,7 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
-            let mut fonts = FontDefinitions::default();
-            for name in ["HarmonyOS_Sans_SC_Regular", "NanumGothic-Regular", "Sarabun-Medium"] {
-                if let Ok(bytes) = std::fs::read(root.join(format!("fonts/{name}.ttf"))) {
-                    fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(bytes)));
-                    fonts.families.entry(FontFamily::Proportional).or_default().push(name.into());
-                }
-            }
+            let fonts = look::fonts(root);
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
             app.attach(sessions, root);
@@ -195,8 +200,12 @@ struct App {
     control: Option<mcp::Server>,
     requests: links::Requests,
     help: help::Help,
+    cloud_account: cloud_account::Account,
+    vendor_updates: vendor_updates::Updates,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
+    thumbnails: HashMap<PathBuf, Option<TextureHandle>>,
+    buttons: frame::Buttons,
     languages: Vec<(&'static str, &'static str)>,
     cat: Language,
     editor: Editor,
@@ -233,6 +242,23 @@ struct App {
     /// resources/info/nozzle_incompatibles.json, read once.
     nozzle_table: Option<serde_json::Value>,
 }
+/// An SVG with white in place of every colour written as hexadecimal digits.
+fn whiten(svg: &str) -> String {
+    let mut parts = svg.split('#');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let digits = part.bytes().take_while(u8::is_ascii_hexdigit).count();
+        out.push('#');
+        if matches!(digits, 3 | 6) {
+            out += &"FFFFFF"[..digits];
+            out += &part[digits..];
+        } else {
+            out += part;
+        }
+    }
+    out
+}
+
 impl App {
     fn new(root: &Path) -> Self {
         let languages = orca_i18n::available(root);
@@ -245,8 +271,12 @@ impl App {
             control: None,
             requests: Default::default(),
             help: Default::default(),
+            cloud_account: Default::default(),
+            vendor_updates: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
+            thumbnails: Default::default(),
+            buttons: Default::default(),
             languages,
             cat,
             editor: Editor::default(),
@@ -291,8 +321,8 @@ impl App {
             let (file, white) = name.strip_suffix(":white").map_or((name, false), |file| (file, true));
             let mut bytes = std::fs::read(self.root.join(format!("images/{file}.svg"))).ok()?;
             if white {
-                // For buttons in the colour of the icons
-                bytes = String::from_utf8(bytes).ok()?.replace("#009688", "#FFFFFF").into();
+                // One tint gives the whole picture its colour, as in `load_from_svg_files_as_sprites_array`.
+                bytes = whiten(&String::from_utf8(bytes).ok()?).into();
             }
             self.icons.insert(
                 name.to_owned(),
@@ -585,6 +615,7 @@ impl App {
             "search" => {
                 self.home = false;
                 self.settings.focus_search = true;
+                self.settings.searching = true;
             }
             "reload_device_page" if self.enabled("reload_gcode") => self.action("reload_gcode", ctx),
             "reload_device_page" => self.device(ctx),
@@ -664,89 +695,80 @@ impl App {
             }
         }
     }
-    fn menu(&mut self, ui: &mut Ui, title: &str, ids: &[&str]) {
-        ui.menu_button(
-            if title == "Edit" { self.cat.context("Menu", title).to_owned() } else { self.tr(title) },
-            |ui| {
-                for &id in ids {
-                    if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
-                        && ui
-                            .add_enabled(
-                                self.enabled(id),
-                                Button::new(self.tr(label)).shortcut_text(key).selected(match id {
-                                    "show_labels" => self.prepare.labels,
-                                    "show_collision_volumes" => self.prepare.collisions,
-                                    "show_wireframe" => self.prepare.wireframe,
-                                    _ => false,
-                                }),
-                            )
-                            .clicked()
-                    {
-                        self.action(id, ui.ctx());
-                        ui.close();
-                    }
-                }
-                if title == "Help"
-                    && self.root.join("data/hints.ini").is_file()
-                    && ui.button(self.tr("Show Tip of the Day")).clicked()
-                {
-                    self.notices.tips.open = true;
-                    ui.close();
-                }
-                if title == "Help" {
-                    if ui.button(self.tr("Plugins")).clicked() {
-                        self.open_plugins();
-                        ui.close();
-                    }
-                    #[cfg(target_os = "linux")]
-                    if ui.button(self.tr("Desktop Integration")).clicked() {
-                        self.desktop.integration = true;
-                        ui.close();
-                    }
-                    self.help_menu(ui);
-                    if ui.button(self.tr("Check for Updates")).clicked() {
-                        self.update_check();
-                        ui.close();
-                    }
-                    if ui.button(self.tr("About OrcaSlicer")).clicked() {
-                        self.desktop.about = true;
-                        ui.close();
-                    }
-                    if ui.button(self.tr("System Info")).clicked() {
-                        self.desktop.info = true;
-                        ui.close();
-                    }
-                }
-                if title == "File" {
-                    self.file_menu(ui);
-                }
-                if title == "View" {
-                    if ui.add_enabled(!self.home, Button::new(self.tr("Reset Window Layout"))).clicked() {
-                        self.reset_window_layout(ui.ctx());
-                        ui.close();
-                    }
-                    for (perspective, label) in [(true, "Use Perspective View"), (false, "Use Orthogonal View")] {
-                        if ui.radio(self.camera.perspective == perspective, self.cat.tr(label)).clicked() {
-                            self.camera.set_type(perspective, &mut self.desktop);
-                        }
-                    }
-                    let mut auto = self.desktop.flag("auto_perspective");
-                    if ui.add_enabled(!self.home, Checkbox::new(&mut auto, self.cat.tr("Auto Perspective"))).changed() {
-                        self.desktop.config.settings["app"]["auto_perspective"] = auto.into();
-                        self.desktop.dirty = true;
-                    }
-                    if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
-                        self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
-                        self.desktop.dirty = true;
-                    }
-                    let mut zoom = self.desktop.flag("zoom_to_mouse");
-                    if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
-                        self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
-                        self.desktop.dirty = true;
-                    }
-                }
-            },
-        );
+    /// The rows of a menu for actions with a shortcut.
+    fn items(&mut self, ui: &mut Ui, ids: &[&str]) {
+        for &id in ids {
+            if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
+                && ui
+                    .add_enabled(
+                        self.enabled(id),
+                        Button::new(self.tr(label)).shortcut_text(key).selected(match id {
+                            "show_labels" => self.prepare.labels,
+                            "show_collision_volumes" => self.prepare.collisions,
+                            "show_wireframe" => self.prepare.wireframe,
+                            _ => false,
+                        }),
+                    )
+                    .clicked()
+            {
+                self.action(id, ui.ctx());
+                ui.close();
+            }
+        }
+    }
+    fn help_items(&mut self, ui: &mut Ui) {
+        self.items(ui, &["keyboard_shortcuts"]);
+        if ui.button(self.tr("Setup Wizard")).clicked() {
+            self.start_guide(guide::Page::Welcome, false);
+            ui.close();
+        }
+        if self.root.join("data/hints.ini").is_file() && ui.button(self.tr("Show Tip of the Day")).clicked() {
+            self.notices.tips.open = true;
+            ui.close();
+        }
+        #[cfg(target_os = "linux")]
+        if ui.button(self.tr("Desktop Integration")).clicked() {
+            self.desktop.integration = true;
+            ui.close();
+        }
+        self.help_menu(ui);
+        if ui.button(self.tr("Check for Updates")).clicked() {
+            self.update_check();
+            ui.close();
+        }
+        if ui.button(self.tr("System Info")).clicked() {
+            self.desktop.info = true;
+            ui.close();
+        }
+        if ui.button(self.tr("About OrcaSlicer")).clicked() {
+            self.desktop.about = true;
+            ui.close();
+        }
+    }
+    fn view_items(&mut self, ui: &mut Ui) {
+        if ui.add_enabled(!self.home, Button::new(self.tr("Reset Window Layout"))).clicked() {
+            self.reset_window_layout(ui.ctx());
+            ui.close();
+        }
+        for (perspective, label) in [(true, "Use Perspective View"), (false, "Use Orthogonal View")] {
+            if ui.radio(self.camera.perspective == perspective, self.cat.tr(label)).clicked() {
+                self.camera.set_type(perspective, &mut self.desktop);
+            }
+        }
+        let mut auto = self.desktop.flag("auto_perspective");
+        if ui.add_enabled(!self.home, Checkbox::new(&mut auto, self.cat.tr("Auto Perspective"))).changed() {
+            self.desktop.config.settings["app"]["auto_perspective"] = auto.into();
+            self.desktop.dirty = true;
+        }
+        if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
+            self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+            self.desktop.dirty = true;
+        }
+        let mut zoom = self.desktop.flag("zoom_to_mouse");
+        if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
+            self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
+            self.desktop.dirty = true;
+        }
     }
     /// The tabs in their order, with their pictures.
     fn tabs(&self) -> Vec<(&'static str, &'static str)> {
@@ -768,150 +790,6 @@ impl App {
             self.pages.selected = self.home.then_some(name);
             self.preview.active = name == "Preview";
         }
-    }
-    fn top(&mut self, ctx: &Context) {
-        TopBottomPanel::top("menu").show(ctx, |ui| {
-            MenuBar::new().ui(ui, |ui| {
-                self.menu(
-                    ui,
-                    "File",
-                    &[
-                        "new_project",
-                        "open_project",
-                        "import_model",
-                        "save_project",
-                        "save_project_as",
-                        "publish_3mf",
-                        "export_sliced_file",
-                        "print_plate",
-                        "print_host_queue",
-                        "quit",
-                    ],
-                );
-                self.menu(
-                    ui,
-                    "Edit",
-                    &[
-                        "undo",
-                        "redo",
-                        "cut",
-                        "copy",
-                        "paste",
-                        "delete_selected",
-                        "delete_all",
-                        "select_all",
-                        "gizmo_cut",
-                        "gizmo_flatten",
-                        "gizmo_brim_ears",
-                        "gizmo_assembly",
-                        "gizmo_mesh_boolean",
-                        "gizmo_emboss",
-                        "gizmo_measure",
-                        "gizmo_displacement",
-                        "gizmo_fdm_supports",
-                        "gizmo_seam",
-                        "gizmo_mmu_segmentation",
-                        "gizmo_fuzzy_skin",
-                        "speed_dial",
-                    ],
-                );
-                self.menu(
-                    ui,
-                    "View",
-                    &[
-                        "view_default",
-                        "view_top",
-                        "view_bottom",
-                        "view_front",
-                        "view_rear",
-                        "view_left",
-                        "view_right",
-                        "view_plate",
-                        "show_labels",
-                        "show_wireframe",
-                        "show_collision_volumes",
-                        "zoom_in",
-                        "zoom_out",
-                    ],
-                );
-                if ui.button(self.tr("Preferences")).clicked() {
-                    self.desktop.preferences = true;
-                }
-                self.calibration_menu(ui);
-                self.menu(ui, "Help", &["keyboard_shortcuts"]);
-            });
-        });
-        let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
-        TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (name, icon) in self.tabs() {
-                    let active = if self.home {
-                        self.pages.selected.unwrap_or("Home")
-                    } else if self.preview.active {
-                        "Preview"
-                    } else {
-                        "Prepare"
-                    };
-                    let mut b = Button::opt_image_and_text(
-                        self.icon(icon),
-                        Some(RichText::new(self.tr(name)).color(Color32::WHITE).size(15.).into()),
-                    )
-                    .min_size(vec2(108., 34.))
-                    .frame(name == active);
-                    if name == active {
-                        b = b.fill(ui.visuals().selection.bg_fill);
-                    }
-                    if ui
-                        .add_enabled(
-                            matches!(
-                                name,
-                                "Home"
-                                    | "Design"
-                                    | "Project"
-                                    | "Multi-device"
-                                    | "Prepare"
-                                    | "Preview"
-                                    | "Device"
-                                    | "Calibration"
-                            ),
-                            b,
-                        )
-                        .clicked()
-                    {
-                        self.open_tab(name, ctx);
-                    }
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.enabled("reload_gcode") {
-                        if ui.button(self.tr("Reload from disk")).on_hover_text("F5").clicked() {
-                            self.action("reload_gcode", ctx);
-                        }
-                        return;
-                    }
-                    for (id, label) in [
-                        if self.enabled("export_gcode") {
-                            ("export_gcode", "Export G-code")
-                        } else {
-                            ("print_plate", "Print plate")
-                        },
-                        ("slice_plate", "Slice plate"),
-                        ("slice_all", "Slice all"),
-                    ] {
-                        if ui
-                            .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
-                            .clicked()
-                        {
-                            self.action(id, ctx);
-                        }
-                    }
-                    if ui.available_width() < 210. {
-                        ui.menu_button(self.tr("Printer"), |ui| self.printer_buttons(ui));
-                    } else {
-                        self.printer_buttons(ui);
-                    }
-                });
-            });
-        });
     }
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
@@ -1009,23 +887,7 @@ impl App {
         if ctx.input(|i| i.pointer.any_pressed() || !i.pointer.any_down()) {
             self.editor.end_drag();
         }
-        let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
-        visuals.selection.bg_fill =
-            if self.dark { Color32::from_rgb(0, 103, 91) } else { Color32::from_rgb(0, 150, 136) };
-        // StateColor.cpp light/dark pairs.
-        let pair = |light, dark| if self.dark { dark } else { light };
-        visuals.widgets.inactive.bg_fill = pair(Color32::from_rgb(223, 223, 223), Color32::from_rgb(62, 62, 69));
-        visuals.widgets.hovered.bg_fill = pair(Color32::from_rgb(212, 212, 212), Color32::from_rgb(77, 77, 84));
-        visuals.widgets.inactive.weak_bg_fill = visuals.widgets.inactive.bg_fill;
-        visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
-        visuals.widgets.inactive.fg_stroke.color =
-            pair(Color32::from_rgb(38, 46, 48), Color32::from_rgb(239, 239, 240));
-        visuals.hyperlink_color = pair(Color32::from_rgb(31, 142, 234), Color32::from_rgb(39, 120, 210));
-        visuals.error_fg_color = pair(Color32::from_rgb(208, 27, 27), Color32::from_rgb(187, 42, 58));
-        visuals.warn_fg_color = pair(Color32::from_rgb(255, 111, 0), Color32::from_rgb(209, 91, 0));
-        visuals.selection.stroke.color = Color32::WHITE;
-        visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
-        ctx.set_visuals(visuals);
+        ctx.set_visuals(look::Look::new(self.dark).visuals(self.dark));
         if self.recovery_pending(ctx) {
             return;
         }
@@ -1103,7 +965,8 @@ impl App {
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
-        CentralPanel::default().show(ctx, |ui| {
+        let frame = if self.home { Frame::central_panel(&ctx.style()) } else { Frame::NONE };
+        CentralPanel::default().frame(frame).show(ctx, |ui| {
             if self.home {
                 match self.pages.selected {
                     Some("Device") => self.device_page(ui),
@@ -1119,9 +982,16 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        // The toolbar and the speed dial use these dialogs while the object list is hidden.
+        let choice = std::mem::take(&mut self.prepare.tree.choice);
+        if !self.home && !self.preview.active {
+            self.tree_dialog(ctx, choice);
+        }
         self.arrange_notices();
         self.tower_notices();
         self.nozzle_notice();
+        self.vendor_update_tick(ctx);
+        self.cloud_tick(ctx);
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
@@ -1130,6 +1000,8 @@ impl App {
         self.modes_question(ctx);
         self.string_hell_question(ctx);
         self.profile_dialog(ctx);
+        self.vendor_update_dialog(ctx);
+        self.cloud_dialogs(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);

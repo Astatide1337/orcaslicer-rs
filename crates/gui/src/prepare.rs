@@ -10,6 +10,9 @@ pub(super) struct Prepare {
     pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
     pub collapsed: bool,
+    /// The sidebar shows the objects and their settings.
+    pub object_settings: bool,
+    pub menu: canvas_controls::Menu,
     pub labels: bool,
     pub collisions: bool,
     pub object_focus: bool,
@@ -54,11 +57,84 @@ impl App {
         ctx.data_mut(|d| d.remove::<containers::panel::PanelState>(Id::new("sidebar")));
         self.prepare.collapsed = false;
     }
+    /// The field above the list. It offers the plates, objects and parts whose name has the text in it.
+    fn search_objects(&mut self, ui: &mut Ui) {
+        let look = look::Look::of(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 31.), Sense::hover());
+        ui.painter().rect(rect, 0., look.panel, Stroke::new(1., look.line), StrokeKind::Inside);
+        if let Some(icon) = self.icon("search") {
+            icon.paint_at(ui, Rect::from_center_size(rect.left_center() + vec2(17., 0.), Vec2::splat(16.)));
+        }
+        let id = Id::new("search objects");
+        let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+        let entry = Rect::from_min_max(rect.min + vec2(26., 0.), rect.max - vec2(4., 0.));
+        let hint = RichText::new(self.tr("Search plate, object and part.")).color(look.soft);
+        let font = FontId::proportional(40. / 3.);
+        let field = TextEdit::singleline(&mut text).id(id.with("field")).frame(false).font(font).hint_text(hint);
+        let r = ui.put(entry, field.vertical_align(Align::Center).margin(Margin::ZERO));
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(id, text.clone()));
+        }
+        let query = text.trim().to_lowercase();
+        if query.is_empty() {
+            return;
+        }
+        let scene = &self.editor.scene;
+        let mut found = vec![];
+        for (n, p) in scene.plates.plates.iter().enumerate() {
+            let name = format!("{} {} {}", self.cat.tr("Plate"), n + 1, p.name);
+            found.push((name, None, Some(n)));
+        }
+        for (i, o) in scene.model.objects.iter().enumerate() {
+            found.push((o.name.clone(), Some((i, None)), None));
+            if o.volumes.len() > 1 {
+                found.extend(o.volumes.iter().map(|v| (v.name.clone(), Some((i, Some(v.id))), None)));
+            }
+        }
+        found.retain(|f| f.0.to_lowercase().contains(&query));
+        let mut chosen = None;
+        let area = Area::new(id.with("list")).order(Order::Foreground).fixed_pos(rect.left_bottom());
+        area.show(ui.ctx(), |ui| {
+            Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_width(rect.width() - 14.);
+                ScrollArea::vertical().max_height(300.).show(ui, |ui| {
+                    for (name, object, plate) in &found {
+                        if ui.selectable_label(false, name).clicked() {
+                            chosen = Some((*object, *plate));
+                        }
+                    }
+                });
+            });
+        });
+        let Some((object, plate)) = chosen else { return };
+        ui.data_mut(|d| d.remove::<String>(id));
+        let scene = &mut self.editor.scene;
+        scene.focus = None;
+        scene.selected.clear();
+        if let Some((i, part)) = object {
+            let o = &scene.model.objects[i];
+            let id = o.id;
+            let home = scene.plates.find_instance((i, 0)).unwrap_or(scene.current);
+            match part {
+                Some(part) => scene.choose(i, part, false),
+                None => scene.selected = [i].into(),
+            }
+            scene.current = home.min(scene.plates.plates.len() - 1);
+            self.settings.scope = part.map_or(Scope::Object(id), |v| Scope::Part(id, v));
+            self.prepare.object_focus = true;
+        }
+        if let Some(n) = plate {
+            scene.current = n;
+            self.fit = true;
+        }
+        self.view = None;
+    }
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
         let reload = self.editor.enabled("reload_from_disk");
         let fillable = self.editor.enabled("fill_copies");
         let mut choices = tree::Choices::new(self);
+        let lock = self.icon("lock_closed");
         let scene = &mut self.editor.scene;
         let side = scene.primitive_side();
         let mut rows = vec![Vec::new(); scene.plates.plates.len() + 1];
@@ -71,24 +147,34 @@ impl App {
                 rows[plate].push(i);
             }
         }
-        ScrollArea::vertical().max_height(200.).id_salt("objects").show(ui, |ui| {
+        self.search_objects(ui);
+        let scene = &mut self.editor.scene;
+        // The lower part of the sidebar keeps at least the room of a few settings.
+        let tall = (ui.available_height() * 0.341).max(3. * tree::ROW);
+        let list = ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).id_salt("objects");
+        list.auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
             for (plate, items) in rows.iter().enumerate() {
                 let valid = plate < scene.plates.plates.len();
-                if !valid && items.is_empty() {
-                    continue;
-                }
                 ui.push_id(plate, |ui| {
+                    let mut open = true;
                     if valid {
-                        let response = ui.selectable_label(plate == scene.current, {
-                            let p = &scene.plates.plates[plate];
-                            format!(
-                                "{} {} {} {}",
-                                self.cat.tr("Plate"),
-                                plate + 1,
-                                p.name,
-                                if p.locked { "🔒" } else { "" }
-                            )
-                        });
+                        let p = &scene.plates.plates[plate];
+                        let mut text = format!("{} {}", self.cat.tr("Plate"), plate + 1);
+                        if !p.name.is_empty() {
+                            text += &format!(" ({})", p.name);
+                        }
+                        let chosen = plate == scene.current && scene.selected.is_empty();
+                        let response = tree::line(ui, 21., &text, chosen);
+                        if p.locked
+                            && let Some(lock) = &lock
+                        {
+                            let place = response.rect.right_center() - vec2(tree::PRINT, 0.);
+                            lock.clone().paint_at(ui, Rect::from_center_size(place, Vec2::splat(16.)));
+                        }
+                        if !items.is_empty() {
+                            open = tree::fold(ui, response.rect, 11., Id::new(("fold plate", plate)));
+                        }
                         if response.clicked() || response.secondary_clicked() {
                             scene.current = plate;
                             scene.focus = None;
@@ -125,11 +211,14 @@ impl App {
                             }
                         });
                     } else {
-                        ui.strong(self.cat.tr("Outside"));
+                        let r = tree::line(ui, 21., self.cat.tr("Outside"), false);
+                        if !items.is_empty() {
+                            open = tree::fold(ui, r.rect, 11., Id::new(("fold plate", plate)));
+                        }
                     }
 
-                    for &i in items {
-                        ui.indent(i, |ui| {
+                    for &i in items.iter().filter(|_| open) {
+                        ui.push_id(i, |ui| {
                             let o = &scene.model.objects[i];
                             let label = if o.instances.len() > 1 {
                                 format!("{} (×{})", o.name, o.instances.len())
@@ -137,42 +226,34 @@ impl App {
                                 o.name.clone()
                             };
                             let filament = o.config.int("extruder").unwrap_or(1).max(1);
+                            let more =
+                                o.instances.len() > 1 || o.volumes.len() > 1 || !o.layer_config_ranges.is_empty();
                             let printable = tree::rows::printed(o);
                             let id = o.id;
-                            let response = ui
-                                .horizontal(|ui| {
-                                    let color = scene
-                                        .config
-                                        .strings("filament_colour")
-                                        .and_then(|v| v.get(filament as usize - 1))
-                                        .map_or("#26A69A", String::as_str);
-                                    let [r, g, b, _] = orca_config::flush::parse_color4(color);
-                                    let fg = if 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 128000 {
-                                        Color32::BLACK
-                                    } else {
-                                        Color32::WHITE
-                                    };
-                                    ui.menu_button(
-                                        RichText::new(filament.to_string())
-                                            .background_color(Color32::from_rgb(r, g, b))
-                                            .color(fg),
-                                        |ui| {
-                                            if !scene.selected.contains(&i) {
-                                                scene.selected = [i].into();
-                                            }
-                                            scene.focus = None;
-                                            choices.filament(ui, &self.cat, scene);
-                                        },
-                                    );
-                                    let r = ui.selectable_label(
-                                        scene.selected.contains(&i) && scene.focus().is_none(),
-                                        label,
-                                    );
-                                    choices.printable(ui, &self.cat, i, None, printable);
-                                    r
-                                })
-                                .inner
-                                .interact(Sense::drag());
+                            let chosen = scene.selected.contains(&i) && scene.focus().is_none();
+                            let response = tree::line(ui, 39., &label, chosen);
+                            let mut below = true;
+                            if more {
+                                below = tree::fold(ui, response.rect, 29., Id::new(("fold object", id)));
+                            }
+                            choices.printable(
+                                &mut tree::cell(ui, response.rect, tree::PRINT),
+                                &self.cat,
+                                i,
+                                None,
+                                printable,
+                            );
+                            if scene.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
+                                let mut pressed = false;
+                                let place = &mut tree::cell(ui, response.rect, tree::FILAMENT);
+                                choices.slot(place, &self.cat, scene, filament, |_| pressed = true);
+                                if pressed {
+                                    if !scene.selected.contains(&i) {
+                                        scene.selected = [i].into();
+                                    }
+                                    scene.focus = None;
+                                }
+                            }
                             choices.drag_row(ui, &response, tree::rows::Row::Object(id), scene);
                             if response.clicked() || response.secondary_clicked() {
                                 scene.focus = None;
@@ -251,12 +332,8 @@ impl App {
                                     ui.close();
                                 }
                             });
-                            if let Some(focus) = ui
-                                .indent("children", |ui| {
-                                    choices.children(ui, &self.cat, plate, i, scene, &mut self.settings.scope)
-                                })
-                                .inner
-                            {
+                            let scope = &mut self.settings.scope;
+                            if below && let Some(focus) = choices.children(ui, &self.cat, plate, i, scene, scope) {
                                 match focus {
                                     Some(id) => scene.choose(i, id, ui.input(|i| i.modifiers.command)),
                                     None => (scene.selected, scene.focus) = ([i].into(), None),
@@ -269,7 +346,7 @@ impl App {
                 });
             }
         });
-        self.tree_dialog(ui.ctx(), choices);
+        self.prepare.tree.choice = choices;
         if let Some(id) = command {
             self.action(id, ui.ctx());
         }
@@ -306,56 +383,6 @@ pub(super) fn select_rect(scene: &mut scene::Scene, m: glam::Mat4, min: V2, max:
         }) {
             scene.selected.insert(i);
         }
-    }
-}
-
-impl App {
-    pub(super) fn side(&mut self, ctx: &Context) {
-        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for i in 0..self.editor.scene.plates.plates.len() {
-                    if ui
-                        .selectable_label(self.editor.scene.current == i, format!("{} {}", self.tr("Plate"), i + 1))
-                        .clicked()
-                    {
-                        self.editor.scene.current = i;
-                        self.editor.scene.focus = None;
-                        self.editor.scene.selected.clear();
-                        self.view = None;
-                        self.fit = true;
-                    }
-                }
-                if ui
-                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
-                    .on_hover_text(self.tr("Add plate"))
-                    .clicked()
-                {
-                    self.action("add_plate", ctx);
-                }
-                if self.enabled("move_plate_front") {
-                    let image = self.icon(if self.dark { "plate_move_front_dark" } else { "plate_move_front" });
-                    let button = image.map_or_else(
-                        || Button::new("⇤"),
-                        |image| Button::image(image.fit_to_exact_size(Vec2::splat(16.))),
-                    );
-                    if ui.add(button).on_hover_text(self.tr("Move plate to the front")).clicked() {
-                        self.action("move_plate_front", ctx);
-                    }
-                }
-                for (id, label) in
-                    [("arrange_plate", "Arrange"), ("orient_plate", "Auto orient"), ("delete_plate", "Delete plate")]
-                {
-                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
-                        self.action(id, ctx);
-                    }
-                }
-            });
-            ui.separator();
-            ui.strong(self.tr("Objects"));
-            self.objects(ui);
-            ui.separator();
-            self.settings_panel(ui);
-        });
     }
 }
 

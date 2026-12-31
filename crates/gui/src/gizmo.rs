@@ -614,50 +614,6 @@ impl App {
             _ => false,
         }
     }
-    pub(super) fn gizmo_toolbar(&mut self, ui: &mut Ui) {
-        for (id, name, icon, key) in tools().filter(|t| {
-            matches!(
-                t.0,
-                "gizmo_move"
-                    | "gizmo_rotate"
-                    | "gizmo_scale"
-                    | "gizmo_flatten"
-                    | "gizmo_cut"
-                    | "gizmo_mesh_boolean"
-                    | "gizmo_fdm_supports"
-                    | "gizmo_seam"
-                    | "gizmo_fuzzy_skin"
-                    | "gizmo_mmu_segmentation"
-                    | "gizmo_displacement"
-                    | "gizmo_emboss"
-                    | "svg"
-                    | "gizmo_measure"
-                    | "gizmo_assembly"
-                    | "gizmo_brim_ears"
-            )
-        }) {
-            let active = self.prepare.window().is_some_and(|g| g.id == id) || self.tool.is_some_and(|t| t.id() == id);
-            let image = if active {
-                self.icon(&format!("{icon}:white"))
-            } else if self.dark {
-                self.icon(&format!("{icon}_dark")).or_else(|| self.icon(icon))
-            } else {
-                self.icon(icon)
-            };
-            let text = self.tr(name);
-            let label = (image.is_none() || matches!(id, "gizmo_move" | "gizmo_rotate" | "gizmo_scale"))
-                .then(|| text.clone().into());
-            let b = Button::opt_image_and_text(image, label).min_size(vec2(0., 32.)).selected(active);
-            if ui
-                .add_enabled(self.enabled(id), b)
-                .on_hover_text(if key.is_empty() { text } else { format!("{text} [{key}]") })
-                .clicked()
-            {
-                self.action(id, ui.ctx())
-            }
-        }
-    }
-
     pub(super) fn gizmo_canvas(&mut self, ui: &mut Ui, r: &Response, m: Mat4) {
         let Some((i, revision, operations::Operation::Window(mut g))) = self.prepare.operation.take() else { return };
         if revision != self.editor.revision || !self.enabled(g.id) || !self.editor.scene.selected.contains(&i) {

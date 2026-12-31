@@ -6,29 +6,19 @@ impl App {
             self.assembly(ui, rs);
             return;
         }
-        ui.horizontal_wrapped(|ui| {
-            for (id, name, icon) in [
-                ("import_model", "Add", "open"),
-                ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orientation", "orient"),
-                ("arrange", "Arrange", "arrange"),
-            ] {
-                let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
-                let button = Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.));
-                let button = ui.add_enabled(self.enabled(id), button);
-                if button.clicked() {
-                    self.action(id, ui.ctx());
-                }
-                if id == "arrange" {
-                    let menu = Popup::context_menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-                    menu.show(|ui| self.arrange_menu(ui));
-                }
-            }
-            self.placement_controls(ui);
-            self.gizmo_toolbar(ui);
-        });
-        self.brush_bar(ui);
+        let bar = self.prepare.brush.is_some();
+        if bar {
+            self.brush_bar(ui);
+        }
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        self.scene_canvas(ui, rs, rect, &r);
+        if !bar {
+            self.toolbar(ui, rect);
+        }
+        self.collapse_button(ui, rect);
+        self.corner(ui, rect);
+    }
+    fn scene_canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>, rect: Rect, r: &Response) {
         if r.clicked() || r.drag_started() {
             self.prepare.object_focus = false;
         }
@@ -71,7 +61,7 @@ impl App {
         let [w, h, _] = scene.plates.size;
         let size = V2::new(rect.width(), rect.height());
         let span = Vec3::new(w as f32, h as f32, 0.);
-        let fit = self.camera.fit_box(size, span, 1.25);
+        let fit = self.camera.fit_box(size, span, 2.);
         let cam = &mut self.camera;
         if self.fit || r.double_clicked() {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
@@ -82,7 +72,7 @@ impl App {
         {
             // Preserve the user's zoom relative to the available canvas when
             // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
+            cam.zoom *= fit / cam.fit_box(previous, span, 2.);
         }
         self.previous_size = Some(size);
         let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears { .. })));
@@ -96,7 +86,7 @@ impl App {
         }
         let plane = if let Some((_, rev, operations::Operation::Window(g))) = &mut self.prepare.operation
             && *rev == self.editor.revision
-            && g.plane_input(scene, cam.matrix(size), &r)
+            && g.plane_input(scene, cam.matrix(size), r)
         {
             self.view = None;
             ui.ctx().request_repaint();
@@ -111,7 +101,7 @@ impl App {
             && self.prepare.brush.is_none()
             && {
                 let m = cam.matrix(size);
-                self.drag_parts(ui, &r, m)
+                self.drag_parts(ui, r, m)
             };
         let cam = &mut self.camera;
         if !plane
@@ -119,12 +109,14 @@ impl App {
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
-            cam.drag(&r, &mut self.desktop);
+            cam.drag(r, &mut self.desktop);
         }
-        cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
+        cam.scroll(ui, r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         let ghost =
-            !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, &r, m);
+            !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, r, m);
+        let quiet = !ears && self.prepare.brush.is_none() && self.prepare.window().is_none();
+        let ghost = ghost || quiet && self.prepare.menu.over;
         let scene = &mut self.editor.scene;
         if let Some(brush) = &mut self.prepare.brush {
             if !r.dragged() || r.drag_started() {
@@ -160,7 +152,13 @@ impl App {
         {
             let p = (pos - rect.center()) / rect.size();
             let keys = ui.input(|i| i.modifiers);
-            let hit = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y));
+            let p = V2::new(2. * p.x, -2. * p.y);
+            let hit = painting::hit(scene, m, p);
+            if hit.is_none()
+                && let Some(plate) = plate_at(scene, m, p)
+            {
+                scene.current = plate;
+            }
             // Alt selects a part. Ctrl adds to the parts or copies of one object that are selected already.
             let part = hit.filter(|h| {
                 let o = &scene.model.objects[h.object];
@@ -189,12 +187,10 @@ impl App {
             self.view = None;
         }
         let tool = self.editor.dragging();
+        let section = self.prepare.brush.as_ref().and_then(|b| b.section).or_else(|| self.view_section());
+        let shown = self.shown_parts();
         let scene = &mut self.editor.scene;
-        ui.painter().rect_filled(
-            rect,
-            0.,
-            if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
-        );
+        ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         // A tool that is being dragged leaves them as they are until it lets go.
         if !tool && crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some()) {
             self.view = None;
@@ -210,12 +206,18 @@ impl App {
                     false,
                     self.prepare.wireframe,
                     self.prepare.brush.as_ref(),
+                    shown.axes,
                 )));
             }
             if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, m, self.prepare.brush.as_ref().and_then(|b| b.section));
+                view.paint(rs, ui.painter(), rect, m, section, shown);
             }
         }
+        self.prepare.menu.over = false;
+        if quiet {
+            self.prepare.menu.over = self.plate_icons(ui, r, m);
+        }
+        let scene = &mut self.editor.scene;
         let project = |p| {
             let q = m.project_point3(p);
             rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
@@ -227,11 +229,11 @@ impl App {
             }
         }
         if ears {
-            self.ear_canvas(ui, &r, m);
+            self.ear_canvas(ui, r, m);
             return;
         }
         if self.prepare.window().is_some() {
-            self.gizmo_canvas(ui, &r, m);
+            self.gizmo_canvas(ui, r, m);
             return;
         }
         if self.prepare.brush.is_some() {
@@ -300,4 +302,39 @@ impl App {
         self.tool_canvas(ui, rect, m);
         self.tool_window(ui.ctx(), rect);
     }
+}
+
+/// The plate under a point of the canvas.
+fn plate_at(scene: &scene::Scene, m: glam::Mat4, p: V2) -> Option<usize> {
+    let inverse = m.inverse();
+    // The far plane of the perspective view is at infinity.
+    let [near, middle] = [0., 0.5].map(|z| inverse.project_point3(p.extend(z)));
+    let t = near.z / (near.z - middle.z);
+    if !(0.0..f32::INFINITY).contains(&t) {
+        return None;
+    }
+    let at = near + (middle - near) * t;
+    scene.plates.plates.iter().position(|plate| {
+        let b = plate.get_build_volume(false);
+        (b.min[0]..=b.max[0]).contains(&f64::from(at.x)) && (b.min[1]..=b.max[1]).contains(&f64::from(at.y))
+    })
+}
+
+#[test]
+fn a_click_on_the_bed_finds_its_plate() {
+    let mut scene = scene::Scene::default();
+    scene.refresh_bed().unwrap();
+    let second = scene.plates.create_plate(&mut scene.model, true).unwrap();
+    let camera = camera::Camera::default();
+    let m = camera.matrix(V2::new(800., 600.));
+    let at = |x: f64, y: f64| {
+        let q = m.project_point3(Vec3::new(x as f32, y as f32, 0.));
+        plate_at(&scene, m, q.truncate())
+    };
+    for (i, plate) in scene.plates.plates.iter().enumerate() {
+        let b = plate.get_build_volume(false);
+        assert_eq!(at((b.min[0] + b.max[0]) / 2., (b.min[1] + b.max[1]) / 2.), Some(i), "{b:?}");
+        assert_eq!(at(b.min[0] - 1., b.min[1] - 1.), None);
+    }
+    assert_eq!(second, 1);
 }

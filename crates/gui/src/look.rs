@@ -1,0 +1,283 @@
+//! Colours, sizes and small controls of the original window: StateColor.cpp, Widgets/*, Label.cpp.
+use crate::App;
+use eframe::egui::*;
+use orca_config::defs::Mode;
+
+/// The colours of `StateColor.cpp`, light and dark.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub text: Color32,
+    pub soft: Color32,
+    pub line: Color32,
+    pub panel: Color32,
+    pub header: Color32,
+    pub pane: Color32,
+    pub canvas: Color32,
+    pub hover: Color32,
+    pub track: Color32,
+    dark: bool,
+}
+/// The text of the sidebar: 11 points.
+pub const TEXT: f32 = 44. / 3.;
+pub const TEAL: Color32 = Color32::from_rgb(0, 150, 136);
+pub const TITLE: Color32 = Color32::from_rgb(38, 46, 48);
+pub const TABS: Color32 = Color32::from_rgb(59, 68, 70);
+pub const GREY: Color32 = Color32::from_rgb(107, 107, 107);
+impl Look {
+    pub fn new(dark: bool) -> Self {
+        let pick = |light, dark_colour| choose(dark, light, dark_colour);
+        Self {
+            text: pick(0x262E30, 0xEFEFF0),
+            soft: pick(0x6B6B6B, 0x818183),
+            line: pick(0xDBDBDB, 0x4A4A51),
+            panel: pick(0xFFFFFF, 0x2D2D31),
+            header: pick(0xF5F5F5, 0x36363B),
+            pane: pick(0xCECECE, 0x4C4C55),
+            canvas: pick(0xE7E7E7, 0x35353A),
+            hover: pick(0xEEEEEE, 0x4C4C55),
+            track: pick(0xCECECE, 0x818183),
+            dark,
+        }
+    }
+    pub fn pick(self, light: u32, dark: u32) -> Color32 {
+        choose(self.dark, light, dark)
+    }
+    pub fn of(ui: &Ui) -> Self {
+        Self::new(ui.visuals().dark_mode)
+    }
+    /// The controls of egui in the style of the original.
+    pub fn visuals(self, dark: bool) -> Visuals {
+        let mut v = if dark { Visuals::dark() } else { Visuals::light() };
+        v.selection.bg_fill = if dark { Color32::from_rgb(0, 103, 91) } else { TEAL };
+        v.selection.stroke.color = Color32::WHITE;
+        v.panel_fill = self.panel;
+        v.window_fill = self.panel;
+        v.extreme_bg_color = self.panel;
+        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+            w.fg_stroke.color = self.text;
+            w.corner_radius = CornerRadius::same(3);
+        }
+        let pair = |light, dark_colour| if dark { dark_colour } else { light };
+        v.widgets.inactive.bg_fill = pair(Color32::from_rgb(223, 223, 223), Color32::from_rgb(62, 62, 69));
+        v.widgets.hovered.bg_fill = pair(Color32::from_rgb(212, 212, 212), Color32::from_rgb(77, 77, 84));
+        v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
+        v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
+        v.widgets.noninteractive.bg_stroke.color = self.line;
+        v.widgets.noninteractive.fg_stroke.color = self.text;
+        v.hyperlink_color = pair(Color32::from_rgb(31, 142, 234), Color32::from_rgb(39, 120, 210));
+        v.error_fg_color = pair(Color32::from_rgb(208, 27, 27), Color32::from_rgb(187, 42, 58));
+        v.warn_fg_color = pair(Color32::from_rgb(255, 111, 0), Color32::from_rgb(209, 91, 0));
+        v
+    }
+}
+
+fn choose(dark: bool, light: u32, dark_colour: u32) -> Color32 {
+    let [_, r, g, b] = if dark { dark_colour } else { light }.to_be_bytes();
+    Color32::from_rgb(r, g, b)
+}
+/// The bold face if the program has loaded it.
+pub fn bold(ui: &Ui, size: f32) -> FontId {
+    let family = FontFamily::Name("bold".into());
+    let known = ui.fonts(|f| f.definitions().families.contains_key(&family));
+    FontId::new(size, if known { family } else { FontFamily::Proportional })
+}
+
+/// The typefaces of `Label.cpp`: HarmonyOS Sans first, and its bold cut as the family "bold".
+pub fn fonts(root: &std::path::Path) -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    let usual = fonts.families[&FontFamily::Proportional].clone();
+    let mut load = |name: &str| {
+        let bytes = std::fs::read(root.join(format!("fonts/{name}.ttf"))).ok()?;
+        fonts.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_owned(bytes)));
+        Some(name.to_owned())
+    };
+    let first = load("HarmonyOS_Sans_SC_Regular");
+    let bold = load("HarmonyOS_Sans_SC_Bold");
+    let rest: Vec<_> = ["NanumGothic-Regular", "Sarabun-Medium"].into_iter().filter_map(load).collect();
+    let family = |head: Option<String>| head.into_iter().chain(usual.clone()).chain(rest.clone()).collect::<Vec<_>>();
+    fonts.families.insert(FontFamily::Name("bold".into()), family(bold));
+    fonts.families.insert(FontFamily::Proportional, family(first));
+    fonts
+}
+
+/// A chevron that points down.
+pub fn chevron(painter: &Painter, center: Pos2, colour: Color32) {
+    let points = [vec2(-4., -2.), vec2(0., 1.5), vec2(4., -2.)].map(|v| center + v).to_vec();
+    painter.add(Shape::line(points, Stroke::new(1.2, colour)));
+}
+/// A box with a border that opens a list below it, like `ComboBox` and `DropDown`.
+pub fn choice(ui: &mut Ui, size: Vec2, radius: u8, text: &str, icon: Option<Image<'_>>) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let look = Look::of(ui);
+    let (line, colour) = if !ui.is_enabled() {
+        (look.line, look.soft)
+    } else if response.hovered() {
+        (TEAL, look.text)
+    } else {
+        (look.line, look.text)
+    };
+    ui.painter().rect(rect, radius, look.panel, Stroke::new(1., line), StrokeKind::Inside);
+    chevron(ui.painter(), pos2(rect.left() + 11., rect.center().y), look.soft);
+    let mut left = rect.left() + 24.;
+    if let Some(icon) = icon {
+        icon.paint_at(ui, Rect::from_center_size(pos2(left + 9., rect.center().y), Vec2::splat(12.)));
+        left += 19.;
+    }
+    let room = (rect.right() - left - 4.).max(0.);
+    let mut job = text::LayoutJob::simple_singleline(text.into(), FontId::proportional(TEXT), colour);
+    job.wrap = text::TextWrapping::truncate_at_width(room);
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    ui.painter().galley(pos2(left, rect.center().y - galley.size().y / 2.), galley, colour);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, text));
+    response
+}
+/// A list below a control that is as wide as the control.
+pub fn list<R>(response: &Response, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let width = response.rect.width();
+    Popup::menu(response)
+        .show(|ui| {
+            ui.set_min_width(width.max(120.) - 12.);
+            ScrollArea::vertical().max_height(420.).show(ui, add).inner
+        })
+        .map(|r| r.inner)
+}
+/// `CheckBox`: a square of 15 with a tick.
+pub fn check(ui: &mut Ui, on: &mut bool) -> Response {
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::splat(18.), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let look = Look::of(ui);
+    let rect = Rect::from_center_size(rect.center(), Vec2::splat(15.));
+    let fill = if !*on {
+        look.panel
+    } else if ui.is_enabled() {
+        TEAL
+    } else {
+        look.track
+    };
+    let line = if *on || response.hovered() { fill.lerp_to_gamma(TEAL, 0.5) } else { look.line };
+    ui.painter().rect(rect, 1., fill, Stroke::new(1., line), StrokeKind::Inside);
+    if *on {
+        let c = rect.center();
+        let points = vec![c + vec2(-3.5, 0.), c + vec2(-1., 2.5), c + vec2(3.5, -2.5)];
+        ui.painter().add(Shape::line(points, Stroke::new(1.4, Color32::WHITE)));
+    }
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, ""));
+    response
+}
+/// `SwitchButton`: two words in a pill, one of them chosen.
+pub fn switch(ui: &mut Ui, words: [&str; 2], second: &mut bool) -> Response {
+    let look = Look::of(ui);
+    let font = FontId::proportional(12.);
+    let texts = words.map(|w| ui.painter().layout_no_wrap(w.into(), font.clone(), Color32::PLACEHOLDER));
+    let widths = [texts[0].size().x + 17.5, texts[1].size().x + 8.5];
+    let (rect, mut response) = ui.allocate_exact_size(vec2(widths[0] + widths[1], 22.), Sense::click());
+    if response.clicked() {
+        *second = !*second;
+        response.mark_changed();
+    }
+    ui.painter().rect_filled(rect, 11., look.track);
+    let split = rect.left() + widths[0];
+    let halves =
+        [Rect::from_min_max(rect.min, pos2(split, rect.max.y)), Rect::from_min_max(pos2(split, rect.min.y), rect.max)];
+    ui.painter().rect_filled(halves[usize::from(*second)], 11., TEAL);
+    for (i, text) in texts.into_iter().enumerate() {
+        let colour = if (i == 1) == *second { Color32::WHITE } else { look.soft };
+        let center = halves[i].center() - vec2(2. * i as f32, 0.);
+        ui.painter().galley(center - text.size() / 2., text, colour);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, words[usize::from(*second)]));
+    response
+}
+/// `ModeSwitchButton`: three stops for simple, advanced and expert.
+pub fn modes(ui: &mut Ui, mode: &mut Mode) -> Response {
+    let look = Look::of(ui);
+    let (rect, mut response) = ui.allocate_exact_size(vec2(48., 20.), Sense::click());
+    let stops = [Mode::Simple, Mode::Advanced, Mode::Expert];
+    let place = |i: usize| pos2(rect.left() + 10. + 14. * i as f32, rect.center().y);
+    if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
+        let i = (0..3).min_by(|&a, &b| (place(a).x - at.x).abs().total_cmp(&(place(b).x - at.x).abs())).unwrap();
+        *mode = stops[i];
+        response.mark_changed();
+    }
+    let now = stops.iter().position(|m| m == mode).unwrap_or(2);
+    ui.painter().rect_filled(rect, 10., look.track);
+    let done = Rect::from_min_max(rect.min, pos2(place(now).x + 10., rect.max.y));
+    ui.painter().rect_filled(done, 10., TEAL);
+    for i in 0..3 {
+        if i != now {
+            ui.painter().circle_filled(place(i), 2., Color32::WHITE);
+        }
+    }
+    ui.painter().circle_filled(place(now), 6.5, Color32::WHITE);
+    response
+}
+/// `SideButton`: a rounded button in the tab bar.
+pub fn pill(ui: &mut Ui, text: &str, width: f32, enabled: bool, round: [bool; 2]) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 24.), sense);
+    let radius = CornerRadius {
+        nw: if round[0] { 12 } else { 0 },
+        sw: if round[0] { 12 } else { 0 },
+        ne: if round[1] { 12 } else { 0 },
+        se: if round[1] { 12 } else { 0 },
+    };
+    let fill = match (enabled, response.hovered()) {
+        (false, _) => GREY,
+        (_, true) => Color32::from_rgb(38, 166, 154),
+        _ => TEAL,
+    };
+    ui.painter().rect_filled(rect, radius, fill);
+    let colour = if enabled { Color32::WHITE } else { Color32::from_rgb(172, 172, 172) };
+    if text.is_empty() {
+        chevron(ui.painter(), rect.center(), colour);
+    } else {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(TEXT), colour);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
+    response
+}
+/// The picture of a group of settings, from the calls of `new_optgroup`.
+pub fn group_icon(group: &str) -> Option<&'static str> {
+    include_str!("group_icons.tsv").lines().filter_map(|l| l.split_once('\t')).find(|l| l.0 == group).map(|l| l.1)
+}
+
+impl App {
+    /// A picture that works as a button, like `ScalableButton`.
+    pub fn picture(&mut self, ui: &mut Ui, name: &str, size: f32, tip: &str) -> Response {
+        let name = if self.dark && self.icon(&format!("{name}_dark")).is_some() {
+            format!("{name}_dark")
+        } else {
+            name.to_owned()
+        };
+        let image = self.icon(&name);
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size + 8.), Sense::click());
+        if response.hovered() && ui.is_enabled() {
+            ui.painter().rect_filled(rect, 3., Look::of(ui).hover);
+        }
+        if let Some(image) = image {
+            let tint = if ui.is_enabled() { Color32::WHITE } else { Color32::from_white_alpha(90) };
+            image.tint(tint).paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(size)));
+        }
+        let tip = self.tr(tip);
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &tip));
+        response.on_hover_text(tip)
+    }
+    /// The bar above a part of the sidebar: a picture, a title and buttons from the right.
+    pub fn section(&mut self, ui: &mut Ui, icon: &str, title: &str, height: f32, add: impl FnOnce(&mut Self, &mut Ui)) {
+        let look = Look::of(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        ui.painter().rect_filled(rect, 0., look.header);
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)));
+        inner.spacing_mut().item_spacing.x = 10.;
+        inner.add_space(9.);
+        if let Some(image) = self.icon(icon) {
+            inner.add(image.fit_to_exact_size(Vec2::splat(16.)));
+            inner.add_space(-4.);
+        }
+        inner.label(RichText::new(self.tr(title)).size(TEXT).color(look.text));
+        add(self, &mut inner);
+    }
+}

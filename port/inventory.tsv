@@ -1345,8 +1345,8 @@ src/slic3r/GUI/UVEditorCanvas.cpp	2309	partial	crates/gui/src/painting/uv_editor
 src/slic3r/GUI/UVEditorCanvas.hpp	460	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/UnsavedChangesDialog.hpp	506	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
-src/slic3r/GUI/UpdateDialogs.cpp	409	partial	crates/gui/src/help.rs	application update only; profile update and forced-upgrade dialogs are missing
-src/slic3r/GUI/UpdateDialogs.hpp	143	partial	crates/gui/src/help.rs	application update only; profile update and forced-upgrade dialogs are missing
+src/slic3r/GUI/UpdateDialogs.cpp	409	partial	crates/gui/src/help.rs,crates/gui/src/vendor_updates.rs	Application release notes, vendor update offers and incompatible installation notice. Forced vendor packages install without an offer.
+src/slic3r/GUI/UpdateDialogs.hpp	143	partial	crates/gui/src/help.rs,crates/gui/src/vendor_updates.rs	Application release notes, vendor update offers and incompatible installation notice. Forced vendor packages install without an offer.
 src/slic3r/GUI/UpgradePanel.cpp	1989	partial	crates/gui/src/device/dialogs.rs	LAN firmware versions, progress and confirmations; cloud release notes and model-specific accessory presentation open
 src/slic3r/GUI/UpgradePanel.hpp	334	partial	crates/gui/src/device/dialogs.rs	Firmware page and confirmation state
 src/slic3r/GUI/UserManager.cpp	82	todo		
@@ -1363,8 +1363,8 @@ src/slic3r/GUI/WebPanel.cpp	118	todo
 src/slic3r/GUI/WebPanel.hpp	54	todo		
 src/slic3r/GUI/WebRtcMediaController.cpp	418	todo		
 src/slic3r/GUI/WebRtcMediaController.hpp	102	todo		
-src/slic3r/GUI/WebUserLoginDialog.cpp	660	todo		
-src/slic3r/GUI/WebUserLoginDialog.hpp	102	todo		
+src/slic3r/GUI/WebUserLoginDialog.cpp	660	partial	crates/gui/src/cloud_account.rs,crates/cloud/src/auth.rs	Native browser sign-in through Orca OAuth and loopback. Embedded providers and embedded account pages remain open.
+src/slic3r/GUI/WebUserLoginDialog.hpp	102	partial	crates/gui/src/cloud_account.rs,crates/cloud/src/auth.rs	Native browser sign-in through Orca OAuth and loopback. Embedded providers and embedded account pages remain open.
 src/slic3r/GUI/WebViewDialog.cpp	1330	partial	crates/gui/src/pages.rs	local home page only; no sign-in, online content or model store
 src/slic3r/GUI/WebViewDialog.hpp	234	partial	crates/gui/src/pages.rs	local home page only; no sign-in, online content or model store
 src/slic3r/GUI/Widgets/AMSControl.cpp	1827	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -1486,8 +1486,8 @@ src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	ported	Codex	Boost header/version selection has no Rust equivalent; process creation uses std::process::Command. Original media and GUI process callers remain separate ports.
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended; oracle/calibration/compare.py DIR 9320 2 --multi-nozzle (140 setup matches; 116 G-code matches, 24 Bambu flow label-ID differences)
 src/slic3r/Utils/CalibUtils.hpp	110	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
-src/slic3r/Utils/CloudDeleteQueue.cpp	205	partial	crates/cloud/src/sync.rs	delete request exists; no persisted retry queue
-src/slic3r/Utils/CloudDeleteQueue.hpp	114	partial	crates/cloud/src/sync.rs	delete request exists; no persisted retry queue
+src/slic3r/Utils/CloudDeleteQueue.cpp	205	partial	crates/cloud/src/desktop_sync.rs,crates/presets/src/collection.rs	Account-scoped orphan scan and bounded delete backoff. Original sidecars keep deletes pending across restarts.
+src/slic3r/Utils/CloudDeleteQueue.hpp	114	partial	crates/cloud/src/desktop_sync.rs,crates/presets/src/collection.rs	Account-scoped orphan scan and bounded delete backoff. Original sidecars keep deletes pending across restarts.
 src/slic3r/Utils/CloudProvider.hpp	11	partial	crates/cloud	Orca cloud only; the Bambu provider is missing
 src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	crates/device,crates/edit/src/texture/palette.rs	orca-device mapping implements RGB to Lab and DeltaE76; DeltaE00 via oracle/edit/palette_source.py, other conversions open
 src/slic3r/Utils/ColorSpaceConvert.hpp	26	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
@@ -1547,14 +1547,14 @@ src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud browser callback, locked refresh and logout, preset apply; legacy Windows Credential Manager and desktop orchestration open
-src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	orca-cloud sync and token exchange APIs; GUI and keychain integration open
-src/slic3r/Utils/OrcaPrinterAgent.cpp	190	na		every method is a stub that returns success (OrcaPrinterAgent.cpp, "All Stubs")
-src/slic3r/Utils/OrcaPrinterAgent.hpp	94	na		every method is a stub that returns success (OrcaPrinterAgent.cpp, "All Stubs")
+src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	crates/cloud,crates/gui/src/cloud_account.rs	Desktop session, refresh, logout and preset sync. Cloud printers, web-session handoff and legacy credential stores outside Linux remain open.
+src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	crates/cloud,crates/gui/src/cloud_account.rs	Desktop session, refresh, logout and preset sync. Cloud printers, web-session handoff and legacy credential stores outside Linux remain open.
+src/slic3r/Utils/OrcaPrinterAgent.cpp	190	na		"every method is a stub that returns success (OrcaPrinterAgent.cpp, ""All Stubs"")"
+src/slic3r/Utils/OrcaPrinterAgent.hpp	94	na		"every method is a stub that returns success (OrcaPrinterAgent.cpp, ""All Stubs"")"
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	orca-cloud vendor version check, checksum, staged OPC and JSON installation and rollback; other updater products and discovery open
-src/slic3r/Utils/PresetUpdater.hpp	87	partial	Codex	orca-cloud VendorUpdater version, download and install API; GUI dispatch open
+src/slic3r/Utils/PresetUpdater.cpp	1927	partial	crates/cloud/src/updater.rs,crates/gui/src/vendor_updates.rs	Startup and first-selected vendor checks, staged OPC and JSON installation and rollback. New vendor and other resource update discovery open.
+src/slic3r/Utils/PresetUpdater.hpp	87	partial	crates/cloud/src/updater.rs,crates/gui/src/vendor_updates.rs	Startup and first-selected vendor checks, staged OPC and JSON installation and rollback. New vendor and other resource update discovery open.
 src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	verified	orca-device	Camera report replay verifies liveview and file protocol numeric modes

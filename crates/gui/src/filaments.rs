@@ -102,111 +102,103 @@ pub fn insert_physical(b: &mut PresetBundle, color: String, preset: Option<&str>
 }
 
 impl App {
-    pub fn filament_controls(&mut self, ui: &mut Ui) {
+    /// The numbered colour of a filament. A click changes the colour.
+    pub fn swatch(&mut self, ui: &mut Ui, i: usize) {
         let Some(b) = self.settings.bundle.as_mut() else { return };
-        let n = b.filament_names.len();
-        let mut colors = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
-        colors.resize(n, "#26A69A".into());
-        let mut changed = false;
-        let mut add_physical = false;
-        ui.horizontal_wrapped(|ui| {
-            for i in 0..n {
-                ui.push_id(i, |ui| {
-                    let mixed = b.is_mixed_filament(i);
-                    let caption = if mixed { "Edit Mixed Filament" } else { "Filament" };
-                    let swatch = crate::colour::button(ui, &b.project_config, i).on_hover_text(format!(
-                        "{} {}",
-                        self.cat.tr(caption),
-                        i + 1
-                    ));
-                    swatch.context_menu(|ui| {
-                        if mixed {
-                            if ui.button("Edit Mixed Filament").clicked() {
-                                self.settings.profiles.mix = Some(Mixed::new(Some(i), b));
-                                ui.close();
-                            }
-                            if ui.button("Delete mixed filament").clicked() {
-                                self.settings.profiles.remove_mix = Some(i);
-                                ui.close();
-                            }
-                        }
-                        if ui.button("Decompose Color").clicked() {
-                            self.settings.profiles.decompose =
-                                Some(crate::colour::decompose_dialog::Decompose::new(i, b, &self.root));
-                            ui.close();
-                        }
-                    });
-                    if swatch.clicked() && mixed {
-                        self.settings.profiles.mix = Some(Mixed::new(Some(i), b));
-                    } else if swatch.clicked() {
-                        match crate::colour::Picker::open(
-                            &self.root,
-                            &mut self.desktop,
-                            &b.project_config,
-                            i,
-                            self.editor.revision,
-                        ) {
-                            Ok(picker) => self.settings.profiles.picker = Some(picker),
-                            Err(e) => self.message = e.to_string(),
-                        }
-                    }
-                });
-            }
-            for (label, add) in [("+", true), ("−", false)] {
-                if ui.add_enabled(if add { n < MAX_SLOTS } else { n > 1 }, Button::new(label)).clicked() {
-                    if !add && b.is_mixed_filament(n - 1) {
-                        self.settings.profiles.remove_mix = Some(n - 1);
-                        continue;
-                    }
-                    if add && (0..n).any(|i| b.is_mixed_filament(i)) {
-                        add_physical = true;
-                        continue;
-                    }
-                    match resize(b, add) {
-                        Ok(()) => {
-                            self.settings.profiles.filament =
-                                self.settings.profiles.filament.min(b.filament_names.len() - 1);
-                            changed = true;
-                            colors.resize(b.filament_names.len(), "#26A69A".into());
-                        }
-                        Err(e) => self.message = e.to_string(),
-                    }
+        if i >= b.filament_names.len() {
+            return;
+        }
+        let mixed = b.is_mixed_filament(i);
+        let caption = if mixed { "Edit Mixed Filament" } else { "Filament" };
+        let swatch = crate::colour::numbered(ui, &b.project_config, i);
+        let swatch = swatch.on_hover_text(format!("{} {}", self.cat.tr(caption), i + 1));
+        swatch.context_menu(|ui| {
+            if mixed {
+                if ui.button("Edit Mixed Filament").clicked() {
+                    self.settings.profiles.mix = Some(Mixed::new(Some(i), b));
+                    ui.close();
+                }
+                if ui.button("Delete mixed filament").clicked() {
+                    self.settings.profiles.remove_mix = Some(i);
+                    ui.close();
                 }
             }
-            if mixed_dialog::materials(b).len() >= 2 && n < MAX_SLOTS && ui.button("Add Mixed Filament").clicked() {
-                self.settings.profiles.mix = Some(Mixed::new(None, b));
-            }
-            if b.purge_modes().contains(&true) && ui.button(self.cat.tr("Purge mode")).clicked() {
-                self.settings.profiles.purge_mode = Some(
-                    b.project_config
-                        .enumeration("prime_volume_mode")
-                        .unwrap_or(orca_config::enums::PrimeVolumeMode::Default),
-                );
-            }
-            if ui.add_enabled(n > 1, Button::new(self.cat.tr("Flushing volumes"))).clicked() {
-                self.settings.profiles.flush = true;
+            if ui.button("Decompose Color").clicked() {
+                self.settings.profiles.decompose =
+                    Some(crate::colour::decompose_dialog::Decompose::new(i, b, &self.root));
+                ui.close();
             }
         });
-        if changed {
-            b.project_config.insert("filament_colour", Value::Strings(colors));
-        }
-        if let Some(mut picker) = self.settings.profiles.picker.take() {
-            match picker.show(ui.ctx(), &self.cat, &mut self.desktop, &mut b.project_config, self.editor.revision) {
-                Ok(None) => self.settings.profiles.picker = Some(picker),
-                Ok(Some(applied)) => changed |= applied,
+        if swatch.clicked() && mixed {
+            self.settings.profiles.mix = Some(Mixed::new(Some(i), b));
+        } else if swatch.clicked() {
+            let revision = self.editor.revision;
+            match crate::colour::Picker::open(&self.root, &mut self.desktop, &b.project_config, i, revision) {
+                Ok(picker) => self.settings.profiles.picker = Some(picker),
                 Err(e) => self.message = e.to_string(),
             }
         }
-        if add_physical
-            && let Err(e) = self.change_mix(
+    }
+    /// Adds a filament or removes the last one.
+    pub fn change_filaments(&mut self, add: bool) {
+        let Some(b) = self.settings.bundle.as_mut() else { return };
+        let n = b.filament_names.len();
+        if if add { n >= MAX_SLOTS } else { n < 2 } {
+            return;
+        }
+        if !add && b.is_mixed_filament(n - 1) {
+            self.settings.profiles.remove_mix = Some(n - 1);
+            return;
+        }
+        let result = if add && (0..n).any(|i| b.is_mixed_filament(i)) {
+            self.change_mix(
                 |b| {
                     insert_physical(b, "#26A69A".into(), None)?;
                     Ok(())
                 },
                 None,
             )
-        {
+        } else {
+            let mut colors = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
+            colors.resize(n, "#26A69A".into());
+            let resized = resize(b, add);
+            let left = b.filament_names.len();
+            colors.resize(left, "#26A69A".into());
+            b.project_config.insert("filament_colour", Value::Strings(colors));
+            self.settings.profiles.filament = self.settings.profiles.filament.min(left - 1);
+            resized.and_then(|()| self.refresh_profiles())
+        };
+        if let Err(e) = result {
             self.message = e.to_string();
+        }
+    }
+    /// Mixed filaments and what applies to several filaments.
+    pub fn filament_controls(&mut self, ui: &mut Ui) {
+        let Some(b) = self.settings.bundle.as_ref() else { return };
+        let n = b.filament_names.len();
+        let mixed: Vec<_> = (0..n).filter(|&i| b.is_mixed_filament(i)).collect();
+        for i in mixed {
+            ui.push_id(i, |ui| self.swatch(ui, i));
+            ui.add_space(4.);
+        }
+        let Some(b) = self.settings.bundle.as_mut() else { return };
+        if mixed_dialog::materials(b).len() >= 2 && n < MAX_SLOTS && ui.button("Add Mixed Filament").clicked() {
+            self.settings.profiles.mix = Some(Mixed::new(None, b));
+        }
+        if b.purge_modes().contains(&true) && ui.button(self.cat.tr("Purge mode")).clicked() {
+            self.settings.profiles.purge_mode = Some(
+                b.project_config
+                    .enumeration("prime_volume_mode")
+                    .unwrap_or(orca_config::enums::PrimeVolumeMode::Default),
+            );
+        }
+        let mut changed = false;
+        if let Some(mut picker) = self.settings.profiles.picker.take() {
+            match picker.show(ui.ctx(), &self.cat, &mut self.desktop, &mut b.project_config, self.editor.revision) {
+                Ok(None) => self.settings.profiles.picker = Some(picker),
+                Ok(Some(applied)) => changed = applied,
+                Err(e) => self.message = e.to_string(),
+            }
         }
         if changed && let Err(e) = self.refresh_profiles() {
             self.message = e.to_string();

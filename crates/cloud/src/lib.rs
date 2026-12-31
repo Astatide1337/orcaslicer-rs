@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod auth;
+pub mod desktop_sync;
+pub mod migration;
 mod profiles;
 mod release;
 pub use profiles::{ApplyReport, ProfileFolder, apply_profiles};
@@ -15,11 +17,11 @@ mod sync;
 mod updater;
 #[cfg(windows)]
 mod windows_credentials;
-pub use updater::{VendorOffer, VendorUpdater};
+pub use updater::{StagedVendor, VendorOffer, VendorUpdater};
 #[cfg(windows)]
 pub use windows_credentials::WindowsCredentialLocker;
 
-pub use auth::{BrowserLogin, OAuth, Session, SessionStore};
+pub use auth::{BrowserLogin, LOGIN_COMPLETE, LOGIN_FAILED, OAuth, Session, SessionStore};
 #[cfg(target_os = "macos")]
 pub use macos_keychain::MacKeychain;
 #[cfg(target_os = "linux")]

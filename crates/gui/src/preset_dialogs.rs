@@ -298,23 +298,6 @@ fn apply_slots(b: &mut PresetBundle, slots: &[Slot], mapping: bool) -> Result<()
 }
 
 impl App {
-    pub fn bundle_menu(&mut self, ui: &mut Ui) {
-        if self.settings.bundle.is_none() {
-            return;
-        }
-        if ui.button(self.tr("Import Configs")).clicked() {
-            ui.close();
-            self.import_configs();
-        }
-        if ui.button(self.tr("Export Preset Bundle")).clicked() {
-            ui.close();
-            self.export_bundle();
-        }
-        if ui.button(self.tr("Preset Bundle")).clicked() {
-            ui.close();
-            self.open_bundles();
-        }
-    }
     pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
         let form = Create::new(b, kind).and_then(|mut form| {
@@ -345,19 +328,14 @@ impl App {
                 self.start_guide(page, true);
             }
         }
-        let Some(b) = self.settings.bundle.as_ref() else { return };
         if ui.button(self.tr("Compare presets")).clicked() {
             ui.close();
-            self.settings.profiles.tools.open(Page::Compare {
-                kind: Kind::Process,
-                left: String::new(),
-                right: String::new(),
-                keys: BTreeSet::new(),
-            });
+            self.compare_presets();
         }
         if ui.button(self.tr("Select Filament")).clicked() {
             ui.close();
             let slot = self.settings.profiles.filament;
+            let Some(b) = self.settings.bundle.as_ref() else { return };
             self.settings.profiles.tools.open(Page::Pick {
                 slot,
                 query: String::new(),
@@ -370,6 +348,11 @@ impl App {
             let trays = self.monitor.as_ref().map(|m| m.sync_trays()).unwrap_or_default();
             self.open_ams_sync(trays);
         }
+    }
+    pub fn compare_presets(&mut self) {
+        let page =
+            Page::Compare { kind: Kind::Process, left: String::new(), right: String::new(), keys: BTreeSet::new() };
+        self.settings.profiles.tools.open(page);
     }
     pub(super) fn open_ams_sync(&mut self, trays: Vec<orca_device::Tray>) {
         if let Some(b) = &self.settings.bundle {

@@ -24,9 +24,10 @@ pub(super) struct Tab {
     shells: Vec<[[f32; 3]; 3]>,
     target: Option<Target>,
     bed: Option<Arc<render::View>>,
+    shown: render::Shown,
     standalone: Option<scene::Scene>,
     belt: belt::Belt,
-    fit: bool,
+    pub fit: bool,
 }
 struct Target {
     size: [u32; 2],
@@ -371,23 +372,18 @@ impl Tab {
         let background = if ui.visuals().dark_mode { Color32::from_rgb(84, 84, 90) } else { Color32::from_gray(231) };
         ui.painter().rect_filled(rect, 0., background);
         let bed = self.bed.get_or_insert_with(|| {
-            Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true, false, None))
+            Arc::new(render::View::build(
+                rs,
+                scene,
+                self.revision.unwrap_or_default(),
+                true,
+                false,
+                None,
+                self.shown.axes,
+            ))
         });
-        bed.paint(rs, ui.painter(), rect, m, None);
+        bed.paint(rs, ui.painter(), rect, m, None, self.shown);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
-        let project = |p| {
-            let q = m.project_point3(p);
-            rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
-        };
-        let start = project(origin);
-        for (axis, color) in
-            [(Vec3::X, Color32::RED), (Vec3::Y, Color32::from_rgb(29, 165, 65)), (Vec3::Z, Color32::BLUE)]
-        {
-            let d = project(origin + axis * 25.) - start;
-            if d.length_sq() > 1. {
-                ui.painter().arrow(start, d, Stroke::new(2., color));
-            }
-        }
         let slot = ui.painter().add(Shape::Noop);
         let mut frame = self.controls.show_translated(ui, &mut self.data, &|s| cat.tr(s).to_owned());
         if let Some(brightness) = self.dim
@@ -455,7 +451,12 @@ impl App {
             .map(|name| self.icon(name).map(|icon| icon.fit_to_exact_size(Vec2::splat(14.))));
         self.preview.controls.lock_icon =
             self.icon(&format!("one_layer_{state}{mode}")).map(|icon| icon.fit_to_exact_size(Vec2::splat(33.6)));
+        let shown = self.shown_parts();
         let tab = &mut self.preview;
+        if tab.shown != shown {
+            tab.shown = shown;
+            tab.bed = None;
+        }
         // The sidebar and object tree can select a plate without using the preview cards.
         // Don't reopen a failed file on every repaint.
         let key = (self.editor.revision, self.editor.scene.current);

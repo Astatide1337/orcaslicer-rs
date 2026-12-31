@@ -364,6 +364,7 @@ impl Operation {
         object.center_around_origin(false);
         object.instances[0].transform.set_offset(position);
         object.ensure_on_bed(false);
+        s.start_assembly();
         s.selected = [i].into();
         s.focus = None;
         Ok(())

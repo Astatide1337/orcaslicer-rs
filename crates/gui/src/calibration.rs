@@ -401,31 +401,27 @@ fn range(ui: &mut Ui, cat: &Language, p: &mut Params, labels: [&str; 3], unit: &
 impl App {
     pub fn calibration_menu(&mut self, ui: &mut Ui) {
         let cat = &self.cat;
-        ui.add_enabled_ui(!self.home && !self.preview.active && self.job.is_none(), |ui| {
-            ui.menu_button(cat.tr("Calibration"), |ui| {
-                let mut item = |ui: &mut Ui, name: &str, m| {
-                    if ui.button(cat.tr(name)).clicked() {
-                        self.calibration = Some(self.calibration_forms.open(m, &self.editor.scene.config));
-                        ui.close();
-                    }
-                };
-                item(ui, "Temperature", Some(Temperature));
-                item(ui, "Max flowrate", Some(VolumetricSpeed));
-                item(ui, "Pressure advance", Some(PressureTower));
-                item(ui, "Flow ratio", None);
-                item(ui, "Retraction", Some(Retraction));
-                item(ui, "Cornering", Some(Cornering));
-                ui.menu_button(cat.tr("Input Shaping"), |ui| {
-                    item(ui, "Input Shaping Frequency", Some(Frequency));
-                    item(ui, "Input Shaping Damping/zeta factor", Some(Damping));
-                });
-                item(ui, "VFA", Some(Vfa));
-                if ui.button(cat.tr("Calibration Guide")).clicked() {
-                    ui.ctx().open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/calibration_guide"));
-                    ui.close();
-                }
-            });
+        let mut item = |ui: &mut Ui, name: &str, m| {
+            if ui.button(cat.tr(name)).clicked() {
+                self.calibration = Some(self.calibration_forms.open(m, &self.editor.scene.config));
+                ui.close();
+            }
+        };
+        item(ui, "Temperature", Some(Temperature));
+        item(ui, "Max flowrate", Some(VolumetricSpeed));
+        item(ui, "Pressure advance", Some(PressureTower));
+        item(ui, "Flow ratio", None);
+        item(ui, "Retraction", Some(Retraction));
+        item(ui, "Cornering", Some(Cornering));
+        ui.menu_button(cat.tr("Input Shaping"), |ui| {
+            item(ui, "Input Shaping Frequency", Some(Frequency));
+            item(ui, "Input Shaping Damping/zeta factor", Some(Damping));
         });
+        item(ui, "VFA", Some(Vfa));
+        if ui.button(cat.tr("Calibration Guide")).clicked() {
+            ui.ctx().open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/calibration_guide"));
+            ui.close();
+        }
     }
     pub(super) fn install_calibration(&mut self, mut project: Project) -> Result<(), String> {
         let mut plates = scene::bed(&project.settings);
