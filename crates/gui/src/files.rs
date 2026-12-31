@@ -22,8 +22,8 @@ pub enum Next {
     /// A new project for the scene benchmark.
     Benchmark,
     Open(PathBuf),
-    /// One save decision covers the entire drop. Only the first 3MF supplies settings.
-    OpenBatch {
+    /// With all its settings. One save decision covers the entire drop. Only the first 3MF supplies settings.
+    Project {
         first: PathBuf,
         projects: Vec<PathBuf>,
         models: Vec<PathBuf>,
@@ -37,6 +37,7 @@ pub struct Files {
     pending: Option<Next>,
     /// What to do with changed presets.
     pub(crate) presets: Option<crate::keep::Question>,
+    pub(crate) choice: Option<crate::project_drop::Choice>,
     pub import: Option<crate::import::Prompt>,
     /// Files that wait until the questions about others are answered.
     pub next_imports: std::collections::VecDeque<(Vec<PathBuf>, bool, bool)>,
@@ -53,6 +54,7 @@ impl Files {
     pub fn modal(&self) -> bool {
         self.pending.is_some()
             || self.presets.is_some()
+            || self.choice.is_some()
             || self.multi.is_some()
             || self.import.is_some()
             || !self.notices.is_empty()
@@ -140,14 +142,14 @@ impl App {
             Next::Choose => {
                 let title = self.tr("Choose one file (3MF):");
                 match dialog::Chooser::new(title).at([self.desktop.last_folder()]).pick("*.3mf *.3MF") {
-                    Ok(Some(path)) => self.load(&path),
+                    Ok(Some(path)) => self.open_project(path),
                     Ok(None) => {}
                     Err(e) => self.message = e,
                 }
             }
-            Next::Open(ref path) => self.load(path),
-            Next::OpenBatch { first, projects, models } => {
-                self.load(&first);
+            Next::Open(path) => self.open_project(path),
+            Next::Project { first, projects, models } => {
+                self.load_all(&first);
                 // Keep a failed open visible and never append to the previous project.
                 if !self.message.is_empty() {
                     return;
@@ -156,21 +158,7 @@ impl App {
                     self.message = self.tr("Unable to add models in preview mode");
                     return;
                 }
-                if !projects.is_empty() {
-                    self.begin_import(projects, false, true);
-                }
-                // Plater still attempts the meshes if loading the extra projects failed.
-                if !models.is_empty() {
-                    let project_error = std::mem::take(&mut self.message);
-                    self.begin_import(models, false, true);
-                    if !project_error.is_empty() {
-                        if self.message.is_empty() {
-                            self.message = project_error;
-                        } else {
-                            self.message = format!("{project_error}\n{}", self.message);
-                        }
-                    }
-                }
+                self.import_rest(projects, models);
             }
             Next::New | Next::Benchmark | Next::Calibration(_) => {
                 self.plugins.event("NewProject", "");
@@ -261,8 +249,8 @@ impl App {
         }
         if paths.len() == 1 {
             let path = paths.pop().unwrap();
-            if project_path(&path) && !path.to_string_lossy().to_ascii_lowercase().ends_with(".gcode.3mf") {
-                self.request(Next::Open(path), ctx);
+            if project_path(&path) {
+                self.open_3mf(path, Default::default(), ctx);
             } else {
                 self.load(&path);
             }
@@ -281,7 +269,7 @@ impl App {
             let (projects, models): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| project_path(p));
             let mut projects = projects.into_iter();
             if let Some(first) = projects.next() {
-                self.request(Next::OpenBatch { first, projects: projects.collect(), models }, ctx);
+                self.open_3mf(first, (projects.collect(), models), ctx);
             } else {
                 self.files.multi = Some(models);
             }
@@ -540,7 +528,7 @@ impl App {
                 ctx.request_repaint();
             }
         } else if let Some(next) = self.files.pending.take() {
-            let title = format!("OrcaSlicer - {}", self.tr("Save"));
+            let title = format!("Orca Slicer - {}", self.tr("Save"));
             let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
             let logo = self.icon("OrcaSlicer");
             let message = self.tr("The current project has unsaved changes. Would you like to save before continuing?");
@@ -569,6 +557,9 @@ impl App {
         } else if let Some(question) = self.files.presets.take() {
             self.presets_dialog(question, ctx);
             ctx.request_repaint();
+        } else if let Some(choice) = self.files.choice.take() {
+            self.drop_dialog(choice, ctx);
+            ctx.request_repaint();
         } else if let Some(paths) = self.files.multi.take() {
             self.begin_multiple_import(paths);
             ctx.request_repaint();
@@ -589,6 +580,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.desktop.config.settings["app"]["project_load_behaviour"] = "load_all".into();
         let first = temp.path().join("a.3mf");
         let last = temp.path().join("z.3mf");
         app.load(&cube());
@@ -643,6 +635,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.desktop.config.settings["app"]["project_load_behaviour"] = "load_all".into();
         let first = temp.path().join("a.3mf");
         let second = temp.path().join("z.3mf");
         app.load(&cube());
@@ -685,6 +678,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.desktop.config.settings["app"]["project_load_behaviour"] = "load_all".into();
         let first = temp.path().join("a.3mf");
         app.load(&cube());
         app.write_file("save_project_as", &first)?;

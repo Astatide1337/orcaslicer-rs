@@ -100,6 +100,8 @@ pub struct Preset {
     pub filament_id: String,
     pub setting_id: String,
     pub description: String,
+    /// The version in the file of a user preset. A system preset has that of its vendor.
+    pub version: String,
     pub config: DynamicConfig,
     pub excluded_from: BTreeSet<String>,
 }
@@ -651,6 +653,7 @@ impl PresetBundle {
                         sid = setting_id(id, kind, name)
                     }
                     let p = Preset {
+                        version: String::new(),
                         name: name.into(),
                         kind,
                         vendor: Some(id.into()),
@@ -732,6 +735,7 @@ mod tests {
                     filament_id: String::new(),
                     setting_id: String::new(),
                     description: String::new(),
+                    version: String::new(),
                     config: Kind::Filament.defaults(),
                     excluded_from: BTreeSet::new(),
                 },

@@ -265,7 +265,7 @@ impl App {
             ui.set_width(360.);
             match prompt {
                 Prompt::Save(_) => {
-                    crate::controls::title(ui, format!("OrcaSlicer - {}", self.tr("Save")));
+                    crate::controls::title(ui, format!("Orca Slicer - {}", self.tr("Save")));
                     ui.label(self.tr(UNSAVED));
                     ui.label(self.tr(REVIEW));
                     let buttons = [(&*self.tr("Yes"), true), (&*self.tr("No"), true), (&*self.tr("Cancel"), true)];

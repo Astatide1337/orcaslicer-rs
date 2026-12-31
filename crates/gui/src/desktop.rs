@@ -385,7 +385,7 @@ impl App {
         if let Some(path) = self.desktop.recovery.clone() {
             CentralPanel::default().show(ctx, |_| {});
             Modal::new(Id::new("recover project")).fixed().show(ctx, |ui| {
-                crate::controls::title(ui, format!("OrcaSlicer - {}", self.tr("Restore")));
+                crate::controls::title(ui, format!("Orca Slicer - {}", self.tr("Restore")));
                 if !self.message.is_empty() {
                     ui.colored_label(ui.visuals().error_fg_color, &self.message);
                 }

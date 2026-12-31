@@ -12,7 +12,7 @@ pub enum After {
 impl After {
     /// The settings stay in use, so that the changes can be kept.
     fn keeps(&self) -> bool {
-        !matches!(self, Self::Project(Next::Close | Next::Choose | Next::Open(_) | Next::OpenBatch { .. }))
+        !matches!(self, Self::Project(Next::Close | Next::Choose | Next::Open(_) | Next::Project { .. }))
     }
     fn caption(&self) -> &'static str {
         match self {
@@ -135,7 +135,7 @@ impl App {
             let named = question.names.iter().flatten().find(|f| f.kind == kind);
             let own = if named.is_none() { Some(self.name_form(kind)?) } else { None };
             let Some(form) = named.or(own.as_ref()) else { continue };
-            self.store_preset(form, Some(&question.table.keys_of(kind, false)))?;
+            self.store_preset(form, Some(&question.table.keys_of(kind, false)), false)?;
         }
         self.settings.persist(&mut self.desktop)?;
         self.refresh_profiles()
@@ -180,13 +180,14 @@ impl App {
                 ui.add(Label::new(RichText::new(text).size(small).color(ink)).wrap());
                 ui.add_space(12.);
             });
-            ui.add_space(15.);
+            ui.add_space(5.);
             let names: Vec<_> = buttons.iter().map(|b| (b.1.as_str(), true)).collect();
             let primary = if keeps { 0 } else { usize::MAX };
             let remember = self.tr("Remember my choice.");
             let asks = matches!(question.after, After::Project(_));
             crate::release_dialogs::dialog_footer(ui, &names, primary, |ui| {
                 if asks {
+                    ui.spacing_mut().icon_spacing = 5.;
                     crate::controls::tick(ui, &mut question.remember, RichText::new(remember).size(small));
                 }
             })

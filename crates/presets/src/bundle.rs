@@ -495,6 +495,7 @@ impl PresetBundle {
                     filament_id: String::new(),
                     setting_id: String::new(),
                     description: String::new(),
+                    version: String::new(),
                     config: kind.defaults(),
                     excluded_from: BTreeSet::new(),
                 });

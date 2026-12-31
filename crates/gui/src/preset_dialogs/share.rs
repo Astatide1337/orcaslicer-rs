@@ -168,7 +168,7 @@ impl App {
         self.settings.profiles.tools.share = Some(Share::Bundles(Bundles { list, selected: 0 }));
     }
     fn info(&self) -> String {
-        format!("OrcaSlicer - {}", self.tr("Info"))
+        format!("Orca Slicer - {}", self.tr("Info"))
     }
     /// Asks for the folder and writes there.
     fn export_to(&mut self, export: Export) -> Share {

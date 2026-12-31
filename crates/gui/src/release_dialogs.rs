@@ -67,7 +67,8 @@ pub(super) fn message_box_with(
         let left = |ui: &mut Ui| {
             if let Some((on, name)) = tick {
                 ui.add_space(MESSAGE_TEXT_INSET);
-                crate::controls::tick(ui, on, name);
+                ui.spacing_mut().icon_spacing = 5.;
+                crate::controls::tick(ui, on, RichText::new(name).size(look::TEXT * 13. / 14.));
             }
         };
         dialog_footer(ui, &labels, 0, left)

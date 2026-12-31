@@ -95,6 +95,7 @@ mod preset_dialogs;
 mod preview;
 mod prime_tower;
 mod profiles;
+mod project_drop;
 mod project_load;
 mod publish;
 mod release_dialogs;
@@ -417,7 +418,7 @@ impl App {
         self.load_3mf(path, self.desktop.text("project_load_behaviour") == "load_geometry_only");
     }
     // A preset warning can occur after the editor has already adopted the project.
-    fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
+    pub(crate) fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
         let previous = self.editor.scene.original.clone();
         let mut notices = Vec::new();
         let mut geometry = None;

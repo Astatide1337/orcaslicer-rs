@@ -11,7 +11,6 @@ use orca_i18n::Language;
 use orca_presets::{Kind, PresetBundle, Result};
 use std::collections::BTreeSet;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 const UNUSABLE: &str = "<>[]:/\\|?*\"";
 const MODIFIED: &str = " (modified)";
 /// First layer and other layer bed temperatures in the order of BedType.
@@ -267,7 +266,8 @@ impl App {
         self.settings.profiles.modal = Some(Dialog::Note { title: "Plate bed types reset".into(), text, then: None });
     }
     /// Saves a preset, without the settings of `undone`.
-    pub(crate) fn store_preset(&mut self, form: &Form, undone: Option<&BTreeSet<String>>) -> Result<()> {
+    /// `synced` tells the cloud about it.
+    pub(crate) fn store_preset(&mut self, form: &Form, undone: Option<&BTreeSet<String>>, synced: bool) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         if let Status::Invalid(text) = check_name(b, form.kind, &form.name, &self.cat) {
             return Err(text.into());
@@ -280,7 +280,7 @@ impl App {
             filtered.apply_only(saved, keys.iter().map(String::as_str), true)?;
             coll.edited.as_mut().unwrap().config = filtered;
         }
-        if let Err(e) = self.settings.save_preset(form) {
+        if let Err(e) = self.settings.save_preset(form, synced) {
             self.settings.bundle.as_mut().unwrap().collection_mut(form.kind).edited = Some(original);
             return Err(e);
         }
@@ -291,7 +291,9 @@ impl App {
         Ok(())
     }
     pub fn finish_save(&mut self, form: Form) -> Result<()> {
-        self.store_preset(&form, form.next.as_ref().map(|next| &next.1))?;
+        // `may_discard_current_dirty_preset`: only a preset of the kind that is switched is saved like by its button.
+        let synced = !matches!(&form.next, Some((AfterChanges::Select(s), _)) if s.kind != form.kind);
+        self.store_preset(&form, form.next.as_ref().map(|next| &next.1), synced)?;
         self.settings.persist(&mut self.desktop)?;
         match form.next {
             Some((AfterChanges::Select(s), _)) => self.choose(s, true),
@@ -389,10 +391,14 @@ impl App {
 }
 
 impl crate::settings::Settings {
-    pub fn save_preset(&mut self, form: &Form) -> Result<()> {
+    pub fn save_preset(&mut self, form: &Form, synced: bool) -> Result<()> {
         let b = self.bundle.as_mut().ok_or("No preset selected")?;
         let (kind, name) = (form.kind, &form.name);
         let old = b.collection(kind).selected()?.clone();
+        // A copy has the version of what it was made from.
+        let vendor = old.vendor.as_ref().and_then(|id| b.vendors.get(id));
+        let version = vendor.map_or(&old.version, |v| &v.version).clone();
+        let version = if version.is_empty() { env!("CARGO_PKG_VERSION") } else { &version };
         // A copy of a system filament must not be allowed for all printers by accident.
         if kind == Kind::Filament
             && old.vendor.is_some()
@@ -409,10 +415,12 @@ impl crate::settings::Settings {
         let coll = b.collection_mut(kind);
         let existed = coll.presets.contains_key(name);
         if form.project {
-            coll.save_in_project(name, VERSION, form.detach)?;
+            coll.save_in_project(name, version, form.detach)?;
         } else {
-            coll.save_current_preset(&dir, name, VERSION, form.detach)?;
-            coll.mark_sync(&dir, name, if existed { "update" } else { "create" })?;
+            coll.save_current_preset(&dir, name, version, form.detach)?;
+            if synced {
+                coll.mark_sync(&dir, name, if existed { "update" } else { "create" })?;
+            }
         }
         if kind == Kind::Filament {
             for item in &mut b.filament_names {
