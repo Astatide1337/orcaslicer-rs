@@ -32,6 +32,8 @@ pub(super) struct Prepare {
     pub dial: Option<Box<dial::Dial>>,
     pub pending: Option<edit_worker::Pending>,
     pub ear_drag: Option<ears::Drag>,
+    /// The object under the last right click, the point and the normal there.
+    pub clicked: Option<(usize, glam::DVec3, glam::DVec3)>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     pub start: Option<Pos2>,
     pub drag: Option<prime_tower::Drag>,

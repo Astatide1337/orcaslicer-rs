@@ -372,6 +372,26 @@ impl App {
         }
         true
     }
+    /// "Add text" and "Add SVG" of the menus. Where the right button was pressed is where a part goes.
+    pub(crate) fn add_emboss(&mut self, kind: Option<orca_model::ModelVolumeType>, text: bool) {
+        self.close_text();
+        let object = self.editor.scene.selected.first().copied();
+        let at = self.prepare.clicked.filter(|c| Some(c.0) == object).map(|c| (c.1, c.2));
+        match (kind, text) {
+            (Some(_), true) => self.open_text(kind, at),
+            (None, _) => {
+                self.editor.scene.selected.clear();
+                self.begin_standalone_emboss(text);
+            }
+            (Some(kind), false) => {
+                if let Some(i) = object {
+                    let negative = kind == orca_model::ModelVolumeType::NegativeVolume;
+                    let tool = Svg { negative, ..Default::default() };
+                    self.prepare.operation = Some((i, self.editor.revision, Operation::Svg(Box::new(tool))));
+                }
+            }
+        }
+    }
     // Reserve the next object index only in the dialog. Cancel leaves the scene untouched.
     pub(super) fn begin_standalone_emboss(&mut self, text: bool) {
         let i = self.editor.scene.model.objects.len();
@@ -705,6 +725,24 @@ mod tests {
         assert_eq!(e.scene.model.objects[0].brim_points.len(), 1);
         e.command("undo")?;
         assert!(e.scene.model.objects[0].brim_points.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn add_text_of_a_menu_keeps_the_kind_and_the_clicked_point() -> Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new(dir.path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        app.editor.scene.selected = [0].into();
+        app.prepare.clicked = Some((0, glam::DVec3::new(1., 2., 3.), glam::DVec3::Y));
+        let kind = orca_model::ModelVolumeType::ParameterModifier;
+        app.add_emboss(Some(kind), true);
+        let Some((_, _, Operation::Text(tool))) = &app.prepare.operation else { return Err("no text tool".into()) };
+        let create = tool.create.ok_or("nothing to make")?;
+        assert_eq!((create.object, create.kind), (Some(0), kind));
+        assert_eq!(create.at, Some((glam::DVec3::new(1., 2., 3.), glam::DVec3::Y)));
+        assert!(app.close_text());
+        assert_eq!(app.editor.scene.model.objects[0].volumes.len(), 1);
         Ok(())
     }
 }

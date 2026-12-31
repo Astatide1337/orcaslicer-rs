@@ -315,6 +315,14 @@ impl App {
         let scene = &mut self.editor.scene;
         let hit =
             painting::hit(scene, m, p).filter(|h| !focus || render::focused_instance(scene, h.object, h.instance));
+        self.prepare.clicked = hit.as_ref().map(|h| {
+            let o = &scene.model.objects[h.object];
+            let v = &o.volumes[h.volume];
+            let t = o.instances[h.instance].transform.compose(v.transform);
+            let [a, b, c] = v.mesh.indices()[h.facet]
+                .map(|i| glam::DVec3::from(t.transform_point(v.mesh.vertices()[i].map(f64::from))));
+            (h.object, h.world.as_dvec3(), (b - a).cross(c - a))
+        });
         if let Some(hit) = hit {
             if !scene.selected.contains(&hit.object) {
                 (scene.selected, scene.focus) = ([hit.object].into(), None);
