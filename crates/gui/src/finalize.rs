@@ -145,7 +145,11 @@ impl Finisher {
         } else {
             fs::copy(&self.gcode, file.path())
                 .map_err(|_| self.tr("Copying of the temporary G-code to the output G-code failed."))?;
-            self.run(file.path(), host, &mut send.name, plugins)?;
+            // On Windows a script cannot write to a file that is open here.
+            let path = file.into_temp_path();
+            self.run(&path, host, &mut send.name, plugins)?;
+            let opened = fs::OpenOptions::new().read(true).write(true).open(&path).map_err(|e| e.to_string())?;
+            file = NamedTempFile::from_parts(opened, path);
         }
         Ok((file, send))
     }
