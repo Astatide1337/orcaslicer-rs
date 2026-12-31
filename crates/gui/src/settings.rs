@@ -32,6 +32,8 @@ pub struct Settings {
     pub bed: Option<crate::bed_shape::Dialog>,
     pub nozzle_count: Option<crate::nozzle_cards::CountDialog>,
     pub ramming: Option<crate::ramming::Editor>,
+    /// The colour picker of a filament setting.
+    pub colour: Option<(crate::fields::Change, Box<crate::colour::Picker>)>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
     /// Former and new names of print modes since the program started.
     pub renamed_modes: Vec<[String; 2]>,
@@ -91,6 +93,7 @@ impl Settings {
             bed: None,
             nozzle_count: None,
             ramming: None,
+            colour: None,
             code: None,
             string_hell: None,
             choice: None,

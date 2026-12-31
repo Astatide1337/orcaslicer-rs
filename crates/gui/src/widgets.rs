@@ -20,6 +20,7 @@ pub enum Edit {
     Reset(ConfigOption),
     Bed,
     Ramming(String),
+    Colour(String),
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -257,11 +258,7 @@ impl Field<'_> {
                 commit = Some(Edit::Ramming(original));
             }
         } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
-            let mut rgb =
-                Color32::from_hex(&original).map(|c| c.to_array()[..3].try_into().unwrap()).unwrap_or([255; 3]);
-            if ui.color_edit_button_srgb(&mut rgb).changed() {
-                commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
-            }
+            commit = colour_button(ui, &original, self.cat).or(commit);
         } else {
             commit = self.text(ui, draft, original).or(commit);
         }
@@ -527,6 +524,29 @@ pub fn name(ui: &mut Ui, room: Rect, text: &str, colour: Color32, wiki: &str, hi
         ui.ctx().open_url(OpenUrl::new_tab(url));
     }
 }
+/// `ColourPicker`: the colour in a grey button, or "Pick ..." without one. A right click clears it.
+fn colour_button(ui: &mut Ui, value: &str, cat: &Language) -> Option<Edit> {
+    let look = Look::of(ui);
+    let (place, _) = ui.allocate_exact_size(vec2(144., 24.), Sense::hover());
+    let rect = Rect::from_center_size(place.center(), vec2(124., 16.));
+    let r = ui.interact(rect, ui.id().with("colour"), Sense::click());
+    let text = format!("{} …", cat.tr("Pick"));
+    r.widget_info(|| {
+        WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), if value.is_empty() { &text } else { value })
+    });
+    let fill = if r.hovered() { look.home_button_hover() } else { look.home_button() };
+    ui.painter().rect_filled(rect, 4., fill);
+    if let Ok(colour) = Color32::from_hex(value) {
+        ui.painter().rect_filled(rect, 0., colour);
+    } else {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(look::TEXT), look.text);
+    }
+    if r.secondary_clicked() {
+        return (!value.is_empty()).then(|| Edit::Text(String::new()));
+    }
+    r.clicked().then(|| Edit::Colour(value.into()))
+}
+
 impl App {
     pub fn extra(&mut self) -> Extra {
         if self.value_icons.is_empty() {
@@ -569,6 +589,13 @@ impl App {
             }
             Edit::Ramming(text) => {
                 self.settings.ramming = Some(crate::ramming::Editor::new(change, &text));
+                return;
+            }
+            Edit::Colour(value) => {
+                match crate::colour::Picker::plain(&self.root, &mut self.desktop, &value) {
+                    Ok(picker) => self.settings.colour = Some((change, Box::new(picker))),
+                    Err(e) => self.message = e.to_string(),
+                }
                 return;
             }
             Edit::Reset(opt) => change.value = opt,
@@ -671,6 +698,17 @@ impl App {
                 Some(true) => self.apply_field(change, Edit::Text(editor.text)),
                 Some(false) => {}
                 None => self.settings.code = Some((change, editor)),
+            }
+        }
+        if let Some((change, mut picker)) = self.settings.colour.take() {
+            match picker.run(ctx, &self.cat, &mut self.desktop) {
+                Ok(None) => self.settings.colour = Some((change, picker)),
+                Ok(Some(chosen)) => {
+                    if let Some([[r, g, b, _], ..]) = chosen.as_deref() {
+                        self.apply_field(change, Edit::Text(format!("#{r:02X}{g:02X}{b:02X}")));
+                    }
+                }
+                Err(e) => self.message = e.to_string(),
             }
         }
         if let Some((mut change, prompt)) = self.settings.pending.take() {

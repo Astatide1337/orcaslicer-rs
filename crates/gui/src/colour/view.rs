@@ -143,7 +143,7 @@ impl Picker {
     fn text_of(&self, field: Field) -> String {
         let color = self.color();
         match field {
-            Field::Hex => hex(color, false)[1..].into(),
+            Field::Hex => hex(color, self.plain)[1..].into(),
             Field::Alpha => format!("{:.0}", f64::from(color[3]) * 100. / 255.),
             Field::Hsl(i) => format!("{:.0}", self.channels()[i]),
             Field::Rgb(i) => color[i].to_string(),
@@ -161,6 +161,22 @@ impl Picker {
         if rev != self.revision {
             return Err("Project changed while editing settings".into());
         }
+        Ok(self.run(ctx, cat, d)?.map(|chosen| {
+            let changed = chosen.filter(|colors| *colors != self.original);
+            if let Some(colors) = &changed {
+                apply(c, self.slot, colors);
+            }
+            changed.is_some()
+        }))
+    }
+
+    /// The dialog: nothing while it stays open, then the colours of OK or nothing for Cancel.
+    pub(crate) fn run(
+        &mut self,
+        ctx: &Context,
+        cat: &Language,
+        d: &mut Desktop,
+    ) -> orca_presets::Result<Option<Option<Swatch>>> {
         let previous = (self.sidebar, self.group);
         let mut asked = Asked::default();
         let r = Modal::new(Id::new("filament-picker")).margin(0).show(ctx, |ui| {
@@ -182,13 +198,9 @@ impl Picker {
             self.favorites = Some(list);
         }
         if asked.confirm && self.valid() {
-            if self.colors() != self.original {
-                apply(c, self.slot, self.colors());
-                return Ok(Some(true));
-            }
-            return Ok(Some(false));
+            return Ok(Some(Some(self.colors().to_vec())));
         }
-        Ok((asked.cancel || r.should_close()).then_some(false))
+        Ok((asked.cancel || r.should_close()).then_some(None))
     }
 
     fn page(&mut self, ui: &mut Ui, cat: &Language, asked: &mut Asked) {
@@ -268,10 +280,11 @@ impl Picker {
                 searching_next = false;
             }
         } else {
+            let count = if self.plain { 3 } else { 4 };
             let group = &mut self.group;
             ui.scope_builder(UiBuilder::new().max_rect(choice), |ui| {
                 ComboBox::from_id_salt("palettes").width(130.).selected_text(cat.tr(NAMES[*group])).show_ui(ui, |ui| {
-                    for (i, name) in NAMES.iter().enumerate() {
+                    for (i, name) in NAMES.iter().enumerate().take(count) {
                         crate::controls::row_value(ui, group, i, cat.tr(name));
                     }
                 });
@@ -288,7 +301,8 @@ impl Picker {
         ScrollArea::vertical().id_salt(("palette", self.group)).auto_shrink(false).show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.y = 0.;
             let mut none = true;
-            for entry in self.palette.iter().filter(|e| e.group == self.group) {
+            let fits = |e: &&Entry| e.group == self.group && !(self.plain && e.colors.len() > 1);
+            for entry in self.palette.iter().filter(fits) {
                 let label = entry.label(|s| cat.tr(s).to_owned());
                 if !entry.matches(&label, &filter) {
                     continue;
@@ -350,7 +364,11 @@ impl Picker {
         }
         let [h, _, l] = self.channels();
         let at = field.min + vec2(h as f32 / 360., 1. - l as f32 / 100.) * (field.size() - Vec2::splat(1.));
-        marker(ui, at, colour(self.color()));
+        let inside = ui.clip_rect().intersect(field);
+        ui.scope(|ui| {
+            ui.set_clip_rect(inside);
+            marker(ui, at, colour(self.color()));
+        });
     }
 
     /// A box with a letter and what can be typed into it.
@@ -393,7 +411,11 @@ impl Picker {
             .id(id)
             .frame(false)
             .font(FontId::proportional(look::TEXT * 15. / 14.))
-            .char_limit(if field == Field::Hex { 9 } else { 3 })
+            .char_limit(match field {
+                Field::Hex if self.plain => 7,
+                Field::Hex => 9,
+                _ => 3,
+            })
             .vertical_align(Align::Center);
         let r = ui.put(inside, edit);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, tip));
@@ -417,9 +439,13 @@ impl Picker {
     fn editors(&mut self, ui: &mut Ui, origin: Pos2, cat: &Language) {
         let row =
             |x: f32, i: usize, width: f32| Rect::from_min_size(origin + vec2(x, 33. * i as f32), vec2(width, 28.));
-        self.mode_switch(ui, Rect::from_min_size(origin, vec2(216., 26.)), cat);
-        self.input(ui, row(0., 1, 157.), Field::Hex, "#", cat.tr("Hex color"));
-        self.input(ui, row(162., 1, 54.), Field::Alpha, "%", cat.tr("Opacity percent"));
+        if !self.plain {
+            self.mode_switch(ui, Rect::from_min_size(origin, vec2(216., 26.)), cat);
+            self.input(ui, row(162., 1, 54.), Field::Alpha, "%", cat.tr("Opacity percent"));
+        }
+        // Without the mode switch the hex field moves up to its row.
+        let (line, width) = if self.plain { (0, 216.) } else { (1, 157.) };
+        self.input(ui, row(0., line, width), Field::Hex, "#", cat.tr("Hex color"));
         // While the opacity is in use, its slider takes the row of the gradient.
         let slider_id = ui.id().with("opacity open");
         let field_id = ui.id().with(("picker field", "%"));
@@ -574,12 +600,13 @@ impl Picker {
                 }
             }
         }
-        let list = self.favorites.as_deref().unwrap_or_default();
+        let saved = self.favorites.iter().flatten().filter(|s| !(self.plain && s.len() > 1));
+        let list: Vec<_> = saved.collect();
         for i in 0..FAVORITE_SLOTS {
             let at = vec2(112. + 28. * (i % 8) as f32, 28. * (i / 8) as f32);
             let rect = Rect::from_min_size(origin + at, Vec2::splat(24.));
             ui.painter().rect_filled(rect, 4., look.panel);
-            if let Some(colors) = list.get(i) {
+            if let Some(&colors) = list.get(i) {
                 paint(ui, rect, colors);
                 let tip = joined(colors);
                 if click(ui, rect, ("saved", i), &tip).tip(tip.clone()).clicked() {

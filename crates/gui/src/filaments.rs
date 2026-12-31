@@ -256,6 +256,20 @@ impl App {
     }
 }
 
+/// `PresetComboBox::update_ams_color`: a chosen preset with a default colour paints its filament.
+pub(super) fn take_default_colour(b: &mut PresetBundle, slot: usize) {
+    let preset = b.filaments.edited.as_ref();
+    let colour = preset.and_then(|p| p.config.strings("default_filament_colour")?.first().cloned());
+    let Some(colour) = colour.filter(|c| !c.is_empty()) else { return };
+    for (key, value) in [
+        ("filament_colour", colour.clone()),
+        ("filament_colour_type", String::new()),
+        ("filament_multi_colour", colour),
+    ] {
+        mixed_dialog::put_string(&mut b.project_config, key, slot, value);
+    }
+}
+
 /// Sidebar::auto_calc_flushing_volumes_internal. Matrix rows are source filaments.
 pub(super) fn recalculate(
     root: &std::path::Path,
@@ -584,6 +598,27 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chosen_preset_with_a_default_colour_paints_its_filament() -> orca_presets::Result<()> {
+        use orca_config::{SubstitutionContext, SubstitutionRule};
+        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
+        let mut b = orca_presets::PresetBundle::default();
+        for (name, colour) in [("Red", "#FF0000"), ("Any", "")] {
+            let kind = orca_presets::Kind::Filament;
+            let text = format!(r#"{{"name":"{name}","version":"2.5.5","default_filament_colour":["{colour}"]}}"#);
+            let preset = b.filaments.parse_user(kind, text.as_bytes(), &mut context)?;
+            b.filaments.presets.insert(name.into(), preset);
+        }
+        b.project_config.insert("filament_colour", orca_config::Value::Strings(vec!["#111111".into(); 2]));
+        b.filaments.select("Red", true)?;
+        super::take_default_colour(&mut b, 1);
+        b.filaments.select("Any", true)?;
+        super::take_default_colour(&mut b, 0);
+        assert_eq!(b.project_config.strings("filament_colour").unwrap(), ["#111111", "#FF0000"]);
+        assert_eq!(b.project_config.strings("filament_multi_colour").unwrap(), ["", "#FF0000"]);
+        Ok(())
+    }
+
     use super::*;
     #[test]
     fn height_ranges_and_supports_follow_their_filaments() {

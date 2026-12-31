@@ -1130,6 +1130,7 @@ impl App {
             && self.settings.preset_load.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
+            && self.settings.colour.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
             && ctx.memory(|m| m.top_modal_layer().is_none())

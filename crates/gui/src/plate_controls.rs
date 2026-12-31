@@ -176,7 +176,7 @@ impl App {
                 };
                 if let Some(edit) = ui.push_id(key, |ui| field.draw(ui, &mut p.input)).inner {
                     match edit {
-                        Edit::Bed | Edit::Ramming(_) => {}
+                        Edit::Bed | Edit::Ramming(_) | Edit::Colour(_) => {}
                         Edit::Reset(_) => {
                             p.config.remove(key);
                         }

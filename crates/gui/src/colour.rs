@@ -229,6 +229,8 @@ pub(crate) struct Picker {
     memory: [f64; 3],
     /// Not yet shown: the hex field takes the focus then.
     fresh: bool,
+    /// The `ColorPickerDialog` of a setting: one colour, without gradient and opacity.
+    plain: bool,
 }
 impl Picker {
     pub fn open(
@@ -256,8 +258,19 @@ impl Picker {
             draft: None,
             memory: [0., 0., 50.],
             fresh: true,
+            plain: false,
         };
         picker.choose(original);
+        Ok(picker)
+    }
+    /// For a setting with one colour. An empty value starts at black, as `ColourPicker::on_button_click`.
+    pub fn plain(root: &Path, d: &mut Desktop, value: &str) -> orca_presets::Result<Self> {
+        let mut config = DynamicConfig::default();
+        let value = parse(value).map_or_else(|| "#000000".to_owned(), |c| hex([c[0], c[1], c[2], 255], true));
+        config.insert("filament_colour", Value::Strings(vec![value]));
+        let mut picker = Self::open(root, d, &config, 0, 0)?;
+        picker.plain = true;
+        picker.group = picker.group.min(2);
         Ok(picker)
     }
     fn store_palette(&self, d: &mut Desktop) -> orca_presets::Result<()> {

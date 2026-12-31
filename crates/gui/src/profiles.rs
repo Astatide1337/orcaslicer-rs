@@ -269,6 +269,7 @@ impl App {
             Kind::Filament => {
                 b.filaments.select(&switch.name, true)?;
                 *b.filament_names.get_mut(switch.slot).ok_or("Missing filament")? = switch.name;
+                crate::filaments::take_default_colour(b, switch.slot);
                 self.settings.profiles.filament = switch.slot;
             }
         }
