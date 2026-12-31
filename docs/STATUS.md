@@ -468,6 +468,8 @@ projection and tone settings. Apply bakes loaded layers in a single edit.
 The UI uses classic displacement. Adaptive splitting and model UV / colour
 sampling are available in the kernel, with v2 and LSCM still incomplete.
 
+With "by object" the Prepare view outlines the room around each object: filled after an edit that makes the plate unprintable, as lines while objects are dragged, with a plane at the height that a tall object may have. The outlines of the failed check are the ones `oracle/validate` compares with Print.cpp; the drag preview passes the cases of `test_sequential_clearance.cpp`. Gizmo drags and the preview of a compacted prime tower while dragging are missing.
+
 Brim ears can be placed and dragged on the Prepare canvas. Release commits
 one point move. Multi-point rectangle selection is not implemented.
 

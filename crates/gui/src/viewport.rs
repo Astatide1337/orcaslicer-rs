@@ -194,6 +194,9 @@ impl App {
             0.,
             if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
         );
+        if crate::clearance::update(scene, self.editor.revision, self.prepare.drag.is_some()) {
+            self.view = None;
+        }
         if let Some(rs) = rs {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };

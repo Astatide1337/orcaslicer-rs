@@ -37,6 +37,7 @@ pub struct Scene {
     pub towers: Vec<Option<Tower>>,
     /// The sliced towers by plate, until something else than their place changes.
     pub real_towers: BTreeMap<usize, std::sync::Arc<Vec<[glam::Vec3; 3]>>>,
+    pub(crate) clearance: crate::clearance::Shown,
 }
 
 impl Default for Scene {
@@ -60,6 +61,7 @@ impl Default for Scene {
             purge: vec![],
             towers: vec![],
             real_towers: Default::default(),
+            clearance: Default::default(),
         }
     }
 }

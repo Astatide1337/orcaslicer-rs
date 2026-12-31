@@ -1293,7 +1293,7 @@ src/slic3r/GUI/SendSystemInfoDialog.cpp	832	na	Codex	The only constructor call i
 src/slic3r/GUI/SendSystemInfoDialog.hpp	14	na	Codex	Declares show_send_system_info_dialog_if_needed, which has no caller in pinned src.
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendToPrinter.hpp	243	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/SequentialPrintClearance.hpp	63	todo		
+src/slic3r/GUI/SequentialPrintClearance.hpp	63	ported	crates/gui/src/clearance.rs,crates/slicer/src/print/validate/clearance.rs	cargo test -p orca-gui height_limits
 src/slic3r/GUI/SettingsIndex.cpp	269	todo		
 src/slic3r/GUI/SettingsIndex.hpp	127	todo		
 src/slic3r/GUI/Shortcuts.cpp	412	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -1866,7 +1866,7 @@ tests/slic3rutils/test_printhost.cpp	533	todo
 tests/slic3rutils/test_qidi_printer_agent.cpp	232	todo		
 tests/slic3rutils/test_scene_benchmark.cpp	60	todo		
 tests/slic3rutils/test_scene_raycaster.cpp	188	todo		
-tests/slic3rutils/test_sequential_clearance.cpp	162	todo		
+tests/slic3rutils/test_sequential_clearance.cpp	162	partial	crates/gui/src/clearance.rs	height cases; validation order in oracle/validate
 tests/slic3rutils/test_shortcuts.cpp	457	todo		
 tests/slic3rutils/test_slicing_pipeline_bindings.cpp	696	todo		
 tests/slic3rutils/test_slicing_pipeline_config.cpp	206	todo		
