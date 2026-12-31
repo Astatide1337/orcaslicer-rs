@@ -78,11 +78,11 @@ impl App {
                     self.action("slice_plate", ctx);
                 }
                 self.home = false;
-                self.preview.active = true;
+                self.preview.enter();
             }
             "go_to_layer" => {
                 self.home = false;
-                self.preview.active = true;
+                self.preview.enter();
                 if let Some(last) = self.preview.last_layer() {
                     self.preview.jump(layer(param, last));
                 }

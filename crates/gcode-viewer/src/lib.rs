@@ -75,11 +75,16 @@ pub struct MoveStats {
 #[derive(Clone, Copy, Default)]
 pub struct FilamentUsage {
     pub amounts: [[f64; 2]; 4],
+    pub volumes: [f64; 4],
     pub cost: f64,
 }
 #[derive(Default)]
 pub struct Preview {
     pub exported_cost: Option<f64>,
+    /// The processor's cost before rounding it for the G-code footer.
+    pub material_cost: Option<f64>,
+    /// Diameter and density of each filament in the processor result.
+    pub filament_properties: Vec<[f32; 2]>,
     pub usage: std::collections::BTreeMap<usize, FilamentUsage>,
     pub belt_tilt: f32,
     pub belt_z_origin: f32,
@@ -176,6 +181,19 @@ impl Preview {
         p.colors = p.tools.clone();
         let u = &result.filament.usage;
         p.changes = [u.filament_changes, result.extruder_changes];
+        p.filament_properties = u.diameters.iter().zip(&u.densities).map(|(&d, &rho)| [d, rho]).collect();
+        if !u.total.is_empty() {
+            p.material_cost = Some(
+                u.total
+                    .iter()
+                    .filter_map(|(&tool, volume)| {
+                        let density = f64::from(*u.densities.get(tool)?);
+                        let price = f64::from(*u.costs.get(tool)?);
+                        Some(volume * density * 0.001 * price * 0.001)
+                    })
+                    .sum(),
+            );
+        }
         for (column, volumes) in [&u.model, &u.support, &u.flush, &u.prime_tower].into_iter().enumerate() {
             for (&tool, &volume) in volumes {
                 let Some(&diameter) = u.diameters.get(tool).filter(|d| **d > 0.) else { continue };
@@ -184,6 +202,7 @@ impl Preview {
                 let grams = volume * f64::from(density) * 0.001;
                 let row = p.usage.entry(tool).or_default();
                 row.amounts[column] = [metres, grams];
+                row.volumes[column] = volume;
                 if let Some(&price) = u.costs.get(tool) {
                     row.cost += grams * f64::from(price) * 0.001;
                 }

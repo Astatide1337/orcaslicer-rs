@@ -56,6 +56,9 @@ impl Input {
             objects: objects.into_iter().map(|(_, object)| object).collect(),
         })
     }
+    pub fn is_empty(&self) -> bool {
+        self.objects.is_empty()
+    }
     pub fn same(&self, other: &Self) -> bool {
         same_config(&self.config, &other.config)
             && same_config(&self.plate, &other.plate)
