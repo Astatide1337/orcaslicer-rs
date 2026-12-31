@@ -1,6 +1,6 @@
 //! AABBMesh.cpp. Tree boxes and normals use the mesh precision, queries use doubles.
 use crate::{IndexedTriangleSet, Neighbors, cross, sub};
-use orca_geometry::{AabbTreeTriangles, RayHit, Vec3d, libstdcxx_sort};
+use orca_geometry::{AabbTreeTriangles, RayHit, Vec3d, cxx_sort};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeshHit {
     pub face: usize,
@@ -56,7 +56,7 @@ impl<'a> AabbMesh<'a> {
     pub fn query_ray_hits(&self, p: Vec3d, d: Vec3d) -> Vec<MeshHit> {
         let mut hits = self.tree.all_hits(p, d, self.epsilon);
         // A second sort can permute equal distances before unique.
-        libstdcxx_sort::sort(&mut hits, |h| h.t.to_bits());
+        cxx_sort::sort(&mut hits, |h| h.t.to_bits());
         hits.dedup_by(|a, b| a.t == b.t);
         hits.into_iter().map(|h| self.hit(h, p, d)).collect()
     }

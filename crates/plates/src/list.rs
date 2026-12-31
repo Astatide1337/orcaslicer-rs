@@ -254,7 +254,7 @@ impl PartPlateList {
             return Err("missing arrangement order".into());
         }
         let mut indices = (0..order.len()).collect::<Vec<_>>();
-        orca_geometry::libstdcxx_sort::sort(&mut indices, |i| order[*i]);
+        orca_geometry::cxx_sort::sort(&mut indices, |i| order[*i]);
         let mut objects = std::mem::take(&mut m.objects).into_iter().map(Some).collect::<Vec<_>>();
         m.objects = indices.into_iter().map(|i| objects[i].take().unwrap()).collect();
         self.reload_all_objects(m)?;

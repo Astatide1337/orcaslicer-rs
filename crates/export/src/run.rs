@@ -274,7 +274,7 @@ pub(crate) fn layers_of_all<'a>(print: &'a Print, warnings: &mut Vec<String>) ->
     if !errors.is_empty() {
         return Err(Error::Objects(errors.join("\n")));
     }
-    orca_clipper2::libstdcxx_sort::sort_by(&mut all, |a, b| a.0.total_cmp(&b.0));
+    orca_clipper2::cxx_sort::sort_by(&mut all, |a, b| a.0.total_cmp(&b.0));
     let mut out = vec![];
     let mut i = 0;
     while i < all.len() {

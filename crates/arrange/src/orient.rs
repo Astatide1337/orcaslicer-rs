@@ -1,5 +1,5 @@
 //! Orient.cpp, including the different serial and parallel Euler outputs.
-use orca_geometry::{Transformation, Vec3d, Vec3f, libstdcxx_sort};
+use orca_geometry::{Transformation, Vec3d, Vec3f, cxx_sort};
 use orca_mesh::{HullMergeRequired, IndexedTriangleSet, its_convex_hull};
 use rayon::prelude::*;
 use std::{array::from_fn, collections::HashMap, f32::consts::FRAC_1_SQRT_2 as Q};
@@ -102,7 +102,7 @@ fn candidates(out: &mut Vec<Vec3f>, faces: &[Face], limit: usize) {
         }
     }
     values = map_order(values, |v| v.3);
-    libstdcxx_sort::sort(&mut values, |v| std::cmp::Reverse(v.0.to_bits()));
+    cxx_sort::sort(&mut values, |v| std::cmp::Reverse(v.0.to_bits()));
     out.extend(values.into_iter().take(limit).map(|v| v.2));
 }
 // Eigen sums two SSE packets at a time, then the final packet and scalar tail.
@@ -232,7 +232,7 @@ fn evaluate(mesh: &IndexedTriangleSet, hull: &IndexedTriangleSet, p: OrientParam
         results.push((n, score(n, &mesh, &hull, p)));
     }
     results = map_order(results, |r| r.0);
-    libstdcxx_sort::sort(&mut results, |r| r.1.to_bits());
+    cxx_sort::sort(&mut results, |r| r.1.to_bits());
     let (mut n, best) = results[0];
     if (n[2] - 1.).abs() > 1e-4
         && results[1..results.len() - 1].iter().any(|&(v, s)| v[2] == 1. && (s - best).abs() < 1e-4)
@@ -334,30 +334,11 @@ fn rotation(orientation: Vec3d, parallel: bool) -> Orientation {
 }
 
 // VecHash and libstdc++ unordered_map iteration both affect equal-cost ties.
-fn map_order<T: Copy>(mut entries: Vec<T>, normal: impl Fn(&T) -> Vec3f) -> Vec<T> {
-    for size in [
-        13, 29, 59, 127, 257, 541, 1109, 2357, 5087, 10273, 20753, 42043, 85229, 172933, 351061, 712697, 1447153,
-        2938679,
-    ] {
-        let count = entries.len().min(size);
-        let mut buckets = vec![Vec::new(); size];
-        let mut order = vec![];
-        for entry in &entries[..count] {
-            let [x, y, z] = normal(entry).map(|v| (v * 100. + 100.) as usize);
-            let id = (x + y * 101 + z * 10221) % size;
-            if buckets[id].is_empty() {
-                order.push(id);
-            }
-            buckets[id].push(*entry);
-        }
-        for (out, v) in entries.iter_mut().zip(order.iter().rev().flat_map(|&i| buckets[i].iter().rev())) {
-            *out = *v;
-        }
-        if count == entries.len() {
-            break;
-        }
-    }
-    entries
+fn map_order<T: Copy>(entries: Vec<T>, normal: impl Fn(&T) -> Vec3f) -> Vec<T> {
+    orca_cxx::hash_order(entries, |e| {
+        let [x, y, z] = normal(&e).map(|v| orca_cxx::hash::long(i64::from((v * 100. + 100.) as i32)));
+        x.wrapping_add(y.wrapping_mul(101)).wrapping_add(z.wrapping_mul(10221)) as usize
+    })
 }
 
 // The ModelObject overload constructs AutoOrienter with only a TriangleMesh.

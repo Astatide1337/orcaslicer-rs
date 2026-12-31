@@ -161,7 +161,7 @@ impl PresetBundle {
         }
         if kind == Kind::Machine {
             for (option, file) in beds {
-                j[option] = json!(file);
+                j[option] = json!(orca_config::escape::escape_string(file));
             }
         }
         let mut p = coll.parse_user(kind, &serde_json::to_vec(&j)?, ctx)?;

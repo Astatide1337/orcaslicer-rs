@@ -255,7 +255,8 @@ fn exports_import_again() -> Result<()> {
     fs::create_dir_all(&user)?;
     let texture = user.join("logo.PNG");
     fs::write(&texture, "picture")?;
-    let texture = texture.to_str().ok_or("path")?;
+    // Presets keep this path escaped.
+    let texture = texture.to_str().ok_or("path")?.replace('\\', "\\\\");
     for (kind, name, more) in [
         (
             Kind::Machine,
@@ -290,7 +291,10 @@ fn exports_import_again() -> Result<()> {
             assert_eq!(p.config.string("print_host").unwrap_or_default(), "");
             if p.kind == Kind::Machine {
                 let path = p.config.string("bed_custom_texture").unwrap();
-                assert!(path.ends_with("/bed/0/texture.PNG") && Path::new(path).starts_with(&other), "{path}");
+                assert!(
+                    Path::new(path).ends_with("bed/0/texture.PNG") && Path::new(path).starts_with(&other),
+                    "{path}"
+                );
                 assert_eq!(fs::read(path)?, b"picture");
             }
         }

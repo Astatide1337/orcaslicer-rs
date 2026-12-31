@@ -152,7 +152,13 @@ impl App {
         {
             let p = (pos - rect.center()) / rect.size();
             let keys = ui.input(|i| i.modifiers);
-            let hit = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y));
+            let p = V2::new(2. * p.x, -2. * p.y);
+            let hit = painting::hit(scene, m, p);
+            if hit.is_none()
+                && let Some(plate) = plate_at(scene, m, p)
+            {
+                scene.current = plate;
+            }
             // Alt selects a part. Ctrl adds to the parts or copies of one object that are selected already.
             let part = hit.filter(|h| {
                 let o = &scene.model.objects[h.object];
@@ -291,4 +297,39 @@ impl App {
         self.tool_canvas(ui, rect, m);
         self.tool_window(ui.ctx(), rect);
     }
+}
+
+/// The plate under a point of the canvas.
+fn plate_at(scene: &scene::Scene, m: glam::Mat4, p: V2) -> Option<usize> {
+    let inverse = m.inverse();
+    // The far plane of the perspective view is at infinity.
+    let [near, middle] = [0., 0.5].map(|z| inverse.project_point3(p.extend(z)));
+    let t = near.z / (near.z - middle.z);
+    if !(0.0..f32::INFINITY).contains(&t) {
+        return None;
+    }
+    let at = near + (middle - near) * t;
+    scene.plates.plates.iter().position(|plate| {
+        let b = plate.get_build_volume(false);
+        (b.min[0]..=b.max[0]).contains(&f64::from(at.x)) && (b.min[1]..=b.max[1]).contains(&f64::from(at.y))
+    })
+}
+
+#[test]
+fn a_click_on_the_bed_finds_its_plate() {
+    let mut scene = scene::Scene::default();
+    scene.refresh_bed().unwrap();
+    let second = scene.plates.create_plate(&mut scene.model, true).unwrap();
+    let camera = camera::Camera::default();
+    let m = camera.matrix(V2::new(800., 600.));
+    let at = |x: f64, y: f64| {
+        let q = m.project_point3(Vec3::new(x as f32, y as f32, 0.));
+        plate_at(&scene, m, q.truncate())
+    };
+    for (i, plate) in scene.plates.plates.iter().enumerate() {
+        let b = plate.get_build_volume(false);
+        assert_eq!(at((b.min[0] + b.max[0]) / 2., (b.min[1] + b.max[1]) / 2.), Some(i), "{b:?}");
+        assert_eq!(at(b.min[0] - 1., b.min[1] - 1.), None);
+    }
+    assert_eq!(second, 1);
 }

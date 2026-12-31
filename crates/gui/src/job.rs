@@ -117,7 +117,7 @@ pub struct Output {
     /// What the plate toolbar shows of each plate.
     cards: BTreeMap<usize, Card>,
     /// The toolpaths of the selected plate, until Preview takes them.
-    preview: RefCell<Option<(usize, Preview)>>,
+    preview: RefCell<Option<(usize, Box<Preview>)>>,
 }
 fn open(path: &Path, plate: usize, seam: f32) -> Result<Preview, String> {
     let mut preview = Preview::open(path, plate).map_err(|e| e.to_string())?;
@@ -145,7 +145,7 @@ impl Output {
     /// The toolpaths of a plate by its number.
     pub fn preview(&self, plate: usize) -> Result<Preview, String> {
         if let Some(preview) = self.preview.borrow_mut().take_if(|p| p.0 == plate) {
-            return Ok(preview.1);
+            return Ok(*preview.1);
         }
         open(&self.path(plate - 1), plate, self.seam(plate))
     }
@@ -176,7 +176,7 @@ impl Output {
                 }
                 self.cards.insert(plate, card);
                 if let Some(preview) = preview {
-                    self.preview = RefCell::new(Some((plate, preview)));
+                    self.preview = RefCell::new(Some((plate, Box::new(preview))));
                 }
             }
         }

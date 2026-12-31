@@ -26,6 +26,9 @@ Search finds settings across presets, plates, objects and parts. The Object/Part
 
 Help opens Troubleshoot Center and Check for Updates. Troubleshoot Center copies local system details, exports the loaded-profile overview and packages session or stored logs locally. Check for Updates fetches release notes on click, respects the stable-only preference and opens the release page on a second click. Leaving an external G-code preview for a new project and stopping a print use confirmations from ReleaseNote.cpp. Run `ORCA_GUI_HELP=1 python3 oracle/gui/flow.py SCREENSHOT_DIRECTORY` to check exports and application update notes under Xvfb with a loopback release server. The telemetry prompt has no caller in the pinned source. Cache cleanup rebuilds bundled profiles and requires a manual restart. Firmware release notes, networking plug-in OTA and cloud confirmations remain open.
 
+The desktop checks the filament library after startup and a printer vendor the first time it becomes active. It verifies the archive checksum, size, paths and version before offering an update. Forced JSON updates install automatically once preset edits are resolved. Replacements are limited to the vendor in the system preset directory. The window replay is `ORCA_GUI_VENDOR_UPDATE=1 python3 oracle/gui/flow.py OUTPUT`. New-vendor discovery, the separate printer-resource updater and recovery from a power loss between renames remain open.
+
+
 ZIP import opens Archive preview with an individual checkbox for each supported model entry. A ZIP with one model starts with that model selected. All and None change the archived selection before Open. Model links use a download progress window with Cancel and then open the completed model through the normal import path. The downloader stages files in the download directory, limits their size and preserves any existing file of the same name. Explicit loopback links also work after confirmation. Use `ORCA_GUI_FILE_ARCHIVE=1` and `ORCA_GUI_MODEL_DOWNLOAD=1` with `python3 oracle/gui/flow.py OUTPUT` to check selected ZIP members and a loopback model link. Use `ORCA_GUI_MODEL_DOWNLOAD=cancel` to verify partial-file cleanup. Folder checkboxes, authenticated MakerWorld downloads, pause and resume, and the Bambu networking plug-in and virtual-camera installer dialogs remain open.
 
 ### Prepare shortcuts
@@ -36,11 +39,37 @@ Shift-drag selects projected triangles, including hidden geometry. The object tr
 
 ## Platform checks
 
-Run `oracle/platforms/check.sh` for Windows GNU x64, Intel and ARM macOS and
-ARM Linux. These checks compile test code without running it. Compare CLI
-slices with `python3 oracle/platforms/compare.py linux.gcode win.gcode`.
-The AppImage recipe is in `scripts/appimage.sh`. Native macOS, Windows GUI,
-ARM Linux runtime and a hosted matrix remain unverified.
+`.github/workflows/platforms.yml` runs the workspace tests on Windows, ARM macOS
+and ARM Linux, builds the program there and on Intel macOS and x86-64 Linux, and
+slices random cases with the official release for that system and with ours
+(`python3 oracle/platforms/native.py OFFICIAL OURS OUT SEED COUNT`). On ARM ours is
+compared with the official x86-64 results, since the official ARM releases round
+differently. Results also depend on the C library of the system: before glibc 2.41, `acosf`,
+`atan2f` and `tanf` have other last digits on ARM than on x86-64, so 1 of 240 cases differs
+on Ubuntu 24.04 for ARM, and the ARM comparison runs on Ubuntu 26.04. On ARM macOS 5 of 120
+cases of seed 7101 differ by 0.001 mm in some lines from the ones on Intel, for the same reason. Exit codes
+and every output byte except the time stamp have to match. Tests whose results
+were recorded with glibc and depend on the last digit of its sine and cosine run
+on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
+systems on Linux. The AppImage recipe is in `scripts/appimage.sh`.
+
+On Windows Server 2025 all 240 random cases (seeds 7100 and 7101, 118 of them
+sliced) equalled the official Windows release in every byte. It took 365 s with up
+to 262 MiB, ours 211 s with up to 213 MiB. The same cases agree on x86-64 Linux.
+`oracle/platforms/window.py` drives the packaged window there: it opens a model,
+slices it and exports the G-code. On Intel macOS all 120 cases of
+seed 7100 (90 sliced) equalled the official macOS release: 538 s and up to 203 MiB
+for the official one, 294 s and up to 135 MiB for ours. The window opens, slices and
+exports on ARM macOS too. The jobs for macOS run after a merge, since those machines
+are scarce.
+
+When a case differs, the original runs up to 12 more times. Some of its messages
+name whichever object its threads reach first, for example the one in a path
+conflict, and ours has to be an answer that the original really gives.
+
+The original checks all objects at the same time whether they need support, and only the last warning reaches `result.json`.
+For two equal objects (seed 7101, case 109) 13 of 24 runs of the official program named the first one and 11 the second. So
+the comparison ignores the number that tells such copies apart, and nothing else of the warning.
 
 ## Units
 
@@ -116,7 +145,7 @@ ARM Linux runtime and a hosted matrix remain unverified.
 | Preset files and bundles | `presets`, `gui` | Claude Opus 5.6 | `oracle/presets/bundles.py SEED COUNT` imports made-up JSON, ZIP, `.orca_printer`, `.orca_filament` and `.orca_bundle` files twice with random answers about presets that exist. 2,600 cases over twelve seeds gave the same files, questions and counts. `oracle/presets/run.py` imports the port's exports in C++. `ORCA_GUI_BUNDLES=1` drives export, both answers, import, the bundle list and deletion in the window. | pending |
 | Presets (partial) | `presets` | GPT-6.3 Astra | `oracle/presets/run.py SCRATCH 8312 500` matched 73 vendors, 12,795 presets, 500 edits, 100 saves with metadata and editor settings, 300 embedded profiles and four installation trees. `physical.py SCRATCH CPP 8312 400` matched printer operations and cross-reads. Open areas include printer visibility and fallback, custom bed assets, cloud metadata transitions and malformed files. See Decisions §6 for unlinking a printer preset. | yes |
 | Bambu device core (partial) | `device` | Codex | `oracle/device/run.sh --seed 43301 --count 120` matched full and delta status, bed temperature, fans, lamp status, HMS and print errors, legacy calibration results, discovery callbacks, AMS assignments and published commands. Includes printer JSON defaults and typed print parameters. See Decisions for transport and state coverage. Seed 99317 matched 140 device sequences covering these paths plus AMS edit, drying stop, firmware controls, and PA history requests and filtered results. | yes, stored sequences |
-| Orca Cloud preset sync (partial) | `cloud` | Codex | Seed 35711 matched 156 cases and 32 encrypted envelope checks. Includes loopback profile CRUD, expired cursors, optimistic conflicts, deterministic IDs and resource version gates. Seed 86851 matched 166 cases including OAuth exchange and refresh. Linux Secret Service passed in a private session. macOS Keychain is type-checked only. Browser login and logout, automatic refresh, Windows credentials, PresetBundle integration and updater installation remain open. | yes, stored sync requests |
+| Orca Cloud preset sync (partial) | `cloud` | Codex | `oracle/cloud/run.sh --seed 86851 --count 32` matched 272 pinned C++ cases and 32 encrypted envelope checks. The desktop opens provider login in the system browser, rotates the saved session, signs out, and syncs account presets. Orphaned sidecars survive restarts until a successful delete. Conflicts offer Pull or Delete and a confirmation for Force push. Run `ORCA_GUI_CLOUD_ACCOUNT=1 python3 oracle/gui/flow.py OUTPUT` for loopback sign-in, preset pull, file permissions and logout. `cargo test -p orca-cloud --test continuation` exercises the conflict and delete wire paths. A refused preset waits until it is saved again and does not stop the others; one over 1 MB stays local. The first sign-in offers to copy presets of the default profile to an empty account. WebView account pages and platform credential parity outside Linux remain open. | yes, stored sync requests |
 | Network print hosts (partial) | `hosts` | Codex | The earlier 135 core, 18 device, and six cloud replays are supplemented by seed 39915 (38 cases for Duet DSF, pairing, slot queries, Digest and discovery) and seed 86429 (16 cloud cases including 100 MB chunk retries and cleanup). `oracle/hosts/ipv6.sh` compares two multicast queries and an answer. See Decisions for remaining platform and protocol differences. Seed 89003 matched 35 wire replays and confirmed the pinned libcurl auth-int body hash defect. It also compared the isolated UltiMaker DSF start method. | yes, stored HTTP and Flashforge replays |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
@@ -526,6 +555,37 @@ reopens of the original cube project with copy or mirror and a missing,
 A synthetic X1 Carbon with a three-nozzle override used to exercise the GUI
 is not a working printer profile. The original crashed when slicing it and
 Rust returned -100. No physical printer was tested.
+
+### Embossed Text Fonts
+
+The Text tool loads font families on first use in a worker. Linux uses Fontconfig
+for system families and includes the bundled resource fonts. Windows reads installed font files
+and registry paths, and macOS scans the standard font directories. Search is
+case-insensitive. Visible rows render previews using the entered text. The
+picker supports native bold and italic faces, synthetic boldness and skew when
+needed, and collection face indices under Advanced.
+
+The style picker uses the original `font` and `font:N` sections of
+`OrcaSlicer.conf` for the active style, font descriptor and emboss settings.
+It can load, save, save as, rename and remove styles. The project writer
+preserves the native descriptor, style name and portable font fields in 3MF.
+When a font is unavailable, users see the original warning and can confirm
+the suggested substitute or select an installed font.
+
+`oracle/edit/compare.py` with `emboss --installed` matched two C++ runs and
+Rust on 3,000 requests across seeds 551 and 4193, including 2,100 installed-font
+outlines with seven faces, native bold and italic, synthetic styling and a
+nonzero TTC index. The standard emboss comparisons also matched 15,210
+requests across seeds 601, 903 and 1919. The Linux window flow
+(`ORCA_GUI_EMBOSS_FONTS=1 python3 oracle/gui/flow.py SCREENSHOTS`) exercises
+filtering, previews, bold and italic, style persistence across restart and a
+nonzero collection face, plus the warning for a missing font. With
+`ORCA_GUI_EMBOSS_REFERENCE` set to the C++
+`oracle/project/main.cpp` executable, the flow also checks text attributes
+after a 3MF round-trip through both applications. The Windows cross-compilation
+check passed. Windows and macOS still need runtime comparison. Style thumbnails,
+placement from a saved style's rotation and distance, and exact platform defaults
+remain open.
 
 ### Speed Dial
 

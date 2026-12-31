@@ -43,8 +43,19 @@ pub struct MoonrakerJob<'a> {
     pub start: bool,
 }
 
-trait Socket: Read + Write {}
-impl<T: Read + Write> Socket for T {}
+trait Socket: Read + Write {
+    fn tcp(&self) -> &TcpStream;
+}
+impl Socket for TcpStream {
+    fn tcp(&self) -> &TcpStream {
+        self
+    }
+}
+impl Socket for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
+    fn tcp(&self) -> &TcpStream {
+        &self.sock
+    }
+}
 type Stream = WebSocket<Box<dyn Socket>>;
 
 impl MoonrakerAgent {
@@ -337,7 +348,6 @@ impl MoonrakerAgent {
             let Ok(tcp) = TcpStream::connect_timeout(&address, timeout) else { continue };
             tcp.set_read_timeout(Some(timeout)).map_err(|err| http::error(err.to_string()))?;
             tcp.set_write_timeout(Some(timeout)).map_err(|err| http::error(err.to_string()))?;
-            let timing = tcp.try_clone().map_err(|err| http::error(err.to_string()))?;
             let stream: Box<dyn Socket> = if secure {
                 let server = rustls::pki_types::ServerName::try_from(dns.to_owned())
                     .map_err(|err| http::error(err.to_string()))?;
@@ -348,8 +358,10 @@ impl MoonrakerAgent {
                 Box::new(tcp)
             };
             let (ws, _) = tungstenite::client(request, stream).map_err(|err| http::error(err.to_string()))?;
-            timing.set_read_timeout(Some(Duration::from_millis(200))).map_err(|err| http::error(err.to_string()))?;
-            timing.set_write_timeout(Some(Duration::from_secs(1))).map_err(|err| http::error(err.to_string()))?;
+            // On Windows a clone of the socket would have a time limit of its own.
+            let tcp = ws.get_ref().tcp();
+            tcp.set_read_timeout(Some(Duration::from_millis(200))).map_err(|err| http::error(err.to_string()))?;
+            tcp.set_write_timeout(Some(Duration::from_secs(1))).map_err(|err| http::error(err.to_string()))?;
             return Ok(ws);
         }
         Err(http::error("Could not connect to WebSocket"))

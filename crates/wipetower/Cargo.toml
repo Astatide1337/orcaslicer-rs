@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cxx.workspace = true
 orca-config.workspace = true
 orca-geometry.workspace = true
 orca-fill = { path = "../fill" }

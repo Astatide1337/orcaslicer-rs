@@ -1,9 +1,30 @@
 //! SVG inspection and STL export through the command-line program.
+
+/// The original writes `result.json` on Linux only.
+fn check_code(dir: &std::path::Path, status: std::process::ExitStatus, code: i32) {
+    assert_eq!(status.code(), Some(if cfg!(windows) { code } else { code & 255 }));
+    let report = std::fs::read(dir.join("result.json"));
+    if cfg!(target_os = "linux") {
+        let report: serde_json::Value = serde_json::from_slice(&report.unwrap()).unwrap();
+        assert_eq!(report["return_code"], code);
+    } else {
+        assert!(report.is_err());
+    }
+}
+
+/// The log files of Windows have its line ends.
+fn read_log(path: &std::path::Path) -> String {
+    let text = std::fs::read_to_string(path).unwrap();
+    if cfg!(windows) { text.replace("\r\n", "\n") } else { text }
+}
+
 #[test]
 fn failed_stl_open() {
     for level in ["1", "0"] {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path();
+        // The temporary folder of macOS is behind a link.
+        let real = dir.path().canonicalize().unwrap();
+        let path = if cfg!(windows) { dir.path() } else { &real };
         std::fs::write(path.join("shape.svg"), include_bytes!("../../project/examples/fixtures/rect.svg")).unwrap();
         let log = path.join(format!("debug-{level}.log"));
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
@@ -16,12 +37,10 @@ fn failed_stl_open() {
             .output()
             .unwrap();
         assert!(result.status.success(), "{result:?}");
-        let report: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path.join("result.json")).unwrap()).unwrap();
-        assert_eq!(report["return_code"], 0);
+        check_code(path, result.status, 0);
         if level == "1" {
             let target = path.join("stl").join(format!("obj_1_{}.stl", path.join("shape.svg").display()));
-            let message = std::fs::read_to_string(log).unwrap();
+            let message = read_log(&log);
             assert_eq!(message, format!("its_write_stl_binary: Couldn't open {} for writing\n", target.display()));
         } else {
             assert!(!log.exists());
@@ -108,15 +127,13 @@ fn conflict_log_names_both_objects_and_respects_debug_level() {
             .output()
             .unwrap();
         assert!(!result.status.success());
-        let report: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path.join("result.json")).unwrap()).unwrap();
-        assert_eq!(report["return_code"], -101);
+        check_code(path, result.status, -101);
         assert!(!path.join("plate_1.gcode").exists());
         assert!(!path.join("00000.log").exists());
         let log = path.join("reason.log");
         if level == "1" {
             assert_eq!(
-                std::fs::read_to_string(log).unwrap(),
+                read_log(&log),
                 "gcode path conflicts found between b.obj and a.obj\nplate 1: found slicing result conflict!\n"
             );
         } else {
@@ -169,11 +186,6 @@ fn rejected_project_reports_post_process_count() {
     assert!(run(&["--post-process", "unusedA;unusedB", "--export-3mf", "test.3mf", "a.obj"]).status.success());
     let result = run(&["--slice", "0", "--outputdir", ".", "test.3mf"]);
     assert!(!result.status.success());
-    let report: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dir.path().join("result.json")).unwrap()).unwrap();
-    assert_eq!(report["return_code"], -19);
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("00000.log")).unwrap(),
-        "normative_check: postprocess not supported, array size 2\n"
-    );
+    check_code(dir.path(), result.status, -19);
+    assert_eq!(read_log(&dir.path().join("00000.log")), "normative_check: postprocess not supported, array size 2\n");
 }

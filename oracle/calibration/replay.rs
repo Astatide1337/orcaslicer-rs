@@ -143,6 +143,10 @@ fn main() {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn original_calibration_files() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/calibration/cases");
     for name in ["tower", "line", "retraction", "pattern", "belt", "dual-line", "dual-tower"] {

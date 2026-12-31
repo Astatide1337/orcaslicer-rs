@@ -2,7 +2,16 @@
 use super::*;
 
 use scene::Scene;
+mod fonts;
+mod styles;
 mod svg;
+
+#[derive(Default)]
+pub(super) struct FontTools {
+    fonts: fonts::Fonts,
+    styles: Option<styles::Styles>,
+}
+
 use svg::Svg;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,24 +60,186 @@ impl Side {
 #[derive(Default)]
 pub(super) struct Layout {
     properties: orca_model::FontProperties,
-    spacing: Option<i32>,
+    spacing: Option<(u32, i32)>,
+    collection_count: u32,
+    metadata: Option<orca_model::TextConfiguration>,
+    face: Option<fonts::Face>,
+    missing: bool,
+    resolved: bool,
+    picker: fonts::Picker,
+    styles: styles::StylePicker,
 }
 impl Layout {
-    fn controls(&mut self, ui: &mut Ui, font: &Path, multiline: bool) {
-        use orca_model::{HorizontalAlign as H, VerticalAlign as V};
-        let limit = *self.spacing.get_or_insert_with(|| {
-            std::fs::read(font).ok().and_then(|bytes| orca_edit::emboss::spacing_limit(&bytes)).unwrap_or(0)
+    fn config(&self, font: &Path, value: &str, size: f32) -> orca_model::TextConfiguration {
+        let mut config = self.metadata.clone().unwrap_or_else(|| orca_model::TextConfiguration {
+            source: orca_model::FontSource::FilePath,
+            path: font.to_string_lossy().into_owned(),
+            ..Default::default()
         });
+        config.properties.clone_from(&self.properties);
+        config.text = value.into();
+        config.size_in_mm = size;
+        config
+    }
+
+    fn load(&mut self, config: &orca_model::TextConfiguration) {
+        self.properties.clone_from(&config.properties);
+        self.metadata = Some(config.clone());
+        self.face = None;
+        self.resolved = false;
+        self.spacing = None;
+        self.collection_count = 0;
+    }
+
+    fn read_font(&mut self, font: &Path) {
+        self.spacing = None;
+        self.collection_count = std::fs::read(font).ok().map_or(0, |bytes| {
+            let index = self.properties.collection_number.unwrap_or(0);
+            self.spacing = orca_edit::emboss::spacing_limit_at(&bytes, index).map(|limit| (index, limit));
+            ttf_parser::fonts_in_collection(&bytes).unwrap_or(1)
+        });
+    }
+
+    fn resolve(&mut self, catalog: &fonts::Catalog, font: &mut PathBuf) {
+        self.resolved = true;
+        let Some(config) = &self.metadata else { return };
+        use orca_model::FontSource;
+        if config.source == FontSource::FilePath && Path::new(&config.path).is_file() {
+            *font = PathBuf::from(&config.path);
+            self.missing = false;
+        } else {
+            let exact = catalog.resolve(config);
+            self.missing = exact.is_none();
+            self.face = exact.or_else(|| catalog.fallback(&config.properties)).cloned();
+            if let Some(face) = &self.face {
+                font.clone_from(&face.path);
+            }
+        }
+        self.read_font(font);
+        if self.properties.collection_number.unwrap_or(0) >= self.collection_count || self.spacing.is_none() {
+            self.missing = true;
+        }
+    }
+
+    fn select(&mut self, face: fonts::Face, font: &mut PathBuf, keep_collection: bool) {
+        let config = self.metadata.get_or_insert_with(Default::default);
+        config.properties.clone_from(&self.properties);
+        let index = self.properties.collection_number;
+        face.describe(config);
+        self.properties.clone_from(&config.properties);
+        font.clone_from(&face.path);
+        self.face = Some(face);
+        if keep_collection {
+            self.properties.collection_number = index;
+        }
+        self.read_font(font);
+        if self.properties.collection_number.unwrap_or(0) >= self.collection_count {
+            self.properties.collection_number = None;
+            self.spacing = None;
+        }
+        self.missing = false;
+    }
+
+    fn font_controls(&mut self, ui: &mut Ui, cat: &Language, catalog: &fonts::Catalog, font: &mut PathBuf, text: &str) {
+        if self.missing
+            && let Some(config) = &self.metadata
+        {
+            let requested = config.properties.face_name.as_deref().unwrap_or(&config.path);
+            let replacement = self.face.as_ref().map_or(" --- ", |face| &face.name);
+            let warning = cat.tr("Can't load exactly same font (\"%1%\"). Application selected a similar one (\"%2%\"). You have to specify font for enable edit text.")
+                .replace("%1%", requested).replace("%2%", replacement);
+            ui.colored_label(ui.visuals().warn_fg_color, warning);
+        }
+        ui.horizontal(|ui| {
+            ui.label(cat.tr("Font"));
+            let name = self.face.as_ref().map_or_else(
+                || font.file_name().and_then(|v| v.to_str()).unwrap_or(" --- "),
+                |face| face.name.as_str(),
+            );
+            if let Some(face) = self.picker.show(ui, cat, catalog, name, text) {
+                self.select(face, font, false);
+            }
+            if self.missing {
+                if ui.add_enabled(self.face.is_some(), Button::new(cat.tr("Apply"))).clicked()
+                    && let Some(face) = self.face.clone()
+                {
+                    self.select(face, font, false);
+                }
+                return;
+            }
+            let Some(face) = self.face.clone() else { return };
+            let italic = face.italic() || self.properties.skew.is_some();
+            let bold = face.weight >= 600 || self.properties.boldness.is_some();
+            let italic_help = if italic { cat.tr("Unset italic") } else { cat.tr("Set italic") };
+            let bold_help = if bold { cat.tr("Unset bold") } else { cat.tr("Set bold") };
+            if ui.add(Button::selectable(italic, RichText::new("I").italics())).on_hover_text(italic_help).clicked() {
+                if italic {
+                    self.properties.skew = None;
+                    if face.italic()
+                        && let Some(other) = catalog.variant(&face, face.weight >= 600, false)
+                    {
+                        self.select(other.clone(), font, true);
+                    }
+                } else if let Some(other) =
+                    catalog.variant(&face, face.weight >= 600, true).filter(|other| other.path != face.path)
+                {
+                    self.select(other.clone(), font, true);
+                } else {
+                    self.properties.skew = Some(0.2);
+                }
+            }
+            if ui.add(Button::selectable(bold, RichText::new("B").strong())).on_hover_text(bold_help).clicked() {
+                if bold {
+                    self.properties.boldness = None;
+                    if face.weight >= 600
+                        && let Some(other) = catalog.variant(&face, false, face.italic())
+                    {
+                        self.select(other.clone(), font, true);
+                    }
+                } else if let Some(other) =
+                    catalog.variant(&face, true, face.italic()).filter(|other| other.path != face.path)
+                {
+                    self.select(other.clone(), font, true);
+                } else {
+                    self.properties.boldness = Some(20.);
+                }
+            }
+        });
+    }
+
+    fn controls(&mut self, ui: &mut Ui, cat: &Language, font: &Path, multiline: bool) {
+        use orca_model::{HorizontalAlign as H, VerticalAlign as V};
+        if self.collection_count > 1 {
+            let mut index = self.properties.collection_number.unwrap_or(0);
+            ui.horizontal(|ui| {
+                ui.label(cat.tr("Collection"));
+                ComboBox::from_id_salt("font collection").selected_text(index.to_string()).show_ui(ui, |ui| {
+                    ScrollArea::vertical().max_height(180.).show(ui, |ui| {
+                        for i in 0..self.collection_count {
+                            if ui.selectable_value(&mut index, i, i.to_string()).clicked() {
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+            });
+            self.properties.collection_number = (index != 0).then_some(index);
+        }
+        let index = self.properties.collection_number.unwrap_or(0);
+        if self.spacing.is_none_or(|(cached, _)| cached != index) {
+            self.read_font(font);
+        }
+        let limit = self.spacing.map_or(0, |(_, limit)| limit);
         let props = &mut self.properties;
-        ui.label("Alignment");
+        ui.label(cat.tr("Alignment"));
         ui.horizontal(|ui| {
             for (a, label) in [(H::Left, "Left"), (H::Center, "Center"), (H::Right, "Right")] {
-                ui.selectable_value(&mut props.align.0, a, label);
+                ui.selectable_value(&mut props.align.0, a, cat.tr(label));
             }
         });
         ui.horizontal(|ui| {
             for (a, label) in [(V::Top, "Top"), (V::Center, "Center"), (V::Bottom, "Bottom")] {
-                ui.selectable_value(&mut props.align.1, a, label);
+                ui.selectable_value(&mut props.align.1, a, cat.tr(label));
             }
         });
         for (label, field, enabled) in
@@ -76,10 +247,7 @@ impl Layout {
         {
             let mut value = field.unwrap_or(0);
             if ui
-                .add_enabled(
-                    enabled && limit > 0,
-                    Slider::new(&mut value, -limit..=limit).text(label).suffix(" points"),
-                )
+                .add_enabled(enabled && limit > 0, Slider::new(&mut value, -limit..=limit).text(cat.tr(label)))
                 .changed()
             {
                 *field = (value != 0).then_some(value);
@@ -268,7 +436,8 @@ impl Operation {
                 if paths.is_empty() {
                     return Err("No printable characters".into());
                 }
-                let scale = orca_edit::emboss::text_scale(&bytes, *size)?;
+                let scale =
+                    orca_edit::emboss::text_scale_at(&bytes, *size, layout.properties.collection_number.unwrap_or(0))?;
                 let has_base = has_emboss_base(obj, *target);
                 if !has_base && (*negative || *surface) {
                     return Err("No base mesh".into());
@@ -322,14 +491,7 @@ impl Operation {
                 v.transform.set_offset(anchor);
                 v.transform = local.inverse().compose(v.transform);
                 v.name.clone_from(value);
-                v.text_configuration = Some(orca_model::TextConfiguration {
-                    properties: layout.properties.clone(),
-                    text: value.clone(),
-                    size_in_mm: *size,
-                    source: orca_model::FontSource::FilePath,
-                    path: font.to_string_lossy().into_owned(),
-                    ..Default::default()
-                });
+                v.text_configuration = Some(layout.config(font, value, *size));
                 v.emboss_shape = Some(orca_model::EmbossShape {
                     scale,
                     depth: *depth,
@@ -375,15 +537,23 @@ impl Operation {
 impl App {
     fn open_text(&mut self, i: usize) {
         let font = self.root.join("fonts/HarmonyOS_Sans_SC_Regular.ttf");
+        let target = self.editor.scene.model.objects.get(i).and_then(|object| {
+            let candidates = object.volumes.iter().enumerate().filter(|(_, v)| v.text_configuration.is_some());
+            if let Some(focus) = self.editor.scene.focus {
+                candidates.clone().find(|(_, v)| v.id == focus).map(|(j, _)| j)
+            } else {
+                (object.volumes.len() == 1 && object.volumes[0].text_configuration.is_some()).then_some(0)
+            }
+        });
         self.prepare.operation = Some((
             i,
             self.editor.revision,
             Operation::Text {
                 layout: Default::default(),
                 side: Side::Top,
-                target: None,
+                target,
                 surface: false,
-                value: String::new(),
+                value: self.cat.tr("Embossed text").into(),
                 font,
                 size: 10.,
                 depth: 1.,
@@ -427,13 +597,22 @@ impl App {
         if self.prepare.window().is_some() {
             return;
         }
-        let Some((i, revision, mut op)) = self.prepare.operation.take() else {
+        let Some((i, mut revision, mut op)) = self.prepare.operation.take() else {
             return;
         };
         if revision != self.editor.revision {
             return;
         }
         let standalone = i == self.editor.scene.model.objects.len();
+        let mut rename = None;
+        if matches!(op, Operation::Text { .. }) {
+            self.emboss_fonts.fonts.load(&self.root, ctx);
+            if let Some(catalog) = &self.emboss_fonts.fonts.catalog {
+                self.emboss_fonts
+                    .styles
+                    .get_or_insert_with(|| styles::Styles::read(&self.desktop.config.settings, catalog, &self.cat));
+            }
+        }
 
         let mut selected = None;
         let mut closed = false;
@@ -474,62 +653,146 @@ impl App {
                 }
                 Operation::Text { target, layout, side, surface, value, font, size, depth, negative } => {
                     ui.heading(tr("Text"));
-                    if let Some(o) = self.editor.scene.model.objects.get(i) {
+                    let objects = &self.editor.scene.model.objects;
+                    let mut load_target = layout.metadata.is_none();
+                    if let Some(o) = objects.get(i)
+                        && o.volumes.iter().any(|v| v.text_configuration.is_some())
+                    {
                         let old = *target;
                         ComboBox::from_id_salt("text target")
-                            .selected_text(target.map_or("New text", |j| o.volumes[j].name.as_str()))
+                            .selected_text(target.map_or_else(|| tr("None"), |j| o.volumes[j].name.clone()))
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(target, None, "New text");
+                                ui.selectable_value(target, None, tr("None"));
                                 for (j, v) in
                                     o.volumes.iter().enumerate().filter(|(_, v)| v.text_configuration.is_some())
                                 {
                                     ui.selectable_value(target, Some(j), &v.name);
                                 }
                             });
-                        if old != *target
-                            && let Some(j) = *target
-                        {
+                        load_target |= old != *target;
+                        if load_target && let Some(j) = *target {
                             let v = &o.volumes[j];
                             let tc = v.text_configuration.as_ref().unwrap();
-                            layout.properties.clone_from(&tc.properties);
-                            layout.spacing = None;
+                            layout.load(tc);
                             value.clone_from(&tc.text);
                             *side = Side::from_frame(o.instances[0].transform.compose(v.transform));
                             *size = tc.size_in_mm;
-                            *font = PathBuf::from(&tc.path);
                             *depth = v.emboss_shape.as_ref().map_or(1., |e| e.depth);
                             *surface = v.emboss_shape.as_ref().is_some_and(|e| e.use_surface);
                             *negative = !v.is_model_part();
                         }
                     }
-                    let has_base = self.editor.scene.model.objects.get(i).is_some_and(|o| has_emboss_base(o, *target));
-                    ui.text_edit_multiline(value);
-                    ui.add_enabled(has_base, Checkbox::new(surface, tr("Use surface")));
-                    if *surface {
-                        ComboBox::from_id_salt("text surface").selected_text(tr(side.label())).show_ui(ui, |ui| {
-                            for s in Side::ALL {
-                                ui.selectable_value(side, s, tr(s.label()));
-                            }
-                        });
-                    }
-                    if ui.button(font.file_name().unwrap_or_default().to_string_lossy()).clicked() {
-                        match dialog::pick("*.ttf *.TTF *.otf *.OTF") {
-                            Ok(Some(path)) => {
-                                *font = path;
-                                layout.spacing = None;
-                                layout.properties.collection_number = None;
-                            }
-                            Err(e) => self.message = e,
-                            _ => {}
+                    let has_base = objects.get(i).is_some_and(|o| has_emboss_base(o, *target));
+                    let (Some(catalog), Some(saved)) =
+                        (&self.emboss_fonts.fonts.catalog, &mut self.emboss_fonts.styles)
+                    else {
+                        ui.label(tr("Loading"));
+                        closed = ui.button(tr("Cancel")).clicked();
+                        return;
+                    };
+                    if load_target && target.is_none() {
+                        if let Some(style) = saved.items.get(saved.active) {
+                            layout.load(&style.config);
+                            *size = style.config.size_in_mm;
+                            *depth = style.depth;
+                            *surface = style.surface && has_base;
+                        } else {
+                            let config = layout.config(font, value, *size);
+                            layout.load(&config);
                         }
                     }
-                    layout.controls(ui, font, value.contains('\n'));
-                    ui.add(Slider::new(size, 1.0..=100.).text(tr("Height")).suffix(" mm"));
-                    ui.add(Slider::new(depth, 0.1..=20.).text(tr("Depth")).suffix(" mm"));
-                    ui.add_enabled(has_base, Checkbox::new(negative, tr("Engrave")));
+                    if !layout.resolved {
+                        layout.resolve(catalog, font);
+                    }
+                    ui.add_enabled_ui(!layout.missing, |ui| ui.text_edit_multiline(value));
+                    let config = layout.config(font, "", *size);
+                    let current = styles::Style::new(config, *depth, *surface);
+                    if let Some(action) = layout.styles.show(ui, &self.cat, saved, &current, !layout.missing) {
+                        use styles::Action;
+                        let mut updated = saved.clone();
+                        let mut apply_style = false;
+                        let mut renamed = None;
+                        match action {
+                            Action::Load(j) => {
+                                updated.active = j;
+                                apply_style = true;
+                            }
+                            Action::Save(j) => {
+                                let mut style = current;
+                                style.inherit_transform(&updated.items[j]);
+                                updated.items[j] = style;
+                                updated.active = j;
+                            }
+                            Action::Add(name) => {
+                                let mut style = current;
+                                style.config.name = name;
+                                updated.active = updated.items.len();
+                                updated.items.push(style);
+                            }
+                            Action::Rename(j, name) => {
+                                let old = std::mem::replace(&mut updated.items[j].config.name, name.clone());
+                                renamed = Some((old, name));
+                                updated.active = j;
+                            }
+                            Action::Delete(j) => {
+                                updated.items.remove(j);
+                                updated.active = j.min(updated.items.len() - 1);
+                                apply_style = true;
+                            }
+                        }
+                        match self.desktop.save_with(|cfg| {
+                            updated.write(&mut cfg.settings);
+                            Ok(())
+                        }) {
+                            Ok(()) => {
+                                *saved = updated;
+                                let style = &saved.items[saved.active];
+                                if apply_style {
+                                    layout.load(&style.config);
+                                    layout.resolve(catalog, font);
+                                    *size = style.config.size_in_mm;
+                                    *depth = style.depth;
+                                    *surface = style.surface && has_base;
+                                } else if let Some(config) = &mut layout.metadata {
+                                    config.name.clone_from(&style.config.name);
+                                }
+                                rename = renamed;
+                            }
+                            Err(error) => self.message = error.to_string(),
+                        }
+                    }
+                    layout.font_controls(ui, &self.cat, catalog, font, value);
+                    ui.add_enabled_ui(!layout.missing, |ui| {
+                        ui.add(Slider::new(size, 1.0..=100.).text(tr("Height")).suffix(" mm"));
+                        ui.add(Slider::new(depth, 0.1..=20.).text(tr("Depth")).suffix(" mm"));
+                        egui::CollapsingHeader::new(tr("Advanced")).show(ui, |ui| {
+                            ui.add_enabled(has_base, Checkbox::new(surface, tr("Use surface")));
+                            if *surface {
+                                ComboBox::from_id_salt("text surface").selected_text(tr(side.label())).show_ui(
+                                    ui,
+                                    |ui| {
+                                        for s in Side::ALL {
+                                            ui.selectable_value(side, s, tr(s.label()));
+                                        }
+                                    },
+                                );
+                            }
+                            layout.controls(ui, &self.cat, font, value.contains('\n'));
+                        });
+                        if has_base {
+                            ui.horizontal(|ui| {
+                                ui.label(tr("Operation"));
+                                ui.radio_value(negative, false, tr("Join"));
+                                ui.radio_value(negative, true, self.cat.context("EmbossOperation", "Cut"));
+                            });
+                        }
+                    });
                     if ui
                         .add_enabled(
-                            !value.trim().is_empty() && font.is_file() && (has_base || !*negative && !*surface),
+                            !layout.missing
+                                && !value.trim().is_empty()
+                                && layout.collection_count > 0
+                                && (has_base || !*negative && !*surface),
                             Button::new(tr("Apply")),
                         )
                         .clicked()
@@ -592,6 +855,31 @@ impl App {
         } else {
             Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
         };
+        if let Some((old, new)) = rename
+            && old != new
+            && self
+                .editor
+                .scene
+                .model
+                .objects
+                .iter()
+                .flat_map(|object| &object.volumes)
+                .any(|part| part.text_configuration.as_ref().is_some_and(|config| config.name == old))
+        {
+            if let Err(error) = self.editor.edit(|scene| {
+                for part in scene.model.objects.iter_mut().flat_map(|object| &mut object.volumes) {
+                    if let Some(config) = &mut part.text_configuration
+                        && config.name == old
+                    {
+                        config.name.clone_from(&new);
+                    }
+                }
+                Ok(())
+            }) {
+                self.message = error;
+            }
+            revision = self.editor.revision;
+        }
         if let Some(choice) = selected {
             if standalone {
                 let position = emboss_position(&self.editor.scene, &self.camera);
@@ -718,7 +1006,7 @@ mod tests {
                     align: (orca_model::HorizontalAlign::Right, orca_model::VerticalAlign::Top),
                     ..Default::default()
                 },
-                spacing: None,
+                ..Default::default()
             }),
             side: Side::Top,
             target,

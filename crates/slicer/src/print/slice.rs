@@ -4,7 +4,7 @@ use super::regions::{LayerRangeRegions, VolumeRegion, solid_or_modifier};
 use super::{Error, Layer, LayerRegion, PrintObject, PrintRegion, PrintSettings, Result};
 use crate::slicing::{SlicingParameters, generate_object_layers, layer_height_profile_from_ranges};
 use orca_config::enums::SlicingMode;
-use orca_geometry::libstdcxx_sort::sort;
+use orca_geometry::cxx_sort::sort;
 use orca_geometry::{
     BoundingBox, Coord, EPSILON, ExPolygon, Extents, Join, MultiPoint, Point, Polygon, Safety, Scale, closing_ex,
     diff_ex, diff_ex_with, intersection_ex, offset_ex, offset_polygon, union, union_ex, xor_ex,

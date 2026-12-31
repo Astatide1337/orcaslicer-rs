@@ -346,7 +346,7 @@ impl App {
                 });
             }
         });
-        self.tree_dialog(ui.ctx(), choices);
+        self.prepare.tree.choice = choices;
         if let Some(id) = command {
             self.action(id, ui.ctx());
         }

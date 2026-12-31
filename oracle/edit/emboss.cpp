@@ -5,6 +5,7 @@
 #include "libslic3r/TriangleMesh.hpp"
 #include <boost/log/core.hpp>
 #include <iostream>
+#include <iomanip>
 #include <cstring>
 using namespace Slic3r;
 void polygon(const Polygon& p){
@@ -22,9 +23,19 @@ int main(){
             auto svg=Slic3r::nsvgParse(data,"px",96);
             NSVGLineParams params(tol);params.scale=scale;
             for(auto &p:to_polygons(*svg,params))polygon(p);
-        }else if(mode=="text" || mode=="align"){
+        }else if(mode=="text" || mode=="align" || mode=="font"){
             std::string file,word; FontProp prop;int gap;
-            std::cin>>file>>prop.size_in_mm>>gap;
+            if(mode=="font"){
+                unsigned index;
+                float bold, skew;
+                std::cin>>prop.size_in_mm>>gap>>index>>bold>>skew>>word>>std::ws;
+                std::getline(std::cin,file);
+                prop.collection_number=index;
+                if(bold!=0) prop.boldness=bold;
+                if(skew!=0) prop.skew=skew;
+            }else{
+                std::cin>>file>>prop.size_in_mm>>gap;
+            }
             if(mode=="align"){
                 int lines,x,y;
                 std::cin>>lines>>x>>y;
@@ -33,10 +44,11 @@ int main(){
                 using V=FontProp::VerticalAlign;
                 prop.align={x==0?H::left:(x==1?H::center:H::right),y==0?V::top:(y==1?V::center:V::bottom)};
             }
-            std::cin>>word;
+            if(mode!="font") std::cin>>word;
             prop.char_gap=gap;
             for(char& c:word) { if(c=='|')c='\n'; else if(c=='~')c='\t'; }
             Emboss::FontFileWithCache font(Emboss::create_font_file(file.c_str()));
+            if(mode=="font") std::cout<<" "<<std::setprecision(17)<<Emboss::get_text_shape_scale(prop,*font.font_file);
             auto letters=Emboss::text2vshapes(font,std::wstring(word.begin(),word.end()),prop);
             for(auto& l:letters){
                 std::cout<<" g"<<l.id;

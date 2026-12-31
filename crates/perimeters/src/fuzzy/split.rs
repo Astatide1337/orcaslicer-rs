@@ -1,5 +1,5 @@
 //! LineSplit.cpp: encode original vertices by index and intersections by -(edge + 1).
-use orca_clipper2::{libstdcxx_sort::sort_by, z};
+use orca_clipper2::{cxx_sort::sort_by, z};
 use orca_geometry::*;
 
 #[derive(Clone, Copy)]

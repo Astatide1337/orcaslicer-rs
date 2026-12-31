@@ -307,3 +307,169 @@ fn expired_cursor_applies_full_snapshot_without_advancing_on_no_change() -> Test
     mock.join().unwrap()?;
     Ok(())
 }
+
+#[test]
+fn desktop_conflict_and_delete_retry_keep_local_state() -> TestResult {
+    use orca_cloud::desktop_sync::{DeleteQueue, pending_drafts};
+    use orca_presets::Kind;
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let endpoint = format!("http://{}", listener.local_addr()?);
+    let id = orca_cloud::profile_id("Printer draft", "mock").unwrap().to_string();
+    let deleted = orca_cloud::profile_id("Deleted", "mock").unwrap().to_string();
+    let expected_id = id.clone();
+    let expected_deleted = deleted.clone();
+    let server = thread::spawn(move || -> TestResult {
+        for turn in 0..6 {
+            let (mut stream, _) = listener.accept()?;
+            let (line, headers, body) = request(&mut stream)?;
+            assert!(headers.contains("authorization: bearer mock-token\r\n"));
+            match turn {
+                0 | 3 => {
+                    let body: Value = serde_json::from_slice(&body)?;
+                    assert_eq!(body["id"], expected_id);
+                    assert_eq!(body["original_updated_time"], "11");
+                    assert_eq!(body["content"]["type"], "print");
+                    if turn == 0 {
+                        assert_eq!(line, "POST /api/v1/sync/push HTTP/1.1");
+                        let mut remote = sync_profile("Printer draft", 13, 6);
+                        remote.id.clone_from(&expected_id);
+                        respond(
+                            &mut stream,
+                            "409 Conflict",
+                            json!({"code": -1, "server_profile": remote}).to_string().as_bytes(),
+                        )?;
+                    } else {
+                        assert_eq!(line, "POST /api/v1/sync/force-push HTTP/1.1");
+                        respond(&mut stream, "200 OK", br#"{"updated_time":17}"#)?;
+                    }
+                }
+                1 | 4 | 5 => {
+                    assert_eq!(
+                        line,
+                        format!("DELETE /api/v1/sync/delete?resource=profiles&id={expected_deleted} HTTP/1.1")
+                    );
+                    respond(&mut stream, if turn == 5 { "204 No Content" } else { "503 Unavailable" }, b"")?;
+                }
+                _ => {
+                    assert_eq!(line, "GET /api/v1/sync/pull HTTP/1.1");
+                    respond(&mut stream, "200 OK", br#"{"next_cursor":13}"#)?;
+                }
+            }
+        }
+        Ok(())
+    });
+    let root = tempfile::tempdir()?;
+    let mut bundle = PresetBundle::default();
+    let mut record = sync_profile("Printer draft", 11, 2);
+    record.id = id.clone();
+    apply_profiles(
+        &mut bundle,
+        root.path(),
+        "mock",
+        &Pull { upserts: vec![record], ..Default::default() },
+        false,
+        &mut context(),
+    )?;
+    let path = root.path().join("process/base");
+    let local = path.join("Printer draft.info");
+    let original = fs::read_to_string(&local)?;
+    fs::write(&local, original.replace("sync_info = \n", "sync_info = update\n"))?;
+    let orphan = path.join("Deleted.info");
+    fs::write(&orphan, format!("setting_id = {deleted}\nuser_id = mock\nsync_info = delete\n"))?;
+    assert!(bundle.collection(Kind::Process).find("Printer draft").is_some());
+    let client = orca_cloud::Cloud::new(&endpoint)?;
+    let mut queue = DeleteQueue::default();
+    let drafts = pending_drafts(&bundle, root.path(), "mock")?;
+    let pass = client.sync_pass("mock-token", "mock", root.path(), drafts, &mut queue, false)?;
+    assert_eq!(pass.conflicts.len(), 1);
+    assert_eq!(pass.conflicts[0].code, -1);
+    assert!(orphan.is_file());
+    assert!(fs::read_to_string(&local)?.contains("sync_info = update"));
+    queue.run(&client, "mock-token", "mock", root.path())?; // The first failure is backed off.
+    assert!(pass.conflicts[0].force(&client, "mock-token", "mock")?.is_none());
+    assert!(fs::read_to_string(&local)?.contains("updated_time = 17"));
+    // Orphans persist across restarts and are cleared only after cloud acknowledgement.
+    DeleteQueue::default().run(&client, "mock-token", "mock", root.path())?;
+    assert!(orphan.is_file());
+    DeleteQueue::default().run(&client, "mock-token", "mock", root.path())?;
+    assert!(!orphan.exists());
+    server.join().unwrap()?;
+    Ok(())
+}
+
+#[test]
+fn refused_presets_do_not_stop_the_others() -> TestResult {
+    use orca_cloud::desktop_sync::{DeleteQueue, pending_drafts};
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let endpoint = format!("http://{}", listener.local_addr()?);
+    let names = ["A refused", "B large", "C conflict", "D good"];
+    let server = thread::spawn(move || -> io::Result<Vec<String>> {
+        let mut seen = Vec::new();
+        // Four uploads, then only pulls, then one upload of the preset saved again.
+        for _ in 0..8 {
+            let (mut stream, _) = listener.accept()?;
+            let (line, _, body) = request(&mut stream)?;
+            if line.starts_with("GET") {
+                seen.push("pull".into());
+                respond(&mut stream, "200 OK", br#"{"next_cursor":13}"#)?;
+                continue;
+            }
+            let body: Value = serde_json::from_slice(&body)?;
+            let name = body["name"].as_str().unwrap_or_default().to_owned();
+            let first = !seen.contains(&name);
+            match name.as_str() {
+                "A refused" if first => respond(&mut stream, "400 Bad Request", b"{}")?,
+                "B large" => respond(&mut stream, "413 Payload Too Large", b"{}")?,
+                "C conflict" => {
+                    let mut remote = sync_profile(&name, 13, 6);
+                    remote.id = body["id"].as_str().unwrap_or_default().into();
+                    let answer = json!({"code": -1, "server_profile": remote}).to_string();
+                    respond(&mut stream, "409 Conflict", answer.as_bytes())?;
+                }
+                _ => respond(&mut stream, "200 OK", br#"{"updated_time":17}"#)?,
+            }
+            seen.push(name);
+        }
+        Ok(seen)
+    });
+    let root = tempfile::tempdir()?;
+    let mut bundle = PresetBundle::default();
+    let upserts = names
+        .map(|name| {
+            let mut record = sync_profile(name, 11, 2);
+            record.id = orca_cloud::profile_id(name, "mock").unwrap().to_string();
+            record
+        })
+        .to_vec();
+    apply_profiles(&mut bundle, root.path(), "mock", &Pull { upserts, ..Default::default() }, false, &mut context())?;
+    let folder = root.path().join("process/base");
+    let info = |name: &str| fs::read_to_string(folder.join(format!("{name}.info")));
+    for name in names {
+        fs::write(folder.join(format!("{name}.info")), info(name)?.replace("sync_info = \n", "sync_info = update\n"))?;
+    }
+    let client = orca_cloud::Cloud::new(&endpoint)?;
+    let mut queue = DeleteQueue::default();
+    let mut pass = || {
+        let drafts = pending_drafts(&bundle, root.path(), "mock")?;
+        client.sync_pass("mock-token", "mock", root.path(), drafts, &mut queue, false)
+    };
+    let first = pass()?;
+    assert_eq!((first.conflicts.len(), first.too_large, first.pushed), (1, vec!["B large".to_owned()], true));
+    assert!(info("A refused")?.contains("sync_info = update"));
+    assert!(info("B large")?.contains("sync_info = will_not_sync"));
+    assert!(info("D good")?.contains("updated_time = 17"));
+    // Nothing is offered again until the user saves the preset.
+    let second = pass()?;
+    assert_eq!((second.conflicts.len(), second.too_large.len(), second.pushed), (0, 0, false));
+    let path = folder.join("A refused.json");
+    let mut content: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    content["layer_height"] = "0.16".into();
+    fs::write(&path, content.to_string())?;
+    let third = pass()?;
+    assert_eq!((third.conflicts.len(), third.pushed), (0, true));
+    let seen = server.join().unwrap()?;
+    assert_eq!(seen, ["A refused", "B large", "C conflict", "D good", "pull", "pull", "A refused", "pull"]);
+    Ok(())
+}

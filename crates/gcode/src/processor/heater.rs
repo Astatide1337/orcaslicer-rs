@@ -122,7 +122,7 @@ impl Pass<'_> {
                 gaps.push((e, pair[0], pair[1]));
             }
         }
-        orca_clipper2::libstdcxx_sort::sort_by(&mut gaps, |a, b| (a.1.end, a.2.start).cmp(&(b.1.end, b.2.start)));
+        orca_clipper2::cxx_sort::sort_by(&mut gaps, |a, b| (a.1.end, a.2.start).cmp(&(b.1.end, b.2.start)));
         let mut sorted = BTreeMap::<i32, Vec<_>>::new();
         for (e, a, b) in gaps {
             sorted.entry(e).or_default().push((a, b));
