@@ -9,6 +9,59 @@ const KINDS: [(Kind, PresetKind); 3] = [
 ];
 
 impl PresetBundle {
+    /// Preset::load_external_config takes new local machine defaults where a
+    /// project declares which settings it customized.
+    pub fn load_project_config(&mut self, config: &mut DynamicConfig, saved: &DynamicConfig) -> Result<()> {
+        if let Some(machine) = saved.string("printer_settings_id").and_then(|name| self.printers.find(name)) {
+            let count = saved.floats("filament_diameter").map_or(1, <[f64]>::len);
+            let group = |key: &str| saved.strings(key).and_then(|v| v.get(count + 1)).map(String::as_str);
+            let mut keys = Vec::new();
+            if let Some(serialized) = group("different_settings_to_system") {
+                orca_config::escape::unescape_strings(serialized, &mut keys);
+            }
+            let parent = group("inherits_group").filter(|name| !name.is_empty());
+            let base = parent
+                .and_then(|name| self.printers.find(name))
+                .or_else(|| (parent.is_none() && machine.vendor.is_some()).then_some(machine));
+            if let Some(base) = base {
+                if !keys.is_empty() {
+                    let keys: Vec<_> = keys.iter().map(String::as_str).collect();
+                    let options: Vec<_> = Kind::Machine
+                        .keys()
+                        .filter(|key| {
+                            !matches!(
+                                *key,
+                                "print_host"
+                                    | "print_host_webui"
+                                    | "printhost_apikey"
+                                    | "printhost_cafile"
+                                    | "printhost_user"
+                                    | "printhost_password"
+                                    | "printhost_port"
+                            )
+                        })
+                        .collect();
+                    config.update_non_diff_values_to_base_config(
+                        &base.config,
+                        &options,
+                        &keys,
+                        Kind::Machine.columns(),
+                    )?;
+                }
+                for (key, value) in base.config.iter() {
+                    if !saved.has(key)
+                        && key != "inherits"
+                        && !key.starts_with("printhost_")
+                        && !matches!(key, "print_host" | "print_host_webui")
+                    {
+                        config.insert(key, value.clone());
+                    }
+                }
+            }
+        }
+        self.load_config(config)
+    }
+
     /// Preview the selections New Project will use without removing embedded
     /// presets from the project that may still need to be saved or kept open.
     pub fn after_project_reset(&self) -> Option<Self> {
@@ -158,5 +211,36 @@ fn project_round_trip_and_reset() -> Result<()> {
     assert_eq!(child.config.float("layer_height"), Some(0.25));
     b.reset_project_embedded_presets();
     assert_eq!(b.prints.selected()?.name, "Base");
+    Ok(())
+}
+
+#[test]
+fn project_machine_uses_installed_defaults_for_unmodified_options() -> Result<()> {
+    let mut bundle = PresetBundle::default();
+    let mut installed = DynamicConfig::full_print_config();
+    installed.insert("printer_settings_id", Value::String("Machine".into()));
+    installed.insert("machine_start_gcode", Value::String("; installed profile".into()));
+    bundle.load_config(&installed)?;
+    bundle.printers.presets.get_mut("Machine").unwrap().vendor = Some("Vendor".into());
+
+    let mut saved = installed.clone();
+    saved.insert("machine_start_gcode", Value::String("; old profile default".into()));
+    saved.insert(
+        "different_settings_to_system",
+        Value::Strings(vec!["".into(), "".into(), "printer_settings_id".into()]),
+    );
+    let mut effective = saved.clone();
+    bundle.load_project_config(&mut effective, &saved)?;
+    assert_eq!(effective.string("machine_start_gcode"), Some("; installed profile"));
+    assert!(!bundle.printers.current_is_dirty());
+
+    saved.insert(
+        "different_settings_to_system",
+        Value::Strings(vec!["".into(), "".into(), "machine_start_gcode".into()]),
+    );
+    let mut effective = saved.clone();
+    bundle.load_project_config(&mut effective, &saved)?;
+    assert_eq!(effective.string("machine_start_gcode"), Some("; old profile default"));
+    assert!(bundle.printers.current_is_dirty());
     Ok(())
 }
