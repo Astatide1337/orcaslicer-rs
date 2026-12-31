@@ -9,6 +9,7 @@ Ported third-party libraries:
 | `crates/edit/src/boolean/mcut.rs` | MCUT, © 2021–2022 Floyd M. Chitalu, all rights reserved | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) |
 | `crates/edit/src/boolean/mcut/cdt.rs` | [CDT](https://github.com/artem-ogre/CDT) as distributed with MCUT | MPL-2.0 or GPL-3.0 |
 | `crates/clipper2` | Clipper2 2.0.1, © Angus Johnson 2010-2025 | BSL-1.0 |
+| `crates/edit/src/emboss.rs` | Clipper polygon cleaning, © Angus Johnson, via OrcaSlicer's Emboss.cpp | BSL-1.0 |
 | `crates/voronoi` | Boost.Polygon Voronoi, © Andrii Sydorchuk 2010-2012 | BSL-1.0 |
 | `crates/occt` | Open CASCADE Technology 8.0.1, © OPEN CASCADE SAS | [LGPL-2.1](crates/occt/LICENSE_LGPL_21.txt) with [OCCT exception](crates/occt/OCCT_LGPL_EXCEPTION.txt) |
 | `crates/project/src/nano.rs` | NanoSVG, © 2013–2014 Mikko Mononen | [zlib](crates/project/src/nano.rs) |
@@ -17,6 +18,9 @@ Ported third-party libraries:
 | `crates/project` | OpenCV colour conversion and k-means, © OpenCV contributors | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
 The Boost Software License 1.0 text is at <https://www.boost.org/LICENSE_1_0.txt>.
+
+The emboss font picker reuses [ab_glyph](https://github.com/alexheretic/ab-glyph)
+(Apache-2.0) and [ttf-parser](https://github.com/harfbuzz/ttf-parser) (MIT or Apache-2.0).
 
 ## Anti-Grain Geometry 2.4
 

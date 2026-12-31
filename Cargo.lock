@@ -2375,6 +2375,7 @@ dependencies = [
 name = "orca-gui"
 version = "2.5.5"
 dependencies = [
+ "ab_glyph",
  "base64",
  "bytemuck",
  "chrono",
@@ -2411,6 +2412,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ttf-parser",
  "ureq",
  "url",
  "wgpu",

@@ -259,7 +259,7 @@ src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.p
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
-src/libslic3r/Format/bbs_3mf.cpp	10221	partial	crates/project/src/bbs.rs,crates/project/src/extras.rs,crates/project/src/save.rs	cargo test -p orca-gui surface_text_edit_and_reopen
+src/libslic3r/Format/bbs_3mf.cpp	10221	partial	crates/project/src/bbs.rs,crates/project/src/extras.rs,crates/project/src/save.rs	cargo test -p orca-gui surface_text_edit_and_reopen,cargo test -p orca-project native_emboss_descriptor
 src/libslic3r/Format/bbs_3mf.hpp	308	partial	crates/project	cargo test -p orca-project --example project_replay reference_split_project
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
@@ -994,8 +994,8 @@ src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs,crates/gui/src/operations/fonts.rs,crates/gui/src/operations/styles.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py,oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS)
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs,crates/gui/src/operations/fonts.rs,crates/gui/src/operations/styles.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py,oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS)
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
@@ -1076,8 +1076,8 @@ src/slic3r/GUI/Jobs/BindJob.hpp	53	todo
 src/slic3r/GUI/Jobs/BoostThreadWorker.cpp	193	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/BoostThreadWorker.hpp	168	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/BusyCursorJob.hpp	55	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	todo		
-src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	todo		
+src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	partial	crates/gui/src/operations/fonts.rs	oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS). Raster previews use ab_glyph
+src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	partial	crates/gui/src/operations/fonts.rs	oracle/gui/flow.py (ORCA_GUI_EMBOSS_FONTS). Raster previews use ab_glyph
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.cpp	166	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.hpp	36	todo		
 src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
@@ -1505,8 +1505,8 @@ src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ElegooLink.cpp	1309	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ElegooLink.hpp	103	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
-src/slic3r/Utils/EmbossStyleManager.hpp	325	todo		
+src/slic3r/Utils/EmbossStyleManager.cpp	861	partial	crates/gui/src/operations/styles.rs	native AppConfig sections and visible style actions. Images, style placement and exact platform defaults open
+src/slic3r/Utils/EmbossStyleManager.hpp	325	partial	crates/gui/src/operations/styles.rs	native AppConfig sections and visible style actions. Images, style placement and exact platform defaults open
 src/slic3r/Utils/FileHelp.cpp	30	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileHelp.hpp	13	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileTransferUtils.cpp	231	todo		
@@ -1517,8 +1517,8 @@ src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, material slots, legacy and local API replay
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
-src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
+src/slic3r/Utils/FontConfigHelp.cpp	163	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
+src/slic3r/Utils/FontConfigHelp.hpp	26	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
 src/slic3r/Utils/HexFile.cpp	114	na	Codex	No production caller; only declared in the pinned CMake source list.
 src/slic3r/Utils/HexFile.hpp	35	na	Codex	No production importer; only included by HexFile.cpp, which has no production callers.
 src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
@@ -1583,8 +1583,8 @@ src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	partial	crates/gui	cargo test -p orca-gui
 src/slic3r/Utils/UndoRedo.hpp	196	partial	crates/gui	cargo test -p orca-gui
 src/slic3r/Utils/WebSocketClient.hpp	105	ported	crates/hosts/src/websocket.rs	host replays in docs/STATUS.md
-src/slic3r/Utils/WxFontUtils.cpp	393	todo		
-src/slic3r/Utils/WxFontUtils.hpp	78	todo		
+src/slic3r/Utils/WxFontUtils.cpp	393	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
+src/slic3r/Utils/WxFontUtils.hpp	78	partial	crates/gui/src/operations/fonts.rs	oracle/edit/compare.py emboss --installed. Windows and macOS runtime unverified
 src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	partial	Codex	orca-device PushDecoder covers full and delta printer status; remaining methods tracked on json_diff.cpp
