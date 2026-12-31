@@ -3,6 +3,7 @@
 
 usage: compare.py REFERENCE_BINARY REPLAY_BINARY WORK_DIR
 """
+import os
 import struct
 import subprocess
 import sys
@@ -24,6 +25,12 @@ def cube(path, side, shells=((0, 0, 0),)):
     path.write_bytes(out)
 
 
+def without_a_face(path):
+    data = bytearray(path.read_bytes()[:-50])
+    data[80:84] = struct.pack("<I", 11)
+    return bytes(data)
+
+
 def part(kind, mesh, offset=(0, 0, 0), rotation=(0, 0, 0), scale=(1, 1, 1)):
     return [kind, str(mesh), *map(str, (*offset, *rotation, *scale))]
 
@@ -35,6 +42,8 @@ def main():
     cube(a, 20)
     cube(b, 6)
     cube(two, 6, ((-6, 0, 0), (6, 0, 0)))
+    (work / "open.stl").write_bytes(without_a_face(b))
+    cube(work / "crossing.stl", 6, ((0, 0, 0), (3, 2, 1)))
     big = part("model", a)
     cases = {
         "single": [big],
@@ -50,11 +59,21 @@ def main():
         "two parts and negative": [big, part("model", b, (30, 0, 0)), part("negative", b)],
         "negative first": [part("negative", b), big],
         "negative crossing": [big, part("negative", b, (10, 0, 0))],
+        "open negative": [big, part("negative", work / "open.stl")],
+        "crossing negative": [big, part("negative", work / "crossing.stl")],
+        "open part": [part("model", work / "open.stl"), part("model", b, (30, 0, 0))],
     }
+    for join in (False, True):
+        environment = {**os.environ, **({"ORCA_JOIN": "1"} if join else {})}
+        print("Mesh boolean" if join else "Export")
+        compare(cases, reference, replay, work, environment)
+
+
+def compare(cases, reference, replay, work, environment):
     for name, parts in cases.items():
         results = []
         for binary, out in ((reference, work / "reference.stl"), (replay, work / "rust.stl")):
-            run = subprocess.run([binary, out, *(x for p in parts for x in p)], capture_output=True, text=True)
+            run = subprocess.run([binary, out, *(x for p in parts for x in p)], capture_output=True, text=True, env=environment)
             said = run.stdout.split()
             results.append((said[-1] if said else f"exit {run.returncode}", out.read_bytes()[80:] if run.returncode == 0 else b""))
         (said, want), (got_said, got) = results

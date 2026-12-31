@@ -151,7 +151,7 @@ impl App {
         if let Some(files) = &self.printers.window.question {
             let [head, end] = ["The uploads are still ongoing", "Stop them and continue anyway?"].map(|t| self.tr(t));
             let text = format!("{head}:\n\n{files}\n{end}");
-            let title = format!("OrcaSlicer - {}", self.tr("Ongoing uploads"));
+            let title = format!("Orca Slicer - {}", self.tr("Ongoing uploads"));
             let logo = self.icon("OrcaSlicer");
             let [yes, no] = ["Yes", "No"].map(|t| self.tr(t));
             if let Some(answer) = message_box(ctx, "ongoing uploads", (&title, &text), logo, &[&yes, &no]) {

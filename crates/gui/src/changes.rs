@@ -245,6 +245,13 @@ impl Table {
         let rows = self.rows.iter().enumerate().filter(|(i, _)| self.off.contains(&(*i, 0)) != ticked);
         rows.map(|(_, r)| r.key.clone()).collect()
     }
+    /// The same for one of several kinds.
+    pub fn keys_of(&self, kind: Kind, ticked: bool) -> BTreeSet<String> {
+        let rows = self.rows.iter().enumerate();
+        rows.filter(|(i, r)| r.kind == kind && r.key != "extruders_count" && self.off.contains(&(*i, 0)) != ticked)
+            .map(|(_, r)| r.key.clone())
+            .collect()
+    }
     /// `get_sync_selection`: the keys and columns to copy to.
     pub fn copies(&self) -> Vec<(&str, usize)> {
         let all = (0..self.rows.len()).flat_map(|row| self.boxes(row));

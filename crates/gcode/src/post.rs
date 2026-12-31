@@ -31,9 +31,34 @@ fn error(e: impl std::fmt::Display) -> GCodeError {
     GCodeError(e.to_string())
 }
 
+type Words<'a> = &'a dyn Fn(&str) -> String;
+/// A translated message with its values. A value is never searched for placeholders.
+fn say(tr: Words<'_>, text: &str, values: &[&dyn std::fmt::Display]) -> GCodeError {
+    let text = tr(text);
+    let mut parts = text.split('%');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut open = false;
+    for part in parts {
+        match part.parse::<usize>().ok().and_then(|n| values.get(n.wrapping_sub(1))) {
+            Some(value) if !open => {
+                out += &value.to_string();
+                open = true;
+            }
+            _ => {
+                if !open {
+                    out.push('%');
+                }
+                out += part;
+                open = false;
+            }
+        }
+    }
+    GCodeError(out)
+}
+
 /// The shell of the user runs the script with the G-code file as the last argument.
 #[cfg(not(windows))]
-fn script_command(script: &str, path: &Path) -> Result<Command, GCodeError> {
+fn script_command(script: &str, path: &Path, _: Words<'_>) -> Result<Command, GCodeError> {
     let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
     let mut command = Command::new(shell);
     command.arg("-c").arg(format!("{script} '{}'", path.to_string_lossy().replace('\'', "'\\''")));
@@ -41,18 +66,18 @@ fn script_command(script: &str, path: &Path) -> Result<Command, GCodeError> {
 }
 /// Perl scripts run with the bundled interpreter, batch files with cmd.exe and all others directly.
 #[cfg(windows)]
-fn script_command(script: &str, path: &Path) -> Result<Command, GCodeError> {
+fn script_command(script: &str, path: &Path, tr: Words<'_>) -> Result<Command, GCodeError> {
     use std::os::windows::process::CommandExt;
     let mut arguments = split_arguments(script);
     let program = arguments.remove(0);
     if !Path::new(&program).exists() {
-        return Err(error(format!("The configured post-processing script does not exist: {program}")));
+        return Err(say(tr, "The configured post-processing script does not exist: %1%", &[&program]));
     }
     let lower = program.to_ascii_lowercase();
     let mut command = if lower.ends_with(".pl") {
         let perl = env::current_exe().map_err(error)?.with_file_name("perl").join("perl.exe");
         if !perl.exists() {
-            return Err(error(format!("Perl interpreter {} does not exist.", perl.display())));
+            return Err(say(tr, "Perl interpreter %1% does not exist.", &[&perl.display()]));
         }
         Command::new(perl)
     } else if lower.ends_with(".bat") {
@@ -147,6 +172,7 @@ pub fn run_post_process_scripts(
     host: &str,
     output: &mut String,
     c: &DynamicConfig,
+    tr: Words<'_>,
     plugins: impl FnOnce(&[String], &Path, &str, &str, &DynamicConfig) -> Result<(), GCodeError>,
 ) -> Result<bool, GCodeError> {
     let scripts = strings(c, "post_process");
@@ -160,17 +186,18 @@ pub fn run_post_process_scripts(
             fs::remove_file(&copy).map_err(error)?;
         }
         fs::copy(&*source, &copy).map_err(|e| {
-            error(format!(
-                "Failed making a temporary copy of G-code file {} before running a post-processing script: {e}",
-                source.display()
-            ))
+            say(
+                tr,
+                "Failed making a temporary copy of G-code file %1% before running a post-processing script: %2%",
+                &[&source.display(), &e],
+            )
         })?;
         copy
     } else {
         source.clone()
     };
     if !path.exists() {
-        return Err(error("Post-processor can't find exported G-code file"));
+        return Err(say(tr, "Post-processor can't find exported G-code file", &[]));
     }
     let sidecar = path.with_added_extension("output_name");
     let result = (|| {
@@ -182,7 +209,7 @@ pub fn run_post_process_scripts(
             vars.push((format!("SLIC3R_{}", key.to_ascii_uppercase()), v.serialize().map_err(error)?));
         }
         for script in scripts.iter().flat_map(|s| s.split(['\r', '\n'])).map(str::trim).filter(|s| !s.is_empty()) {
-            let run = script_command(script, &path)?
+            let run = script_command(script, &path, tr)?
                 .envs(vars.iter().map(|(k, v)| (k, v)))
                 .env("SLIC3R_PP_HOST", host)
                 .env("SLIC3R_PP_OUTPUT_NAME", &*output)
@@ -190,26 +217,30 @@ pub fn run_post_process_scripts(
                 .output()
                 .map_err(error)?;
             if !run.status.success() {
-                let mut message = format!(
-                    "Post-processing script {script} on file {} failed.\nError code: {}",
-                    path.display(),
-                    run.status.code().unwrap_or(-1)
-                );
-                if !run.stderr.is_empty() {
-                    message.push_str("\nOutput:\n");
-                    message.push_str(&String::from_utf8_lossy(&run.stderr));
-                }
-                return Err(error(message));
+                let code = run.status.code().unwrap_or(-1);
+                let (output, file) = (String::from_utf8_lossy(&run.stderr), path.display());
+                let text = if output.is_empty() {
+                    "Post-processing script %1% on file %2% failed.\nError code: %3%"
+                } else {
+                    "Post-processing script %1% on file %2% failed.\nError code: %3%\nOutput:\n%4%"
+                };
+                return Err(say(tr, text, &[&script, &file, &code, &output]));
             }
             if !path.exists() {
-                return Err(error(format!(
-                    "Post-processing script {script} failed.\n\nThe post-processing script is expected to change the G-code file {} in place, but the G-code file was deleted and likely saved under a new name.\nPlease adjust the post-processing script to change the G-code in place and consult the manual on how to optionally rename the post-processed G-code file.\n",
-                    path.display()
-                )));
+                return Err(say(
+                    tr,
+                    "Post-processing script %1% failed.\n\nThe post-processing script is expected to change the G-code file %2% in place, but the G-code file was deleted and likely saved under a new name.\nPlease adjust the post-processing script to change the G-code in place and consult the manual on how to optionally rename the post-processed G-code file.\n",
+                    &[&script, &path.display()],
+                ));
             }
         }
+        // "run_post_process_scripts: " is written before the message, but not translated.
+        let unread = |e: GCodeError| {
+            let text = "Failed reading a file %1% carrying the final name / path of a G-code file: %2%";
+            error(format!("run_post_process_scripts: {}", say(tr, text, &[&sidecar.display(), &e.0]).0))
+        };
         if sidecar.exists() {
-            let text = fs::read_to_string(&sidecar).map_err(error)?;
+            let text = fs::read_to_string(&sidecar).map_err(|e| unread(error(e)))?;
             let name = text.split('\n').next().unwrap_or("");
             // The original reads the file in the text mode of Windows.
             let name = if cfg!(windows) { name.strip_suffix('\r').unwrap_or(name) } else { name };
@@ -220,11 +251,11 @@ pub fn run_post_process_scripts(
                 } else if p.is_absolute() && p.file_name().is_some() && !name.ends_with('/') {
                     p.to_owned()
                 } else {
-                    return Err(error("Unable to parse desired new path from output name file"));
+                    return Err(unread(say(tr, "Unable to parse desired new path from output name file", &[])));
                 };
                 let parent = dest.parent().unwrap_or(Path::new(""));
                 if !parent.exists() {
-                    return Err(error(format!("Output directory does not exist: {}", parent.display())));
+                    return Err(unread(say(tr, "Output directory does not exist: %1%", &[&parent.display()])));
                 }
                 dest.to_string_lossy().into_owned()
             } else {
@@ -269,7 +300,10 @@ mod tests {
         let mut path = original.clone();
         let mut name = path.to_string_lossy().to_string();
         assert!(
-            run_post_process_scripts(&mut path, true, "File", &mut name, &c, |_, _, _, _, _| unreachable!()).unwrap()
+            run_post_process_scripts(&mut path, true, "File", &mut name, &c, &str::to_owned, |_, _, _, _, _| {
+                unreachable!()
+            })
+            .unwrap()
         );
         assert_eq!(path, original.with_added_extension("pp"));
         assert_eq!(Path::new(&name), dir.join("updated.gcode"));
@@ -280,6 +314,12 @@ mod tests {
         fs::remove_file(path).unwrap();
         fs::remove_file(original).unwrap();
         fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn messages_hold_values_as_they_are() {
+        let said = |text: &str| say(&str::to_owned, text, &[&"100%2%", &7]).0;
+        assert_eq!(said("%1% on %2% of 5% (%3%)"), "100%2% on 7 of 5% (%3%)");
+        assert_eq!(said("%2%%1%"), "7100%2%");
     }
     #[test]
     fn windows_command_lines() {

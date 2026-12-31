@@ -1,6 +1,8 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
-    App, dialog, job, mesh_export,
+    App, dialog,
+    keep::After,
+    mesh_export,
     release_dialogs::message_box_with,
     scene::{Editor, Scene},
 };
@@ -13,13 +15,15 @@ use tempfile::NamedTempFile;
 
 pub enum Next {
     Close,
+    /// Asks for the project to open.
+    Choose,
     New,
     Calibration(Box<orca_calibration::Project>),
     /// A new project for the scene benchmark.
     Benchmark,
     Open(PathBuf),
-    /// One save decision covers the entire drop. Only the first 3MF supplies settings.
-    OpenBatch {
+    /// With all its settings. One save decision covers the entire drop. Only the first 3MF supplies settings.
+    Project {
         first: PathBuf,
         projects: Vec<PathBuf>,
         models: Vec<PathBuf>,
@@ -31,6 +35,9 @@ pub struct Files {
     saved: (u64, u64),
     saved_config: Option<orca_config::DynamicConfig>,
     pending: Option<Next>,
+    /// What to do with changed presets.
+    pub(crate) presets: Option<crate::keep::Question>,
+    pub(crate) choice: Option<crate::project_drop::Choice>,
     pub import: Option<crate::import::Prompt>,
     /// Files that wait until the questions about others are answered.
     pub next_imports: std::collections::VecDeque<(Vec<PathBuf>, bool, bool)>,
@@ -38,12 +45,19 @@ pub struct Files {
     pub notices: std::collections::VecDeque<crate::project_load::Notice>,
     pub start_pending: Vec<String>,
     multi: Option<Vec<PathBuf>>,
-    closing: bool,
+    pub(crate) closing: bool,
+    /// An export and the name for it that was refused.
+    again: Option<(String, PathBuf)>,
     remember_choice: bool,
 }
 impl Files {
     pub fn modal(&self) -> bool {
-        self.pending.is_some() || self.multi.is_some() || self.import.is_some() || !self.notices.is_empty()
+        self.pending.is_some()
+            || self.presets.is_some()
+            || self.choice.is_some()
+            || self.multi.is_some()
+            || self.import.is_some()
+            || !self.notices.is_empty()
     }
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -104,30 +118,49 @@ impl App {
     pub fn request(&mut self, next: Next, ctx: &Context) {
         if self.dirty() {
             match self.desktop.text("save_project_choise") {
-                "yes" => match self.save_file("save_project") {
-                    Ok(true) => self.proceed(next, ctx),
-                    Ok(false) => (),
-                    Err(e) => self.message = e,
-                },
-                "no" => self.proceed(next, ctx),
+                "yes" => {
+                    let errors = self.settings.errors.len();
+                    match self.save_file("save_project") {
+                        // The project could not be written and is still only here.
+                        Ok(false) if self.settings.errors.len() > errors => {}
+                        // Without a file for it the project is not saved, as if the answer were no.
+                        Ok(saved) => self.settle(After::Project(next), saved, ctx),
+                        Err(e) => self.message = e,
+                    }
+                }
+                "no" => self.settle(After::Project(next), false, ctx),
                 _ => self.files.pending = Some(next),
             }
         } else {
-            self.proceed(next, ctx);
+            self.settle(After::Project(next), false, ctx);
         }
     }
     pub(super) fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
             Next::Close if self.printers.keeps_open() => {}
+            // Why the export failed is still to be read.
+            Next::Close if !self.finish_export() => {}
             Next::Close => {
                 self.plugins.event("ProjectClosed", "");
                 self.desktop.finish_close();
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            Next::Open(ref path) => self.load(path),
-            Next::OpenBatch { first, projects, models } => {
-                self.load(&first);
+            Next::Choose => {
+                let title = self.tr("Choose one file (3MF):");
+                match dialog::Chooser::new(title)
+                    .at([self.desktop.last_folder()])
+                    .kind(self.tr("Project files"))
+                    .pick("*.3mf *.3MF")
+                {
+                    Ok(Some(path)) => self.open_project(path),
+                    Ok(None) => {}
+                    Err(e) => self.message = e,
+                }
+            }
+            Next::Open(path) => self.open_project(path),
+            Next::Project { first, projects, models } => {
+                self.load_all(&first);
                 // Keep a failed open visible and never append to the previous project.
                 if !self.message.is_empty() {
                     return;
@@ -136,50 +169,13 @@ impl App {
                     self.message = self.tr("Unable to add models in preview mode");
                     return;
                 }
-                if !projects.is_empty() {
-                    self.begin_import(projects, false, true);
-                }
-                // Plater still attempts the meshes if loading the extra projects failed.
-                if !models.is_empty() {
-                    let project_error = std::mem::take(&mut self.message);
-                    self.begin_import(models, false, true);
-                    if !project_error.is_empty() {
-                        if self.message.is_empty() {
-                            self.message = project_error;
-                        } else {
-                            self.message = format!("{project_error}\n{}", self.message);
-                        }
-                    }
-                }
+                self.import_rest(projects, models);
             }
             Next::New | Next::Benchmark | Next::Calibration(_) => {
                 self.plugins.event("NewProject", "");
-                let mut scene = Scene::default();
-                if let Some(b) = &mut self.settings.bundle {
-                    b.reset_project_embedded_presets();
-                    if let Ok(c) = b.full_config_secure() {
-                        scene.config = c;
-                        crate::nozzles::seed(&mut scene.config);
-                        scene.artwork = crate::settings::artwork(&self.root, b, &scene.config);
-                        if let Err(e) = scene.apply_bed().and_then(|_| scene.default_towers(0, true)) {
-                            self.message = e;
-                            return;
-                        }
-                    }
+                if !self.reset_project() {
+                    return;
                 }
-                let revision = self.editor.revision + 1;
-                self.desktop.clear_backup();
-                self.editor = Editor::default();
-                self.design.reset_body_view();
-                self.editor.scene = scene;
-                self.editor.revision = revision;
-                self.files.project = None;
-                self.publish = Default::default();
-                self.mark_saved();
-                self.output = None;
-                self.preview.leave_file();
-                self.home = false;
-                self.fit = Some(crate::camera::Fit::Bed);
                 match next {
                     Next::Benchmark => self.load_benchmark(ctx),
                     Next::Calibration(project) => {
@@ -191,6 +187,36 @@ impl App {
                 }
             }
         }
+    }
+    /// `Plater::reset`: an empty plate with the chosen presets.
+    pub(crate) fn reset_project(&mut self) -> bool {
+        let mut scene = Scene::default();
+        if let Some(b) = &mut self.settings.bundle {
+            b.reset_project_embedded_presets();
+            if let Ok(c) = b.full_config_secure() {
+                scene.config = c;
+                crate::nozzles::seed(&mut scene.config);
+                scene.artwork = crate::settings::artwork(&self.root, b, &scene.config);
+                if let Err(e) = scene.apply_bed().and_then(|_| scene.default_towers(0, true)) {
+                    self.message = e;
+                    return false;
+                }
+            }
+        }
+        let revision = self.editor.revision + 1;
+        self.desktop.clear_backup();
+        self.editor = Editor::default();
+        self.design.reset_body_view();
+        self.editor.scene = scene;
+        self.editor.revision = revision;
+        self.files.project = None;
+        self.publish = Default::default();
+        self.mark_saved();
+        self.output = None;
+        self.preview.leave_file();
+        self.home = false;
+        self.fit = Some(crate::camera::Fit::Bed);
+        true
     }
     /// OrcaSlicer.cpp selects the viewer only for an all-.gcode command line.
     /// GUI_App opens its first file, or passes the whole regular batch to Plater.
@@ -213,10 +239,12 @@ impl App {
             return;
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
-            if self.dirty() {
+            if self.dirty() || !self.unsaved_kinds().is_empty() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-                self.files.pending = Some(Next::Close);
-            } else if self.printers.keeps_open() {
+                if !self.files.modal() {
+                    self.request(Next::Close, ctx);
+                }
+            } else if self.printers.keeps_open() || !self.finish_export() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             } else {
                 self.desktop.finish_close();
@@ -239,8 +267,8 @@ impl App {
         }
         if paths.len() == 1 {
             let path = paths.pop().unwrap();
-            if project_path(&path) && !path.to_string_lossy().to_ascii_lowercase().ends_with(".gcode.3mf") {
-                self.request(Next::Open(path), ctx);
+            if project_path(&path) {
+                self.open_3mf(path, Default::default(), ctx);
             } else {
                 self.load(&path);
             }
@@ -259,7 +287,7 @@ impl App {
             let (projects, models): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| project_path(p));
             let mut projects = projects.into_iter();
             if let Some(first) = projects.next() {
-                self.request(Next::OpenBatch { first, projects: projects.collect(), models }, ctx);
+                self.open_3mf(first, (projects.collect(), models), ctx);
             } else {
                 self.files.multi = Some(models);
             }
@@ -297,71 +325,160 @@ impl App {
             self.mark_saved();
             return Ok(true);
         }
+        let path = if let Some(p) = self.files.project.clone().filter(|_| id == "save_project") {
+            p
+        } else {
+            let Some(path) = self.ask_export_path(id, None)? else { return Ok(false) };
+            path
+        };
+        self.save_as(id, &path)
+    }
+    /// The name that is suggested for an export, and its extension.
+    pub(crate) fn export_name(&self, id: &str) -> Result<(String, &'static str), String> {
+        let s = &self.editor.scene;
+        let sliced = matches!(id, "export_sliced_file" | "export_all_archive");
+        if sliced || matches!(id, "export_gcode" | "export_toolbar_gcode") {
+            let name = self.output.as_ref().and_then(|(_, out)| out.names.get(&(s.current + 1)));
+            let name = name.cloned().unwrap_or_else(|| Ok(format!("{}.gcode", self.project_stem())))?;
+            let mut name = PathBuf::from(orca_i18n::fold_utf8_to_ascii(&name, false));
+            let ext = if sliced { "gcode.3mf" } else { "gcode" };
+            if sliced {
+                name.set_extension(ext);
+            }
+            return Ok((name.file_name().unwrap_or_default().to_string_lossy().into_owned(), ext));
+        }
         let ext = match id {
             "export_stl" => "stl",
             "export_drc" => "drc",
             "export_config" => "json",
             "export_toolpaths" => "obj",
-            "export_gcode" | "export_toolbar_gcode" => "gcode",
-            "export_sliced_file" | "export_all_archive" => "gcode.3mf",
             _ => "3mf",
         };
-        let current = self.files.project.clone();
-        let path = if let Some(p) = current.filter(|_| id == "save_project") {
-            p
-        } else {
-            let stem = self.project_stem();
-            let suggested = format!("{stem}.{ext}");
-            let suggested = if matches!(
-                id,
-                "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive"
-            ) {
-                orca_i18n::fold_utf8_to_ascii(&suggested, false)
-            } else {
-                suggested
-            };
-            // Exports go where the last one went. A folder on a drive that is gone is not offered.
-            let last = Path::new(self.desktop.text("last_export_path"));
-            let suggested = if id.starts_with("export_") && last.is_dir() {
-                last.join(&suggested).to_string_lossy().into_owned()
-            } else {
-                suggested
-            };
-            let Some(path) = dialog::save(&suggested, ext)? else { return Ok(false) };
-            path
+        // `get_export_file_path` names a file after a selected object, but not after the first one.
+        let object = s.selected.first().filter(|&&i| ext == "stl" && i > 0 && s.selected.len() == 1);
+        let name = object.and_then(|&i| s.model.objects.get(i)).map(|o| o.name.clone());
+        let name = name.unwrap_or_else(|| format!("{}.", self.project_stem()));
+        let mut name = PathBuf::from(name);
+        name.set_extension(ext);
+        Ok((name.file_name().unwrap_or_default().to_string_lossy().into_owned(), ext))
+    }
+    /// The folder of `Plater::priv::get_export_file_path`: that of the project, or of the file of an object.
+    fn export_folder(&self, ext: &str) -> Option<PathBuf> {
+        let objects = &self.editor.scene.model.objects;
+        let selected = &self.editor.scene.selected;
+        let selected = selected.first().copied().filter(|_| selected.len() == 1);
+        let folder = |i: usize| {
+            let file = Path::new(&objects.get(i)?.input_file);
+            Some(file.parent()?.to_owned()).filter(|_| !file.as_os_str().is_empty())
         };
-        self.write_file(id, &path)?;
-        if id.starts_with("export_") {
-            if let Some(folder) = path.parent() {
-                self.desktop.config.settings["app"]["last_export_path"] = folder.to_string_lossy().into();
+        let project = self.files.project.as_deref();
+        match ext {
+            "stl" => return selected.filter(|&i| i > 0).and_then(folder),
+            "3mf" | "gcode" | "gcode.3mf" if project.is_some() => return project?.parent().map(Path::to_owned),
+            _ if project.is_some() => return None,
+            _ => {}
+        }
+        let printable =
+            (0..objects.len()).filter(|&i| objects[i].instances.iter().any(|copy| copy.is_printable(&objects[i])));
+        selected.filter(|_| !ext.starts_with("gcode")).and_then(folder).or_else(|| printable.filter_map(folder).next())
+    }
+    /// `is_shapes_dir`
+    fn is_shapes_folder(&self, folder: &Path) -> bool {
+        folder.ends_with("resources/handy_models")
+            || folder.ends_with("resources/shapes")
+            || self.data_dir().is_some_and(|dir| folder == dir.join("shapes"))
+    }
+    /// Asks where to export to. `refused` is the path that was chosen before and had characters it must not have.
+    fn ask_export_path(&mut self, id: &str, refused: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+        let (mut name, ext) = match self.export_name(id) {
+            Ok(found) => found,
+            Err(e) => {
+                self.connection_error(e);
+                return Ok(None);
             }
-            self.notices.exported(&path);
+        };
+        let title = match ext {
+            "gcode" => "Save G-code file as:",
+            "gcode.3mf" => "Save Sliced file as:",
+            "stl" => "Export STL file:",
+            "drc" => "Export Draco file:",
+            "obj" => "Export OBJ file:",
+            _ => "Save file as",
+        };
+        let kind = match ext {
+            "gcode" => "G-code files",
+            "gcode.3mf" => "G-code 3MF files",
+            "stl" => "STL files",
+            "drc" => "Draco files",
+            "obj" => "OBJ files",
+            "3mf" => "3MF files",
+            _ => "",
+        };
+        let last = PathBuf::from(self.desktop.text("last_export_path"));
+        let opened = PathBuf::from(self.desktop.last_folder());
+        let beside = self.export_folder(ext).map(|f| if self.is_shapes_folder(&f) { opened.clone() } else { f });
+        // G-code goes where the last export went, other files go beside what they are made from.
+        let mut folders = vec![beside, Some(last), Some(opened), std::env::home_dir()];
+        if ext.starts_with("gcode") {
+            folders.swap(0, 1);
+        }
+        if let Some(refused) = refused {
+            name = refused.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            folders.insert(0, refused.parent().map(Path::to_owned));
+        }
+        let folders = folders.into_iter().flatten().filter(|f| !f.as_os_str().is_empty());
+        let Some(path) = dialog::Chooser::new(self.tr(title)).at(folders).kind(self.tr(kind)).save(&name, ext)? else {
+            return Ok(None);
+        };
+        let bad = |c: char| "<>:/\\|?*\"".contains(c);
+        if ext == "gcode" && path.file_name().is_some_and(|name| name.to_string_lossy().contains(bad)) {
+            let [head, rest] = [
+                "The provided file name is not valid.",
+                "The following characters are not allowed by a FAT file system:",
+            ]
+            .map(|t| self.tr(t));
+            self.connection_error(format!("{head}\n{rest} <>:/\\|?*\""));
+            self.files.again = Some((id.to_owned(), path));
+            return Ok(None);
+        }
+        let words = ["Confirm Save As", "The file %s already exists.\nDo you want to replace it?"].map(|t| self.tr(t));
+        dialog::with_extension(path, ext, words.each_ref().map(String::as_str))
+    }
+    /// Asks again for a name once the user has read why the last one was refused.
+    fn export_again(&mut self) {
+        if !self.settings.errors.is_empty() {
+            return;
+        }
+        let Some((id, path)) = self.files.again.take() else { return };
+        let path = self.ask_export_path(&id, Some(path));
+        if let Err(e) = path.and_then(|path| path.map_or(Ok(false), |path| self.save_as(&id, &path))) {
+            self.message = e;
+        }
+    }
+    fn save_as(&mut self, id: &str, path: &Path) -> Result<bool, String> {
+        if id.starts_with("save_")
+            && let Err(e) = self.write_file(id, path)
+        {
+            self.desktop.record("error", &e);
+            let text = "Failed to save the project.\nPlease check whether the folder exists online or if other programs have the project file open.";
+            let (title, text) = (self.tr("Save project"), self.tr(text));
+            self.settings.errors.push_back(crate::typed::Message { title, text, logo: "exclamation" });
+            return Ok(false);
+        }
+        if matches!(id, "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive") {
+            self.begin_export(id, path)?;
+        } else if id.starts_with("export_") {
+            self.write_file(id, path)?;
+            self.exported(path);
         } else {
-            self.message = format!("Saved {}", path.display());
+            self.message.clear();
         }
         Ok(true)
     }
     pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {
         match id {
             "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive" => {
-                if !self.enabled(id) {
-                    return Err("Slice again before export".into());
-                }
-                let config = &self.editor.scene.config;
-                let mut process = |tmp: &Path| self.plugins.process(tmp, path, config);
-                let pipeline = config
-                    .strings("slicing_pipeline_plugin")
-                    .is_some_and(|names| names.iter().any(|name| !name.is_empty()));
-                self.output.as_ref().unwrap().1.export(
-                    path,
-                    match id {
-                        "export_all_archive" => job::Export::All,
-                        "export_sliced_file" => job::Export::Plate,
-                        _ => job::Export::Gcode,
-                    },
-                    self.editor.scene.current,
-                    if pipeline { Some(&mut process) } else { None },
-                )?;
+                self.export_sliced(id, path)?;
             }
             "export_stl" | "export_drc" => {
                 if let Some(e) = mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())? {
@@ -452,6 +569,8 @@ impl App {
         }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
+        self.export_again();
+        self.follow_finishing(ctx);
         if let Some(mut notice) = self.files.notices.pop_front() {
             if !notice.preference.is_some_and(|(key, _)| self.desktop.flag(key)) && !notice.show(self, ctx) {
                 self.files.notices.push_front(notice);
@@ -466,7 +585,7 @@ impl App {
                 ctx.request_repaint();
             }
         } else if let Some(next) = self.files.pending.take() {
-            let title = format!("OrcaSlicer - {}", self.tr("Save"));
+            let title = format!("Orca Slicer - {}", self.tr("Save"));
             let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
             let logo = self.icon("OrcaSlicer");
             let message = self.tr("The current project has unsaved changes. Would you like to save before continuing?");
@@ -484,14 +603,20 @@ impl App {
             }
             match choice {
                 Some(0) => match self.save_file("save_project") {
-                    Ok(true) => self.proceed(next, ctx),
+                    Ok(true) => self.settle(After::Project(next), true, ctx),
                     Ok(false) => {}
                     Err(e) => self.message = e,
                 },
-                Some(1) => self.proceed(next, ctx),
+                Some(1) => self.settle(After::Project(next), false, ctx),
                 None => self.files.pending = Some(next),
                 _ => {}
             }
+        } else if let Some(question) = self.files.presets.take() {
+            self.presets_dialog(question, ctx);
+            ctx.request_repaint();
+        } else if let Some(choice) = self.files.choice.take() {
+            self.drop_dialog(choice, ctx);
+            ctx.request_repaint();
         } else if let Some(paths) = self.files.multi.take() {
             self.begin_multiple_import(paths);
             ctx.request_repaint();
@@ -512,6 +637,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.desktop.config.settings["app"]["project_load_behaviour"] = "load_all".into();
         let first = temp.path().join("a.3mf");
         let last = temp.path().join("z.3mf");
         app.load(&cube());
@@ -529,6 +655,23 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn exports_are_named_after_the_project_or_a_later_object() {
+        let mut app = App::new(Path::new("."));
+        app.load(&cube());
+        app.load(&cube());
+        app.editor.scene.model.objects[1].name = "Lid.obj".into();
+        let name = |app: &App, id| app.export_name(id).unwrap();
+        app.editor.scene.selected = [1].into();
+        assert_eq!(name(&app, "export_stl"), ("Lid.stl".into(), "stl"));
+        let project = format!("{}.stl", app.project_stem());
+        for chosen in [vec![0], vec![0, 1], vec![]] {
+            app.editor.scene.selected = chosen.into_iter().collect();
+            assert_eq!(name(&app, "export_stl"), (project.clone(), "stl"));
+        }
+        let (sliced, ext) = name(&app, "export_sliced_file");
+        assert!(sliced.ends_with(".gcode.3mf") && ext == "gcode.3mf", "{sliced}");
+    }
     #[test]
     fn startup_distinguishes_viewer_from_mixed_input() {
         let temp = tempfile::tempdir().unwrap();
@@ -549,6 +692,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.desktop.config.settings["app"]["project_load_behaviour"] = "load_all".into();
         let first = temp.path().join("a.3mf");
         let second = temp.path().join("z.3mf");
         app.load(&cube());
@@ -591,6 +735,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.desktop.config.settings["app"]["project_load_behaviour"] = "load_all".into();
         let first = temp.path().join("a.3mf");
         app.load(&cube());
         app.write_file("save_project_as", &first)?;
@@ -728,6 +873,18 @@ mod tests {
         assert_eq!(fresh.editor.scene.model.objects.len(), 1);
         assert!(!fresh.dirty());
         Ok(())
+    }
+    #[test]
+    fn a_project_that_cannot_be_saved_stays_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.desktop.config.settings["app"]["save_project_choise"] = "yes".into();
+        app.files.project = Some(temp.path().join("gone").join("a.3mf"));
+        close_window(&mut app);
+        assert!(app.dirty() && !app.files.closing);
+        assert_eq!(app.settings.errors.len(), 1);
     }
     fn close_window(app: &mut App) {
         let mut input = RawInput::default();

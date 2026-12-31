@@ -431,7 +431,7 @@ impl App {
                     &format!("{}...", self.cat.tr("Browse")),
                     self.cat.tr("Choose folder for downloaded items"),
                 ) {
-                    match crate::dialog::folder() {
+                    match crate::dialog::Chooser::new(self.cat.tr("Choose Download Directory")).folder() {
                         Ok(Some(folder)) => next = json!(folder.to_string_lossy()),
                         Ok(None) => (),
                         Err(e) => self.message = e,

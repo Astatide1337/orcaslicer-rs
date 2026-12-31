@@ -190,8 +190,10 @@ impl App {
             self.message = cat.tr(e).to_owned();
             self.prepare.panels.draft = Some(p);
         } else if save {
-            if let Err(e) = p.apply(&mut self.editor) {
-                self.message = e;
+            let sequence = p.config.enumeration("print_sequence");
+            match p.apply(&mut self.editor) {
+                Ok(()) => self.notices.print_sequence(sequence, &self.cat),
+                Err(e) => self.message = e,
             }
         } else if !r.should_close() {
             self.prepare.panels.draft = Some(p)

@@ -1,5 +1,5 @@
 //! ModelObject::split and ModelObject::convert_units.
-use crate::{Model, ModelObject, ModelVolume, ObjectId, Source};
+use crate::{Model, ModelObject, ModelVolume, ObjectId, Source, Vec3d};
 use orca_config::ConfigError;
 use orca_mesh::TriangleMesh;
 use std::sync::Arc;
@@ -121,13 +121,117 @@ impl ModelObject {
     }
 }
 
+/// Where the part that replaces another one stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Standing {
+    /// The points of the new file stay where those of the old file were.
+    File,
+    /// The middle stays where it was.
+    Middle,
+}
+
+impl ModelObject {
+    /// `replace_volume_with_stl` and `reload_from_disk`: the new part takes over the kind, settings and place of the old
+    /// one and is converted like it. `remap` moves the painting to the new surface. Without it, a part that keeps its
+    /// place in the file keeps the painting of the triangles with the same number.
+    pub fn replace_volume(&mut self, index: usize, mut new: ModelVolume, standing: Standing, remap: bool) {
+        const SINKING: f64 = -0.001;
+        let sinking = self.min_max_z().is_some_and(|[min, _]| min < SINKING);
+        let old = &self.volumes[index];
+        let shift = new.source.mesh_offset;
+        new.id = ObjectId::allocate(14);
+        // Both are settings of a volume, which always fit each other.
+        let _ = new.config.apply(&old.config, true);
+        new.kind = old.kind;
+        new.material_id.clone_from(&old.material_id);
+        new.transform = old.transform;
+        if standing == Standing::File {
+            let moved: Vec3d = std::array::from_fn(|i| shift[i] - old.source.mesh_offset[i]);
+            let m = old.transform.matrix;
+            new.translate(std::array::from_fn(|i| (0..3).map(|j| m[i][j] * moved[j]).sum()));
+        } else {
+            new.source.mesh_offset = old.source.mesh_offset;
+            new.source.object_idx = old.source.object_idx;
+            new.source.volume_idx = old.source.volume_idx;
+        }
+        let factor = match (old.source.from_inches, old.source.from_meters) {
+            (true, _) => Some(ConversionType::FromInch.factor()),
+            (_, true) => Some(ConversionType::FromMeter.factor()),
+            _ => None,
+        };
+        if let Some(factor) = factor {
+            let mut mesh = TriangleMesh::new((*new.mesh).clone());
+            mesh.scale([factor; 3]);
+            new.mesh = Arc::new(mesh.its().clone());
+            new.loaded_stats = None;
+            new.transform.set_offset([0.; 3]);
+            new.source.from_inches = old.source.from_inches;
+            new.source.from_meters = !old.source.from_inches;
+        }
+        if remap {
+            let channels =
+                [&old.supported_facets, &old.seam_facets, &old.mmu_segmentation_facets, &old.fuzzy_skin_facets];
+            if channels.iter().any(|c| !c.is_empty()) {
+                let mut from = old.clone();
+                let mut mesh = (*from.mesh).clone();
+                mesh.translate(shift.map(|v| v as f32));
+                from.mesh = Arc::new(mesh);
+                new.remap_shifted(&from, shift);
+            }
+        } else if standing == Standing::File {
+            new.copy_paint(old);
+        }
+        self.volumes[index] = new;
+        if !sinking {
+            self.ensure_on_bed(false);
+        }
+    }
+    /// `scale_mesh_after_creation`: the parts and their places, not the instances.
+    pub fn scale_meshes(&mut self, factor: f32) {
+        for v in &mut self.volumes {
+            let mut mesh = TriangleMesh::new((*v.mesh).clone());
+            mesh.scale([factor; 3]);
+            v.mesh = Arc::new(mesh.its().clone());
+            v.loaded_stats = None;
+            v.transform.set_offset(v.transform.offset().map(|x| x * f64::from(factor)));
+        }
+    }
+    /// The parts belong to no cut any more.
+    pub fn invalidate_cut(&mut self) {
+        self.cut_id = None;
+        self.volumes.iter_mut().for_each(|v| v.cut_info = None);
+    }
+}
+
 impl ModelVolume {
     fn remap_from(&mut self, src: &Self) {
+        self.remap_shifted(src, self.source.mesh_offset);
+    }
+    /// `restore_painting` that keeps what is painted: adds the painting of a part that stood at `place`.
+    pub fn add_painting(&mut self, src: &Self, place: orca_geometry::Transformation) {
+        let mut mesh = (*src.mesh).clone();
+        mesh.transform(place, true);
+        let mut shift = orca_geometry::Transformation::default();
+        shift.set_offset(self.source.mesh_offset);
+        let pairs = [
+            (&src.supported_facets, &mut self.supported_facets),
+            (&src.seam_facets, &mut self.seam_facets),
+            (&src.mmu_segmentation_facets, &mut self.mmu_segmentation_facets),
+            (&src.fuzzy_skin_facets, &mut self.fuzzy_skin_facets),
+        ];
+        for (from, to) in pairs.into_iter().filter(|(from, _)| !from.is_empty()) {
+            let painted = crate::TriangleSelector::remap_painting(&mesh, from, &self.mesh, shift, Some(&*to));
+            if !painted.is_empty() {
+                *to = painted;
+            }
+        }
+    }
+    fn remap_shifted(&mut self, src: &Self, shift: Vec3d) {
         if !src.is_model_part() {
             return;
         }
         let mut transform = orca_geometry::Transformation::default();
-        transform.set_offset(self.source.mesh_offset);
+        transform.set_offset(shift);
         let transfer = |p: &crate::FacetsAnnotation| {
             crate::TriangleSelector::remap_painting(&src.mesh, p, &self.mesh, transform, None)
         };

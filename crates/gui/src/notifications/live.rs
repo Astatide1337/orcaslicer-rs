@@ -1,8 +1,11 @@
 //! Plater.cpp: validate the selected plate after the background-process timer.
 use super::*;
-use orca_config::DynamicConfig;
+use orca_config::{DynamicConfig, defs::PRINT_CONFIG};
 use orca_plates::{PartPlate, PrintVolumeState};
-use orca_slicer::print::{Print, validate::Target};
+use orca_slicer::print::{
+    Print,
+    validate::{Kind, Target},
+};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 const SETTLE: Duration = Duration::from_millis(500);
@@ -16,7 +19,28 @@ pub(super) struct Key {
     editing: bool,
 }
 
-type Issue = (Level, String, Action);
+/// The strings are the plate, the bed and the filament of a bed that has no temperature for it.
+type Issue = (Level, String, Action, Vec<String>, Source);
+
+/// `Plater::post_process_string_object_exception`
+fn bed_text(level: Level, params: &[String], name: impl Fn(usize) -> Option<String>, cat: &Language) -> Option<String> {
+    let [plate, bed, slot] = params else { return None };
+    let name = name(slot.parse::<usize>().ok()?.checked_sub(1)?)?;
+    let text = if level == Level::Warning {
+        let def = PRINT_CONFIG.get("curr_bed_type")?;
+        let label = def.enum_values.iter().position(|v| v == bed).and_then(|i| def.enum_labels.get(i));
+        let label = label.map_or(bed.as_str(), |label| cat.tr(label));
+        let text = cat.tr("Plate %1%: filament %2% (%3%) has a bed temperature of 0 on the %4%. Filament presets use 0 for plates that do not suit the filament; if you did not set it on purpose, choose another plate.");
+        // The name comes last because it can hold a placeholder of its own.
+        text.replace("%1%", plate).replace("%2%", slot).replace("%4%", label).replace("%3%", &name)
+    } else {
+        let text = cat.tr("Plate %d: %s is not suggested for use printing filament %s (%s). If you still want to do this print job, please set this filament's bed temperature to a number that is not zero.");
+        let mut parts = text.splitn(4, "%s");
+        let mut next = || parts.next().unwrap_or_default();
+        format!("{}{bed}{}{slot}{}{name}{}", next().replace("%d", plate), next(), next(), next())
+    };
+    Some(text + "\n")
+}
 
 #[derive(Default)]
 struct Report {
@@ -28,7 +52,7 @@ struct Report {
 
 impl Report {
     fn issue(&mut self, level: Level, text: impl Into<String>, action: Action) {
-        self.issues.push((level, text.into(), action));
+        self.issues.push((level, text.into(), action, vec![], Source::Check));
     }
     fn error(&mut self, text: impl Into<String>, action: Action) {
         self.refused = true;
@@ -88,17 +112,24 @@ impl Check {
 }
 
 impl Manager {
-    fn check_plate(&mut self, ctx: &Context, editor: &Editor, key: Key, active: bool, now: Instant) {
+    fn check_plate(
+        &mut self,
+        ctx: &Context,
+        editor: &Editor,
+        key: Key,
+        (active, now): (bool, Instant),
+        bed: impl Fn(Level, &[String]) -> Option<String>,
+    ) {
         if self.live.observe(key, now, active) {
-            self.items.retain(|n| n.source != Source::Check);
+            self.items.retain(|n| !n.source.check());
             self.refusal = None;
         }
         if let Some(report) = self.live.receive() {
             self.refusal = report.refused.then_some(key);
             self.live.broken_mix = report.broken_mix;
             self.live.clearance = report.clearance;
-            for (level, text, action) in report.issues {
-                self.issue(key.revision, text, action, level);
+            for (level, text, action, params, source) in report.issues {
+                self.issue(key.revision, bed(level, &params).unwrap_or(text), action, level, source);
             }
         }
         if self.live.running.is_some() {
@@ -134,7 +165,15 @@ impl App {
             editing: self.editor.dragging() || self.prepare.drag.is_some(),
         };
         let active = !key.editing && !scene.model.objects.is_empty();
-        self.notices.check_plate(ctx, &self.editor, key, active, Instant::now());
+        let (bundle, cat) = (self.settings.bundle.as_ref(), &self.cat);
+        let name = |slot: usize| {
+            let b = bundle?;
+            let name = b.filament_names.get(slot)?;
+            let alias = b.filaments.find(name).map(|p| p.alias.as_str()).filter(|a| !a.is_empty());
+            Some(alias.unwrap_or_else(|| name.split('@').next().unwrap_or_default().trim_end()).to_owned())
+        };
+        let bed = |level, params: &[String]| bed_text(level, params, name, cat);
+        self.notices.check_plate(ctx, &self.editor, key, (active, Instant::now()), bed);
     }
 }
 
@@ -204,7 +243,8 @@ fn validate(scene: &scene::Scene, allow_mixed_temperatures: bool) -> Report {
     if let Some(tower) = scene.towers.get(scene.current).and_then(Option::as_ref)
         && tower.real_outside(scene.tower_place(scene.current), plate)
     {
-        report.issue(Level::Warning, "The prime tower extends beyond the plate boundary.", Action::None);
+        let text = "The prime tower extends beyond the plate boundary.".into();
+        report.issues.push((Level::Warning, text, Action::None, vec![], Source::Plater));
     }
     if inside && scene.calibration.is_none() {
         // Print uses world positions with this origin for its plate-relative settings and clearance checks.
@@ -242,7 +282,8 @@ fn validate_print(
             Some(Target::Print(i)) => print.model.objects.iter().position(|o| o.id == print.objects[i].model.id),
             None => None,
         };
-        (issue.message, jump(issue.opt_key, object))
+        let params = if issue.kind == Kind::Bed { issue.params } else { vec![] };
+        (issue.message, jump(issue.opt_key, object), params)
     };
     if validation.error.is_some() && print.settings.config.print_sequence == orca_config::enums::PrintSequence::ByObject
     {
@@ -253,12 +294,13 @@ fn validate_print(
         });
     }
     for issue in validation.warnings {
-        let (message, action) = target(issue);
-        report.issue(Level::Warning, message, action);
+        let (message, action, params) = target(issue);
+        report.issues.push((Level::Warning, message, action, params, Source::Validation));
     }
     if let Some(issue) = validation.error {
-        let (message, action) = target(issue);
-        report.error(message, action);
+        let (message, action, params) = target(issue);
+        report.refused = true;
+        report.issues.push((Level::Error, message, action, params, Source::Check));
     }
 }
 
@@ -307,14 +349,14 @@ mod tests {
     fn settle(app: &mut App, ctx: &Context) {
         let now = Instant::now();
         let key = key(&app.editor);
-        app.notices.check_plate(ctx, &app.editor, key, true, now);
-        app.notices.check_plate(ctx, &app.editor, key, true, now + SETTLE - Duration::from_millis(1));
+        app.notices.check_plate(ctx, &app.editor, key, (true, now), |_, _| None);
+        app.notices.check_plate(ctx, &app.editor, key, (true, now + SETTLE - Duration::from_millis(1)), |_, _| None);
         assert!(app.notices.live.running.is_none(), "the project is still settling");
-        app.notices.check_plate(ctx, &app.editor, key, true, now + SETTLE);
+        app.notices.check_plate(ctx, &app.editor, key, (true, now + SETTLE), |_, _| None);
         let timeout = Instant::now() + Duration::from_secs(5);
         while app.notices.live.running.is_some() {
             assert!(Instant::now() < timeout, "validation worker failed to answer");
-            app.notices.check_plate(ctx, &app.editor, key, true, now + SETTLE);
+            app.notices.check_plate(ctx, &app.editor, key, (true, now + SETTLE), |_, _| None);
             std::thread::yield_now();
         }
     }
@@ -411,17 +453,63 @@ mod tests {
         let start = key(&app.editor);
         for next in [Key { revision: start.revision + 1, ..start }, Key { plate: 1, ..start }] {
             let manager = &mut app.notices;
-            manager.check_plate(&ctx, &app.editor, start, true, now);
+            manager.check_plate(&ctx, &app.editor, start, (true, now), |_, _| None);
             let (tx, receiver) = mpsc::channel();
             manager.live.running = Some(Pending { receiver, obsolete: false });
-            manager.check_plate(&ctx, &app.editor, next, true, now + SETTLE);
+            manager.check_plate(&ctx, &app.editor, next, (true, now + SETTLE), |_, _| None);
             let mut stale = Report::default();
             stale.error("stale", Action::None);
             assert!(tx.send(stale).is_ok());
-            manager.check_plate(&ctx, &app.editor, next, true, now + SETTLE);
+            manager.check_plate(&ctx, &app.editor, next, (true, now + SETTLE), |_, _| None);
             assert!(manager.items.is_empty());
             assert!(!manager.refused(next.revision, next.plate));
             assert!(manager.live.running.is_none());
         }
+    }
+
+    fn english() -> Language {
+        Language::load(Path::new("."), "en").unwrap()
+    }
+    #[test]
+    fn a_bed_without_a_temperature_names_the_filament() {
+        let params = ["2", "Textured PEI Plate", "3"].map(String::from);
+        let cat = english();
+        let name = |slot| (slot == 2).then(|| "PLA 100%s".to_owned());
+        let said = |level| bed_text(level, &params, name, &cat).unwrap();
+        assert_eq!(
+            said(Level::Warning),
+            "Plate 2: filament 3 (PLA 100%s) has a bed temperature of 0 on the Textured PEI Plate. Filament presets use 0 for plates that do not suit the filament; if you did not set it on purpose, choose another plate.\n"
+        );
+        assert_eq!(
+            said(Level::Error),
+            "Plate 2: Textured PEI Plate is not suggested for use printing filament 3 (PLA 100%s). If you still want to do this print job, please set this filament's bed temperature to a number that is not zero.\n"
+        );
+        assert_eq!(bed_text(Level::Error, &params[..2], name, &cat), None);
+        assert_eq!(bed_text(Level::Error, &params, |_| None, &cat), None);
+    }
+    #[test]
+    fn printing_by_object_is_mentioned_after_each_change_of_the_settings() {
+        let mut app = loaded();
+        let cat = english();
+        let shown = |app: &App| app.notices.items.iter().filter(|n| n.text.starts_with("Print By Object")).count();
+        let set = |app: &mut App, key: &str, value: Value| {
+            app.editor.configure_fields(|s| s.config.set(key, value).map_err(|e| e.to_string())).unwrap();
+            app.notices.watch_sequence(&app.editor, &cat);
+        };
+        set(&mut app, "print_sequence", Value::Enum(PrintSequence::ByObject as i32));
+        assert_eq!(shown(&app), 1);
+        app.notices.items.clear();
+        app.editor
+            .edit(|s| {
+                s.model.objects[0].name.push('x');
+                Ok(())
+            })
+            .unwrap();
+        app.notices.watch_sequence(&app.editor, &english());
+        assert_eq!(shown(&app), 0, "a moved object is no change of the settings");
+        set(&mut app, "wall_loops", Value::Int(4));
+        assert_eq!(shown(&app), 1);
+        set(&mut app, "print_sequence", Value::Enum(PrintSequence::ByLayer as i32));
+        assert_eq!(shown(&app), 0);
     }
 }

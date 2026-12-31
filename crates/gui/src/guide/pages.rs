@@ -1,8 +1,8 @@
 //! The pages of the guide as the user sees them.
 use super::{CUSTOM, Guide, Model, Page, browser::Column, new_printers::Step};
-use crate::App;
 use crate::controls::{self, Checkbox, Modal, Tip};
 use crate::look::{self, Look, TEAL, TEXT};
+use crate::{App, keep::After};
 use eframe::egui::*;
 use orca_presets::Kind;
 use std::{collections::BTreeSet, path::Path, time::Instant};
@@ -540,30 +540,6 @@ impl App {
             controls::keep_margin(ui);
             let client = Rect::from_min_size(ui.min_rect().min, SIZE);
             let loading = g.wait(&self.desktop.config);
-            if g.unsaved {
-                controls::title(ui, tr("Configuration package changed"));
-                let mut ui = ui.new_child(UiBuilder::new().max_rect(client.shrink(20.)));
-                ui.label(tr("The configuration package is changed in previous Config Guide"));
-                for kind in self.unsaved_kinds() {
-                    let Some(b) = &self.settings.bundle else { continue };
-                    let coll = b.collection(kind);
-                    let name = coll.edited.as_ref().map_or("", |p| &p.name);
-                    let keys = coll.dirty_options().join(", ");
-                    ui.label(format!("{}: {name} ({keys})", tr(crate::profiles::kind_name(kind))));
-                }
-                controls::answers(&mut ui, |ui| {
-                    if controls::main(ui, true, tr("Transfer")).clicked() {
-                        action = Some((Action::Finish, true));
-                    }
-                    if controls::other(ui, true, tr("Discard")).clicked() {
-                        action = Some((Action::Finish, false));
-                    }
-                    if controls::other(ui, true, tr("Cancel")).clicked() {
-                        g.unsaved = false;
-                    }
-                });
-                return;
-            }
             controls::title(ui, if g.only { String::new() } else { tr("Setup Wizard") });
             if g.check.busy() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -579,7 +555,7 @@ impl App {
                 match g.page {
                     Page::Welcome => {
                         if g.welcome(ui, client, &tr, &logo) {
-                            action = Some((Action::Open(following(g.page)), true));
+                            action = Some(Action::Open(following(g.page)));
                         }
                     }
                     Page::Region => g.regions(ui, client, &tr, &earth),
@@ -614,7 +590,7 @@ impl App {
                             let place = client.shrink2(vec2(20., 68.));
                             let mut ui = ui.new_child(UiBuilder::new().max_rect(place));
                             if controls::other(&mut ui, true, tr("Create New")).clicked() {
-                                action = Some((Action::Create(Kind::Filament), false));
+                                action = Some(Action::Create(Kind::Filament));
                             }
                             for name in self.settings.bundle.iter().flat_map(custom_filaments) {
                                 ui.label(name);
@@ -667,7 +643,7 @@ impl App {
                 let place = row.translate(vec2(0., 10.));
                 let mut left = ui.new_child(UiBuilder::new().max_rect(place));
                 if controls::other(&mut left, true, tr("Create")).clicked() {
-                    action = Some((Action::Create(Kind::Machine), false));
+                    action = Some(Action::Create(Kind::Machine));
                 }
             }
             let mut buttons = ui.new_child(UiBuilder::new().max_rect(row));
@@ -690,7 +666,7 @@ impl App {
                 if let Some(back) = back.filter(|_| !g.only)
                     && controls::other(ui, ready, tr("Back")).clicked()
                 {
-                    action = Some((Action::Open(back), false));
+                    action = Some(Action::Open(back));
                 }
                 if g.only
                     && g.page == Page::Printers
@@ -706,11 +682,11 @@ impl App {
                         _ => true,
                     };
                     if accepted {
-                        action = Some((if last { Action::Finish } else { Action::Open(following(g.page)) }, true));
+                        action = Some(if last { Action::Finish } else { Action::Open(following(g.page)) });
                     }
                 }
                 if g.only && controls::other(ui, true, tr("Cancel")).clicked() {
-                    action = Some((Action::Cancel, false));
+                    action = Some(Action::Cancel);
                 }
             });
         });
@@ -751,9 +727,9 @@ impl App {
             self.notices.regular(text);
         }
         if modal.should_close() {
-            action = action.or(Some((Action::Cancel, false)));
+            action = action.or(Some(Action::Cancel));
         }
-        let Some((action, keep)) = action else {
+        let Some(action) = action else {
             self.settings.profiles.wizard = Some(g);
             return;
         };
@@ -763,12 +739,18 @@ impl App {
                 self.settings.profiles.wizard = Some(g);
                 return;
             }
-            Action::Finish if !g.unsaved && !self.unsaved_kinds().is_empty() && self.changes(&g) => {
-                g.unsaved = true;
-                self.settings.profiles.wizard = Some(g);
+            Action::Finish => {
+                match self.finish_guide(&g) {
+                    // Only another choice loads the presets again.
+                    Ok(()) if self.changes(&g) => self.settle(After::Guide(Box::new(g)), false, ctx),
+                    Ok(()) => {}
+                    Err(e) => {
+                        g.error = e.to_string();
+                        self.settings.profiles.wizard = Some(g);
+                    }
+                }
                 return;
             }
-            Action::Finish => self.finish_guide(&g, keep),
             Action::Cancel => self.cancel_guide(),
             Action::Create(kind) => {
                 self.create_preset(kind);
@@ -777,7 +759,6 @@ impl App {
         };
         if let Err(e) = done {
             g.error = e.to_string();
-            g.unsaved = false;
             self.settings.profiles.wizard = Some(g);
         }
     }

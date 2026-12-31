@@ -191,3 +191,20 @@ fn wizard_keeps_resolved_project_presets_without_installed_parent() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn a_copy_has_the_version_of_what_it_was_made_from() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut app = crate::preset_dialogs::tests::test_app(temp.path())?;
+    let dir = app.settings.profiles.user.join("process");
+    let read = |name: &str, ext: &str| std::fs::read_to_string(dir.join(format!("{name}.{ext}")));
+    let prints = &mut app.settings.bundle.as_mut().unwrap().prints;
+    prints.edited.as_mut().unwrap().version = "2.3.2.93".into();
+    let form = Form::named(Kind::Process, "Copy");
+    app.store_preset(&form, None, false)?;
+    assert!(read("Copy", "json")?.contains("\"version\": \"2.3.2.93\""));
+    assert!(!read("Copy", "info")?.contains("create"));
+    app.store_preset(&form, None, true)?;
+    assert!(read("Copy", "info")?.contains("sync_info = update"));
+    Ok(())
+}

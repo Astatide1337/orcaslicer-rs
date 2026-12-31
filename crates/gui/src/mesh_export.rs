@@ -102,7 +102,7 @@ pub fn write_each(model: &Model, dir: &Path, ext: &str, bits: i32) -> Result<Opt
 impl App {
     /// Asks for a folder and writes each object into its own file there.
     pub fn export_each(&mut self, ext: &str) {
-        let dir = match dialog::folder() {
+        let dir = match dialog::Chooser::new(self.tr("Choose a directory")).at([self.desktop.last_folder()]).folder() {
             Ok(Some(dir)) => dir,
             Ok(None) => return,
             Err(e) => return self.message = e,

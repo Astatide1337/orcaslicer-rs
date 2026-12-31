@@ -218,6 +218,7 @@ impl App {
         if self.moonraker.as_ref().is_none_or(|m| m.agent.0 != connection || m.snapmaker != snapmaker) {
             self.moonraker = Some(Moonraker::new(connection, snapmaker));
         }
+        let bambu = self.printer_kind(&self.editor.scene.config).0;
         let m = self.moonraker.as_mut().unwrap();
         let ids = || Filaments::load(self.settings.bundle.as_ref(), snapmaker);
         m.read(&ids);
@@ -270,11 +271,13 @@ impl App {
             {
                 let config = &self.editor.scene.config;
                 let accepts_3mf = config.bool("use_3mf").unwrap_or_default();
-                let pipeline =
-                    config.strings("slicing_pipeline_plugin").is_some_and(|names| names.iter().any(|n| !n.is_empty()));
-                let mut process =
-                    |file: &std::path::Path| self.plugins.process(file, std::path::Path::new(&name), config);
-                match job.upload(plate, accepts_3mf, if pipeline { Some(&mut process) } else { None }) {
+                let finisher = crate::finalize::Finisher::new(job, &self.editor.scene, bambu, cat);
+                let plugins = &mut self.plugins;
+                let mut process = |file: &std::path::Path| {
+                    let mut run = |file: &std::path::Path, name: &str, c: &_| plugins.process(file, name, c, cat);
+                    finisher.run(file, "File", &mut name.clone(), &mut run)
+                };
+                match job.upload(plate, accepts_3mf, if finisher.needed() { Some(&mut process) } else { None }) {
                     Ok(file) => {
                         m.submitted = true;
                         m.work(move |agent| {

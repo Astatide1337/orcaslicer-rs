@@ -4,12 +4,14 @@ use super::{
     *,
 };
 use crate::look::{Look, TEAL};
+use orca_config::{DynamicConfig, enums::PrintSequence};
 use std::time::{Duration, Instant};
 pub(super) mod hints;
 mod live;
 mod object_info;
 mod progress;
 mod upload;
+mod words;
 pub(super) use upload::{Sent, Upload};
 
 /// `SlicingProgressNotification::get_duration`
@@ -105,9 +107,17 @@ enum Source {
     Other,
     /// A check before slicing.
     Check,
+    /// A check before slicing that the preview hides: a warning of the validation or of the plater.
+    Validation,
+    Plater,
     Slice,
     /// A project with wrong values, whose text has a heading of its own.
     Project,
+}
+impl Source {
+    fn check(self) -> bool {
+        matches!(self, Self::Check | Self::Validation | Self::Plater)
+    }
 }
 /// Between two pictures of something that moves.
 const FRAME: Duration = Duration::from_millis(32);
@@ -141,6 +151,8 @@ pub(super) struct Manager {
     live: live::Check,
     refusal: Option<live::Key>,
     slice_plate: Option<(u64, usize)>,
+    /// The settings seen last, to notice a change of them.
+    settings: Option<(u64, DynamicConfig)>,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
@@ -240,6 +252,26 @@ impl Manager {
             self.warn(text.clone());
         }
         self.standing = next;
+    }
+    /// `Plater::config_change_notification`, which every change of a setting and of a plate calls.
+    pub fn print_sequence(&mut self, sequence: Option<PrintSequence>, cat: &Language) {
+        let Some(sequence) = sequence else { return };
+        let text = cat.tr("Print By Object:\nWe suggest using auto-arrange to avoid collisions when printing.");
+        self.items.retain(|n| n.text != text);
+        if sequence == PrintSequence::ByObject {
+            self.push(Level::PrintInfo, text.to_owned(), Action::None, None);
+        }
+    }
+    fn watch_sequence(&mut self, editor: &Editor, cat: &Language) {
+        let config = &editor.scene.config;
+        if self.settings.as_ref().is_some_and(|(revision, _)| *revision == editor.revision) {
+            return;
+        }
+        let same = |old: &DynamicConfig| old.diff(config).iter().all(|k| k == "wipe_tower_x" || k == "wipe_tower_y");
+        if !self.settings.as_ref().is_some_and(|(_, old)| same(old)) {
+            self.print_sequence(config.enumeration("print_sequence"), cat);
+        }
+        self.settings = Some((editor.revision, config.clone()));
     }
     /// `bbl_show_3mf_warn_notification`
     pub fn check_project(&mut self, config: &orca_config::DynamicConfig, cat: &Language) {
@@ -342,11 +374,7 @@ impl Manager {
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
         self.push(Level::ProgressBar, "Slice complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {
-            if self
-                .items
-                .iter()
-                .any(|n| n.source == Source::Check && n.revision == Some(revision) && n.text.trim() == line)
-            {
+            if self.items.iter().any(|n| n.source.check() && n.revision == Some(revision) && n.text.trim() == line) {
                 continue;
             }
             let object = s.model.objects.iter().position(|o| !o.name.is_empty() && line.contains(&o.name));
@@ -374,10 +402,10 @@ impl Manager {
         }
     }
     /// What the checks before slicing say about a plate.
-    fn issue(&mut self, revision: u64, text: String, action: Action, level: Level) {
+    fn issue(&mut self, revision: u64, text: String, action: Action, level: Level, source: Source) {
         self.push(level, text.clone(), action.clone(), Some(revision));
         if let Some(n) = self.items.iter_mut().find(|n| n.text == text && n.action == action) {
-            n.source = Source::Check;
+            n.source = source;
         }
     }
     /// Closing a notice does not make its plate printable.
@@ -486,6 +514,7 @@ impl App {
                 && (n.level != Level::ProgressBar || self.job.is_none())
         });
         manager.watch_drives(ctx);
+        manager.watch_sequence(&self.editor, &self.cat);
         let inches = self.desktop.flag("use_inches");
         if let Some(text) = manager.info.update(&self.editor, inches, &self.cat) {
             manager.items.retain(|n| !matches!(n.action, Action::Object(..)));
@@ -494,7 +523,11 @@ impl App {
             }
         }
         let (preview, home) = (self.preview.active, self.home);
-        let shown = |n: &Notice| !(preview || home) || !matches!(n.action, Action::Object(..));
+        let shown = |n: &Notice| {
+            let hidden =
+                matches!(n.action, Action::Object(..)) || matches!(n.source, Source::Validation | Source::Plater);
+            !(preview || home) || !hidden
+        };
         let (now, focused) = ctx.input(|i| (i.time, i.focused));
         let dt = manager.counted.take().map_or(0., |since| (now - since) as f32);
         if !manager.items.iter().any(shown) && self.job.is_none() {
@@ -506,6 +539,7 @@ impl App {
         let mut eject = None;
         let mut hovered = vec![];
         let signs = ["error", "close", "close_hover"].map(|n| self.icon(&format!("block_notification_{n}")));
+        let ejects = ["", "_hover"].map(|n| self.icon(&format!("notification_eject_sd{n}")));
         let pictures = progress::Pictures::load(self);
         let sliders = preview && self.preview.has_toolpaths();
         let cat = &self.cat;
@@ -513,9 +547,9 @@ impl App {
         let job = &self.job;
         let manager = &mut self.notices;
         // The G-code window opens later than the card of the slicing progress and lies above it.
-        let progress = manager.items.iter().filter(|n| shown(n)).all(|n| n.level == Level::ProgressBar);
+        let below = !manager.items.iter().any(|n| shown(n) && matches!(n.level, Level::Error | Level::SeriousWarning));
         Area::new("notifications".into())
-            .order(if preview && progress { Order::Middle } else { Order::Foreground })
+            .order(if preview && below { Order::Middle } else { Order::Foreground })
             .movable(false)
             // `SLIDER_RIGHT_MARGIN` and `SLIDER_BOTTOM_MARGIN` in the preview
             .anchor(Align2::RIGHT_BOTTOM, if sliders { [-98.4, -38.4] } else { [-10., -10.] })
@@ -526,7 +560,7 @@ impl App {
                 ui.set_width(450.);
                 ui.set_max_height(ctx.content_rect().height() * 0.56);
                 ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.56).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 5.;
+                    ui.spacing_mut().item_spacing.y = 10.;
                     for (i, n) in manager.items.iter_mut().enumerate().rev().filter(|(_, n)| shown(n)) {
                         ui.push_id(i, |ui| {
                             ui.multiply_opacity(n.opacity());
@@ -557,96 +591,22 @@ impl App {
                                 return;
                             }
                             let (heading, color) = match n.level {
-                                Level::Warning if n.source == Source::Check => ("WARNING:", WARNING),
+                                Level::Warning if n.source == Source::Validation => ("WARNING:", WARNING),
                                 Level::Warning => ("Warning:", WARNING),
                                 _ if matches!(n.action, Action::Object(_, true)) => ("", WARNING),
                                 _ => ("", TEAL),
                             };
-                            let look = Look::of(ui);
-                            let margin = Margin { left: 18, right: 32, top: 9, bottom: 7 };
-                            let frame = Frame::NONE.fill(look.panel).stroke(Stroke::new(1., color)).corner_radius(4);
-                            let card = frame.inner_margin(margin).show(ui, |ui| {
-                                ui.set_width(450. - 52.);
-                                ui.spacing_mut().item_spacing.y = 0.;
-                                ui.spacing_mut().interact_size.y = 18.;
-                                for style in [TextStyle::Body, TextStyle::Button] {
-                                    let font = FontId::proportional(crate::look::CANVAS);
-                                    ui.style_mut().text_styles.insert(style, font);
-                                }
-                                ui.horizontal_top(|ui| {
-                                    ui.vertical(|ui| {
-                                        if !heading.is_empty() {
-                                            ui.colored_label(color, cat.tr(heading));
-                                        }
-                                        if let Action::Export(path, _) = &n.action {
-                                            ui.horizontal(|ui| {
-                                                ui.label(cat.tr("Exported successfully"));
-                                                if ui.link(cat.tr("Open Folder.")).clicked() {
-                                                    action = n.action.clone();
-                                                }
-                                            });
-                                            ui.label(path.display().to_string());
-                                        } else {
-                                            let few = if n.is_short(n.text.lines().count()) { 2 } else { usize::MAX };
-                                            for line in n.text.lines().take(few) {
-                                                ui.label(RichText::new(cat.tr(line)).line_height(Some(18.)));
-                                            }
-                                            if n.short == Some(true) && ui.link(cat.tr("More")).clicked() {
-                                                n.short = Some(false);
-                                            }
-                                        }
-                                        match &n.action {
-                                            Action::None | Action::Upload(_) => {}
-                                            Action::Object(errors, repair) => {
-                                                for line in errors.lines() {
-                                                    ui.colored_label(ERROR, line);
-                                                }
-                                                if *repair && ui.link(cat.tr(" (Repair)")).clicked() {
-                                                    action = n.action.clone();
-                                                }
-                                            }
-                                            Action::VendorUpdate => {
-                                                if ui.link(cat.tr("More")).clicked() {
-                                                    action = n.action.clone();
-                                                }
-                                            }
-                                            Action::Jump(_)
-                                            | Action::Flush
-                                            | Action::Regroup
-                                            | Action::RegroupSlice
-                                            | Action::PlaPetgWiki
-                                            | Action::BedFilamentWiki => {
-                                                if n.action
-                                                    .link(cat, objects)
-                                                    .is_some_and(|label| ui.link(label).clicked())
-                                                {
-                                                    action = n.action.clone();
-                                                }
-                                            }
-                                            Action::Export(_, mount) => {
-                                                if let Some(drive) = mount
-                                                    && ui.button(cat.tr("Eject")).clicked()
-                                                {
-                                                    eject = Some(drive.clone());
-                                                }
-                                            }
-                                        }
-                                    });
-                                });
-                            });
-                            let rect = card.response.rect;
-                            hovered.extend(ui.rect_contains_pointer(rect).then_some(i));
-                            let strip = Rect::from_min_max(rect.min, pos2(rect.left() + 8., rect.bottom()));
-                            let round = CornerRadius { nw: 4, sw: 4, ..Default::default() };
-                            ui.painter().rect_filled(strip, round, color);
-                            let place = Rect::from_min_size(rect.right_top() + vec2(-33., 9.), Vec2::splat(22.));
-                            if corner_button(ui, place, "×") {
-                                close = Some(i);
+                            let event = card(ui, cat, n, (heading, color), objects, &ejects);
+                            if event.jump {
+                                action = n.action.clone();
                             }
-                            if n.text.lines().count() > 3 && n.short != Some(true) {
-                                let place = Rect::from_min_size(rect.right_bottom() - vec2(26., 25.), Vec2::splat(16.));
-                                n.short = corner_button(ui, place, "–").then_some(true).or(n.short);
+                            if let Action::Export(_, Some(drive)) = &n.action
+                                && event.eject
+                            {
+                                eject = Some(drive.clone());
                             }
+                            close = close.or(event.close.then_some(i));
+                            hovered.extend(event.hovered.then_some(i));
                         });
                     }
                     if let Some(job) = job.as_ref().filter(|job| !job.cancelled())
@@ -661,7 +621,7 @@ impl App {
                     }
                 });
             });
-        if preview && progress {
+        if preview && below {
             ctx.move_to_top(LayerId::new(Order::Middle, "G-code".into()));
         }
         if let Some(open) = fold {
@@ -748,6 +708,7 @@ struct Clicked {
     close: bool,
     hovered: bool,
     jump: bool,
+    eject: bool,
 }
 /// `PopNotification::bbl_render_block_notification`: white words on a filled card.
 fn block(
@@ -757,62 +718,32 @@ fn block(
     [sign, cross, crossed]: &[Option<Image<'static>>; 3],
     objects: &[orca_model::ModelObject],
 ) -> Clicked {
-    const LINE: f32 = 18.;
     let serious = n.level == Level::SeriousWarning;
     let fill = if serious { WARNING } else { ERROR };
-    let mut words = n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n");
+    let mut text = n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n");
     if n.source != Source::Project {
-        words = format!("{}\n{words}", cat.tr(if serious { "Serious warning:" } else { "Error:" }));
+        text = format!("{}\n{text}", cat.tr(if serious { "Serious warning:" } else { "Error:" }));
     }
-    let font = FontId::proportional(crate::look::CANVAS);
-    let mut job = text::LayoutJob::simple(words, font.clone(), Color32::WHITE, 450. - 90.);
-    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
-    let words = ui.fonts_mut(|f| f.layout_job(job.clone()));
-    let compact = n.is_short(words.rows.len());
-    let more = cat.tr("More");
-    let words = if compact {
-        let width = ui.painter().layout_no_wrap(more.into(), font.clone(), Color32::WHITE).size().x;
-        job.wrap.max_rows = 2;
-        job.wrap.max_width -= width + 8.;
-        ui.fonts_mut(|f| f.layout_job(job))
-    } else {
-        words
-    };
-    let link = if compact { Some(more.into()) } else { n.action.link(cat, objects) };
-    let link = link.map(|label| ui.painter().layout_no_wrap(label, font, Color32::PLACEHOLDER));
-    let last_right = words.rows.last().map_or(0., |row| row.rect().right()) + 4.;
-    let inline = compact
-        || n.action == Action::BedFilamentWiki
-            && link.as_ref().is_some_and(|line| last_right + line.size().x <= 450. - 90.);
-    let rows = words.rows.len() + usize::from(!inline && link.is_some());
-    let height = rows as f32 * LINE;
-    let (rect, _) = ui.allocate_exact_size(vec2(450., height.max(2. * LINE) + LINE), Sense::hover());
+    let link = n.action.link(cat, objects);
+    let texts = [(&*text, Color32::WHITE), ("", ERROR)];
+    let words = words::Words::new(ui, n, texts, 450. - 90., link, cat.tr("More"));
+    let (rect, _) = ui.allocate_exact_size(vec2(450., words.height()), Sense::hover());
     ui.painter().rect_filled(rect, 4., fill);
     if let Some(sign) = sign {
         let place = Rect::from_min_size(pos2(rect.left() + 6., rect.center().y - 16.), Vec2::splat(32.));
         sign.paint_at(ui, place);
     }
-    let top = pos2(rect.left() + 50., rect.center().y - height / 2.);
-    ui.painter().galley(top, words.clone(), Color32::WHITE);
     let mut clicked = Clicked::default();
-    if let Some(line) = link {
-        let place = if inline {
-            top + vec2(last_right, (words.rows.len() - 1) as f32 * LINE)
+    let colors = if serious {
+        [Color32::from_black_alpha(102), Color32::from_rgba_unmultiplied(51, 26, 0, 102)]
+    } else {
+        [Color32::from_rgb(135, 43, 43), Color32::from_rgb(135, 68, 43)]
+    };
+    if words.show(ui, rect, 50., colors) {
+        if words.compact {
+            n.short = Some(false);
         } else {
-            top + vec2(0., words.rows.len() as f32 * LINE)
-        };
-        let r = ui.interact(Rect::from_min_size(place, line.size()).expand(3.), ui.id().with("jump"), Sense::click());
-        let green = if r.hovered() { 68 } else { 43 };
-        let color = if serious { Color32::from_black_alpha(102) } else { Color32::from_rgb(135, green, 43) };
-        ui.painter().hline(place.x..=place.x + line.size().x, place.y + line.size().y - 2., Stroke::new(1., color));
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, line.text()));
-        ui.painter().galley(place, line, color);
-        if r.clicked() {
-            if compact {
-                n.short = Some(false);
-            } else {
-                clicked.jump = true;
-            }
+            clicked.jump = true;
         }
     }
     let place = Rect::from_center_size(pos2(rect.right() - 18., rect.center().y), Vec2::splat(32.));
@@ -822,6 +753,81 @@ fn block(
     }
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "×"));
     clicked.close = r.clicked();
+    clicked.hovered = ui.rect_contains_pointer(rect);
+    clicked
+}
+/// `PopNotification::render`: a notice on the colours of the window with a strip at its left.
+fn card(
+    ui: &mut Ui,
+    cat: &Language,
+    n: &mut Notice,
+    (heading, color): (&str, Color32),
+    objects: &[orca_model::ModelObject],
+    eject: &[Option<Image<'static>>; 2],
+) -> Clicked {
+    let look = Look::of(ui);
+    let mut clicked = Clicked::default();
+    let mut text = n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n");
+    if !heading.is_empty() {
+        text = format!("{}\n{text}", cat.tr(heading));
+    }
+    let mut errors = String::new();
+    let mut link = n.action.link(cat, objects);
+    let (mut folder, mut drive) = (false, false);
+    match &n.action {
+        Action::Export(path, mount) => {
+            text = format!("{}\n{}", cat.tr("Exported successfully"), path.display());
+            (folder, drive) = (true, mount.is_some());
+        }
+        Action::Object(wrong, repair) => {
+            errors.clone_from(wrong);
+            link = repair.then(|| cat.tr(" (Repair)").to_owned());
+        }
+        Action::VendorUpdate => link = Some(cat.tr("More").to_owned()),
+        _ => {}
+    }
+    if folder {
+        // `ExportFinishedNotification` always shows the whole path.
+        n.short = Some(false);
+    }
+    let room = 450. - if drive { 126. } else { 72. };
+    let words = words::Words::new(ui, n, [(&text, look.text), (&errors, ERROR)], room, link, cat.tr("More"));
+    let (rect, _) = ui.allocate_exact_size(vec2(450., words.height()), Sense::hover());
+    ui.painter().rect(rect, 4., look.panel, Stroke::new(1., color), StrokeKind::Middle);
+    let strip = Rect::from_min_max(rect.min, pos2(rect.left() + 8., rect.bottom()));
+    let round = CornerRadius { nw: 4, sw: 4, ..Default::default() };
+    ui.painter().rect_filled(strip, round, color);
+    if words.show(ui, rect, 18., words::teal(ui)) {
+        if words.compact {
+            n.short = Some(false);
+        } else {
+            clicked.jump = true;
+        }
+    }
+    if folder {
+        let at = rect.min + vec2(18. + words::width(ui, &format!("{}   ", cat.tr("Exported successfully"))), 9.);
+        clicked.jump |= words::link_at(ui, at, cat.tr("Open Folder."), words::teal(ui));
+    }
+    if drive {
+        let place = Rect::from_min_size(pos2(rect.right() - 83., rect.top()), vec2(36., rect.height()));
+        let r = ui.interact(place, ui.id().with("eject"), Sense::click());
+        if let Some(image) = &eject[usize::from(r.hovered())] {
+            let at = pos2(rect.right() - 78., rect.center().y - 14.);
+            image.paint_at(ui, Rect::from_min_size(at, Vec2::splat(22.)));
+        }
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, cat.tr("Eject")));
+        clicked.eject = r.on_hover_text(cat.tr("Safely remove hardware.")).clicked();
+    }
+    let minimize = !words.compact && !folder && words.count > 3;
+    let down = if minimize { 20. } else { rect.height() / 2. - 3. };
+    let place = Rect::from_center_size(pos2(rect.right() - 22., rect.top() + down), Vec2::splat(22.));
+    clicked.close = corner_button(ui, place, "×");
+    if minimize {
+        let place = Rect::from_min_size(rect.right_bottom() - vec2(26., 25.), Vec2::splat(16.));
+        if corner_button(ui, place, "–") {
+            n.short = Some(true);
+        }
+    }
     clicked.hovered = ui.rect_contains_pointer(rect);
     clicked
 }
