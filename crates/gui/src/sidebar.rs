@@ -96,8 +96,11 @@ impl App {
         let scene = &self.editor.scene;
         let selected =
             scene.selected.first().filter(|_| scene.selected.len() == 1).and_then(|&i| scene.model.objects.get(i));
-        let scope = &mut self.settings.scope;
         let objects = self.prepare.object_settings && kind == Kind::Process;
+        if objects && scene.instance_picked() {
+            return;
+        }
+        let scope = &mut self.settings.scope;
         if let Some(obj) = selected.filter(|_| objects) {
             if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_)|Scope::Layer(id,_) if id==obj.id) {
                 *scope = Scope::Object(obj.id);
