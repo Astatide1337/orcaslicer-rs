@@ -173,6 +173,11 @@ impl PresetBundle {
     pub fn full_config_secure(&self) -> Result<DynamicConfig> {
         let mut c = self.full_config(false)?;
         Self::remove_host_settings(&mut c);
+        // `UpdateAMSCount`: the sidebar of the original counts none where nothing is known, for two extruders.
+        let mut counts = self.extruder_ams_count.clone();
+        counts.resize(counts.len().max(2), String::new());
+        counts.iter_mut().filter(|c| c.is_empty()).for_each(|c| *c = "1#0|4#0".into());
+        c.insert("extruder_ams_count", Value::Strings(counts));
         Ok(c)
     }
     pub fn full_config(&self, apply_extruder: bool) -> Result<DynamicConfig> {

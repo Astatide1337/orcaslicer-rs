@@ -619,6 +619,7 @@ pub fn slice(
                 print.settings.ams_slots = Some(serde_json::from_reader(file).map_err(internal)?);
             }
             print.settings.no_check = limits.no_check;
+            print.settings.applied_before = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 run.log_error(&format!(

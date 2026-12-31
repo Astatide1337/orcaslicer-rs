@@ -6,11 +6,11 @@ little about the window. Here both windows start with the same settings file on 
 open MODEL, get a click on "Slice plate" and leave their G-code in a temporary folder. The files have to be the same
 apart from the date and the numbers that the original counts for its objects. PROFILES is resources/profiles of the
 original. Needs Xvfb, XTest and unshare. Differing files stay in OUT."""
-import ctypes, difflib, json, os, random, re, shutil, signal, subprocess, sys, time
+import base64, ctypes, difflib, io, json, os, random, re, shutil, signal, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SLICE = (960, 55)
+SLICE = (912, 55)
 DATE = re.compile(rb'on \d{4}-\d\d-\d\d at \d\d:\d\d:\d\d')
 LABEL = re.compile(rb'((?:model|unique) label id: )[\d,]+')
 OBJECT = re.compile(rb'(M624|M625|; OBJECT_ID:)[^\n]*')
@@ -109,7 +109,37 @@ def window(program, folder, case, model, number):
         server.wait()
 
 
+PICTURE = re.compile(rb'; thumbnail(?:_\w+)? begin (\d+x\d+) \d+\n(.*?); thumbnail(?:_\w+)? end\n', re.S)
+
+
+def pictures(data):
+    """Decoded pictures, as their compressed sizes differ with a single pixel."""
+    from PIL import Image
+    found = {}
+    for size, text in PICTURE.findall(data):
+        raw = base64.b64decode(b''.join(line[2:] for line in text.splitlines()))
+        try:
+            found[size.decode()] = Image.open(io.BytesIO(raw)).convert('RGBA').tobytes()
+        except OSError:
+            found[size.decode()] = raw
+    return found
+
+
+def painted(files):
+    """Pixels of the edges are the mean of four samples, which the graphics driver of the original rounds in its own way.
+    So a step of one is counted and not called a difference."""
+    a, b = map(pictures, files)
+    wrong, steps = [], 0
+    for size in sorted({*a, *b}):
+        x, y = a.get(size, b''), b.get(size, b'')
+        if len(x) != len(y) or any(abs(p - q) > 1 for p, q in zip(x, y)):
+            wrong.append(f'picture {size}: {sum(p != q for p, q in zip(x, y))} of {len(x)} values differ')
+        steps += sum(p != q for p, q in zip(x, y))
+    return wrong, steps
+
+
 def plain(data):
+    data = PICTURE.sub(rb'; picture \1\n', data)
     return OBJECT.sub(rb'\1', LABEL.sub(rb'\1', DATE.sub(b'', data))).decode(errors='replace').splitlines()
 
 
@@ -141,9 +171,11 @@ def main():
         if None in files:
             return case[1], ['no G-code from ' + ' and '.join(n for n, f in zip(('official', 'ours'), files) if f is None)]
         changed = [l for l in difflib.unified_diff(*map(plain, files), n=0, lineterm='') if l[:3] not in ('---', '+++', '@@ ')]
+        wrong, steps = painted(files)
+        changed += wrong
         if not changed:
             shutil.rmtree(folder)
-        return case[1], changed
+        return case[1] + (f' ({steps} colour values of its pictures are one step off)' if steps else ''), changed
 
     same = 0
     with ThreadPoolExecutor(jobs) as pool:
