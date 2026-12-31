@@ -56,7 +56,7 @@ impl App {
         if on && r.hovered() {
             ui.painter().rect_filled(rect, 4., look::Look::of(ui).hover);
         }
-        if let Some(image) = self.picture(icon) {
+        if let Some(image) = self.themed(icon) {
             let image = image.fit_to_exact_size(Vec2::splat(picture));
             let image = if on { image } else { image.tint(Color32::from_white_alpha(90)) };
             image.paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(picture)));
