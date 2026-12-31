@@ -232,11 +232,11 @@ mod tests {
     #[test]
     fn a_picked_plugin_is_added_or_replaces_its_row() {
         let cat = orca_i18n::Language::load(Path::new("."), "en").unwrap();
-        let mut option = ConfigOption { value: Value::Strings(vec![String::new()]), nullable: false };
+        let mut option = ConfigOption { value: Value::Strings(vec![String::new()]), nullable: false, enum_map: None };
         option = picked(&option, Ask::Add, "Mark");
         option = picked(&option, Ask::Add, "Trim");
         option = picked(&option, Ask::Select(0), "Sign");
-        assert_eq!(option.value, Value::Strings(vec!["Sign".into(), "Trim".into()]));
+        assert!(matches!(&option.value, Value::Strings(v) if v == &["Sign", "Trim"]));
         assert_eq!(configure_label(&cat, ""), "Configure...");
         assert_eq!(configure_label(&cat, "[{},{}]"), "Configure (2)");
     }
