@@ -253,8 +253,8 @@ fn stamp<'a>(input: &mut Input<'a>) -> Result<&'a str> {
     }
     Ok(std::str::from_utf8(take(input, n as usize)?)?)
 }
-fn decode(mut i: Input, id: &str, expected: Option<[u32; 4]>) -> Result<Vendor> {
-    let i = &mut i;
+/// Checks that the cache is whole and returns the version it was made for.
+fn header<'a>(i: &mut Input<'a>, id: &str) -> Result<&'a str> {
     if u32::read(i)? != MAGIC || u32::read(i)? != VERSION {
         return Err("invalid preset cache header".into());
     }
@@ -266,7 +266,22 @@ fn decode(mut i: Input, id: &str, expected: Option<[u32; 4]>) -> Result<Vendor> 
     if u32::read(i)? != VERSION || stamp(i)? != id {
         return Err("wrong preset cache".into());
     }
-    let stamp = stamp(i)?;
+    stamp(i)
+}
+/// `installed_vendor_version` and `resource_vendor_version`: the version of the form that would be
+/// loaded, which is the cache unless the profile beside it is newer.
+pub fn vendor_version(root: &Path, id: &str) -> Option<[u32; 3]> {
+    // The original packs the last two numbers into one.
+    let packed = |[major, minor, high, low]: [u32; 4]| [major, minor, high.saturating_mul(100).saturating_add(low)];
+    let profile = read(&root.join(format!("{id}.json"))).ok();
+    let profile = profile.and_then(|index| version(field(&index, "version")).ok()).map(packed);
+    let cache = fs::read(root.join(format!("{id}.opc"))).ok();
+    let cache = cache.and_then(|bytes| version(header(&mut bytes.as_slice(), id).ok()?).ok()).map(packed);
+    cache.max(profile)
+}
+fn decode(mut i: Input, id: &str, expected: Option<[u32; 4]>) -> Result<Vendor> {
+    let i = &mut i;
+    let stamp = header(i, id)?;
     if expected.is_some_and(|v| !version(stamp).is_ok_and(|s| s >= v)) {
         return Err("stale preset cache".into());
     }
@@ -451,10 +466,13 @@ fn cache_selection_and_damage() -> Result<()> {
     assert_eq!(walls()?, Some(3));
     index("2.5.0.10")?;
     assert_eq!(walls()?, Some(5));
+    assert_eq!(vendor_version(&root, "Demo"), Some([2, 5, 10]));
     index("2.5.0.8")?;
     assert_eq!(walls()?, Some(3));
+    assert_eq!(vendor_version(&root, "Demo"), Some([2, 5, 9]));
     fs::write(&cache, &bytes[..bytes.len() - 1])?;
     assert_eq!(walls()?, Some(5));
+    assert_eq!(vendor_version(&root, "Demo"), Some([2, 5, 8]));
     fs::remove_file(manifest)?;
     fs::write(cache, &bytes)?;
     assert_eq!(walls()?, Some(3));

@@ -172,3 +172,48 @@ fn installed_profiles_preserve_saved_state_for_inactive_filament() -> Result<()>
     assert!(app.dirty(), "keep model edits when removing an unused filament");
     Ok(())
 }
+
+/// A data folder without `system` or from an older release still gets the presets it names.
+#[test]
+fn vendors_in_use_are_renewed_at_start() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (source, shipped) = (temp.path().join("source"), temp.path().join("profiles"));
+    fs::create_dir_all(source.join("Demo"))?;
+    fs::create_dir_all(&shipped)?;
+    fs::write(source.join("Demo/process.json"), r#"{"name":"Test","instantiation":"true","wall_loops":"3"}"#)?;
+    let index = |version: &str| {
+        let list = serde_json::json!([{"name": "Test", "sub_path": "process.json"}]);
+        serde_json::json!({"name": "Demo", "version": version, "process_list": list}).to_string()
+    };
+    fs::write(source.join("Demo.json"), index("2.5.5.1"))?;
+    PresetBundle::generate_vendor_cache(&source, "Demo", &shipped)?;
+    let mut settings = App::new(temp.path()).settings;
+    settings.profiles.data = Some(temp.path().into());
+    let mut app = AppConfig::default();
+    settings.renew_vendors(temp.path(), &app)?;
+    let system = temp.path().join("system");
+    assert!(!system.join("Demo.opc").exists(), "no printer of the vendor is chosen");
+    app.settings["models"] = serde_json::json!([{"vendor": "Demo", "model": "One", "nozzle_diameter": "0.4"}]);
+    settings.renew_vendors(temp.path(), &app)?;
+    let current = fs::read(shipped.join("Demo.opc"))?;
+    let installed = || fs::read(system.join("Demo.opc")).ok();
+    assert_eq!(installed().as_ref(), Some(&current));
+    // An older profile would otherwise be read in place of the new one.
+    for (version, renewed) in [("2.5.5.0", true), ("2.5.5.2", false)] {
+        fs::remove_file(system.join("Demo.opc")).ok();
+        fs::create_dir_all(system.join("Demo"))?;
+        fs::write(system.join("Demo.json"), index(version))?;
+        settings.renew_vendors(temp.path(), &app)?;
+        assert_eq!(installed().is_some(), renewed, "{version}");
+        assert_eq!(system.join("Demo.json").exists() || system.join("Demo").exists(), !renewed, "{version}");
+    }
+    fs::remove_file(system.join("Demo.json"))?;
+    fs::write(system.join("Demo.opc"), &current[..100])?;
+    settings.renew_vendors(temp.path(), &app)?;
+    assert_eq!(installed().as_ref(), Some(&current), "a damaged cache is replaced");
+    app.settings["models"] = serde_json::json!([]);
+    fs::write(system.join("Mine.json"), index("1.0.0.0"))?;
+    settings.renew_vendors(temp.path(), &app)?;
+    assert_eq!((installed(), system.join("Mine.json").exists()), (None, true), "only vendors of the program go");
+    Ok(())
+}

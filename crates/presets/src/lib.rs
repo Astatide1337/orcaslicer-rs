@@ -11,7 +11,7 @@ mod bundles;
 pub use bundles::Bundle;
 mod bundle;
 mod cache;
-pub use cache::validate_vendor_cache;
+pub use cache::{validate_vendor_cache, vendor_version};
 mod collection;
 use cache::{Entry, Vendor};
 use rayon::prelude::*;
