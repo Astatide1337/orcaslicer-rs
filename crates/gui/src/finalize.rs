@@ -203,6 +203,9 @@ impl App {
         let finisher = self.exporter(id)?;
         let (id, path) = (id.to_owned(), path.to_owned());
         self.announce(&finisher);
+        if !matches!(&*id, "export_all_archive" | "export_sliced_file") {
+            self.warn_of_slice();
+        }
         let Self { plugins, cat, .. } = self;
         let mut run = |file: &Path, name: &str, config: &DynamicConfig| plugins.process(file, name, config, cat);
         let work = move |f: &Finisher, plugins: &mut Plugins<'_>| f.export(&id, &path, plugins);
@@ -212,10 +215,22 @@ impl App {
     pub(crate) fn begin_send(&mut self, send: SendFile, host: &'static str, action: PostUploadAction) {
         let Some(finisher) = self.finisher() else { return };
         self.announce(&finisher);
+        self.warn_of_slice();
         let Self { plugins, cat, .. } = self;
         let mut run = |file: &Path, name: &str, config: &DynamicConfig| plugins.process(file, name, config, cat);
         let work = move |f: &Finisher, plugins: &mut Plugins<'_>| f.upload(send, host, plugins);
         self.finishing = Some(Finishing::Send(start(finisher, &mut run, work), action));
+    }
+    /// Repeats what slicing warned about while the file is written.
+    fn warn_of_slice(&mut self) {
+        let Some((_, output)) = &self.output else { return };
+        let lines = output.warned();
+        if lines.is_empty() {
+            return;
+        }
+        let text = format!("{}\n\n{}", self.tr("There are warnings after slicing models:"), lines.join("\n"));
+        let title = self.tr("warnings");
+        self.settings.errors.push_back(crate::typed::Message { title, text, logo: "OrcaSlicer" });
     }
     fn announce(&mut self, finisher: &Finisher) {
         if scripts(&finisher.config) {
@@ -325,6 +340,13 @@ mod tests {
         assert!(error.starts_with("Post-processing script ") && error.contains("Error code: 3\nOutput:\nbroken"));
         assert_eq!(fs::read_to_string(&target).unwrap(), "previous");
         assert_eq!(fs::read_to_string(&source).unwrap(), "G28\n");
+    }
+    #[test]
+    fn a_warning_is_repeated_once_when_exporting() {
+        let mut output = job::Output::new(tempfile::tempdir().unwrap(), vec![1], true);
+        assert!(output.warned().is_empty());
+        output.warnings = "Serious warning: Empty layers\nFloating parts\n\nFloating parts\n".into();
+        assert_eq!(output.warned(), ["Empty layers", "Floating parts"]);
     }
     #[test]
     fn a_folder_that_is_gone_is_named() {

@@ -140,7 +140,18 @@ fn open(path: &Path, plate: usize, seam: f32) -> Result<Preview, String> {
     Ok(preview)
 }
 impl Output {
-    fn new(dir: TempDir, plates: Vec<usize>, all: bool) -> Self {
+    /// What slicing warned about, each message once.
+    pub fn warned(&self) -> Vec<&str> {
+        let mut lines = vec![];
+        for line in self.warnings.lines() {
+            let line = line.strip_prefix("Serious warning:").unwrap_or(line).trim();
+            if !line.is_empty() && !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines
+    }
+    pub(crate) fn new(dir: TempDir, plates: Vec<usize>, all: bool) -> Self {
         Self {
             dir: Arc::new(dir),
             plates,
