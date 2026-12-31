@@ -589,6 +589,7 @@ impl App {
                 self.settings.page = self.settings.process_page;
             }
             if self.prepare.object_settings {
+                self.range_editor(ui);
                 self.objects(ui);
             } else {
                 self.preset_row(ui, Kind::Process);

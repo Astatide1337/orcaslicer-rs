@@ -55,7 +55,6 @@ pub(super) enum Action {
     RemoveRange(usize),
     Replace,
     Import(Kind),
-    ResizeRange(usize, [f64; 2]),
     SetRange(ObjectId, usize, [f64; 2]),
     RangeAfter(usize),
     InvalidRange,
@@ -332,17 +331,11 @@ impl Scene {
                 let cfg = range_config(o, &self.config)?;
                 o.layer_config_ranges.insert([lo, hi], cfg);
             }
-            Action::ResizeRange(n, [lo, hi]) | Action::SetRange(_, n, [lo, hi]) => {
+            Action::SetRange(_, n, [lo, hi]) => {
                 if !lo.is_finite()
                     || !hi.is_finite()
                     || lo < 0.
                     || hi < lo
-                    || matches!(a, Action::ResizeRange(..))
-                        && (lo == hi
-                            || o.layer_config_ranges
-                                .iter()
-                                .enumerate()
-                                .any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a))
                 {
                     return Err("Invalid numeric.".into());
                 }
@@ -615,6 +608,8 @@ pub(super) struct Choices(
     [Option<Image<'static>>; 5],
     /// The lines that have a menu on the right button.
     Vec<Response>,
+    /// The pictures of the height ranges.
+    [Option<Image<'static>>; 2],
 );
 impl Choices {
     pub fn new(app: &mut App) -> Self {
@@ -626,11 +621,12 @@ impl Choices {
             "menu_support_blocker",
             "menu_support_enforcer",
         ];
-        Self(None, icons, kinds.map(|name| app.icon(name)), vec![])
+        let ranges = ["height_range_modifier", "height_range_layer"].map(|name| app.icon(name));
+        Self(None, icons, kinds.map(|name| app.icon(name)), vec![], ranges)
     }
     /// What another menu has picked.
     pub fn of(action: Action) -> Self {
-        Self(Some(action), None, Default::default(), vec![])
+        Self(Some(action), None, Default::default(), vec![], Default::default())
     }
     pub fn take_rows(&mut self) -> Vec<Response> {
         std::mem::take(&mut self.3)
@@ -714,59 +710,37 @@ impl Choices {
                 self.3.push(r);
             }
         }
-        for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate() {
-            let target = fields::Scope::Layer(o.id, n);
-            ui.horizontal(|ui| {
-                ui.set_min_height(ROW);
-                ui.add_space(57.);
-                let r = ui.selectable_label(*scope == target, cat.tr("Range"));
-                if r.clicked() || r.secondary_clicked() {
-                    *scope = target;
-                    focus = Some(None);
-                }
-                r.context_menu(|ui| {
-                    self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
-                    self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
-                });
-                for (index, value) in [*lo, *hi].into_iter().enumerate() {
-                    if index != 0 {
-                        ui.label("-");
-                    }
-                    let id = ui.id().with(("range", o.id, n, index));
-                    let mut draft = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.to_string());
-                    let response = ui.add(TextEdit::singleline(&mut draft).id(id).desired_width(46.));
-                    if response.has_focus() {
-                        ui.data_mut(|d| d.insert_temp(id, draft.clone()));
-                    }
-                    if response.lost_focus() {
-                        ui.data_mut(|d| d.remove::<String>(id));
-                        if ui.input(|i| !i.key_pressed(Key::Escape)) {
-                            match parse_range_bound(&draft) {
-                                None => self.0 = Some(Action::InvalidRange),
-                                Some(next) if (next - value).abs() >= 1e-6 => {
-                                    let before = [*lo, *hi];
-                                    let range = new_bound(before, index, next);
-                                    if range != before {
-                                        self.0 = Some(Action::SetRange(o.id, n, range));
-                                    }
-                                }
-                                Some(_) => {}
-                            }
-                        }
-                    }
-                }
-                ui.label(cat.tr("mm"));
-                if ui.small_button("-").tip(cat.tr("Remove height range")).clicked() {
-                    self.0 = Some(Action::RemoveRange(n));
-                }
-                if ui
-                    .add_enabled(range_after(o, &s.config, n).is_some(), Button::new("+").small())
-                    .tip(cat.tr("Add height range"))
-                    .clicked()
-                {
-                    self.0 = Some(Action::RangeAfter(n));
-                }
-            });
+        if o.layer_config_ranges.is_empty() {
+            return focus;
+        }
+        // The "Layers" line and the ranges below it, like `ObjectDataViewModel`.
+        let unfocused = s.focus().is_none();
+        let root = line(ui, 75., cat.tr("Layers"), false);
+        let open = fold(ui, root.rect, 47., Id::new(("fold layers", o.id)));
+        if let Some(icon) = &self.4[0] {
+            let place = Rect::from_center_size(root.rect.left_center() + vec2(66., 0.), Vec2::splat(16.));
+            icon.clone().paint_at(ui, place);
+        }
+        if root.clicked() {
+            *scope = fields::Scope::Layer(o.id, 0);
+            focus = Some(None);
+        }
+        for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate().filter(|_| open) {
+            let label = format!("{} {lo:.2}-{hi:.2} ({})", cat.tr("Range"), cat.tr("mm"));
+            let r = line(ui, 95., &label, unfocused && *scope == fields::Scope::Layer(o.id, n));
+            if let Some(icon) = &self.4[1] {
+                let place = Rect::from_center_size(r.rect.left_center() + vec2(83., 0.), Vec2::splat(16.));
+                icon.clone().paint_at(ui, place);
+            }
+            if s.config.strings("filament_colour").is_some_and(|v| v.len() > 1) {
+                let config = o.layer_config_ranges.iter().nth(n).map(|(_, c)| c);
+                let slot = config.and_then(|c| c.int("extruder")).unwrap_or(0);
+                self.slot(&mut cell(ui, r.rect, FILAMENT), cat, s, slot, |_| {});
+            }
+            if r.clicked() || r.secondary_clicked() {
+                *scope = fields::Scope::Layer(o.id, n);
+                focus = Some(None);
+            }
         }
         focus
     }
@@ -810,6 +784,72 @@ impl Choices {
     }
 }
 impl App {
+    /// `ObjectLayers`: the bounds of the chosen height range, at the foot of the sidebar.
+    pub(super) fn range_editor(&mut self, ui: &mut Ui) {
+        let fields::Scope::Layer(id, n) = self.settings.scope else { return };
+        let scene = &self.editor.scene;
+        let Some(o) = scene.model.objects.iter().find(|o| o.id == id) else { return };
+        let Some(&[lo, hi]) = o.layer_config_ranges.iter().nth(n).map(|(range, _)| range) else { return };
+        let more = range_after(o, &scene.config, n).is_some();
+        let icons = ["height_range_layer", "delete", "add"].map(|name| self.icon(name));
+        let mut action = None;
+        let look = crate::look::Look::of(ui);
+        let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., look.line)).inner_margin(Margin::symmetric(4, 6));
+        TopBottomPanel::bottom("height range").frame(frame).show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.;
+                if let Some(icon) = &icons[0] {
+                    ui.add(icon.clone().fit_to_exact_size(Vec2::splat(16.)));
+                }
+                ui.label(self.cat.tr("Range"));
+                for (index, value) in [lo, hi].into_iter().enumerate() {
+                    if index != 0 {
+                        ui.label("-");
+                    }
+                    let key = Id::new(("range", id, n, index));
+                    let mut draft = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_else(|| value.to_string());
+                    let r = crate::controls::field(ui, &mut draft, 137.);
+                    let unit = FontId::proportional(crate::look::TEXT - 2.);
+                    let soft = crate::look::Look::of(ui).soft;
+                    let at = r.rect.right_center() - vec2(8., 0.);
+                    ui.painter().text(at, Align2::RIGHT_CENTER, self.cat.tr("mm"), unit, soft);
+                    if r.has_focus() {
+                        ui.data_mut(|d| d.insert_temp(key, draft.clone()));
+                    }
+                    if r.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(key));
+                        if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                            match parse_range_bound(&draft) {
+                                None => action = Some(Action::InvalidRange),
+                                Some(next) if (next - value).abs() >= 1e-6 => {
+                                    let range = new_bound([lo, hi], index, next);
+                                    if range != [lo, hi] {
+                                        action = Some(Action::SetRange(id, n, range));
+                                    }
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                    }
+                }
+                ui.add_space(10.);
+                let buttons = [
+                    (true, "Remove height range", Action::RemoveRange(n)),
+                    (more, "Add height range", Action::RangeAfter(n)),
+                ];
+                for ((on, tip, what), icon) in buttons.into_iter().zip(&icons[1..]) {
+                    let Some(icon) = icon else { continue };
+                    let button = Button::image(icon.clone().fit_to_exact_size(Vec2::splat(16.))).frame(false);
+                    if ui.add_enabled(on, button).tip(self.cat.tr(tip)).clicked() {
+                        action = Some(what);
+                    }
+                }
+            });
+        });
+        if let Some(action) = action {
+            self.tree_dialog(ui.ctx(), Choices::of(action));
+        }
+    }
     pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
         if let Some(Action::Repair) = choice.0 {
             if self.prepare.pending.is_none() {
@@ -864,7 +904,6 @@ impl App {
             Action::Subdivide(_) => large.is_some().then_some("Warning"),
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
-            Action::ResizeRange(..) => Some("Height Range Modifier"),
             _ => None,
         };
         if let Some(title) = title {
@@ -875,11 +914,6 @@ impl App {
                     Action::Shape(_, name, size) => {
                         if let Some(form) = self.prepare.tree.shape.as_mut() {
                             ok = shape_fields(ui, &self.cat, shape_labels(name), size, form);
-                        }
-                    }
-                    Action::ResizeRange(_, range) => {
-                        for v in range {
-                            ui.add(DragValue::new(v).speed(0.1).range(0.0..=10000.).suffix(" mm"));
                         }
                     }
                     Action::Simplify(n) => {
@@ -972,7 +1006,7 @@ impl App {
                 let oid = s.model.objects[*s.selected.first().unwrap()].id;
                 self.settings.scope = s.focus().map_or(fields::Scope::Object(oid), |v| fields::Scope::Part(oid, v));
             }
-            if matches!(a, Action::RemoveRange(_) | Action::ResizeRange(..)) {
+            if matches!(a, Action::RemoveRange(_)) {
                 self.settings.scope = fields::Scope::Global;
             }
         }
@@ -1244,7 +1278,8 @@ mod tests {
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
         e.edit(|s| s.tree_action(Action::Range([1., 2.]), None, false))?;
-        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None, false))?;
+        let id = e.scene.model.objects[0].id;
+        e.edit(|s| s.tree_action(Action::SetRange(id, 0, [3., 4.]), None, false))?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);

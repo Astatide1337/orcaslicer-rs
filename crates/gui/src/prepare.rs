@@ -207,7 +207,9 @@ impl App {
                                 o.instances.len() > 1 || o.volumes.len() > 1 || !o.layer_config_ranges.is_empty();
                             let printable = tree::rows::printed(o);
                             let id = o.id;
-                            let chosen = scene.selected.contains(&i) && scene.focus().is_none();
+                            // A chosen height range takes the highlight from its object.
+                            let range = matches!(self.settings.scope, Scope::Layer(of, _) if of == id);
+                            let chosen = scene.selected.contains(&i) && scene.focus().is_none() && !range;
                             let response = tree::line(ui, 39., &label, chosen);
                             let mut below = true;
                             if more {
