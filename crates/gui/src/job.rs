@@ -769,6 +769,7 @@ mod tests {
         assert_eq!(app.plate_items()[0].state, crate::preview::plates::State::Failed);
         assert!(app.sliced());
         assert!(!app.enabled("print_plate"));
+        assert!(crate::device::printable(&app.output, &app.editor).is_none());
         assert!(!app.enabled("export_gcode"));
         assert!(!app.enabled("export_sliced_file"));
         assert!(app.enabled("export_toolbar_gcode"));
@@ -776,6 +777,7 @@ mod tests {
         app.write_file("export_toolbar_gcode", &saved).unwrap();
         assert!(saved.is_file());
         app.editor.scene.current = 1;
+        assert!(crate::device::printable(&app.output, &app.editor).is_some());
         assert!(app.enabled("export_sliced_file"));
         assert!(!app.enabled("export_all_archive"));
 
