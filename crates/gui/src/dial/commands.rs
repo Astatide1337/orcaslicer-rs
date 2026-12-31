@@ -353,11 +353,7 @@ impl App {
                     .set("min_width_top_surface", Value::FloatOrPercent(FloatOrPercent::new(0., false)))
                     .map_err(|e| e.to_string())
             })
-            .and_then(|()| {
-                self.settings
-                    .sync_edits(&before, &self.editor.scene.config, orca_presets::Kind::Process)
-                    .map_err(|e| e.to_string())
-            });
+            .and_then(|()| self.sync_edits(&before, orca_presets::Kind::Process).map_err(|e| e.to_string()));
         if let Err(e) = result {
             self.message = e;
         }

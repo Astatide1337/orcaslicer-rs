@@ -341,36 +341,7 @@ impl PresetBundle {
         );
         presets.push(printer);
         group(&mut out, "inherits_group", presets.iter().map(|p| p.inherits().into()).collect());
-        group(
-            &mut out,
-            "different_settings_to_system",
-            presets
-                .iter()
-                .map(|p| {
-                    let coll = self.collection(p.kind);
-                    let parent = coll.find(if p.vendor.is_some() { &p.name } else { p.inherits() });
-                    parent
-                        .map(|base| {
-                            escape_strings(
-                                &p.config
-                                    .diff(&base.config)
-                                    .into_iter()
-                                    .filter(|k| {
-                                        !matches!(
-                                            k.as_str(),
-                                            "inherits"
-                                                | "print_settings_id"
-                                                | "printer_settings_id"
-                                                | "filament_settings_id"
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                            )
-                        })
-                        .unwrap_or_default()
-                })
-                .collect(),
-        );
+        group(&mut out, "different_settings_to_system", self.changed_settings(&presets));
         group(
             &mut out,
             "print_compatible_printers",
@@ -378,6 +349,29 @@ impl PresetBundle {
         );
         out.insert("extruder_ams_count", Value::Strings(self.extruder_ams_count.clone()));
         Ok(out)
+    }
+    /// The settings of each preset that its system preset has with another value.
+    fn changed_settings(&self, presets: &[&Preset]) -> Vec<String> {
+        let names = ["inherits", "print_settings_id", "printer_settings_id", "filament_settings_id"];
+        let changes = presets.iter().map(|p| {
+            let base = self.collection(p.kind).find(if p.vendor.is_some() { &p.name } else { p.inherits() })?;
+            let keys = p.config.diff(&base.config).into_iter().filter(|k| !names.contains(&k.as_str()));
+            Some(escape_strings(&keys.collect::<Vec<_>>()))
+        });
+        changes.map(Option::unwrap_or_default).collect()
+    }
+    /// Lists the changed settings of the process, the filaments and the printer in a project, after an edit.
+    pub fn list_changes(&self, project: &mut DynamicConfig) -> Result<()> {
+        let mut presets = vec![self.prints.selected()?];
+        let filament = self.filaments.selected()?;
+        for name in &self.filament_names {
+            let chosen = self.filament_names.len() == 1 || *name == filament.name;
+            presets.push(if chosen { filament } else { self.filaments.find(name).ok_or("unknown filament")? });
+        }
+        presets.push(self.printers.selected()?);
+        project.remove("different_settings_to_system");
+        group(project, "different_settings_to_system", self.changed_settings(&presets));
+        Ok(())
     }
     /// Whether the printer offers short purging because it has several nozzles for one head, and fast purging.
     pub fn purge_modes(&self) -> [bool; 2] {

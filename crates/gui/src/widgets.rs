@@ -267,7 +267,7 @@ impl App {
             Ok(None) => {
                 self.message.clear();
                 if change.scope == fields::Scope::Global
-                    && let Err(e) = self.settings.sync_edits(&before, &self.editor.scene.config, change.kind)
+                    && let Err(e) = self.sync_edits(&before, change.kind)
                 {
                     self.message = e.to_string();
                 }

@@ -958,11 +958,10 @@ impl App {
                         && self.preview.active
                         && job.revision.0 == self.editor.revision
                         && self.editor.scene.plates.plates.get(n.wrapping_sub(1)).is_some()
+                        && self.editor.scene.current != n - 1
                     {
-                        if self.editor.scene.current != n - 1 {
-                            self.editor.scene.current = n - 1;
-                            self.camera.look_at_plate(&self.editor.scene, &mut self.desktop);
-                        }
+                        self.editor.scene.current = n - 1;
+                        self.camera.look_at_plate(&self.editor.scene, &mut self.desktop);
                     }
                     job.progress = Some((n, p, msg));
                 }

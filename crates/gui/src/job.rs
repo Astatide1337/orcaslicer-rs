@@ -969,7 +969,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            slice(scene, Command::new("unused"), &tx, false, None, "", &control).err().as_deref(),
+            slice(scene, Command::new("unused"), &tx, false, Options::default(), &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }
@@ -979,7 +979,7 @@ mod tests {
         let (tx, _) = mpsc::channel();
         let control = Mutex::new(Control { cancelled: true, child: None });
         assert_eq!(
-            slice(Scene::default(), Command::new("unused"), &tx, false, None, "", &control).err().as_deref(),
+            slice(Scene::default(), Command::new("unused"), &tx, false, Options::default(), &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }

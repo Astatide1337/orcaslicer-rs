@@ -116,6 +116,12 @@ impl Settings {
     }
 }
 impl App {
+    /// Takes what a user changed in the project since `old` into the selected preset.
+    pub fn sync_edits(&mut self, old: &DynamicConfig, kind: Kind) -> Result<()> {
+        self.settings.sync_edits(old, &self.editor.scene.config, kind)?;
+        let Some(b) = &self.settings.bundle else { return Ok(()) };
+        b.list_changes(&mut self.editor.scene.config)
+    }
     pub fn start_profiles(&mut self) -> Result<()> {
         let data = self.desktop.path.as_deref().and_then(Path::parent).ok_or("Missing user data directory")?.to_owned();
         self.settings.profiles.data = Some(data.clone());
@@ -418,9 +424,19 @@ mod tests {
         local_profiles(&mut app)?;
         let b = app.settings.bundle.as_mut().unwrap();
         let c = b.full_config_secure()?;
-        let mut next = c.clone();
-        next.set("wall_loops", Value::Int(8))?;
-        app.settings.sync_edits(&c, &next, Kind::Process)?;
+        assert!(!c.has("different_settings_to_system"));
+        let edit = |app: &mut App, loops: i32| {
+            let old = app.editor.scene.config.clone();
+            app.editor.scene.config.set("wall_loops", Value::Int(loops))?;
+            app.sync_edits(&old, Kind::Process)
+        };
+        app.editor.scene.config = c.clone();
+        edit(&mut app, 8)?;
+        let changes = app.editor.scene.config.strings("different_settings_to_system").unwrap();
+        assert_eq!(changes, ["wall_loops", "", ""], "the project lists the change");
+        edit(&mut app, c.int("wall_loops").unwrap())?;
+        assert!(!app.editor.scene.config.has("different_settings_to_system"));
+        edit(&mut app, 8)?;
         assert!(app.settings.bundle.as_ref().unwrap().prints.dirty_options().iter().any(|k| k == "wall_loops"));
         app.settings.save_preset(&crate::save_preset::Form::named(Kind::Process, "Eight walls"))?;
         let b = app.settings.bundle.as_mut().unwrap();
