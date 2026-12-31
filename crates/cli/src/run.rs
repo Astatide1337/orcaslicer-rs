@@ -59,7 +59,7 @@ impl Run {
             std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path }).ok()
         });
         if let Some(mut file) = file.as_ref()
-            && write!(file, "{message}{}", if cfg!(windows) { "\r\n" } else { "\n" }).is_ok()
+            && file.write_all(ended(message).as_bytes()).is_ok()
         {
             return;
         }
@@ -507,6 +507,12 @@ impl Run {
         self.report.export_time = start.elapsed();
         Ok(chosen)
     }
+}
+
+/// The original writes its log in text mode, which on Windows also changes the line ends within a message.
+fn ended(message: &str) -> String {
+    let line = format!("{message}\n");
+    if cfg!(windows) { line.replace('\n', "\r\n") } else { line }
 }
 
 #[test]
