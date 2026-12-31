@@ -192,7 +192,7 @@ impl App {
             self.message = e.to_string();
         }
     }
-    fn set_extruders(&mut self, count: usize) -> Result<()> {
+    pub fn set_extruders(&mut self, count: usize) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         let machine = &mut b.printers.edited.as_mut().ok_or("No preset selected")?.config;
         machine.set_num_extruders(count)?;

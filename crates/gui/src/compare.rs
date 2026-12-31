@@ -363,35 +363,63 @@ impl App {
 
     /// `transfer_options`: the right preset is selected and takes the ticked values of the left one.
     pub(crate) fn copy_presets(&mut self, compare: &Compare) -> orca_presets::Result<()> {
+        self.settings.profiles.copies.clear();
         for kind in COPY {
-            let keys: BTreeSet<_> = compare
-                .ticked
-                .iter()
-                .filter(|(k, _)| *k == kind)
-                .map(|(_, key)| if key == "extruders_count" { "nozzle_diameter" } else { key.as_str() })
-                .collect();
+            let ticked = compare.ticked.iter().filter(|(k, _)| *k == kind);
+            let mut keys: BTreeSet<_> = ticked.map(|(_, key)| key.clone()).collect();
             let Some(left) = selected(&compare.sides[0], kind).map(|p| p.config.clone()) else { continue };
             if keys.is_empty() {
                 continue;
             }
+            let extruders =
+                keys.remove("extruders_count").then(|| left.floats("nozzle_diameter").map_or(1, <[f64]>::len));
             let name = compare.name(1, kind);
-            let slot = self.settings.profiles.filament;
-            if self
-                .settings
-                .bundle
-                .as_ref()
-                .and_then(|b| b.collection(kind).selected().ok())
-                .is_none_or(|p| p.name != name)
-            {
-                self.choose(Switch { kind, name, slot, physical: None }, false)?;
+            self.settings.profiles.copies.push_back(Copied { kind, name, left, keys, extruders, asked: false });
+        }
+        self.continue_copies()
+    }
+
+    /// Copies what is left to copy, as far as that needs no answer about unsaved changes first.
+    pub fn continue_copies(&mut self) -> orca_presets::Result<()> {
+        while let Some(mut copy) = self.settings.profiles.copies.pop_front() {
+            let there = |app: &Self| {
+                let b = app.settings.bundle.as_ref();
+                b.and_then(|b| b.collection(copy.kind).selected().ok()).is_some_and(|p| p.name == copy.name)
+            };
+            if !there(self) && !copy.asked {
+                let slot = self.settings.profiles.filament;
+                self.choose(Switch { kind: copy.kind, name: copy.name.clone(), slot, physical: None }, false)?;
+                if self.settings.profiles.modal.is_some() {
+                    copy.asked = true;
+                    self.settings.profiles.copies.push_front(copy);
+                    return Ok(());
+                }
+            }
+            // A user who kept the old preset gets no values into it.
+            if !there(self) {
+                continue;
+            }
+            if let Some(count) = copy.extruders {
+                self.set_extruders(count)?;
             }
             let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
-            let edited = b.collection_mut(kind).edited.as_mut().ok_or("Unknown preset")?;
-            edited.config.apply_only(&left, keys, true)?;
+            let edited = b.collection_mut(copy.kind).edited.as_mut().ok_or("Unknown preset")?;
+            edited.config.apply_only(&copy.left, copy.keys.iter().map(String::as_str), true)?;
+            self.refresh_profiles()?;
         }
-        self.refresh_profiles()?;
         Ok(())
     }
+}
+/// Ticked values on their way into a preset.
+pub struct Copied {
+    kind: Kind,
+    name: String,
+    left: DynamicConfig,
+    keys: BTreeSet<String>,
+    /// The number of extruders the preset gets first.
+    extruders: Option<usize>,
+    /// Whether a user was asked about unsaved changes for it.
+    asked: bool,
 }
 
 /// The rows of the tree: a preset, its pages, their groups and settings.
@@ -523,5 +551,75 @@ mod tests {
         assert!(!compare.modified_elsewhere(b));
         compare.select(1, Kind::Process, "High strength", &|_| true);
         assert!(compare.modified_elsewhere(b));
+    }
+
+    /// Three printers, of which "Printer" is selected and "Third" has a height of its own.
+    fn printers(app: &mut crate::App) -> Compare {
+        let b = app.settings.bundle.as_mut().unwrap();
+        for name in ["Other", "Third"] {
+            let mut printer = b.printers.selected().unwrap().clone();
+            printer.name = name.into();
+            printer.config.insert("printable_height", Value::Float(if name == "Third" { 321. } else { 100. }));
+            b.printers.presets.insert(name.into(), printer);
+        }
+        let mut compare = Compare::ticked(b, Kind::Machine, "Third", "printable_height");
+        compare.select(1, Kind::Machine, "Other", &|_| true);
+        compare.ticked.insert((Kind::Machine, "printable_height".into()));
+        compare
+    }
+
+    #[test]
+    fn values_wait_for_the_answer_about_unsaved_changes() {
+        for (answer, name, height) in [("Cancel", "Printer", 100.), ("Discard", "Other", 321.)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = crate::preset_dialogs::tests::test_app(dir.path()).unwrap();
+            let compare = printers(&mut app);
+            let b = app.settings.bundle.as_mut().unwrap();
+            b.printers.edited.as_mut().unwrap().config.insert("printable_height", Value::Float(100.));
+            let printer = b.printers.edited.clone().unwrap();
+            b.printers.presets.insert(printer.name.clone(), printer);
+            b.prints.edited.as_mut().unwrap().config.insert("wall_loops", Value::Int(9));
+            app.copy_presets(&compare).unwrap();
+            let selected = |app: &crate::App| {
+                let printer = app.settings.bundle.as_ref().unwrap().printers.edited.clone().unwrap();
+                (printer.name, printer.config.float("printable_height"))
+            };
+            assert_eq!(selected(&app), ("Printer".into(), Some(100.)), "nothing changes before the answer");
+            let dialog = app.settings.profiles.modal.take().expect("a question about the process");
+            app.answer_profile(dialog, answer).unwrap();
+            app.continue_copies().unwrap();
+            assert_eq!(selected(&app), (name.into(), Some(height)));
+            assert!(app.settings.profiles.copies.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_copied_extruder_count_resizes_the_whole_printer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = crate::preset_dialogs::tests::test_app(dir.path()).unwrap();
+        printers(&mut app);
+        let b = app.settings.bundle.as_mut().unwrap();
+        let third = &mut b.printers.presets.get_mut("Third").unwrap().config;
+        third.set_num_extruders(2).unwrap();
+        third.insert("nozzle_diameter", Value::Floats(vec![0.6, 0.6]));
+        // Each extruder of this printer has a filament of its own.
+        for config in [
+            &mut b.printers.edited.as_mut().unwrap().config,
+            &mut b.printers.presets.get_mut("Printer").unwrap().config,
+        ] {
+            config.insert("single_extruder_multi_material", Value::Bool(false));
+        }
+        let own = b.printers.selected().unwrap().config.floats("nozzle_diameter").unwrap()[0];
+        let mut compare = Compare::ticked(b, Kind::Machine, "Third", "extruders_count");
+        compare.select(1, Kind::Machine, "Printer", &|_| true);
+        compare.ticked = [(Kind::Machine, "extruders_count".to_owned())].into();
+        app.copy_presets(&compare).unwrap();
+        let b = app.settings.bundle.as_ref().unwrap();
+        let config = &b.printers.edited.as_ref().unwrap().config;
+        assert_eq!(config.floats("nozzle_diameter"), Some(&[own, own][..]));
+        for key in ["retraction_length", "extruder_offset", "min_layer_height"] {
+            assert_eq!(config.get(key).unwrap().len(), Some(2), "{key}");
+        }
+        assert_eq!(b.filament_names.len(), 2);
     }
 }
