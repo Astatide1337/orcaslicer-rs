@@ -8,7 +8,7 @@ use scene::Scene;
 pub(super) mod repair;
 pub(super) mod rows;
 use rows::Row;
-fn shape_size(name: &str, side: f64) -> [f64; 3] {
+pub(super) fn shape_size(name: &str, side: f64) -> [f64; 3] {
     match name {
         "Disc" => [side, 0.2, side],
         "Torus" => [0.75 * side, 0.25 * side, side],
@@ -37,7 +37,7 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
     }
 }
 #[derive(Clone, Copy)]
-enum Action {
+pub(super) enum Action {
     Command(&'static str),
     Move(Row, Row),
     Printable(usize, Option<usize>, bool),
@@ -63,7 +63,7 @@ enum Action {
     Separate,
 }
 /// Whether every edge has two triangles, which subdivision needs. Kept by egui, as the menu asks every frame.
-fn closed(ui: &Ui, v: &orca_model::ModelVolume) -> bool {
+pub(super) fn closed(ui: &Ui, v: &orca_model::ModelVolume) -> bool {
     use std::sync::Arc;
     if let Some(stats) = v.loaded_stats {
         return stats.open_edges == 0;
@@ -530,6 +530,10 @@ impl Choices {
         ];
         Self(None, icons, kinds.map(|name| app.icon(name)))
     }
+    /// What another menu has picked.
+    pub fn of(action: Action) -> Self {
+        Self(Some(action), None, Default::default())
+    }
     pub fn printable(&mut self, ui: &mut Ui, cat: &Language, i: usize, k: Option<usize>, value: bool) {
         let response = if let Some(icons) = &self.1 {
             ui.add(icons[usize::from(value)].clone().fit_to_exact_size(Vec2::splat(15.)).sense(Sense::click()))
@@ -546,39 +550,6 @@ impl Choices {
         if ui.add_enabled(enabled, Button::new(label)).clicked() {
             self.0 = Some(a);
             ui.close();
-        }
-    }
-    pub fn shapes(&mut self, ui: &mut Ui, cat: &Language, side: f64, kind: Option<Kind>) {
-        if let Some(k) = kind {
-            self.item(ui, cat.tr("Load...").into(), true, Action::Import(k));
-        }
-        for name in SHAPES {
-            self.item(ui, cat.tr(name).into(), true, Action::Shape(kind, name, shape_size(name, side)));
-        }
-    }
-    pub fn object(&mut self, ui: &mut Ui, cat: &Language, o: &ModelObject, scene: &Scene, side: f64) {
-        let count = scene.selected.len();
-        let one = count == 1;
-        if one {
-            for (label, k) in KINDS {
-                ui.menu_button(cat.tr(label), |ui| self.shapes(ui, cat, side, Some(k)));
-            }
-            let lo = o.layer_config_ranges.iter().last().map_or(0., |r| r.0[1]);
-            self.item(ui, cat.tr("Height Range Modifier").into(), true, Action::Range([lo, lo + 2.]));
-        }
-        self.item(
-            ui,
-            cat.tr("Assemble").into(),
-            count > 1 && scene.selected.iter().all(|&i| scene.model.objects[i].cut_id.is_none()),
-            Action::Assemble(false),
-        );
-        self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
-        if count > 1 {
-            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
-        }
-        if one {
-            self.item(ui, cat.tr("Rename").into(), true, Action::Rename(None));
-            self.part(ui, cat, scene, o, 0, false);
         }
     }
     fn part(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, o: &ModelObject, j: usize, part: bool) {

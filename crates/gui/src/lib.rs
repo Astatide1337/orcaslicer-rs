@@ -42,6 +42,7 @@ mod look;
 mod manipulation;
 #[cfg(unix)]
 mod mcp;
+mod menus;
 mod mesh_export;
 mod migrate;
 mod mixed_dialog;

@@ -1,6 +1,7 @@
 //! Prepare-only controls and object list.
 use super::*;
 use crate::fields::Scope;
+use crate::menus::Target;
 
 #[derive(Default)]
 pub(super) struct Prepare {
@@ -9,6 +10,10 @@ pub(super) struct Prepare {
     pub imex_picker: Option<imex_picker::Picker>,
     pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
+    /// The process settings copied from an object.
+    pub copied_settings: Option<orca_config::DynamicConfig>,
+    /// What the menu of the right button in the 3D view is about.
+    pub context: Option<crate::menus::Target>,
     pub collapsed: bool,
     /// The sidebar shows the objects and their settings.
     pub object_settings: bool,
@@ -130,13 +135,10 @@ impl App {
         self.view = None;
     }
     pub(super) fn objects(&mut self, ui: &mut Ui) {
-        let mut command = None;
-        let reload = self.editor.enabled("reload_from_disk");
-        let fillable = self.editor.enabled("fill_copies");
+        let mut rows_with_menus = Vec::new();
         let mut choices = tree::Choices::new(self);
         let lock = self.icon("lock_closed");
         let scene = &mut self.editor.scene;
-        let side = scene.primitive_side();
         let mut rows = vec![Vec::new(); scene.plates.plates.len() + 1];
         for (i, o) in scene.model.objects.iter().enumerate() {
             let mut plates = std::collections::BTreeSet::new();
@@ -181,34 +183,7 @@ impl App {
                             scene.selected.clear();
                             self.view = None;
                         }
-                        response.context_menu(|ui| {
-                            if ui.button(self.cat.tr("Plate Settings")).clicked() {
-                                self.prepare.panels.request = Some(plate);
-                                ui.close();
-                            }
-                            ui.menu_button(self.cat.tr("Add Primitive"), |ui| {
-                                choices.shapes(ui, &self.cat, side, None)
-                            });
-                            for (id, label) in [
-                                ("select_all", "Select all objects"),
-                                ("arrange_plate", "Arrange"),
-                                ("orient_plate", "Auto orient"),
-                                ("move_plate_front", "Move plate to the front"),
-                                ("delete_plate", "Delete plate"),
-                            ] {
-                                let enabled = if id == "move_plate_front" {
-                                    plate > 0 && scene.calibration.is_none()
-                                } else if id == "delete_plate" {
-                                    scene.plates.plates.len() > 1 && scene.calibration.is_none()
-                                } else {
-                                    !items.is_empty()
-                                };
-                                if ui.add_enabled(enabled, Button::new(self.cat.tr(label))).clicked() {
-                                    command = Some(id);
-                                    ui.close();
-                                }
-                            }
-                        });
+                        rows_with_menus.push((response.clone(), Target::Plate(plate)));
                     } else {
                         let r = tree::line(ui, 21., self.cat.tr("Outside"), false);
                         if !items.is_empty() {
@@ -272,64 +247,7 @@ impl App {
                                 self.settings.scope = Scope::Object(id);
                                 self.view = None;
                             }
-                            response.context_menu(|ui| {
-                                choices.object(ui, &self.cat, &scene.model.objects[i], scene, side);
-                                choices.filament(ui, &self.cat, scene);
-                                for (id, name, key) in shortcuts().filter(|(id, _, _)| {
-                                    matches!(
-                                        *id,
-                                        "copy"
-                                            | "reload_from_disk"
-                                            | "cut"
-                                            | "clone_selected"
-                                            | "add_instance"
-                                            | "remove_instance"
-                                            | "toggle_auto_drop"
-                                            | "toggle_printable"
-                                            | "delete_selected"
-                                    )
-                                }) {
-                                    let single = matches!(id, "add_instance" | "remove_instance");
-                                    if ui
-                                        .add_enabled(
-                                            (!single || scene.selected.len() == 1)
-                                                && (id != "reload_from_disk" || reload),
-                                            Button::new(self.cat.tr(name)).shortcut_text(key),
-                                        )
-                                        .clicked()
-                                    {
-                                        command = Some(id);
-                                        ui.close();
-                                    }
-                                }
-                                for (id, name, about) in [
-                                    (
-                                        "fill_copies",
-                                        "Fill bed with copies",
-                                        "Fill the remaining area of bed with copies of the selected object",
-                                    ),
-                                    (
-                                        "fill_instances",
-                                        "Fill bed with instances",
-                                        "Fill the remaining area of bed with instances of the selected object",
-                                    ),
-                                ] {
-                                    let button = ui.add_enabled(fillable, Button::new(self.cat.tr(name)));
-                                    if button.tip(self.cat.tr(about)).clicked() {
-                                        command = Some(id);
-                                        ui.close();
-                                    }
-                                }
-                                let fit = Button::new(self.cat.tr("Scale to build volume"));
-                                if ui
-                                    .add_enabled(scene.can_fit(), fit)
-                                    .tip(self.cat.tr("Scale an object to fit the build volume"))
-                                    .clicked()
-                                {
-                                    command = Some("fit_print_volume");
-                                    ui.close();
-                                }
-                            });
+                            rows_with_menus.push((response.clone(), Target::Objects));
                             let scope = &mut self.settings.scope;
                             if below && let Some(focus) = choices.children(ui, &self.cat, plate, i, scene, scope) {
                                 match focus {
@@ -345,8 +263,8 @@ impl App {
             }
         });
         self.prepare.tree.choice = choices;
-        if let Some(id) = command {
-            self.action(id, ui.ctx());
+        for (row, target) in rows_with_menus {
+            self.context_menu(&row, target);
         }
     }
 }
