@@ -169,6 +169,8 @@ impl App {
         pages.retain(|p| {
             let mut fields = settings::fields(tab).filter(|f| f.0 == *p);
             *p == "Frequent"
+                // `TabFilament` keeps this page, empty as it is for a printer without the settings.
+                || (tab, *p) == ("Filament", "Multimaterial")
                 || fields.any(|f| rules.visible(f.2) && PRINT_CONFIG.get(f.2).is_none_or(|d| d.mode <= mode))
         });
         if !pages.contains(&self.settings.page) {

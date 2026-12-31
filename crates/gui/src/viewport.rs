@@ -25,38 +25,6 @@ impl App {
         if rect.width() < 1. || rect.height() < 1. {
             return;
         }
-        if self.prepare.brush.is_none() && self.prepare.window().is_none_or(|g| g.id != "gizmo_cut") {
-            r.context_menu(|ui| {
-                ui.menu_button(self.tr("View"), |ui| {
-                    for (id, label, chord) in shortcuts().filter(|(id, _, _)| id.starts_with("view_")) {
-                        if ui.add(Button::new(self.cat.tr(label)).shortcut_text(chord)).clicked() {
-                            self.action(id, ui.ctx());
-                            ui.close();
-                        }
-                    }
-                });
-                let mut perspective = self.camera.perspective;
-                if crate::controls::tick(ui, &mut perspective, self.cat.tr("Perspective")).changed() {
-                    self.camera.set_type(perspective, &mut self.desktop);
-                }
-                let mut zoom = self.desktop.flag("zoom_to_mouse");
-                if crate::controls::tick(ui, &mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
-                    self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
-                    self.desktop.dirty = true;
-                }
-                let mut labels = self.prepare.labels;
-                if crate::controls::tick(ui, &mut labels, self.cat.tr("Show Labels")).changed() {
-                    self.action("show_labels", ui.ctx());
-                }
-                if crate::controls::tick(ui, &mut self.prepare.wireframe, self.cat.tr("Show wireframe")).changed() {
-                    self.view = None;
-                }
-                if ui.button(self.cat.tr("Plate Settings")).clicked() {
-                    self.prepare.panels.request = Some(self.editor.scene.current);
-                    ui.close();
-                }
-            });
-        }
         let focus = self.desktop.flag("focus_mode");
         let scene = &mut self.editor.scene;
         let size = V2::new(rect.width(), rect.height());
@@ -108,6 +76,16 @@ impl App {
             !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, r, m);
         let quiet = !ears && self.prepare.brush.is_none() && self.prepare.window().is_none();
         let ghost = ghost || quiet && self.prepare.menu.over;
+        let tool = self.prepare.brush.is_some() || self.prepare.window().is_some_and(|g| g.id == "gizmo_cut");
+        if !tool && r.secondary_clicked() {
+            self.prepare.context = r.interact_pointer_pos().map(|pos| {
+                let p = (pos - rect.center()) / rect.size();
+                self.pick_for_menu(m, V2::new(2. * p.x, -2. * p.y), focus)
+            });
+        }
+        if !tool && let Some(target) = self.prepare.context {
+            self.context_menu(r, target);
+        }
         let scene = &mut self.editor.scene;
         if let Some(brush) = &mut self.prepare.brush {
             if !r.dragged() || r.drag_started() {
@@ -303,6 +281,29 @@ fn selection_box(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
 }
 
 /// The plate under a point of the canvas.
+impl App {
+    /// The right button selects what it is pressed on, like `GLCanvas3D::on_mouse`.
+    fn pick_for_menu(&mut self, m: glam::Mat4, p: V2, focus: bool) -> crate::menus::Target {
+        use crate::menus::Target;
+        let scene = &mut self.editor.scene;
+        let hit =
+            painting::hit(scene, m, p).filter(|h| !focus || render::focused_instance(scene, h.object, h.instance));
+        if let Some(hit) = hit {
+            if !scene.selected.contains(&hit.object) {
+                (scene.selected, scene.focus) = ([hit.object].into(), None);
+                self.view = None;
+            }
+            return Target::Objects;
+        }
+        match plate_at(scene, m, p) {
+            Some(plate) => {
+                scene.current = plate;
+                Target::Plate(plate)
+            }
+            None => Target::Empty,
+        }
+    }
+}
 fn plate_at(scene: &scene::Scene, m: glam::Mat4, p: V2) -> Option<usize> {
     let inverse = m.inverse();
     // The far plane of the perspective view is at infinity.
