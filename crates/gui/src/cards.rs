@@ -16,7 +16,7 @@ const BEDS: [&str; 6] =
 
 impl App {
     /// A picture from a file, loaded once.
-    fn thumbnail(&mut self, ctx: &Context, path: &std::path::Path) -> Option<TextureHandle> {
+    pub fn thumbnail(&mut self, ctx: &Context, path: &std::path::Path) -> Option<TextureHandle> {
         self.thumbnails.entry(path.to_owned()).or_insert_with(|| crate::guide::pages::picture(ctx, path)).clone()
     }
     /// The printer as its card names it.

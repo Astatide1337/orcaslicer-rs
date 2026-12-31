@@ -580,17 +580,13 @@ impl App {
                 }
                 return;
             }
-            Edit::Text(text) => match fields::parse(&change.value, change.index, &text) {
-                Ok(v) => {
-                    change.value = v;
-                    self.check_reserved(change.key, &text);
-                }
-                Err(e) => {
-                    self.message = e;
-                    return;
-                }
-            },
+            Edit::Text(text) => return self.apply_typed(change, text, None),
         }
+        self.finish_field(change);
+    }
+    /// Commits a checked text.
+    pub fn finish_edit(&mut self, change: Change, text: &str) {
+        self.check_reserved(change.key, text);
         self.finish_field(change);
     }
     /// `Tab::validate_custom_gcode`
@@ -640,6 +636,7 @@ impl App {
         }
     }
     pub fn settings_dialogs(&mut self, ctx: &Context) {
+        self.typed_dialogs(ctx);
         self.dependency_dialog(ctx);
         if let Some((change, mut editor)) = self.settings.code.take() {
             let mut result = None;
@@ -693,7 +690,6 @@ impl App {
         }
     }
     fn correction_dialog(&mut self, ctx: &Context, prompt: &crate::update::Prompt) -> Option<bool> {
-        use crate::release_dialogs::{dialog_buttons, message_dialog, message_text};
         let mut message = self.tr(prompt.text);
         if !prompt.note.is_empty() {
             if prompt.limit.is_some() || matches!(prompt.choice, "Yes" | "Enable") {
@@ -715,19 +711,11 @@ impl App {
                 ("Yes", Some("No"))
             }
         };
-        let yes = self.tr(yes);
-        let no = no.map(|no| self.tr(no));
-        let mut buttons = vec![(yes.as_str(), true)];
-        buttons.extend(no.as_deref().map(|no| (no, true)));
-        let logo = self.icon("exclamation");
-        let width = 460_f32.min(ctx.content_rect().width() - 24.);
-        let response = message_dialog(ctx, "configuration warning", width).show(ctx, |ui| {
-            ui.set_width(width);
-            message_text(ui, &self.tr("Warning"), &message, logo);
-            dialog_buttons(ui, &buttons, 0)
-                .map(|answer| answer == 0)
-                .or_else(|| ui.input(|i| i.key_pressed(Key::Enter)).then_some(true))
-        });
-        response.inner.or_else(|| response.should_close().then_some(no.is_none()))
+        let buttons: Vec<_> = std::iter::once(yes).chain(no).map(|b| self.tr(b)).collect();
+        let buttons: Vec<_> = buttons.iter().map(String::as_str).collect();
+        let (title, logo) = (self.tr("Warning"), self.icon("exclamation"));
+        let answer =
+            crate::release_dialogs::message_box(ctx, "configuration warning", (&title, &message), logo, &buttons);
+        answer.map(|i| i == 0)
     }
 }

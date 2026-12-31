@@ -2435,6 +2435,7 @@ dependencies = [
  "orca-plates",
  "orca-presets",
  "orca-project",
+ "orca-regex",
  "orca-slicer",
  "orca-toolorder",
  "orca-wipetower",

@@ -24,6 +24,27 @@ pub(super) fn message_text(ui: &mut Ui, title: &str, text: &str, logo: Option<Im
     });
 }
 
+/// `MsgDialog`: a message with its picture at the left, as wide as its longest line up to 68 em. A closed box answers
+/// with the last button.
+pub(super) fn message_box(
+    ctx: &Context,
+    id: &str,
+    (title, text): (&str, &str),
+    logo: Option<Image<'_>>,
+    buttons: &[&str],
+) -> Option<usize> {
+    let line = ctx
+        .fonts_mut(|f| f.layout_no_wrap(text.into(), FontId::proportional(look::TEXT), Color32::PLACEHOLDER).size().x);
+    let labels: Vec<_> = buttons.iter().map(|b| (*b, true)).collect();
+    let room = ctx.content_rect().width() - 24. - MESSAGE_TEXT_INSET;
+    let response = message_dialog(ctx, id, 0.).show(ctx, |ui| {
+        ui.set_width(MESSAGE_TEXT_INSET + 8. + (line + 10.).min(816.).min(room));
+        message_text(ui, title, text, logo);
+        dialog_buttons(ui, &labels, 0).or_else(|| ui.input(|i| i.key_pressed(Key::Enter)).then_some(0))
+    });
+    response.inner.or_else(|| response.should_close().then_some(buttons.len() - 1))
+}
+
 pub(super) fn dialog_buttons(ui: &mut Ui, buttons: &[(&str, bool)], primary: usize) -> Option<usize> {
     dialog_footer(ui, buttons, primary, |_| {})
 }

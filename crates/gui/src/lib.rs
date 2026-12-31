@@ -97,6 +97,7 @@ mod settings;
 mod sidebar;
 mod tool_switch;
 mod tree;
+mod typed;
 mod update;
 mod vendor_updates;
 mod viewport;
