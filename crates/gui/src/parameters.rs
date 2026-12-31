@@ -53,22 +53,18 @@ fn matches_query(cat: &Language, q: &str, page: &str, group: &str, key: &str) ->
         [key, def.label, cat.tr(def.label), cat.tr(page), cat.tr(group)].join(" ").replace('_', " ").to_lowercase();
     q.split_whitespace().all(|word| haystack.contains(&word.replace('_', " ").to_lowercase()))
 }
+impl Parameters {
+    pub fn open_table(&mut self) {
+        self.table = true;
+    }
+    pub fn open_search(&mut self) {
+        self.search = true;
+    }
+}
 impl App {
     pub(super) fn parameters(&mut self, ui: &mut Ui) {
         let cat = &self.cat;
         let params = &mut self.prepare.parameters;
-        ui.horizontal(|ui| {
-            if ui.button(cat.tr("Search")).clicked() {
-                params.search = true;
-                params.query.clone_from(&self.settings.query);
-            }
-            if ui
-                .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(cat.tr("Object/Part Settings")))
-                .clicked()
-            {
-                params.table = true;
-            }
-        });
         if params.search {
             let mut picked = None;
             let mut target = None;

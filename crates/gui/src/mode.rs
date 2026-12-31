@@ -19,6 +19,14 @@ pub(super) fn name(mode: Mode) -> &'static str {
     }
 }
 
+pub(super) fn title(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Simple => "Simple",
+        Mode::Advanced => "Advanced",
+        Mode::Expert | Mode::Develop => "Expert",
+    }
+}
+
 impl Desktop {
     pub(super) fn effective_mode(&self) -> Mode {
         if self.flag("developer_mode") { Mode::Develop } else { saved(self.text("user_mode")) }

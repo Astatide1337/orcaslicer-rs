@@ -13,7 +13,7 @@ pub struct Camera {
 }
 impl Default for Camera {
     fn default() -> Self {
-        Self { target: Vec3::ZERO, yaw: 45., zenith: 45., perspective: true, prevent_auto_type: true, zoom: 1. }
+        Self { target: Vec3::ZERO, yaw: 0., zenith: 45., perspective: true, prevent_auto_type: true, zoom: 1. }
     }
 }
 impl Camera {

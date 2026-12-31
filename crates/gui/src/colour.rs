@@ -205,7 +205,9 @@ fn swatch(ui: &mut Ui, colors: &[Rgba], size: Vec2) -> Response {
         mesh.add_triangle(2, 1, 3);
         painter.add(mesh);
     }
-    painter.rect_stroke(rect, 2., ui.style().interact(&r).fg_stroke, StrokeKind::Outside);
+    if size.y > 20. {
+        painter.rect_stroke(rect, 2., ui.style().interact(&r).fg_stroke, StrokeKind::Outside);
+    }
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -551,8 +553,16 @@ fn favorites_migrate_once_and_preserve_unknown_versions() -> orca_presets::Resul
     assert!(save(&mut d, &[]).is_err());
     Ok(())
 }
-pub fn button(ui: &mut Ui, c: &DynamicConfig, slot: usize) -> Response {
-    swatch(ui, &initial(c, slot).0, vec2(38., ui.spacing().interact_size.y))
+/// The colour of a filament with its number, as `PlaterPresetComboBox::clr_picker`.
+pub fn numbered(ui: &mut Ui, c: &DynamicConfig, slot: usize) -> Response {
+    let colours = initial(c, slot).0;
+    let r = swatch(ui, &colours, Vec2::splat(20.));
+    let [red, green, blue, _] = colours.first().copied().unwrap_or([255; 4]);
+    let light = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) > 153_000;
+    let colour = if light { Color32::BLACK } else { Color32::WHITE };
+    let font = FontId::proportional(13.);
+    ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, slot + 1, font, colour);
+    r
 }
 #[test]
 fn gradient_round_trip_through_native_project() -> orca_presets::Result<()> {

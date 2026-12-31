@@ -53,7 +53,7 @@ pub(super) fn found(m: &Model, search: &str) -> bool {
     let text = format!("{}\0{}", m.name, m.vendor).to_lowercase();
     search.to_lowercase().split_whitespace().all(|word| text.contains(word))
 }
-fn picture(ctx: &Context, path: &Path) -> Option<TextureHandle> {
+pub(crate) fn picture(ctx: &Context, path: &Path) -> Option<TextureHandle> {
     let image = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
     let image = if image.width() > 240 { image.thumbnail(240, 240) } else { image }.to_rgba8();
     let size = [image.width() as usize, image.height() as usize];

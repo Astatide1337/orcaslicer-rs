@@ -194,40 +194,33 @@ impl App {
             panels.draft = Some(p)
         }
     }
-    pub(super) fn placement_controls(&mut self, ui: &mut Ui) {
-        self.plate_dialog(ui.ctx());
-        self.layer_panel(ui.ctx());
-        let s = &mut self.editor.scene;
+    pub(super) fn placement_dialogs(&mut self, ctx: &Context) {
+        self.plate_dialog(ctx);
+        self.layer_panel(ctx);
+    }
+    pub(super) fn orient_menu(&mut self, ui: &mut Ui) {
         let cat = &self.cat;
-        ui.menu_button("⋯", |ui| {
-            if ui.button(cat.tr("Plate Settings")).clicked() {
-                self.prepare.panels.request = Some(s.current);
-                ui.close();
-            }
-            ui.menu_button(cat.tr("Auto orientation"), |ui| {
-                let options = &mut self.editor.placement.orient;
-                ui.add(Slider::new(&mut options.overhang_angle, 0.0..=90.).text(cat.tr("Overhang angle")).suffix("°"));
-                ui.checkbox(&mut options.min_volume, cat.tr("Minimize support volume"));
-                ui.checkbox(&mut options.use_low_angle_face, cat.tr("Consider low angle faces"));
-            });
-            if ui.add_enabled(s.selected.len() == 1, Button::new(cat.tr("Variable layer height"))).clicked() {
-                match layers::Layers::start(s) {
-                    Ok(l) => self.prepare.layers = Some(l),
-                    Err(e) => self.message = e,
-                }
-                ui.close();
-            }
-            let available = s.model.objects.iter().any(|o| {
-                o.instances.iter().any(|i| i.assemble.is_some())
-                    || o.volumes.iter().filter(|v| v.is_model_part()).count() > 1
-            });
-            if ui.add_enabled(available, Button::new(cat.tr("Assembly View"))).clicked() {
-                self.prepare.panels.assembly = true;
-                self.prepare.panels.projection = Assembly { ratio: 1., ..Default::default() };
-                self.view = None;
-                ui.close();
-            }
-        });
+        let options = &mut self.editor.placement.orient;
+        ui.add(Slider::new(&mut options.overhang_angle, 0.0..=90.).text(cat.tr("Overhang angle")).suffix("°"));
+        ui.checkbox(&mut options.min_volume, cat.tr("Minimize support volume"));
+        ui.checkbox(&mut options.use_low_angle_face, cat.tr("Consider low angle faces"));
+    }
+    pub(super) fn start_layers(&mut self) {
+        match layers::Layers::start(&self.editor.scene) {
+            Ok(l) => self.prepare.layers = Some(l),
+            Err(e) => self.message = e,
+        }
+    }
+    pub(super) fn can_assemble(&self) -> bool {
+        self.editor.scene.model.objects.iter().any(|o| {
+            o.instances.iter().any(|i| i.assemble.is_some())
+                || o.volumes.iter().filter(|v| v.is_model_part()).count() > 1
+        })
+    }
+    pub(super) fn open_assembly(&mut self) {
+        self.prepare.panels.assembly = true;
+        self.prepare.panels.projection = Assembly { ratio: 1., ..Default::default() };
+        self.view = None;
     }
     pub(super) fn assembly(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
         let a = &mut self.prepare.panels.projection;
@@ -298,9 +291,9 @@ impl App {
         }
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                self.view = Some(Arc::new(render::View::build(rs, s, self.editor.revision, false, false, None)));
+                self.view = Some(Arc::new(render::View::build(rs, s, self.editor.revision, false, false, None, false)));
             }
-            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, None);
+            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, None, Default::default());
         }
         if let Some(tool) = &mut a.measure {
             tool.draw_picks(&ui.painter_at(rect), |p| {

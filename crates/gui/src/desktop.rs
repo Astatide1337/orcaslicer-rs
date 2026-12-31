@@ -58,6 +58,8 @@ pub struct Desktop {
     pub dirty: bool,
     owner: Option<EditorLock>,
     last_poll: Option<Instant>,
+    /// Keeps the thread alive that wakes the window for later starts of the program.
+    watch: Option<Arc<()>>,
     changed: Option<Instant>,
     reslice: Option<Instant>,
     log: Option<crate::logging::Log>,
@@ -71,6 +73,10 @@ pub struct Desktop {
     startup_files: Vec<String>,
 }
 impl Desktop {
+    /// Like `flag`, for what is on unless the user switched it off.
+    pub fn shown(&self, key: &str) -> bool {
+        self.config.settings["app"][key].is_null() || self.flag(key)
+    }
     pub fn flag(&self, key: &str) -> bool {
         let value = &self.config.settings["app"][key];
         value == true || value == "1" || value == "true"
@@ -155,7 +161,7 @@ impl Desktop {
         }
     }
     pub fn viewport(&self) -> ViewportBuilder {
-        let view = ViewportBuilder::default().with_inner_size([1280., 820.]);
+        let view = ViewportBuilder::default().with_inner_size([1200., 800.]).with_decorations(!crate::frame::OWN_FRAME);
         let fields =
             self.text("window_mainframe").split(';').map(|v| v.trim().parse::<i32>()).collect::<Result<Vec<_>, _>>();
         if let Ok(v) = fields
@@ -235,25 +241,31 @@ impl Desktop {
                 .collect(),
         );
     }
+    /// Drawing the window just to look for a message would keep an idle program busy.
+    fn watch_launches(&mut self, ctx: &Context) {
+        if self.owner.is_none() || self.watch.is_some() {
+            return;
+        }
+        let Some(dir) = self.path.as_deref().and_then(Path::parent).map(|dir| dir.join("cache")) else { return };
+        let alive = Arc::new(());
+        let (program, ctx) = (Arc::downgrade(&alive), ctx.clone());
+        self.watch = Some(alive);
+        std::thread::spawn(move || {
+            while program.strong_count() > 0 {
+                if launches(&dir).is_ok_and(|messages| !messages.is_empty()) {
+                    ctx.request_repaint();
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+    }
     fn next_launch(&mut self) -> io::Result<Option<Vec<String>>> {
         if self.owner.is_none() || self.last_poll.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
             return Ok(None);
         }
         self.last_poll = Some(Instant::now());
-        let mut messages = vec![];
         let Some(dir) = self.path.as_deref().and_then(Path::parent) else { return Ok(None) };
-        for entry in fs::read_dir(dir.join("cache"))? {
-            let entry = entry?;
-            let path = entry.path();
-            if !entry.file_name().to_string_lossy().starts_with(".tmp")
-                || path.extension().is_none_or(|v| v != "message")
-                || !entry.file_type()?.is_file()
-                || entry.metadata()?.len() > 1024 * 1024
-            {
-                continue;
-            }
-            messages.push((entry.metadata()?.modified()?, path));
-        }
+        let mut messages = launches(&dir.join("cache"))?;
         // One invocation is one selection. Leave later launches on disk until
         // any save or multi-file dialog from this one has been answered.
         messages.sort_unstable();
@@ -369,9 +381,7 @@ impl App {
         if self.desktop.path.is_none() {
             return;
         }
-        if self.desktop.owner.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(500))
-        }
+        self.desktop.watch_launches(ctx);
         if self.calibration.is_none() && !self.files.modal() && self.desktop.recovery.is_none() {
             match self.desktop.next_launch() {
                 Ok(Some(args)) => {
@@ -443,10 +453,44 @@ impl App {
                 self.action("slice_plate", ctx);
             }
         }
+        // Wake up in time for the next backup or slice.
+        let d = &self.desktop;
+        let backup = d.changed.filter(|_| {
+            d.flag("backup_switch")
+                && d.recovery.is_none()
+                && d.backup.is_some()
+                && !self.editor.scene.model.objects.is_empty()
+        });
+        let reslice = d.reslice.filter(|_| self.job.is_none());
+        for (since, seconds) in [
+            (backup, d.number("backup_interval", 10).max(1)),
+            (reslice, d.number("auto_slice_change_delay_seconds", 1)),
+        ] {
+            if let Some(since) = since {
+                ctx.request_repaint_after(Duration::from_secs(seconds).saturating_sub(since.elapsed()));
+            }
+        }
         if let Err(e) = self.desktop.save() {
             self.message = e.to_string()
         }
     }
+}
+
+/// Messages of later starts of the program, waiting in the cache folder.
+fn launches(cache: &Path) -> io::Result<Vec<(std::time::SystemTime, PathBuf)>> {
+    let mut messages = vec![];
+    for entry in fs::read_dir(cache)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_name().to_string_lossy().starts_with(".tmp")
+            && path.extension().is_some_and(|v| v == "message")
+            && entry.file_type()?.is_file()
+            && entry.metadata()?.len() <= 1024 * 1024
+        {
+            messages.push((entry.metadata()?.modified()?, path));
+        }
+    }
+    Ok(messages)
 }
 
 #[test]
