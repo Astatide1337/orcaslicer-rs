@@ -98,6 +98,7 @@ mod tests {
                 index: 0,
                 bambu: false,
                 wrapping: false,
+                simple: false,
                 answers: Default::default(),
                 revision: e.revision,
             };

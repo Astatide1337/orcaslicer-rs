@@ -321,6 +321,7 @@ impl App {
                 kind: Kind::Machine,
                 bambu: false,
                 wrapping: false,
+                simple: false,
                 answers: Default::default(),
                 revision: self.editor.revision,
             };

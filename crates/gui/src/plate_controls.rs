@@ -168,6 +168,8 @@ impl App {
                     own: 0,
                     enabled: true,
                     single_gantry: false,
+                    hint: crate::hints::text(cat, "Process", def, None),
+                    wiki: "",
                 };
                 if let Some(edit) = ui.push_id(key, |ui| field.draw(ui, &mut p.input)).inner {
                     match edit {

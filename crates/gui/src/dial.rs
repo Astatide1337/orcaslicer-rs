@@ -243,11 +243,6 @@ impl Dial {
 
 impl App {
     fn setting_actions(&self) -> Vec<Action> {
-        let mut details = HashMap::new();
-        for line in include_str!("dial/settings.tsv").lines() {
-            let f: Vec<_> = line.split('\t').collect();
-            details.insert((f[0], f[1]), (f[2], f[3]));
-        }
         let c = &self.editor.scene.config;
         let (bambu, wrapping) = self.printer_kind(c);
         let mut out = vec![];
@@ -259,14 +254,16 @@ impl App {
                 _ => rules::process(c, 0, true, bambu, wrapping),
             };
             for (page, group, key) in settings::fields(tab) {
-                let Some(def) = PRINT_CONFIG.get(key).filter(|_| rules.visible(key)) else { continue };
+                let Some(def) = PRINT_CONFIG.get(key) else { continue };
                 if c.get(key).is_none() || !seen.insert((tab, key)) {
                     continue;
                 }
                 let title = if def.label.is_empty() { def.full_label } else { def.label };
                 let full = if def.full_label == title { "" } else { def.full_label };
                 let path = |tr: &dyn Fn(&str) -> String| [tab, page, group].map(tr).join(" : ");
-                let (icon, wiki) = details.get(&(tab, key)).copied().unwrap_or_default();
+                let (icon, wiki) = hints::DETAILS.get(&(tab, key)).map_or(Default::default(), |d| (d.icon, d.wiki));
+                let why = rules.description(key, &self.cat);
+                let gap = if why.is_empty() || def.tooltip.is_empty() { "" } else { "\n\n" };
                 let source = path(&|s| self.tr(s));
                 let translate = |s: &str| if s.is_empty() { String::new() } else { self.tr(s) };
                 let action = Action {
@@ -276,7 +273,7 @@ impl App {
                     full_label: translate(full),
                     icon: icon.into(),
                     mode: def.mode,
-                    tooltip: translate(def.tooltip),
+                    tooltip: why + gap + &translate(def.tooltip),
                     wiki: wiki.into(),
                     run: Run::Setting(tab, page, key),
                     ..Action::default()

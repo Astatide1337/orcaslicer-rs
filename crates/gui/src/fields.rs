@@ -1,6 +1,6 @@
 //! Option editing, scoped inheritance, and the pending settings transaction.
 use crate::{
-    rules,
+    edited, rules,
     scene::{Editor, Scene},
     update,
 };
@@ -98,6 +98,13 @@ pub fn parse(opt: &ConfigOption, index: usize, text: &str) -> Result<ConfigOptio
     Ok(result)
 }
 
+/// `has_filaments`: the types of the filaments of the volumes.
+fn used_types(s: &Scene) -> Vec<String> {
+    let types = s.config.strings("filament_type").unwrap_or_default();
+    let objects = s.model.objects.iter();
+    let slots = objects.flat_map(|o| o.volumes.iter().flat_map(|v| v.get_extruders(&o.config)));
+    slots.map(|id| types.get(id as usize - 1).map_or("PLA", String::as_str).to_owned()).collect()
+}
 pub struct Change {
     pub revision: u64,
     pub scope: Scope,
@@ -107,6 +114,8 @@ pub struct Change {
     pub value: ConfigOption,
     pub bambu: bool,
     pub wrapping: bool,
+    /// Simple mode picks the style of the supports itself.
+    pub simple: bool,
     pub answers: update::Answers,
 }
 impl Change {
@@ -126,12 +135,17 @@ impl Change {
             filaments: c.strings("filament_settings_id").map_or(1, |v| v.len().max(1)),
             variable: s.model.objects.iter().any(|o| o.layer_height_profile.get().len() > 4),
             wrapping: self.wrapping,
+            simple: self.simple,
+            types: if self.key.starts_with("support_") { used_types(s) } else { vec![] },
         };
         self.answers.rewind();
         let result = match self.kind {
-            Kind::Process => update::process(&mut c, &ctx, &mut self.answers),
-            Kind::Machine => update::firmware(&mut c, self.index, &mut self.answers),
-            Kind::Filament => update::filament(&mut c, self.index, &mut self.answers),
+            Kind::Process => edited::process(&mut c, self.key, &ctx, &mut self.answers)
+                .and_then(|()| update::process(&mut c, &ctx, &mut self.answers)),
+            Kind::Machine => edited::printer(&mut c, self.key, self.index, self.bambu, &mut self.answers)
+                .and_then(|()| update::firmware(&mut c, self.index, &mut self.answers)),
+            Kind::Filament => edited::filament(&mut c, self.key, self.index, &mut self.answers)
+                .and_then(|()| update::filament(&mut c, self.index, &mut self.answers)),
         };
         if let Err(prompt) = result {
             return Ok(Some(prompt));
@@ -200,6 +214,7 @@ mod tests {
             value: parse(before.get(k).unwrap(), 0, text).unwrap(),
             bambu: false,
             wrapping: false,
+            simple: false,
             answers: Default::default(),
         }
     }

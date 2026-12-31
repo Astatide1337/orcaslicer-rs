@@ -257,14 +257,14 @@ impl App {
             let collection = b.collection(kind);
             collection.find(&collection.edited.as_ref()?.name)
         });
-        let system = saved.and_then(|p| {
-            if p.vendor.is_some() {
-                Some(p)
-            } else {
-                self.settings.bundle.as_ref()?.collection(kind).find_parent(p.inherits())
-            }
-        });
+        let system = self.settings.bundle.as_ref().and_then(|b| b.collection(kind).selected_parent());
         let cat = &self.cat;
+        let process = self.settings.bundle.as_ref().and_then(|b| b.prints.selected_parent());
+        let hint = |key: &str, def| {
+            let why = rules.description(key, cat);
+            let text = crate::hints::text(cat, tab, def, process.map(|p| &p.config));
+            if why.is_empty() { text } else { format!("{why}\n\n{text}") }
+        };
         ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
             ui,
             |ui| {
@@ -376,6 +376,8 @@ impl App {
                             own: if columns.keys.contains(&key) { slot.saturating_sub(first) } else { slot },
                             enabled: rules.enabled(key),
                             single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
+                            hint: hint(key, def),
+                            wiki: crate::hints::DETAILS.get(&(tab, key)).map_or("", |d| d.wiki),
                         };
                         let state = (tab == "Filament" && page == "Setting Overrides")
                             .then(|| crate::overrides::Override::new(c, key, slot))
@@ -395,6 +397,7 @@ impl App {
                                     kind,
                                     bambu,
                                     wrapping,
+                                    simple: self.settings.mode == Mode::Simple,
                                     answers: Default::default(),
                                     revision: self.editor.revision,
                                 },

@@ -102,7 +102,44 @@ pub fn insert_physical(b: &mut PresetBundle, color: String, preset: Option<&str>
     Ok(at)
 }
 
+/// `Plater::get_next_color_for_filament`
+const COLOURS: [&str; 16] = [
+    "#00C1AE", "#F4E2C1", "#ED1C24", "#00FF7F", "#F26722", "#FFEB31", "#7841CE", "#115877", "#ED1E79", "#2EBDEF",
+    "#345B2F", "#800080", "#FA8173", "#800000", "#F7B763", "#A4C41E",
+];
 impl App {
+    pub(super) fn next_colour(&mut self) -> String {
+        let next = &mut self.settings.profiles.colours;
+        *next += 1;
+        COLOURS[(*next - 1) % COLOURS.len()].into()
+    }
+    /// `Sidebar::auto_calc_flushing_volumes` for one filament or all, unless the setting is none of the given ones.
+    pub(super) fn auto_flush(&mut self, when: &[&str], slot: Option<usize>, nozzle: Option<usize>) -> Result<()> {
+        let mode = self.desktop.text("auto_calculate_flush");
+        if !when.is_empty() && !when.contains(&if mode.is_empty() { "all" } else { mode }) {
+            return Ok(());
+        }
+        let Some(b) = self.settings.bundle.as_mut() else { return Ok(()) };
+        let colors = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
+        let old = b.project_config.floats("flush_volumes_matrix").unwrap_or_default().to_vec();
+        let n = colors.len();
+        if n == 0 || old.len() % (n * n) != 0 {
+            return Ok(());
+        }
+        let mut values = old.clone();
+        recalculate(&self.root, &self.editor.scene.config, &colors, &mut values);
+        for (i, value) in values.iter_mut().enumerate() {
+            let (extruder, from, to) = (i / (n * n), i / n % n, i % n);
+            if slot.is_some_and(|slot| slot != from && slot != to) || nozzle.is_some_and(|k| k != extruder) {
+                *value = old[i];
+            }
+        }
+        if values == old {
+            return Ok(());
+        }
+        b.project_config.insert("flush_volumes_matrix", Value::Floats(values));
+        self.refresh_profiles()
+    }
     /// The numbered colour of a filament. A click changes the colour.
     pub fn swatch(&mut self, ui: &mut Ui, i: usize) {
         let Some(b) = self.settings.bundle.as_mut() else { return };
@@ -129,22 +166,20 @@ impl App {
             self.delete_filament(n - 1, None);
             return;
         }
-        let result = if add && (0..n).any(|i| b.is_mixed_filament(i)) {
-            self.change_mix(
-                |b| {
-                    insert_physical(b, "#26A69A".into(), None)?;
-                    Ok(())
-                },
-                None,
-            )
+        let result = if add {
+            let slot = physical_end(b);
+            let mixed = (0..n).any(|i| b.is_mixed_filament(i));
+            let colour = self.next_colour();
+            let insert = |b: &mut PresetBundle| insert_physical(b, colour.clone(), None).map(|_| ());
+            let added = if mixed {
+                self.change_mix(insert, None)
+            } else {
+                insert(self.settings.bundle.as_mut().unwrap()).and_then(|()| self.refresh_profiles())
+            };
+            added.and_then(|()| self.auto_flush(&[], Some(slot), None))
         } else {
-            let mut colors = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
-            colors.resize(n, "#26A69A".into());
-            let resized = resize(b, add);
-            let left = b.filament_names.len();
-            colors.resize(left, "#26A69A".into());
-            b.project_config.insert("filament_colour", Value::Strings(colors));
-            self.settings.profiles.filament = self.settings.profiles.filament.min(left - 1);
+            let resized = resize(b, false);
+            self.settings.profiles.filament = self.settings.profiles.filament.min(b.filament_names.len() - 1);
             resized.and_then(|()| self.refresh_profiles())
         };
         if let Err(e) = result {
@@ -154,6 +189,7 @@ impl App {
     pub fn filament_controls(&mut self, ui: &mut Ui) {
         let Some(b) = self.settings.bundle.as_mut() else { return };
         let mut changed = false;
+        let colours = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
         if let Some(mut picker) = self.settings.profiles.picker.take() {
             match picker.show(ui.ctx(), &self.cat, &mut self.desktop, &mut b.project_config, self.editor.revision) {
                 Ok(None) => self.settings.profiles.picker = Some(picker),
@@ -161,8 +197,16 @@ impl App {
                 Err(e) => self.message = e.to_string(),
             }
         }
-        if changed && let Err(e) = self.refresh_profiles() {
-            self.message = e.to_string();
+        if changed {
+            let now = b.project_config.strings("filament_colour").unwrap_or_default();
+            let slot = (0..now.len()).find(|&i| colours.get(i) != now.get(i));
+            let done = self.refresh_profiles().and_then(|()| match slot {
+                Some(_) => self.auto_flush(&["all", "color change"], slot, None),
+                None => Ok(()),
+            });
+            if let Err(e) = done {
+                self.message = e.to_string();
+            }
         }
     }
     /// `is_flush_config_modified`
@@ -529,7 +573,12 @@ impl App {
             match result {
                 None => self.settings.profiles.decompose = Some(dialog),
                 Some(true) => {
-                    if let Err(e) = self.change_mix(|b| dialog.save(b), None) {
+                    let first = physical_end(b);
+                    let done = self.change_mix(|b| dialog.save(b), None).and_then(|()| {
+                        let end = self.settings.bundle.as_ref().map_or(first, physical_end);
+                        (first..end).try_for_each(|slot| self.auto_flush(&[], Some(slot), None))
+                    });
+                    if let Err(e) = done {
                         self.message = e.to_string();
                     }
                 }
@@ -678,5 +727,44 @@ mod tests {
         for i in [0, 2, 4, 5, 6, 7, 8] {
             assert_eq!(m[i], original[i]);
         }
+    }
+    #[test]
+    fn flushing_volumes_follow_the_colours() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut app = crate::preset_dialogs::tests::test_app(temp.path())?;
+        app.change_filaments(true);
+        app.change_filaments(true);
+        let matrix = |app: &App| app.editor.scene.config.floats("flush_volumes_matrix").unwrap().to_vec();
+        let colours = |app: &App| app.editor.scene.config.strings("filament_colour").unwrap().to_vec();
+        assert_eq!(colours(&app)[1..], COLOURS[..2]);
+        assert_eq!(colours(&app)[1..], app.editor.scene.config.strings("filament_multi_colour").unwrap()[1..]);
+        let n = colours(&app).len();
+        let expected = |app: &App| {
+            let mut m = vec![0.; n * n];
+            recalculate(&app.root, &app.editor.scene.config, &colours(app), &mut m);
+            m
+        };
+        assert_eq!(matrix(&app), expected(&app));
+        // A new colour replaces its row and column and leaves what was typed for others.
+        let b = app.settings.bundle.as_mut().unwrap();
+        let mut own = b.project_config.floats("flush_volumes_matrix").unwrap().to_vec();
+        own[1] = 777.;
+        own[2] = 888.;
+        b.project_config.insert("flush_volumes_matrix", Value::Floats(own));
+        let mut new = colours(&app);
+        new[2] = "#000000".into();
+        app.settings.bundle.as_mut().unwrap().project_config.insert("filament_colour", Value::Strings(new));
+        app.refresh_profiles()?;
+        app.desktop.config.settings["app"]["auto_calculate_flush"] = "disabled".into();
+        app.auto_flush(&["all", "color change"], Some(2), None)?;
+        assert_eq!(matrix(&app)[1..3], [777., 888.]);
+        app.desktop.config.settings["app"]["auto_calculate_flush"] = "color change".into();
+        app.auto_flush(&["all"], Some(2), None)?;
+        assert_eq!(matrix(&app)[1..3], [777., 888.]);
+        app.auto_flush(&["all", "color change"], Some(2), None)?;
+        let mut wanted = expected(&app);
+        wanted[1] = 777.;
+        assert_eq!(matrix(&app), wanted);
+        Ok(())
     }
 }

@@ -16,19 +16,23 @@ pub struct Answers {
     cursor: usize,
 }
 impl Answers {
+    #[cfg(test)]
+    pub fn replay(history: Vec<bool>) -> Self {
+        Self { history, cursor: 0 }
+    }
     pub fn rewind(&mut self) {
         self.cursor = 0;
     }
-    fn ask(&mut self, text: &'static str, note: &'static str, choice: &'static str) -> Result<bool, Prompt> {
+    pub fn ask(&mut self, text: &'static str, note: &'static str, choice: &'static str) -> Result<bool, Prompt> {
         let index = self.cursor;
         self.cursor += 1;
         self.history.get(index).copied().ok_or(Prompt { text, note, choice, limit: None })
     }
-    fn warn(&mut self, text: &'static str) -> Result<(), Prompt> {
+    pub fn warn(&mut self, text: &'static str) -> Result<(), Prompt> {
         self.ask(text, "", "").map(|_| ())
     }
 }
-fn put(c: &mut DynamicConfig, k: &str, v: Value) {
+pub fn put(c: &mut DynamicConfig, k: &str, v: Value) {
     if let Some(o) = c.get_mut(k) {
         o.value = v;
     }
@@ -75,12 +79,15 @@ pub struct Context<'a> {
     pub filaments: usize,
     pub variable: bool,
     pub wrapping: bool,
+    pub simple: bool,
+    /// The types of the filaments that the models use.
+    pub types: Vec<String>,
 }
 const HEIGHT_LIMITS: &str = "Layer height is outside the limits set in Printer Settings -> Extruder -> Layer height limits, this may cause printing quality issues.";
 const ADJUST_HEIGHT: &str = "Adjust it to the limit (%g mm) automatically?";
 const HEIGHT_TOO_SMALL: &str = "Layer height is too small. It will be set to the minimum (%g mm).";
 
-fn layer_height_limit(config: &DynamicConfig, a: &mut Answers) -> Result<Option<f64>, Prompt> {
+pub fn layer_height_limit(config: &DynamicConfig, a: &mut Answers) -> Result<Option<f64>, Prompt> {
     let floor = config.floats("min_layer_height").unwrap_or_default().iter().copied().reduce(f64::min).unwrap_or(0.);
     let ceiling = config.floats("max_layer_height").unwrap_or_default().iter().copied().reduce(f64::max).unwrap_or(0.);
     let height = config.float("layer_height").unwrap_or_default();
@@ -106,12 +113,6 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
         a.warn("Raft and draft shield are not available on belt printers.\nThey have been disabled.")?;
         put(c, "raft_layers", Value::Int(0));
         put(c, "draft_shield", Value::Enum(DraftShield::Disabled as i32));
-    }
-    if !ctx.global
-        && c.float("layer_height") != ctx.previous.float("layer_height")
-        && let Some(limit) = layer_height_limit(c, a)?
-    {
-        put(c, "layer_height", Value::Float(limit));
     }
     let height = number(c, "layer_height", 0);
     for (k, min, reset, text) in [
@@ -334,7 +335,16 @@ fn preset_load_replays_questions_and_normalizes_support_style() {
     before.insert("enable_support", Value::Bool(true));
     before.insert("support_type", Value::Enum(SupportType::NormalAuto as i32));
     before.insert("support_style", Value::Enum(SupportMaterialStyle::TreeHybrid as i32));
-    let ctx = Context { global: true, bambu: true, previous: &before, filaments: 1, variable: false, wrapping: true };
+    let ctx = Context {
+        global: true,
+        bambu: true,
+        previous: &before,
+        filaments: 1,
+        variable: false,
+        wrapping: true,
+        simple: false,
+        types: vec![],
+    };
     let mut load = PresetLoad { before: before.clone(), kinds: vec![Kind::Process], history: vec![] };
     assert_eq!(load.correct(&ctx, 0).err().unwrap().text, "Layer height too small\nIt has been reset to 0.2");
     assert_eq!(before.float("layer_height"), Some(0.));

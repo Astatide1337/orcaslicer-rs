@@ -677,6 +677,7 @@ impl Page {
                 b.filament_names[*slot] = selected.clone();
                 app.settings.profiles.filament = *slot;
                 app.refresh_profiles()?;
+                app.auto_flush(&["all", "color change"], Some(*slot), None)?;
             }
             Self::Compare { kind, left, right, keys } => {
                 let b = app.settings.bundle.as_ref().ok_or("No preset selected")?;
@@ -701,9 +702,28 @@ impl Page {
                 app.refresh_profiles()?;
             }
             Self::Sync { slots, mapping } => {
-                apply_slots(app.settings.bundle.as_mut().ok_or("No preset selected")?, slots, *mapping)?;
+                let b = app.settings.bundle.as_mut().ok_or("No preset selected")?;
+                let state = |b: &PresetBundle, support: &orca_config::DynamicConfig| {
+                    let colours = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
+                    (colours, support.bools("filament_is_support").unwrap_or_default().to_vec())
+                };
+                let before = state(b, &app.editor.scene.config);
+                apply_slots(b, slots, *mapping)?;
                 app.settings.profiles.filament = 0;
                 app.refresh_profiles()?;
+                let now = state(app.settings.bundle.as_ref().unwrap(), &app.editor.scene.config);
+                for slot in 0..now.0.len() {
+                    let when: &[&str] = if slot >= before.0.len() {
+                        &[]
+                    } else if now.0[slot] != before.0[slot] {
+                        &["all", "color change"]
+                    } else if now.1.get(slot) != before.1.get(slot) {
+                        &["all"]
+                    } else {
+                        continue;
+                    };
+                    app.auto_flush(when, Some(slot), None)?;
+                }
             }
         }
         Ok(true)

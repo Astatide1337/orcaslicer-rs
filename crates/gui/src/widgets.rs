@@ -31,6 +31,10 @@ pub struct Field<'a> {
     pub own: usize,
     pub enabled: bool,
     pub single_gantry: bool,
+    /// The hint, with the reason why the setting is not available.
+    pub hint: String,
+    /// The end of the address of its page in the wiki.
+    pub wiki: &'static str,
 }
 impl Field<'_> {
     pub fn draw(&self, ui: &mut Ui, draft: &mut Option<(Id, String)>) -> Option<Edit> {
@@ -82,7 +86,8 @@ impl Field<'_> {
         let colour = self.labels.field(system, changed);
         if changed && !def.readonly {
             let place = Rect::from_center_size(pos2(row.left() + 290. * wide - 9., row.center().y), Vec2::splat(16.));
-            let reset = look::undo(ui, place, ui.id().with("reset")).tip(self.cat.tr("Reset"));
+            let reset = look::undo(ui, place, ui.id().with("reset"))
+                .tip(self.cat.tr("Click to drop current modifications and reset to saved value."));
             if reset.clicked() {
                 let mut reset = self.base.clone();
                 if self.option.is_vector()
@@ -113,12 +118,12 @@ impl Field<'_> {
                 pos2(ui.cursor().left(), row.top()),
                 pos2(start - if changed { 19. } else { 6. }, row.bottom()),
             );
-            let text = Label::new(RichText::new(label).color(colour).size(look::TEXT)).truncate();
-            ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)), |ui| {
-                ui.add(text).tip(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
-            });
+            self.label(ui, room, RichText::new(label).color(colour).size(look::TEXT));
             ui.advance_cursor_after_rect(Rect::from_min_max(row.min, pos2(start - 4., row.max.y)));
             let size = vec2(144., 33.);
+            let place = Rect::from_min_size(pos2(start, row.top()), size);
+            let whole = ui.interact(place, ui.id().with("hint"), Sense::hover());
+            whole.tip(&self.hint).tip_disabled(&self.hint);
             if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
                 let mut value = original == "1";
                 if look::check(ui, &mut value).changed() {
@@ -214,6 +219,24 @@ impl Field<'_> {
         });
         commit
     }
+    /// The name of a setting, which opens its page in the wiki.
+    fn label(&self, ui: &mut Ui, room: Rect, text: RichText) {
+        let id = ui.id().with("label");
+        let over = !self.wiki.is_empty() && ui.rect_contains_pointer(room);
+        let text = Label::new(if over { text.underline() } else { text }).truncate();
+        let layout = Layout::left_to_right(Align::Center);
+        let place = ui.scope_builder(UiBuilder::new().max_rect(room).layout(layout), |ui| ui.add(text).rect);
+        if self.wiki.is_empty() {
+            ui.interact(place.inner, id, Sense::hover()).tip(&self.hint).tip_disabled(&self.hint);
+            return;
+        }
+        let url = crate::hints::wiki(self.wiki);
+        let hint = format!("{url}\n\n{}", self.hint);
+        let label = ui.interact(place.inner, id, Sense::click()).tip(&hint).tip_disabled(&hint);
+        if label.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            ui.ctx().open_url(OpenUrl::new_tab(url));
+        }
+    }
 }
 impl App {
     pub fn apply_field(&mut self, mut change: Change, edit: Edit) {
@@ -258,6 +281,11 @@ impl App {
                 self.message.clear();
                 if change.scope == fields::Scope::Global
                     && let Err(e) = self.sync_edits(&before, change.kind)
+                {
+                    self.message = e.to_string();
+                }
+                if matches!(change.key, "long_retractions_when_cut" | "filament_long_retractions_when_cut")
+                    && let Err(e) = self.auto_flush(&["all"], None, None)
                 {
                     self.message = e.to_string();
                 }
@@ -321,7 +349,7 @@ impl App {
         use crate::release_dialogs::{dialog_buttons, message_dialog, message_text};
         let mut message = self.tr(prompt.text);
         if !prompt.note.is_empty() {
-            if prompt.limit.is_some() {
+            if prompt.limit.is_some() || matches!(prompt.choice, "Yes" | "Enable") {
                 message.push_str("\n\n");
             }
             message.push_str(&self.tr(prompt.note));
@@ -332,6 +360,8 @@ impl App {
         let (yes, no) = match prompt.choice {
             "" => ("OK", None),
             "Adjust" => ("Adjust", Some("Ignore")),
+            "Enable" => ("Enable", Some("Cancel")),
+            "Yes" => ("Yes", Some("No")),
             choice => {
                 message.push_str("\n\n");
                 message.push_str(&self.tr(choice));

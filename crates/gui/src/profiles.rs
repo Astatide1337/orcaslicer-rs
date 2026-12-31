@@ -27,6 +27,8 @@ pub struct Profiles {
     pub filament: usize,
     pub wizard: Option<crate::guide::Guide>,
     pub flush: bool,
+    /// How many colours new filaments have had.
+    pub colours: usize,
     /// Whether the flushing volumes are not the calculated ones, at a revision of the project.
     pub flush_changed: Option<(u64, bool)>,
     /// The mode that is selected in its open dialog
@@ -210,6 +212,7 @@ impl App {
             return Ok(());
         }
         let selected = switch.name.clone();
+        let switched = b.printers.edited.as_ref().is_none_or(|p| p.name != selected);
         let mut changes = Vec::new();
         // Another process also takes the changes of a filament that does not fit it.
         let misfit = switch.kind == Kind::Process
@@ -276,6 +279,11 @@ impl App {
             }
         }
         self.refresh_profiles()?;
+        match switch.kind {
+            Kind::Filament => self.auto_flush(&["all"], Some(switch.slot), None)?,
+            Kind::Machine if switched => self.auto_flush(&["all"], None, None)?,
+            _ => {}
+        }
         let kinds = if switch.kind == Kind::Machine { &Kind::ALL[..] } else { std::slice::from_ref(&switch.kind) };
         self.correct_loaded_presets(kinds);
         self.plugins.event("PresetSelected", &selected);
@@ -303,6 +311,8 @@ impl App {
             filaments: before.strings("filament_settings_id").map_or(1, |v| v.len().max(1)),
             variable: scene.model.objects.iter().any(|o| o.layer_height_profile.get().len() > 4),
             wrapping,
+            simple: false,
+            types: vec![],
         };
         match load.correct(&context, self.settings.profiles.filament) {
             Err(prompt) => self.settings.preset_load = Some((load, prompt)),
