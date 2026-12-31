@@ -183,7 +183,7 @@ impl Cloud {
         self.pull_snapshot(token, cursor).map(|(pull, _)| pull)
     }
 
-    pub(crate) fn pull_snapshot(&self, token: &str, cursor: i64) -> Result<(Pull, bool), CloudError> {
+    pub fn pull_snapshot(&self, token: &str, cursor: i64) -> Result<(Pull, bool), CloudError> {
         let path = if cursor == 0 { PULL.to_owned() } else { format!("{PULL}?cursor={cursor}") };
         let (mut status, mut body) = self.request("GET", &path, token, None)?;
         let mut complete = cursor == 0;

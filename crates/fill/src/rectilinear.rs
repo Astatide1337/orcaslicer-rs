@@ -67,9 +67,7 @@ fn slice(rings: &[Polygon], x0: Coord, step: Coord, count: usize) -> Vec<Vec<Hit
         }
     }
     for hits in &mut slices {
-        orca_clipper2::libstdcxx_sort::sort_by(hits, |a, b| {
-            (a.p as i128 * b.q as i128).cmp(&(b.p as i128 * a.q as i128))
-        });
+        orca_clipper2::cxx_sort::sort_by(hits, |a, b| (a.p as i128 * b.q as i128).cmp(&(b.p as i128 * a.q as i128)));
         hits.dedup_by(|next, last| {
             if next.ring != last.ring || next.q != 1 || last.q != 1 {
                 return false;

@@ -304,7 +304,7 @@ pub fn convex_hull_xy(mut points: Vec<Vec3d>, scale: Scale) -> Vec<Vec3d> {
         let b = if x == 0. { 0 } else { x.to_bits() };
         if x < 0. { !b } else { b ^ (1 << 63) }
     }
-    crate::libstdcxx_sort::sort(&mut points, |p| (key(p[0]), key(p[1])));
+    crate::cxx_sort::sort(&mut points, |p| (key(p[0]), key(p[1])));
     let to_point = |p: Vec3d| Point::new_scale(scale, p[0], p[1]);
     let mut hull = Vec::with_capacity(2 * points.len());
     let append = |h: &mut Vec<Vec3d>, p: Vec3d, min: usize| {

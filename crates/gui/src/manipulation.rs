@@ -538,6 +538,16 @@ impl Scene {
                 }
             },
         );
+        // The assembly view shows a copy in its present size.
+        let Picked::Copies(all) = &places.picked else { return };
+        for &(i, k) in all {
+            let copy = &mut self.model.objects[i].instances[k];
+            if let (Some(now), Some((pose, _))) = (copy.transform.decompose(), &mut copy.assemble)
+                && pose.decompose().is_some()
+            {
+                pose.set_scaling_factor(now.scaling_factor());
+            }
+        }
     }
     /// Puts parts back on the bed after a change, except for those that were left below it.
     pub fn land(&mut self, places: &Places, tool: Tool) {
@@ -833,6 +843,16 @@ mod tests {
         e.scene.model.objects[o].instances[k].transform.offset()
     }
 
+    #[test]
+    fn the_assembly_view_follows_the_size_only() {
+        let mut e = editor();
+        e.scene.start_assembly();
+        e.change(Edit::Angle(2, 30.), Space::World, true, false).unwrap();
+        e.change(Edit::Scale(0, 200.), Space::Object, false, false).unwrap();
+        let pose = e.scene.model.objects[0].instances[0].assemble.unwrap().0.decompose().unwrap();
+        close(pose.scaling_factor(), [2., 1., 1.]);
+        close(pose.angles(), [0.; 3]);
+    }
     #[test]
     fn typed_values_change_what_they_say() {
         let mut e = editor();

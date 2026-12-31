@@ -98,7 +98,7 @@ impl<'a> Projection<'a> {
         } else {
             2
         };
-        orca_clipper2::libstdcxx_sort::nth_element_by(order, n / 2, |&a, &b| {
+        orca_clipper2::cxx_sort::nth_element_by(order, n / 2, |&a, &b| {
             v[faces[a][0]][axis].partial_cmp(&v[faces[b][0]][axis]).unwrap()
         });
         self.partition(2 * node, first, n / 2, v, faces);
@@ -183,35 +183,7 @@ fn project(tree: &Projection, p: DVec3, v: &[DVec3], faces: &[Face]) -> Option<D
 // In libstdc++ a new bucket is prepended, as is each entry within the
 // bucket. A rehash reinserts in traversal order. CGAL hashes by edge id.
 fn traversal(keys: &[usize]) -> Vec<usize> {
-    let mut order = Vec::new();
-    for count in [
-        13, 29, 59, 127, 257, 541, 1109, 2357, 5087, 10273, 20753, 42043, 85229, 172933, 351061, 712697, 1447153,
-        2938679, 5967347, 12117689, 24607243, 49969847,
-    ] {
-        let mut buckets = vec![BORDER; count];
-        let mut starts = Vec::new();
-        let mut links = vec![BORDER; keys.len().min(count)];
-        let n = order.len();
-        for i in order.drain(..).chain(n..links.len()) {
-            let bucket = keys[i] % count;
-            links[i] = buckets[bucket];
-            if links[i] == BORDER {
-                starts.push(bucket);
-            }
-            buckets[bucket] = i;
-        }
-        for b in starts.into_iter().rev() {
-            let mut i = buckets[b];
-            while i != BORDER {
-                order.push(i);
-                i = links[i];
-            }
-        }
-        if order.len() == keys.len() {
-            break;
-        }
-    }
-    order
+    orca_cxx::hash_order(0..keys.len(), |i| keys[i])
 }
 
 fn boundaries(v: &mut [DVec3], faces: &[Face], neighbors: &[Face], labels: &[usize], weight: f64) -> Option<()> {

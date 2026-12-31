@@ -1,6 +1,6 @@
 //! Port of clipper2_z.hpp and clipper2_z.cpp.
 pub mod core;
-pub mod libstdcxx_sort;
+pub mod cxx_sort;
 pub use core::*;
 mod engine;
 pub use engine::{ClipType, PathType};

@@ -414,6 +414,8 @@ fn apply_saved(size: &mut [f64], saved: &str) {
 }
 #[derive(Default)]
 pub(super) struct Tree {
+    /// What the object list asked for in this frame.
+    pub choice: Choices,
     pending: Option<(Action, u64)>,
     name: String,
     shape: Option<ShapeForm>,
@@ -990,6 +992,27 @@ mod tests {
         let mut editor = Editor::default();
         editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
         Ok(editor)
+    }
+    #[test]
+    fn toolbar_splits_while_the_object_list_is_hidden() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        app.editor = cube()?;
+        let mut mesh = orca_mesh::its_make_cube(5., 5., 5.);
+        let mut other = mesh.clone();
+        other.translate([20., 0., 0.]);
+        mesh.merge(&other);
+        app.editor.scene.model.objects[0].volumes[0].mesh = mesh.into();
+        app.editor.scene.selected = [0].into();
+        app.home = false;
+        assert!(!app.prepare.object_settings && Tree::can_split(&app.editor.scene, true));
+        app.prepare.tree.split(true, app.editor.revision);
+        let ctx = Context::default();
+        for _ in 0..2 {
+            let _ = ctx.run(Default::default(), |ctx| app.draw(ctx, None));
+        }
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        Ok(())
     }
     #[test]
     fn repair_object_changes_all_parts_in_one_undo_step() -> Result<(), String> {

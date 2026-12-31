@@ -1,80 +1,16 @@
 use super::*;
+use orca_clipper2::cxx_sort::stable_sort_by;
 #[derive(Clone, Copy)]
 struct Cell {
     p: Point,
     d: Coord,
     key: u64,
 }
+// The comparison is not transitive, so it takes the pairs that the C++ library would compare.
 impl Cell {
     fn before(self, b: Self, r: Coord) -> bool {
         if (b.d - self.d).abs() > r { self.d < b.d } else { self.key < b.key }
     }
-}
-// The comparison is not transitive. Reproduce libstdc++'s insertion
-// runs and merge directions instead of relying on a Rust stable sort.
-fn sort(cells: &mut [Cell], r: Coord) {
-    fn merge(v: &mut [Cell], mid: usize, r: Coord, back: bool, tmp: &mut Vec<Cell>) {
-        tmp.clear();
-        let (a, b) = v.split_at(mid);
-        if back {
-            let (mut i, mut j) = (a.len(), b.len());
-            while i > 0 && j > 0 {
-                if b[j - 1].before(a[i - 1], r) {
-                    i -= 1;
-                    tmp.push(a[i])
-                } else {
-                    j -= 1;
-                    tmp.push(b[j])
-                }
-            }
-            tmp.extend(a[..i].iter().rev());
-            tmp.extend(b[..j].iter().rev());
-            tmp.reverse()
-        } else {
-            let (mut i, mut j) = (0, 0);
-            while i < a.len() && j < b.len() {
-                if b[j].before(a[i], r) {
-                    tmp.push(b[j]);
-                    j += 1
-                } else {
-                    tmp.push(a[i]);
-                    i += 1
-                }
-            }
-            tmp.extend_from_slice(&a[i..]);
-            tmp.extend_from_slice(&b[j..])
-        }
-        v.copy_from_slice(tmp)
-    }
-    let mid = cells.len().div_ceil(2);
-    let mut tmp = Vec::with_capacity(cells.len());
-    let (a, b) = cells.split_at_mut(mid);
-    for part in [a, b] {
-        for chunk in part.chunks_mut(7) {
-            for i in 1..chunk.len() {
-                let v = chunk[i];
-                let mut j = i;
-                if v.before(chunk[0], r) {
-                    j = 0
-                } else {
-                    while j > 0 && v.before(chunk[j - 1], r) {
-                        j -= 1
-                    }
-                }
-                chunk[j..=i].rotate_right(1)
-            }
-        }
-        let mut step = 7;
-        while step < part.len() {
-            for block in part.chunks_mut(2 * step) {
-                if block.len() > step {
-                    merge(block, step, r, false, &mut tmp)
-                }
-            }
-            step *= 2;
-        }
-    }
-    merge(cells, mid, r, cells.len() % 2 == 1, &mut tmp)
 }
 pub(super) struct DistanceField {
     cells: Vec<Cell>,
@@ -98,7 +34,7 @@ impl DistanceField {
                 cells.push(Cell { p, d, key: hash(p) % 191 })
             }
         }
-        sort(&mut cells, radius);
+        stable_sort_by(&mut cells, |a, b| a.before(*b, radius));
         let width = (bbox.size().x / size + 1) as usize;
         let mut indices = vec![usize::MAX; width * (bbox.size().y / size + 1) as usize];
         for (i, c) in cells.iter().enumerate() {

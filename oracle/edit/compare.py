@@ -3,9 +3,9 @@ from pathlib import Path
 sys.path.insert(0, "oracle")
 import limit
 
-work, seed, count, name = sys.argv[1:]
+work, seed, count, name, *options = sys.argv[1:]
 generator = "cases" if name == "cut" else name
-cases = subprocess.check_output([sys.executable, f"oracle/edit/{generator}.py", seed, count])
+cases = subprocess.check_output([sys.executable, f"oracle/edit/{generator}.py", seed, count, *options])
 ref = Path(work) / name
 exe = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / f"release/examples/{name}_replay"
 expected = subprocess.check_output([ref], input=cases)

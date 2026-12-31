@@ -291,7 +291,7 @@ fn reference_split_project() {
 #[test]
 fn files_of_other_programs() {
     let read = |mode, name| {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
         dump(&load(mode, &folder.join(name)).unwrap()).replace(folder.to_str().unwrap(), "")
     };
     assert_eq!(read("bbs", "foreign.3mf"), include_str!("fixtures/foreign.txt"));
@@ -415,7 +415,7 @@ fn hostile_and_unusual_packages() {
 
 #[test]
 fn assembly_paint_matches_reference() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     for (name, expected) in [
         ("vertices.obj", include_str!("fixtures/vertices.txt")),
         ("material.obj", include_str!("fixtures/material.txt")),
@@ -435,7 +435,7 @@ fn assembly_paint_matches_reference() {
 
 #[test]
 fn reference_draco() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let p = load("drc", &folder.join("vertices.drc")).unwrap();
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/draco.txt"));
     let obj = load("obj", &folder.join("vertices.obj")).unwrap();
@@ -447,7 +447,7 @@ fn reference_draco() {
 
 #[test]
 fn reference_prusa_mesh_export() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let mut model = load("obj", &folder.join("vertices.obj")).unwrap().model;
     model.objects[0].add_instance(Transformation::default());
     let bytes = store_3mf(&model, Path::new("vertices.3mf"), false).unwrap();
@@ -462,7 +462,7 @@ fn zipper_layer_height_requires_existing_settings() {
 
 #[test]
 fn embedded_scene_geometry() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     for (file, expected) in
         [("test.fbx", include_str!("fixtures/fbx.txt")), ("test.gltf", include_str!("fixtures/gltf.txt"))]
     {
@@ -473,14 +473,14 @@ fn embedded_scene_geometry() {
 
 #[test]
 fn rectangular_step_trims() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let p = load("step", &folder.join("plane.step")).unwrap();
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/plane.txt"));
 }
 
 #[test]
 fn reference_svg_prism() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let p = load("svg", &folder.join("rect.svg")).unwrap();
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/rect.txt"));
     let model = load_svg_exact(&folder.join("compound.svg")).unwrap();
@@ -502,8 +502,12 @@ fn reference_svg_prism() {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference_step_cylinder() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let model = load_step_exact(&folder.join("cylinder.step")).unwrap();
     let p = Project { model, ..Default::default() };
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/cylinder.txt"));
@@ -511,7 +515,7 @@ fn reference_step_cylinder() {
 
 #[test]
 fn assimp_scene_paint() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     for (name, expected) in [
         ("hierarchy.fbx", include_str!("fixtures/hierarchy.txt")),
         ("external.gltf", include_str!("fixtures/external.txt")),
@@ -528,8 +532,12 @@ fn assimp_scene_paint() {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn reference_step_sphere() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let p = load("step-coarse", &folder.join("sphere.step")).unwrap();
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/sphere.txt"));
 }

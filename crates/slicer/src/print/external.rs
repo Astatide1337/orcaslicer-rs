@@ -1,7 +1,7 @@
 //! Grows top, bottom and bridge surfaces into the infill around them, from LayerRegion.cpp.
 use super::perimeters::polygons;
 use super::{PrintObject, PrintSettings, Result};
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_geometry::{
     ExPolygon, Extents, Join, MultiPoint, Polygon, Polyline, RegionExpansion, RegionExpansionParameters, Scale,
     Surface, SurfaceCollection, SurfaceType, WaveSeed, clip_all_to_bbox, closing_ex, diff_ex, diff_pl, intersection,

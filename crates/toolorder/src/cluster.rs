@@ -1,57 +1,6 @@
-struct Mt19937 {
-    words: [u32; 624],
-    index: usize,
-}
-impl Mt19937 {
-    fn new(seed: u32) -> Self {
-        let mut words = [seed; 624];
-        for i in 1..624 {
-            let x = words[i - 1];
-            words[i] = 1812433253u32.wrapping_mul(x ^ (x >> 30)).wrapping_add(i as u32);
-        }
-        Self { words, index: 624 }
-    }
-    fn draw(&mut self) -> u32 {
-        if self.index == 624 {
-            for i in 0..624 {
-                let x = (self.words[i] & 0x80000000) | (self.words[(i + 1) % 624] & 0x7fffffff);
-                self.words[i] = self.words[(i + 397) % 624] ^ (x >> 1) ^ if x & 1 != 0 { 0x9908b0df } else { 0 };
-            }
-            self.index = 0;
-        }
-        let mut x = self.words[self.index];
-        self.index += 1;
-        x ^= x >> 11;
-        x ^= (x << 7) & 0x9d2c5680;
-        x ^= (x << 15) & 0xefc60000;
-        x ^ (x >> 18)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        let n = n as u32;
-        loop {
-            let product = self.draw() as u64 * n as u64;
-            if product as u32 >= n.wrapping_neg() % n {
-                return (product >> 32) as usize;
-            }
-        }
-    }
-    // libstdc++ std::shuffle draws two swap positions per uniform integer.
-    fn shuffle(&mut self, ids: &mut [i32]) {
-        let mut i = 1;
-        if ids.len().is_multiple_of(2) && !ids.is_empty() {
-            ids.swap(i, self.below(2));
-            i += 1;
-        }
-        while i < ids.len() {
-            let x = self.below((i + 1) * (i + 2));
-            ids.swap(i, x / (i + 2));
-            ids.swap(i + 1, x % (i + 2));
-            i += 2;
-        }
-    }
-}
 use super::*;
 use crate::flow::Limits;
+use orca_cxx::random::{Mt19937, shuffle};
 use std::time::{Duration, Instant};
 pub struct Budget {
     pub timeout: Duration,
@@ -139,7 +88,7 @@ impl Grouping<'_> {
                 break;
             }
             let mut shuffled = left.clone();
-            Mt19937::new(seed as u32).shuffle(&mut shuffled);
+            shuffle(&mut shuffled, &mut Mt19937::new(seed as u32));
             let exclusions = shuffled
                 .iter()
                 .enumerate()

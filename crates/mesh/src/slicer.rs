@@ -1,6 +1,6 @@
 //! TriangleMeshSlicer.cpp. Plane intersections, polygon loops and filled layers.
 use crate::{Face, IndexedTriangleSet};
-use orca_geometry::libstdcxx_sort::sort;
+use orca_geometry::cxx_sort::sort;
 use orca_geometry::{ExPolygon, FillRule, Join, offset_ex, offset2_ex, union_ex_filled};
 use orca_geometry::{Point, Polygon, Scale, Transformation, Vec3d, Vec3f};
 use rayon::prelude::*;

@@ -1,4 +1,6 @@
 //! The command-line program (`OrcaSlicer.cpp`).
+// The release for Windows is no console program either, so no console opens with the window.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod assembly;
 mod cache;

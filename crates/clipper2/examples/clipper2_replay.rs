@@ -159,15 +159,15 @@ pub fn replay(line: &str) -> String {
         11 => {
             let mut p = s[0].clone();
             let cmp = |x: &Point64, y: &Point64| x.x.cmp(&y.x);
-            libstdcxx_sort::sort_by(&mut p, cmp);
+            cxx_sort::sort_by(&mut p, cmp);
             path(&mut w, &p);
             p.clone_from(&s[0]);
             let n = p.len();
-            libstdcxx_sort::make_heap_by(&mut p[..n - 1], cmp);
-            libstdcxx_sort::push_heap_by(&mut p, cmp);
+            cxx_sort::make_heap_by(&mut p[..n - 1], cmp);
+            cxx_sort::push_heap_by(&mut p, cmp);
             path(&mut w, &p);
             for i in (2..=n).rev() {
-                libstdcxx_sort::pop_heap_by(&mut p[..i], cmp)
+                cxx_sort::pop_heap_by(&mut p[..i], cmp)
             }
             path(&mut w, &p);
         }

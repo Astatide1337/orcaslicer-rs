@@ -1,7 +1,7 @@
 //! T-junctions keep their original line IDs while paths are joined in place.
 use super::*;
 use crate::smooth::V;
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 
 fn v(p: Point) -> V {
     V(p.x as f64, p.y as f64)

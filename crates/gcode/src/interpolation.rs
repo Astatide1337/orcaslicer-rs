@@ -1,6 +1,6 @@
 //! GCode/PchipInterpolatorHelper.cpp, AdaptivePAInterpolator.cpp and SmallAreaInfillFlowCompensator.cpp.
 use crate::GCodeError;
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 use orca_config::cxx::stream_f64;
 use orca_toolpath::ExtrusionRole;
 

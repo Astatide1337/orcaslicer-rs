@@ -95,6 +95,7 @@ impl Staged {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         };
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = tempfile::Builder::new();
         // A new export gets the usual umask permissions, not a private temporary file's.
         #[cfg(unix)]

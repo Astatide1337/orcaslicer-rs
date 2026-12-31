@@ -10,6 +10,7 @@ mod calibration;
 mod camera;
 mod canvas_controls;
 mod cards;
+mod cloud_account;
 mod colour;
 mod device;
 mod drives;
@@ -81,10 +82,14 @@ mod settings;
 mod sidebar;
 mod tree;
 mod update;
+mod vendor_updates;
 mod viewport;
 mod widgets;
 
-use eframe::{egui::*, egui_wgpu::RenderState};
+use eframe::{
+    egui::{self, *},
+    egui_wgpu::RenderState,
+};
 use glam::{Vec2 as V2, Vec3};
 use orca_i18n::Language;
 use scene::{Editor, Tool};
@@ -192,6 +197,8 @@ struct App {
     control: Option<mcp::Server>,
     requests: links::Requests,
     help: help::Help,
+    cloud_account: cloud_account::Account,
+    vendor_updates: vendor_updates::Updates,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     thumbnails: HashMap<PathBuf, Option<TextureHandle>>,
@@ -224,6 +231,7 @@ struct App {
     v_pressed: bool,
     files: files::Files,
     prepare: prepare::Prepare,
+    emboss_fonts: operations::FontTools,
     grouping: Option<filament_grouping::Grouping>,
     publish: publish::Publish,
     message: String,
@@ -258,6 +266,8 @@ impl App {
             control: None,
             requests: Default::default(),
             help: Default::default(),
+            cloud_account: Default::default(),
+            vendor_updates: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             thumbnails: Default::default(),
@@ -290,6 +300,7 @@ impl App {
             v_pressed: false,
             files: Default::default(),
             prepare: Default::default(),
+            emboss_fonts: Default::default(),
             grouping: None,
             publish: Default::default(),
             message: String::new(),
@@ -965,8 +976,15 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        // The toolbar and the speed dial use these dialogs while the object list is hidden.
+        let choice = std::mem::take(&mut self.prepare.tree.choice);
+        if !self.home && !self.preview.active {
+            self.tree_dialog(ctx, choice);
+        }
         self.arrange_notices();
         self.tower_notices();
+        self.vendor_update_tick(ctx);
+        self.cloud_tick(ctx);
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
@@ -975,6 +993,8 @@ impl App {
         self.modes_question(ctx);
         self.string_hell_question(ctx);
         self.profile_dialog(ctx);
+        self.vendor_update_dialog(ctx);
+        self.cloud_dialogs(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);

@@ -1,0 +1,288 @@
+name: platforms
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed of the random slices
+        default: "7100"
+      count:
+        description: Slices per job
+        default: "120"
+permissions:
+  contents: read
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+  PYTHONUTF8: 1
+defaults:
+  run:
+    shell: bash
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps: &test
+      # The fixtures are compared byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/release/.fingerprint
+            target/release/build
+            target/release/deps
+          key: test-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # Desktop files are registered with xdg-mime.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -qq -y xdg-utils
+      # The fixtures come from the original on Linux. The order of Microsoft's library, which the program follows on
+      # Windows, is judged by the comparison with the official release below.
+      - run: cargo test --workspace --release --no-fail-fast
+        env:
+          RUSTFLAGS: --cfg orca_cxx="libstdcxx"
+
+  test-mac:
+    if: ${{ github.event_name != 'pull_request' }}
+    strategy:
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    steps: *test
+
+  # Hash tables, sorting and random numbers against the C++ library of the system.
+  library:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /O2 /std:c++17 /EHsc oracle\cxx\cxx.cpp /Fe:cxx.exe
+      - if: runner.os == 'Linux'
+        run: g++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
+      - if: runner.os == 'macOS'
+        run: c++ -O2 -std=c++17 oracle/cxx/cxx.cpp -o cxx
+      - run: |
+          cargo run --release -p orca-cxx --example cxx_replay > ours.txt
+          ./cxx > theirs.txt
+          wc -l theirs.txt
+          cmp ours.txt theirs.txt || { diff ours.txt theirs.txt | cut -c1-200 | head -50; exit 1; }
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps: &build
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/release/.fingerprint
+            target/release/build
+            target/release/deps
+          key: build-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: cargo build --release -p orca-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-slicer-${{ matrix.os }}
+          path: |
+            target/release/orca-slicer
+            target/release/orca-slicer.exe
+
+  # On their own and not for every change, since machines with macOS can take more than an hour to get.
+  build-mac:
+    if: ${{ github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps: *build
+
+  # The official release for the system and ours slice the same random cases.
+  compare:
+    needs: build
+    # Test the platforms that did build when another one fails.
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+        shard: [0, 1]
+        image: [""]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+          # The answers for ARM Linux, see below.
+          - { os: ubuntu-24.04, shard: 2, options: "5", image: "ubuntu:26.04" }
+          - { os: ubuntu-24.04, shard: 3, options: "4 3 1 2", image: "ubuntu:26.04" }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    env:
+      ORCA_KEEP: kept
+    steps: &steps
+      - if: matrix.image != ''
+        run: |
+          apt-get update -qq
+          apt-get install -qq -y sudo git gh python3-pip file > /dev/null
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: 3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a
+          path: reference
+          sparse-checkout: |
+            resources/profiles
+            tests/data
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-slicer-${{ matrix.os }}
+          path: ours/bin
+      - run: python3 -m pip install --break-system-packages psutil
+      - if: matrix.from == ''
+        run: bash oracle/platforms/official.sh official
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: matrix.from != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: official-${{ matrix.from }}-${{ matrix.shard }}
+          path: kept
+      - name: compare
+        run: |
+          chmod +x ours/bin/orca-slicer* || true
+          official=kept
+          if [ -z "${{ matrix.from }}" ]; then official=$(cat official/program); fi
+          export ORCA_ROOT=$(python3 -c "import os; print(os.getcwd())")
+          python3 oracle/platforms/native.py "$official" ours/bin/orca-slicer out \
+            $(( ${{ inputs.seed || 7100 }} + ${{ matrix.shard }} % 2 )) ${{ inputs.count || 120 }} 3 ${{ matrix.options }} | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() && matrix.from == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-${{ matrix.os }}-${{ matrix.shard }}
+          path: kept
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: differences-${{ matrix.os }}-${{ matrix.shard }}
+          path: out
+
+  compare-mac:
+    needs: build-mac
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        shard: [0, 1]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+    runs-on: ${{ matrix.os }}
+    env:
+      ORCA_KEEP: kept
+    steps: *steps
+
+  # The packaged program with its window: open a model, slice and export it.
+  window:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps: &window
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: 3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a
+          path: reference
+          sparse-checkout: resources
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-slicer-${{ matrix.os }}
+          path: ours
+      - run: python3 -m pip install --break-system-packages pyautogui pillow
+      - run: |
+          python3 scripts/package.py ours/orca-slicer* reference/resources package
+          if [ "$RUNNER_OS" = macOS ]; then program=package/OrcaSlicer.app/Contents/MacOS/OrcaSlicer
+          else program=package/OrcaSlicer/orca-slicer.exe; fi
+          python3 oracle/platforms/window.py "$program" reference/resources out
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: window-${{ matrix.os }}
+          path: |
+            out/*.png
+            out/*.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: package
+
+  window-mac:
+    needs: build-mac
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    strategy:
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    steps: *window
+
+  # Compilers for ARM fuse multiplications with additions, so the official releases for ARM and for x86-64 disagree.
+  # Ours has to give the same as the one for x86-64. Before glibc 2.41, acosf, atan2f and tanf have other last digits on
+  # ARM than on x86-64, so both run on a system with a newer one.
+  compare-arm:
+    needs: [build, compare]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm]
+        shard: [2, 3]
+        include:
+          - { shard: 2, options: "5" }
+          - { shard: 3, options: "4 3 1 2" }
+          - { os: ubuntu-24.04-arm, from: ubuntu-24.04, image: "ubuntu:26.04" }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    steps: *steps
+
+  # Apple's mathematics library has other last digits on ARM than on Intel, so a few cases differ. This only counts them.
+  compare-arm-mac:
+    continue-on-error: true
+    needs: [build-mac, compare-mac]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+        shard: [0, 1]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+          - { os: macos-15, from: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    steps: *steps

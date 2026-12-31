@@ -41,7 +41,7 @@ const ICONS: [Icon; 6] = [
 impl App {
     fn can_split(&mut self, objects: bool) -> bool {
         let s = &self.editor.scene;
-        let key = (self.editor.revision, s.selected.first().copied(), s.focus());
+        let key = (self.editor.revision, s.selected.first().copied().filter(|_| s.selected.len() == 1), s.focus());
         let menu = &mut self.prepare.menu;
         if menu.split.as_ref().is_none_or(|c| c.0 != key) {
             menu.split = Some((key, [true, false].map(|objects| tree::Tree::can_split(s, objects))));

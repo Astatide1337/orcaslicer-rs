@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cxx.workspace = true
 orca-edit = { path = "../edit" }
 orca-gui = { path = "../gui" }
 orca-arrange = { path = "../arrange" }
@@ -34,3 +35,6 @@ libc = "0.2"
 [[bin]]
 name = "orca-slicer"
 path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
