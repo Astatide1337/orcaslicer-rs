@@ -87,6 +87,93 @@ impl App {
     }
 }
 
+impl App {
+    /// `GLGizmoBrimEars::on_render_input_window`. Says which of the choices of the tool was taken, and
+    /// whether it is to close.
+    pub(super) fn ears_panel(
+        &mut self,
+        ctx: &Context,
+        anchor: Pos2,
+        object: usize,
+        [radius, angle, detection]: [&mut f32; 3],
+    ) -> (Option<usize>, bool) {
+        let mut choice = None;
+        let mut done = false;
+        let canvas = ctx.content_rect();
+        crate::panel::show(ctx, "ears_panel", anchor, canvas, |ui| {
+            let row = |ui: &mut Ui, name: String, value: &mut f32, range| {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(130., 24.), Sense::hover());
+                    let font = FontId::proportional(crate::panel::TEXT);
+                    let ink = crate::look::Look::of(ui).text;
+                    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, font, ink);
+                    crate::panel::slider(ui, value, range, 1);
+                });
+            };
+            row(ui, self.tr("Brim ear radius"), radius, 0.1..=100.);
+            crate::panel::separator(ui);
+            row(ui, self.tr("Max angle"), angle, 0.0..=180.);
+            row(ui, self.tr("Detection radius"), detection, 0.0..=100.);
+            crate::panel::separator(ui);
+            let points = !self.editor.scene.model.objects[object].brim_points.is_empty();
+            let name = |ui: &mut Ui, text: String| {
+                ui.allocate_ui_with_layout(vec2(130., 24.), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_width(130.);
+                    ui.label(text);
+                });
+            };
+            ui.horizontal(|ui| {
+                name(ui, self.tr("Create"));
+                if ui.button(self.tr("Auto-generate")).clicked() {
+                    choice = Some(1);
+                }
+            });
+            ui.horizontal(|ui| {
+                name(ui, self.tr("Remove"));
+                // Ears can't be selected yet.
+                ui.add_enabled(false, Button::new(self.tr("Selected")));
+                if ui.add_enabled(points, Button::new(self.tr("All"))).clicked() {
+                    choice = Some(0);
+                }
+            });
+            crate::panel::separator(ui);
+            let width = ui.min_rect().width();
+            let icon = self.icon("toolbar_tooltip");
+            ui.horizontal(|ui| {
+                crate::panel::help(ui, icon, &[]);
+                done = crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
+            });
+            self.brim_type_warning(ui, object);
+        });
+        (choice, done)
+    }
+
+    fn brim_type_warning(&mut self, ui: &mut Ui, object: usize) {
+        let own = &self.editor.scene.model.objects[object].config;
+        let now = own.get("brim_type").or_else(|| self.editor.scene.config.get("brim_type"));
+        if now.and_then(|v| v.serialize().ok()).as_deref() == Some("painted") {
+            return;
+        }
+        crate::panel::separator(ui);
+        ui.set_max_width(ui.min_rect().width());
+        let warning = self.tr("Warning: The brim type is not set to \"painted\", the brim ears will not take effect!");
+        let colour = ui.visuals().warn_fg_color;
+        ui.add(Label::new(RichText::new(warning).color(colour)).wrap());
+        let link = self.tr("Set the brim type of this object to \"painted\"");
+        let link = RichText::new(link).color(crate::look::TEAL).underline();
+        if ui.add(Label::new(link).sense(Sense::click()).wrap()).clicked() {
+            let result = self.editor.edit(|s| {
+                let value = orca_config::Value::Enum(orca_config::enums::BrimType::Painted as i32);
+                s.model.objects[object].config.insert("brim_type", value);
+                Ok::<_, String>(())
+            });
+            if let Err(e) = result {
+                self.message = e;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

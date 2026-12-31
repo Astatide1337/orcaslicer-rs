@@ -69,20 +69,18 @@ fn face_assembly() {
 }
 #[test]
 fn joints_keep_paired_parts() {
-    for mode in [
-        Joint::Groove,
-        Joint::Connector(ConnectorKind::Plug),
-        Joint::Connector(ConnectorKind::Dowel),
-        Joint::Connector(ConnectorKind::Snap),
-    ] {
+    for kind in [None, Some(ConnectorKind::Plug), Some(ConnectorKind::Dowel), Some(ConnectorKind::Snap)] {
         let mut e = cube();
         let mut g = tool(&e, "gizmo_cut");
-        g.joinery.mode = mode;
+        match kind {
+            Some(kind) => g.joinery.add_pin(kind),
+            None => g.joinery.mode = Joint::Groove,
+        }
         e.edit(|s| g.apply(s)).unwrap();
         let objects = &e.scene.model.objects;
-        assert_eq!(objects.len(), if mode == Joint::Connector(ConnectorKind::Dowel) { 3 } else { 2 });
+        assert_eq!(objects.len(), if kind == Some(ConnectorKind::Dowel) { 3 } else { 2 });
         assert!(objects.iter().all(|o| o.cut_id.as_ref().unwrap().id == objects[0].cut_id.as_ref().unwrap().id));
-        if mode != Joint::Groove {
+        if kind.is_some() {
             assert!(objects[0].volumes.iter().any(|v| v.kind == orca_model::ModelVolumeType::NegativeVolume));
         }
     }
@@ -346,8 +344,9 @@ fn reference_controls_and_selection_rules() {
     for id in ["gizmo_move", "gizmo_rotate", "gizmo_scale", "gizmo_flatten", "gizmo_measure", "simplify"] {
         assert!(app.gizmo_enabled(id), "{id}");
     }
+    // Simple mode hides the icon only; `GLGizmoCut3D::on_is_activable` lets the key open it.
     app.settings.mode = orca_config::defs::Mode::Simple;
-    assert!(!app.gizmo_enabled("gizmo_cut"));
+    assert!(app.gizmo_enabled("gizmo_cut"));
     app.settings.mode = orca_config::defs::Mode::Advanced;
     assert!(app.gizmo_enabled("gizmo_cut"));
     assert!(!app.gizmo_enabled("gizmo_mesh_boolean"));
@@ -450,7 +449,9 @@ fn connector_conflict_replay() {
         j.height = fields.next().unwrap().parse().unwrap();
         let expected: u8 = fields.next().unwrap().parse().unwrap();
         assert!(fields.next().is_none());
-        let actual = j.prepare(ConnectorKind::Plug, o, plane);
+        j.placed.truncate(1);
+        j.add_pin(ConnectorKind::Plug);
+        let actual = j.prepare(o, plane);
         assert_eq!(u8::from(actual.is_err()), expected, "{row} {actual:?}");
     }
 }
@@ -459,10 +460,10 @@ fn connector_conflict_replay() {
 fn mixed_connectors_and_holes() {
     let mut e = cube();
     let mut g = tool(&e, "gizmo_cut");
-    g.joinery.mode = Joint::Connector(ConnectorKind::Dowel);
     g.joinery.xy = [-4., 0.];
     g.joinery.add_pin(ConnectorKind::Plug);
     g.joinery.xy = [4., 0.];
+    g.joinery.add_pin(ConnectorKind::Dowel);
     e.edit(|s| g.apply(s)).unwrap();
     assert_eq!(e.scene.model.objects.len(), 3);
     assert_eq!(e.scene.model.objects[0].cut_id.as_ref().unwrap().connectors_cnt, 2);
@@ -473,13 +474,19 @@ fn mixed_connectors_and_holes() {
     hole.kind = orca_model::ModelVolumeType::NegativeVolume;
     hole.transform.set_scaling_factor([0.2, 0.2, 1.]);
     o.volumes.push(hole);
+    g.joinery.placed.truncate(1);
     g.joinery.xy = [0., 0.];
+    g.joinery.add_pin(ConnectorKind::Dowel);
     assert!(e.edit(|s| g.apply(s)).unwrap_err().contains("outside the cut contour"));
     assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+    g.joinery.placed.truncate(1);
     g.joinery.xy = [3., 0.];
+    g.joinery.add_pin(ConnectorKind::Dowel);
     assert!(e.edit(|s| g.apply(s)).unwrap_err().contains("outside the cut contour"));
     g.angles[0] = 30.;
+    g.joinery.placed.truncate(1);
     g.joinery.xy = [4., 0.];
+    g.joinery.add_pin(ConnectorKind::Dowel);
     e.edit(|s| g.apply(s)).unwrap();
 }
 
@@ -634,4 +641,20 @@ fn cut_plane_pointer_and_reset() -> Result<(), String> {
     editor.command("undo")?;
     assert_eq!(editor.scene.model.objects.len(), 1);
     Ok(())
+}
+
+#[test]
+fn the_right_button_removes_the_connector_under_it() {
+    let e = cube();
+    let mut g = tool(&e, "gizmo_cut");
+    g.joinery.xy = [-4., 0.];
+    g.joinery.add_pin(ConnectorKind::Plug);
+    g.joinery.xy = [30., 0.];
+    g.joinery.add_pin(ConnectorKind::Plug);
+    let invalid = g.joinery.invalid(&e.scene.model.objects[0], g.cut_plane());
+    assert_eq!(invalid.outside_contour, [1]);
+    g.joinery.remove_at([-10., 0.]);
+    assert_eq!(g.joinery.placed.len(), 2);
+    g.joinery.remove_at([30.5, 0.]);
+    assert_eq!(g.joinery.placed.len(), 1);
 }
