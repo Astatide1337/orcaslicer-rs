@@ -36,6 +36,7 @@ pub struct Settings {
     pub renamed_modes: Vec<[String; 2]>,
     pub question: Option<crate::modes_editor::Question>,
     pub string_hell: Option<u64>,
+    pub preset_load: Option<(crate::update::PresetLoad, crate::update::Prompt)>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
 }
@@ -62,6 +63,7 @@ impl Settings {
             ramming: None,
             code: None,
             string_hell: None,
+            preset_load: None,
             pending: None,
             wrapping_models: std::fs::read_dir(root.join("printers"))
                 .into_iter()

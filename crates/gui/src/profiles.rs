@@ -131,6 +131,7 @@ impl App {
             self.start_guide(Page::Welcome, false);
         } else {
             self.complete_filaments()?;
+            self.correct_loaded_presets(&Kind::ALL);
         }
         Ok(())
     }
@@ -229,8 +230,53 @@ impl App {
             }
         }
         self.refresh_profiles()?;
+        let kinds = if switch.kind == Kind::Machine { &Kind::ALL[..] } else { std::slice::from_ref(&switch.kind) };
+        self.correct_loaded_presets(kinds);
         self.plugins.event("PresetSelected", &selected);
         Ok(())
+    }
+    pub(super) fn correct_loaded_presets(&mut self, kinds: &[Kind]) {
+        self.finish_preset_load(crate::update::PresetLoad {
+            before: self.editor.scene.config.clone(),
+            kinds: kinds.to_vec(),
+            history: Vec::new(),
+        });
+    }
+    pub(super) fn finish_preset_load(&mut self, load: crate::update::PresetLoad) {
+        self.settings.preset_load = None;
+        if !load.before.diff(&self.editor.scene.config).is_empty() {
+            return;
+        }
+        let scene = &self.editor.scene;
+        let before = &scene.config;
+        let (bambu, wrapping) = self.printer_kind(before);
+        let context = crate::update::Context {
+            global: true,
+            bambu,
+            previous: before,
+            filaments: before.strings("filament_settings_id").map_or(1, |v| v.len().max(1)),
+            variable: scene.model.objects.iter().any(|o| o.layer_height_profile.get().len() > 4),
+            wrapping,
+        };
+        match load.correct(&context, self.settings.profiles.filament) {
+            Err(prompt) => self.settings.preset_load = Some((load, prompt)),
+            Ok(result) if result.changes.is_empty() => {}
+            Ok(crate::update::CorrectedPresets { config, changes }) => {
+                let result = self.editor.configure_fields(|scene| {
+                    scene.config = config;
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    self.message = error;
+                    return;
+                }
+                for (kind, old) in changes {
+                    if let Err(error) = self.settings.sync_edits(&old, &self.editor.scene.config, kind) {
+                        self.message = error.to_string();
+                    }
+                }
+            }
+        }
     }
     pub fn profile_dialog(&mut self, ctx: &Context) {
         self.wizard(ctx);

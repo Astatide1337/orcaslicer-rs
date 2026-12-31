@@ -2,6 +2,7 @@
 //! answering a question must not expose a half-updated project to the slicer.
 use crate::rules::number;
 use orca_config::{DynamicConfig, FloatOrPercent, Value, enums::*};
+use orca_presets::Kind;
 #[derive(Debug)]
 pub struct Prompt {
     pub text: &'static str,
@@ -15,6 +16,9 @@ pub struct Answers {
     cursor: usize,
 }
 impl Answers {
+    pub fn rewind(&mut self) {
+        self.cursor = 0;
+    }
     fn ask(&mut self, text: &'static str, note: &'static str, choice: &'static str) -> Result<bool, Prompt> {
         let index = self.cursor;
         self.cursor += 1;
@@ -30,7 +34,6 @@ fn put(c: &mut DynamicConfig, k: &str, v: Value) {
     }
 }
 pub fn firmware(c: &mut DynamicConfig, i: usize, a: &mut Answers) -> Result<(), Prompt> {
-    a.cursor = 0;
     if c.bool("use_firmware_retraction") == Some(true)
         && number(c, "wipe", i) != 0.
         && number(c, "retract_before_wipe", i) < 100.
@@ -44,6 +47,22 @@ pub fn firmware(c: &mut DynamicConfig, i: usize, a: &mut Answers) -> Result<(), 
             }
         } else {
             put(c, "use_firmware_retraction", Value::Bool(false));
+        }
+    }
+    Ok(())
+}
+
+pub fn filament(c: &mut DynamicConfig, index: usize, a: &mut Answers) -> Result<(), Prompt> {
+    for (key, min, reset, text) in [
+        ("filament_max_volumetric_speed", 0.5, 0.5, "Too small max volumetric speed.\nValue was reset to 0.5"),
+        ("filament_ironing_spacing", 0.05, 0.1, "Ironing spacing too small\nIt has been reset to 0.1"),
+    ] {
+        if let Some(Value::Floats(values)) = c.get_mut(key).map(|option| &mut option.value)
+            && let Some(value) = values.get_mut(index)
+            && *value < min
+        {
+            a.warn(text)?;
+            *value = reset;
         }
     }
     Ok(())
@@ -82,7 +101,6 @@ fn layer_height_limit(config: &DynamicConfig, a: &mut Answers) -> Result<Option<
 }
 
 pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Result<(), Prompt> {
-    a.cursor = 0;
     if c.bool("belt_printer") == Some(true) && (number(c, "raft_layers", 0) > 0. || number(c, "draft_shield", 0) != 0.)
     {
         a.warn("Raft and draft shield are not available on belt printers.\nThey have been disabled.")?;
@@ -243,6 +261,49 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
     Ok(())
 }
 
+/// Tab::load_current_preset calls each tab's update before reloading its fields.
+pub struct CorrectedPresets {
+    pub config: DynamicConfig,
+    pub changes: Vec<(Kind, DynamicConfig)>,
+}
+
+pub struct PresetLoad {
+    pub before: DynamicConfig,
+    pub kinds: Vec<Kind>,
+    pub history: Vec<bool>,
+}
+impl PresetLoad {
+    pub fn correct(&self, context: &Context<'_>, slot: usize) -> Result<CorrectedPresets, Prompt> {
+        let mut answers = Answers { history: self.history.clone(), cursor: 0 };
+        let mut config = self.before.clone();
+        let mut changes = Vec::new();
+        for &kind in &self.kinds {
+            let old = config.clone();
+            match kind {
+                Kind::Process => process(&mut config, context, &mut answers)?,
+                Kind::Machine => {
+                    for index in 0..config.floats("nozzle_diameter").map_or(1, <[f64]>::len) {
+                        firmware(&mut config, index, &mut answers)?;
+                    }
+                }
+                Kind::Filament => filament(&mut config, slot, &mut answers)?,
+            }
+            let rules = match kind {
+                Kind::Process => crate::rules::process(&config, 0, true, context.bambu, context.wrapping),
+                Kind::Machine => crate::rules::printer(&config, 0, context.bambu, true, context.wrapping),
+                Kind::Filament => crate::rules::filament(&config, slot, context.bambu),
+            };
+            for (key, value) in rules.corrections {
+                put(&mut config, key, value);
+            }
+            if !old.diff(&config).is_empty() {
+                changes.push((kind, old));
+            }
+        }
+        Ok(CorrectedPresets { config, changes })
+    }
+}
+
 const WIPE_QUESTION: &str = "The Retract before wipe option could be only 100% when using the Firmware Retraction mode.\n\nShall I set it to 100% in order to enable Firmware Retraction?";
 const SIZE_WARNING: &str = "This setting is only used for tuning model size by small amounts.\nFor example, when the model size has small errors or when tolerances are incorrect. For large adjustments, please use the model scale function.\n\nThe value will be reset to 0.";
 const FOOT_WARNING: &str = "The elephant foot compensation value is too large.\nIf there are significant elephant foot issues, please check other settings.\nThe bed temperature may be too high, for example.\n\nThe value will be reset to 0.";
@@ -264,4 +325,22 @@ fn layer_height_limit_can_be_adjusted_or_ignored() {
         let mut answers = Answers { history: vec![answer], cursor: 0 };
         assert_eq!(layer_height_limit(&config, &mut answers).unwrap(), result);
     }
+}
+
+#[test]
+fn preset_load_replays_questions_and_normalizes_support_style() {
+    let mut before = DynamicConfig::full_print_config();
+    before.insert("layer_height", Value::Float(0.));
+    before.insert("enable_support", Value::Bool(true));
+    before.insert("support_type", Value::Enum(SupportType::NormalAuto as i32));
+    before.insert("support_style", Value::Enum(SupportMaterialStyle::TreeHybrid as i32));
+    let ctx = Context { global: true, bambu: true, previous: &before, filaments: 1, variable: false, wrapping: true };
+    let mut load = PresetLoad { before: before.clone(), kinds: vec![Kind::Process], history: vec![] };
+    assert_eq!(load.correct(&ctx, 0).err().unwrap().text, "Layer height too small\nIt has been reset to 0.2");
+    assert_eq!(before.float("layer_height"), Some(0.));
+    load.history.push(true);
+    let result = load.correct(&ctx, 0).ok().unwrap();
+    assert_eq!(result.config.float("layer_height"), Some(0.2));
+    assert_eq!(result.config.enumeration("support_style"), Some(SupportMaterialStyle::Default));
+    assert_eq!(result.changes.len(), 1);
 }

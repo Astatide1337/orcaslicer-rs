@@ -406,6 +406,8 @@ impl App {
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
                         self.message = error.to_string();
                     }
+                    self.settings.profiles.filament = 0;
+                    self.correct_loaded_presets(&orca_presets::Kind::ALL);
                     // Record the effective configuration after printer-specific adjustments.
                     if !self.desktop.is_backup(path) {
                         self.remember_project(path);
@@ -1031,6 +1033,7 @@ impl App {
             && self.settings.profiles.decompose.is_none()
             && self.settings.profiles.remove_mix.is_none()
             && self.settings.pending.is_none()
+            && self.settings.preset_load.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
             && self.settings.bed.is_none()
@@ -1131,6 +1134,7 @@ impl App {
         self.cloud_tick(ctx);
         self.notifications(ctx);
         self.settings_dialogs(ctx);
+        self.preset_load_dialog(ctx);
         self.filament_dialogs(ctx);
         self.filament_grouping_dialog(ctx);
         self.daily_tips(ctx);
