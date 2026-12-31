@@ -49,7 +49,7 @@ impl PresetCollection {
         p.vendor.is_none() && !self.is_embedded(&p.name) && !p.name.contains('/')
     }
     /// `get_preset_base`: the preset at the root of what this one is made from.
-    fn base_of<'a>(&'a self, p: &'a Preset) -> Option<&'a Preset> {
+    pub(super) fn base_of<'a>(&'a self, p: &'a Preset) -> Option<&'a Preset> {
         let mut p = p;
         for _ in 0..=self.presets.len() {
             if p.vendor.is_some() || p.inherits().is_empty() {

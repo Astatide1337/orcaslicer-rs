@@ -601,14 +601,14 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         add_key(&mut strings(&mut config, "different_settings_to_system")[0], "enable_prime_tower");
     }
     if std::env::var_os("ORCA_GUI_PROGRESS").is_some() {
-        like_window(&mut config);
+        like_window(&mut config)?;
     }
     Ok(Project { config, printer_name, filament_count: count, nozzles, recolored, process: embedded, columns })
 }
 
 /// The original window slices `full_config` as it is. It leaves out the lists without an entry, and its
 /// thumbnail sizes were not written anew by reading a project.
-fn like_window(config: &mut DynamicConfig) {
+fn like_window(config: &mut DynamicConfig) -> Result<()> {
     for key in [
         "compatible_machine_expression_group",
         "compatible_process_expression_group",
@@ -622,6 +622,15 @@ fn like_window(config: &mut DynamicConfig) {
     if let Ok(sizes) = std::env::var("ORCA_GUI_THUMBNAIL_SIZES") {
         config.insert("thumbnails", Value::String(sizes));
     }
+    if let Ok(text) = std::env::var("ORCA_GUI_TOWER_POSITIONS") {
+        let positions: [Vec<f64>; 2] = serde_json::from_str(&text).map_err(invalid)?;
+        for (key, axis) in ["wipe_tower_x", "wipe_tower_y"].into_iter().zip(positions) {
+            if !axis.is_empty() {
+                config.insert(key, Value::Floats(axis));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The process of the project as a preset that works with another printer too.

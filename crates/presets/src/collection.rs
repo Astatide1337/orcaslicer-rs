@@ -476,26 +476,41 @@ impl PresetCollection {
         Ok(())
     }
     pub fn replacement(&self, printer: &Preset, process: Option<&Preset>, preferred: &str) -> Option<&Preset> {
-        let compatible = |p: &Preset| p.compatible_with(printer) && process.is_none_or(|s| p.compatible_with(s));
+        self.preferred_replacement(printer, process, &[preferred], |_| true)
+    }
+
+    pub(super) fn preferred_replacement(
+        &self,
+        printer: &Preset,
+        process: Option<&Preset>,
+        preferred: &[&str],
+        visible: impl Fn(&Preset) -> bool,
+    ) -> Option<&Preset> {
+        let compatible =
+            |p: &Preset| visible(p) && p.compatible_with(printer) && process.is_none_or(|s| p.compatible_with(s));
         let old = self.edited.as_ref();
-        if let Some(p) = old.filter(|p| compatible(p)) {
-            return Some(p);
-        }
-        self.ordered().filter(|p| compatible(p)).min_by_key(|p| {
-            let score = if old.is_some_and(|o| !o.alias.is_empty() && o.alias == p.alias) {
-                i32::MAX
-            } else {
-                let similar = old.is_some_and(|o| match p.kind {
-                    Kind::Process => o.config.float("layer_height").is_some_and(|h| {
-                        h > 0. && (p.config.float("layer_height").unwrap_or_default() - h).abs() < 0.0005
-                    }),
-                    Kind::Filament => o.config.first_filament_type() == p.config.first_filament_type(),
-                    _ => false,
-                });
-                (2 + i32::from(p.name == preferred)) * if similar { 10 } else { 1 }
-            };
-            -score
+        old.filter(|p| compatible(p)).or_else(|| {
+            self.ordered().filter(|p| compatible(p)).min_by_key(|p| -Self::match_quality(old, p, preferred, true))
         })
+    }
+
+    pub(super) fn match_quality(old: Option<&Preset>, p: &Preset, preferred: &[&str], editor: bool) -> i32 {
+        if old.is_some_and(|o| !o.alias.is_empty() && o.alias == p.alias) {
+            return i32::MAX;
+        }
+        let similar = match p.kind {
+            Kind::Process => old
+                .and_then(|o| o.config.float("layer_height"))
+                .is_some_and(|h| h > 0. && (p.config.float("layer_height").unwrap_or_default() - h).abs() < 0.0005),
+            Kind::Filament => {
+                let material = old.map_or(if editor { "PLA" } else { "" }, |o| o.config.first_filament_type());
+                !material.is_empty() && p.config.first_filament_type() == material
+            }
+            _ => false,
+        };
+        // PreferedFilamentsProfileMatch already filtered for visibility.
+        let visible_bonus = i32::from(!(p.kind == Kind::Filament && editor));
+        (1 + visible_bonus + i32::from(preferred.contains(&p.name.as_str()))) * if similar { 10 } else { 1 }
     }
 }
 

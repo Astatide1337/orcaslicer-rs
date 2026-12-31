@@ -202,9 +202,11 @@ impl PartPlateList {
                 b.max = e.bbox.max
             }
         }
-        let xmax = b.max[0] - p.origin[0];
-        let xmin = b.min[0] - p.origin[0];
-        let ymax = b.max[1] - p.origin[1];
+        let [xmin, xmax, ymax] = if p.volume.polygon.points.is_empty() {
+            [0.; 3]
+        } else {
+            [b.min[0] - p.origin[0], b.max[0] - p.origin[0], b.max[1] - p.origin[1]]
+        };
         if (x + margin) as f64 + f.width > xmax {
             x = (xmax - f.width - margin as f64) as f32
         } else if (x as f64) < xmin + margin as f64 {
@@ -228,7 +230,7 @@ impl PartPlateList {
             Point::new_scale(s, x as f64, y as f64),
             Point::new_scale(s, x as f64 + f.width, y as f64 + f.depth),
         );
-        let shift = move_inside(tower, bed, s.scaled_f32(margin), s);
+        let shift = if bed.points.is_empty() { [0.; 2] } else { move_inside(tower, bed, s.scaled_f32(margin), s) };
         for (key, pos) in [("wipe_tower_x", x + shift[0]), ("wipe_tower_y", y + shift[1])] {
             let mut v = c.floats(key).unwrap_or_default().to_vec();
             let first = *v.first().ok_or_else(|| format!("missing {key}"))?;
