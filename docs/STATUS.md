@@ -230,16 +230,17 @@ The window adds the purge bar (`crates/gui/src/belt_tower.rs`) when a plate uses
 
 | Workload | Wall | CPU | Peak memory |
 |---|---|---|---|
-| Orca cube | 8.97 / 2.81 s | 8.5 / 6.9 s | 327 / 174 MiB |
-| 3DBenchy | 4.46 / 2.41 s | 9.4 / 7.1 s | 393 / 224 MiB |
-| 3DBenchy, 0.08 mm layers | 2.74 / 1.93 s | 12.8 / 10.8 s | 465 / 263 MiB |
-| 3DBenchy, normal supports | 31.4 / 17.0 s | 15.8 / 13.4 s | 398 / 235 MiB |
-| Stanford Bunny | 4.63 / 3.96 s | 19.3 / 18.1 s | 587 / 420 MiB |
-| Stanford Bunny, Arachne and gyroid | 11.4 / 9.7 s | 60.3 / 46.7 s | 865 / 637 MiB |
-| Stanford Bunny, tree supports | 53.8 / 32.4 s | 48.5 / 38.9 s | 545 / 456 MiB |
-| Printer test plate | 4.22 / 3.34 s | 11.4 / 9.2 s | 459 / 237 MiB |
+| Orca cube | 2.43 / 0.79 s | 6.3 / 3.8 s | 326 / 182 MiB |
+| 3DBenchy | 2.10 / 1.61 s | 8.3 / 6.3 s | 403 / 233 MiB |
+| 3DBenchy, 0.08 mm layers | 3.01 / 2.25 s | 13.8 / 10.5 s | 468 / 274 MiB |
+| 3DBenchy, normal supports | 2.53 / 1.68 s | 9.9 / 6.7 s | 422 / 245 MiB |
+| 3DBenchy, 4 filaments | 2.48 / 1.90 s | 9.0 / 6.6 s | 426 / 264 MiB |
+| Stanford Bunny | 2.93 / 2.36 s | 19.4 / 16.0 s | 589 / 428 MiB |
+| Stanford Bunny, tree supports | 4.56 / 4.74 s | 34.5 / 33.9 s | 789 / 561 MiB |
+| Stanford Bunny, slim tree supports | 6.06 / 3.88 s | 48.7 / 20.5 s | 752 / 492 MiB |
+| Printer test plate | 1.86 / 1.39 s | 8.8 / 6.2 s | 429 / 244 MiB |
 
-The G-code was the same in all of them. With slim tree supports (`bunny-slim`) one layer of the bunny differs, which is a known defect. The wall times say little by themselves because of the other load, but both programs met it. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects and several materials are not measured.
+The G-code was the same in all of them. Tree supports take as long as in the original. Over 180 random slices (`oracle/platforms/native.py`, seeds 8301 and 8302, all identical) the official program took 358 s with up to 298 MiB and the port 183 s with up to 157 MiB. Loading all 12,795 presets takes 1.5 s. Large projects are not measured.
 
 ## Command line
 
