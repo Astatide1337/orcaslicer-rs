@@ -977,6 +977,9 @@ impl App {
                 if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
                     continue;
                 }
+                if id == "deselect_all" && Popup::is_any_open(ctx) {
+                    continue;
+                }
                 if id == "toggle_auto_drop" && !self.prepare.object_focus {
                     continue;
                 }

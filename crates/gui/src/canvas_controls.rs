@@ -385,7 +385,6 @@ impl App {
                         self.desktop.dirty = true;
                         self.view = None;
                         if key == "focus_mode" && !shown {
-                            self.camera.select_view("view_plate", &mut self.desktop);
                             self.fit = true;
                         }
                     }

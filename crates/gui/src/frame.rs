@@ -48,7 +48,7 @@ impl App {
             Some(path) => path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             None => self.tr("Untitled"),
         };
-        let name = if self.dirty() || self.files.project.is_none() { format!("*{name}") } else { name };
+        let name = if self.dirty() { format!("*{name}") } else { name };
         let font = FontId::proportional(12.);
         let middle = pos2(bar.center().x + 116., bar.center().y);
         ui.painter().text(middle, Align2::CENTER_CENTER, &name, font, Color32::WHITE);
@@ -287,7 +287,7 @@ impl App {
                 self.open_tab(name, &ctx);
             }
         }
-        if self.home && self.pages.selected.is_none() {
+        if self.home && matches!(self.pages.selected, None | Some("Home")) {
             return;
         }
         let mut right = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));

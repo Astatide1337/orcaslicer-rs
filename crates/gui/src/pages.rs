@@ -122,7 +122,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 36.;
                 ui.allocate_ui_with_layout(vec2(0., 46.), Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new(self.tr("Recently opened")).strong().size(16.).color(look.text));
+                    ui.label(RichText::new(self.tr("Recently opened")).font(look::bold(ui, 16.)).color(look.text));
                 });
                 if !recent.is_empty() {
                     clear = home_button(ui, &self.tr("Clear all"), true, HomeButton::Regular, 58.).clicked();
