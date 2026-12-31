@@ -309,3 +309,25 @@ impl Graph {
         paths
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// test_arachne_walls.cpp: the merged beading follows the thicker side, which may have fewer
+    /// insets than the index taken from the other side.
+    #[test]
+    fn interpolation_tolerates_a_thicker_side_with_fewer_insets() {
+        let mm = |x: f64| orca_geometry::Scale::Standard.scaled(x);
+        let beading = |thickness, locations: &[f64]| Beading {
+            total_thickness: mm(thickness),
+            widths: vec![mm(0.42); locations.len()],
+            locations: locations.iter().map(|&x| mm(x)).collect(),
+            left_over: 0,
+        };
+        let left = beading(1.0, &[0.1, 0.3, 0.5, 0.7]);
+        let right = beading(2.0, &[0.1, 0.3]);
+        // Just past the third location of `left`, past the end of the merged beading.
+        assert_eq!(interpolate(&left, 0.5, &right, Some(mm(0.6))), interpolate(&left, 0.5, &right, None));
+    }
+}
