@@ -46,6 +46,7 @@ mod migrate;
 mod mixed_dialog;
 mod mode;
 mod modes_editor;
+mod navigator;
 mod notifications;
 mod nozzle_warning;
 mod nozzles;
@@ -233,7 +234,7 @@ struct App {
     camera: camera::Camera,
     benchmark: benchmark::Benchmark,
     view: Option<Arc<render::View>>,
-    fit: bool,
+    fit: Option<camera::Fit>,
     previous_size: Option<V2>,
     tool: Option<Tool>,
     dark: bool,
@@ -304,7 +305,7 @@ impl App {
             camera: Default::default(),
             benchmark: Default::default(),
             view: None,
-            fit: true,
+            fit: Some(camera::Fit::Bed),
             previous_size: None,
             tool: None,
             dark: false,
@@ -381,7 +382,8 @@ impl App {
                 self.home = false;
                 self.desktop.log("Model opened");
                 self.preview.leave_file();
-                self.fit = true;
+                self.camera.select_view("view_plate", &mut self.desktop);
+                self.fit = Some(camera::Fit::Plates);
                 self.message.clear();
                 if self
                     .editor
@@ -684,7 +686,6 @@ impl App {
                     self.home = false;
                     self.preview.active = false;
                     self.view = None;
-                    self.fit = true;
                 }
                 Err(e) => self.message = e,
             },
@@ -750,15 +751,20 @@ impl App {
             "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
             key if key.starts_with("view_") => {
                 self.camera.select_view(key, &mut self.desktop);
-                self.fit = true;
+                if key == "view_plate" {
+                    self.fit = Some(camera::Fit::Bed);
+                }
             }
             _ => {
-                let current = self.editor.scene.current;
                 self.load_arrange_options();
                 match self.editor.command(id) {
                     Ok(()) => {
                         self.view = None;
-                        self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
+                        match id {
+                            "new_project" => self.fit = Some(camera::Fit::Bed),
+                            "add_plate" => self.fit = Some(camera::Fit::Plates),
+                            _ => {}
+                        }
                         self.home = false;
                         self.preview.leave_file();
                         self.message.clear();

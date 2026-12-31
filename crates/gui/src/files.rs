@@ -174,7 +174,7 @@ impl App {
                 self.output = None;
                 self.preview.leave_file();
                 self.home = false;
-                self.fit = true;
+                self.fit = Some(crate::camera::Fit::Bed);
                 match next {
                     Next::Benchmark => self.load_benchmark(ctx),
                     Next::Calibration(project) => {

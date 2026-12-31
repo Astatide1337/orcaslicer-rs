@@ -272,12 +272,13 @@ impl App {
             *a = Assembly::default();
             self.prepare.panels.assembly = false;
             self.view = None;
-            self.fit = true;
+            self.fit = Some(camera::Fit::Bed);
             return;
         }
         let s = a.scene.as_mut().unwrap();
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        self.camera.navigate(ui, &r, s, &mut self.fit, &mut self.previous_size, &mut self.desktop);
+        let mut reset = self.fit.take().is_some();
+        self.camera.navigate(ui, &r, s, &mut reset, &mut self.previous_size, &mut self.desktop);
         let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
@@ -307,7 +308,7 @@ impl App {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
                 self.view = Some(Arc::new(render::View::build(rs, s, self.editor.revision, false, false, None, false)));
             }
-            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, None, Default::default());
+            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, Default::default());
         }
         if let Some(tool) = &mut a.measure {
             tool.draw_picks(&ui.painter_at(rect), |p| {

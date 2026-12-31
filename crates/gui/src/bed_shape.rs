@@ -336,7 +336,7 @@ impl App {
             s.refresh_bed()
         })?;
         self.view = None;
-        self.fit = true;
+        self.fit = Some(camera::Fit::Bed);
         self.settings.sync_edits(&before, &self.editor.scene.config, Kind::Machine).map_err(|e| e.to_string())
     }
 }

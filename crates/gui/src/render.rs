@@ -21,6 +21,8 @@ fn plate_vertices(
     artwork: Option<&crate::bed::Artwork>,
     current: bool,
 ) {
+    // Bed3D has one position, the one of the current plate, and PartPlate::render_logo is for the chosen plate alone.
+    let artwork = artwork.filter(|_| current);
     if let Some(art) = artwork
         && let Some(mesh) = &art.mesh
     {
@@ -133,6 +135,14 @@ impl Default for Shown {
         Self { grid: true, axes: true, overhangs: None }
     }
 }
+/// What a view shows besides the scene.
+#[derive(Clone, Copy, Default)]
+pub struct Extra<'a> {
+    pub section: Option<crate::section::Section>,
+    pub shown: Shown,
+    /// Lines with the depth of the scene.
+    pub lines: &'a [[Vec3; 2]],
+}
 /// Uniform data of a part starts at multiples of this.
 const STEP: u64 = 256;
 
@@ -140,6 +150,7 @@ const STEP: u64 = 256;
 struct Shared {
     flat: RenderPipeline,
     parts: RenderPipeline,
+    lines: RenderPipeline,
     layouts: [BindGroupLayout; 2],
     sampler: Sampler,
     artwork: Option<(Option<Arc<crate::bed::Artwork>>, TextureView)>,
@@ -225,6 +236,8 @@ impl Shared {
         Self {
             flat: pipeline(&[&view], "vs", vertex(36, &vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x2])),
             parts: pipeline(&[&view, &part], "vs_part", vertex(24, &vertex_attr_array![0=>Float32x3,1=>Float32x3])),
+            // The corners of the lines are on the screen already.
+            lines: pipeline(&[&view], "vs_line", vertex(16, &vertex_attr_array![0=>Float32x4])),
             layouts: [view, part],
             sampler: device.create_sampler(&SamplerDescriptor {
                 min_filter: FilterMode::Linear,
@@ -375,7 +388,7 @@ struct Geometry {
     places: Option<BindGroup>,
     projection: Buffer,
     group: BindGroup,
-    pipelines: [RenderPipeline; 2],
+    pipelines: [RenderPipeline; 3],
 }
 pub struct View {
     pub revision: u64,
@@ -561,7 +574,7 @@ impl View {
         });
         let flat = device.create_buffer_init(&vertices(bytemuck::cast_slice(&data)));
         let counts = [plates, data.len() as u32];
-        let pipelines = [shared.flat.clone(), shared.parts.clone()];
+        let pipelines = [shared.flat.clone(), shared.parts.clone(), shared.lines.clone()];
         Self {
             revision,
             plate: scene.current,
@@ -575,9 +588,9 @@ impl View {
         p: &egui::Painter,
         rect: egui::Rect,
         m: Mat4,
-        section: Option<crate::section::Section>,
-        shown: Shown,
+        extra: Extra<'_>,
     ) {
+        let Extra { section, shown, lines } = extra;
         // The rows of the projection are the axes of the view, with the scale of the window.
         let axis = |i: usize| m.row(i).truncate().normalize_or_zero();
         let (x, y) = (axis(0), axis(1));
@@ -592,7 +605,14 @@ impl View {
             bytemuck::bytes_of(&section.map_or([0., 0., 0., f32::MAX], |s| s.normal.extend(s.distance).to_array())),
         );
         rs.queue.write_buffer(&self.geometry.projection, 0, bytemuck::cast_slice(&m.to_cols_array()));
-        p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone())));
+        let size = glam::Vec2::new(rect.width(), rect.height());
+        let corners: Vec<_> = lines.iter().filter_map(|line| ribbon(m, size, line)).flatten().collect();
+        let lines = (!corners.is_empty()).then(|| {
+            let contents = bytemuck::cast_slice(&corners);
+            let buffer = util::BufferInitDescriptor { label: None, contents, usage: BufferUsages::VERTEX };
+            (rs.device.create_buffer_init(&buffer), corners.len() as u32)
+        });
+        p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone(), lines)));
     }
 }
 type Corner = [f32; 9];
@@ -717,7 +737,27 @@ fn imex_and_towers(scene: &Scene, data: &mut Vec<Corner>, bounds: &mut Vec<(i32,
     }
 }
 
-struct Draw(std::sync::Arc<View>);
+/// A white line of 1.5 pixels as two triangles in the space of the screen, a hair before the edge that it lies on.
+fn ribbon(m: Mat4, size: glam::Vec2, line: &[Vec3; 2]) -> Option<[[f32; 4]; 6]> {
+    let [a, b] = line.map(|p| m * p.extend(1.));
+    if a.w <= 0. || b.w <= 0. {
+        return None;
+    }
+    let along = ((b.truncate().truncate() / b.w - a.truncate().truncate() / a.w) * size).normalize_or_zero();
+    let side = along.perp() * 1.5 / size;
+    let corner = |p: Vec4, side: glam::Vec2| [p.x + side.x * p.w, p.y + side.y * p.w, p.z - 1e-5 * p.w, p.w];
+    let [c, d, e, f] = [corner(a, side), corner(a, -side), corner(b, side), corner(b, -side)];
+    Some([c, d, e, e, d, f])
+}
+#[test]
+fn ribbons_are_one_and_a_half_pixels_wide() {
+    let [a, b, ..] = ribbon(Mat4::IDENTITY, glam::Vec2::new(300., 100.), &[Vec3::ZERO, Vec3::X]).unwrap();
+    assert!((a[0], b[0]) == (0., 0.) && ((a[1] - b[1]) * 50. - 1.5).abs() < 1e-6, "{a:?} {b:?}");
+    assert!(ribbon(Mat4::from_scale(-Vec3::ONE), glam::Vec2::ONE, &[Vec3::ZERO, Vec3::X]).is_some());
+}
+
+/// The scene, and the lines over it with the number of their corners.
+struct Draw(std::sync::Arc<View>, Option<(Buffer, u32)>);
 impl CallbackTrait for Draw {
     fn paint(&self, _: egui::PaintCallbackInfo, pass: &mut RenderPass<'static>, _: &CallbackResources) {
         let g = &self.0.geometry;
@@ -739,6 +779,11 @@ impl CallbackTrait for Draw {
                     pass.draw(0..*count, 0..1);
                 }
             }
+        }
+        if let Some((buffer, count)) = &self.1 {
+            pass.set_pipeline(&g.pipelines[2]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
         }
         flat(pass, g.counts[0], g.counts[1]);
     }

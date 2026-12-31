@@ -26,9 +26,11 @@ pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 impl Scene {
+    #[cfg(test)]
     pub fn project(&self) -> Result<Vec<u8>, String> {
         self.project_bytes(false)
     }
+    #[cfg(test)]
     pub fn project_bytes(&self, pictures: bool) -> Result<Vec<u8>, String> {
         self.project_snapshot(pictures, None)
     }
@@ -452,7 +454,8 @@ fn slice(
     let path = dir.path().join("project.3mf");
     let mut scene = scene.clone();
     crate::nozzles::seed(&mut scene.config);
-    save_new(&path, &scene.project()?)?;
+    let flags = SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH | SaveStrategy::EXACT;
+    save_new(&path, &scene.project_snapshot_with_strategy(false, None, flags)?)?;
     let plate = scene.current + 1;
     let stdout = dir.path().join("stdout");
     command.env_remove("ORCA_GUI_AMS_SLOTS");

@@ -349,7 +349,6 @@ impl App {
                 self.pages.selected = None;
                 self.home = false;
                 self.preview.leave_file();
-                self.fit = true;
                 self.message.clear();
             }
             let arrow = self

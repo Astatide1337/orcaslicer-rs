@@ -52,7 +52,7 @@ impl Tips {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         self.page = (now.as_nanos() as usize).checked_rem(self.pages.len()).unwrap_or(0);
     }
-    fn turn(&mut self, back: bool) {
+    pub fn turn(&mut self, back: bool) {
         let n = self.pages.len().max(1);
         self.page = (self.page + if back { n - 1 } else { 1 }) % n;
     }
@@ -63,13 +63,13 @@ impl Tips {
         self.open = false;
     }
 
-    fn text(&self, ui: &mut Ui, cat: &Language) {
+    pub fn text(&self, ui: &mut Ui, cat: &Language) {
         let Some(tip) = self.pages.get(self.page) else { return };
         let text = cat.tr(&tip.text);
         let accent = ui.visuals().selection.bg_fill;
         // Without a line break the original shows nothing.
         let Some((title, body)) = text.split_once('\n') else { return };
-        ui.label(RichText::new(title).strong().color(accent));
+        ui.label(RichText::new(title).color(accent));
         let mut job =
             text::LayoutJob { wrap: text::TextWrapping::wrap_at_width(ui.available_width()), ..Default::default() };
         let font = TextStyle::Body.resolve(ui.style());
@@ -97,27 +97,12 @@ impl Tips {
             if ui.button("‹").clicked() {
                 self.turn(true);
             }
-            ui.label(format!("{}/{}", self.page + 1, self.pages.len()));
+            let (page, pages) = self.place();
+            ui.label(format!("{page}/{pages}"));
         });
     }
-
-    /// The panel below the slicing progress. It returns whether it was opened or folded.
-    pub fn panel(&mut self, ui: &mut Ui, cat: &Language, root: &Path, open: bool) -> Option<bool> {
-        self.load(root);
-        if self.pages.is_empty() {
-            return None;
-        }
-        ui.separator();
-        if !open {
-            return ui.link(RichText::new(format!("{} ▶", cat.tr("Daily Tips"))).strong()).clicked().then_some(true);
-        }
-        ScrollArea::vertical().id_salt("tip").max_height(95.).show(ui, |ui| self.text(ui, cat));
-        let mut fold = None;
-        ui.horizontal(|ui| {
-            fold = ui.link(format!("{} ▼", cat.tr("Collapse"))).clicked().then_some(false);
-            self.pager(ui);
-        });
-        fold
+    pub fn place(&self) -> (usize, usize) {
+        (self.page + 1, self.pages.len())
     }
 }
 

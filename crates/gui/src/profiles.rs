@@ -143,6 +143,7 @@ impl App {
             next.insert("extruder_nozzle_stats", stats.clone());
         }
         crate::nozzles::seed(&mut next);
+        let before = self.editor.scene.plates.shapes.bed.clone();
         let artwork = settings::artwork(&self.root, b, &next);
         let count = b.filament_names.len();
         self.editor.configure_fields(|s| {
@@ -157,7 +158,9 @@ impl App {
             }
         })?;
         self.tower_notices();
-        self.fit = true;
+        if self.editor.scene.plates.shapes.bed != before {
+            self.fit = Some(crate::camera::Fit::Bed);
+        }
         self.settings.persist(&mut self.desktop)
     }
     pub fn choose(&mut self, switch: Switch, continuing: bool) -> Result<()> {

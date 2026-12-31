@@ -445,7 +445,7 @@ impl App {
             };
             Ok(())
         })?;
-        self.fit = true;
+        self.fit = Some(camera::Fit::Bed);
         self.home = false;
         self.preview.leave_file();
         self.output = None;

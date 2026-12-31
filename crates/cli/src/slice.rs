@@ -468,12 +468,17 @@ fn slice_plate(
     if interactive {
         eprintln!("ORCA_PROGRESS {number} 80 Generating G-code");
     }
-    let exporter = if std::env::var_os("ORCA_GUI_THUMBNAILS").is_some() {
-        orca_export::run::export_with_thumbnails
+    let seed = orca_export::run::template_seed();
+    let export = if std::env::var_os("ORCA_GUI_THUMBNAILS").is_some() {
+        orca_export::run::export_with_thumbnails(print, &plate, seed, &|layer| {
+            if interactive {
+                eprintln!("ORCA_PROGRESS {number} 80 Generating G-code: layer {layer}");
+            }
+        })
     } else {
-        orca_export::export
+        orca_export::export(print, &plate, seed)
     };
-    let export = exporter(print, &plate, orca_export::run::template_seed()).map_err(|e| failed(run, e, number))?;
+    let export = export.map_err(|e| failed(run, e, number))?;
     if interactive && let Ok(base) = std::env::var("ORCA_GUI_FILENAME_BASE") {
         // Resolve time, tool and material placeholders while the finished print
         // is available. The GUI keeps this suggestion separate from the spool path.

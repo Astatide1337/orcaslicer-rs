@@ -452,7 +452,6 @@ impl App {
         }
         self.home = false;
         self.preview.leave_file();
-        self.fit = true;
         self.message.clear();
         self.desktop.log("Model opened");
         Ok(())

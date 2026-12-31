@@ -312,6 +312,17 @@ impl App {
             self.message = e.to_string();
         }
     }
+    /// `ParamsPanel::switch_to_object` and `switch_to_global`
+    pub(super) fn show_objects(&mut self, objects: bool) {
+        self.prepare.object_settings = objects;
+        let scene = &self.editor.scene;
+        let one = scene.selected.first().filter(|_| objects && scene.selected.len() == 1);
+        self.settings.scope =
+            one.map_or_else(Default::default, |&i| crate::fields::Scope::Object(scene.model.objects[i].id));
+        if objects {
+            self.settings.page = "Frequent";
+        }
+    }
     pub(super) fn side(&mut self, ctx: &Context) {
         self.params_dialog(ctx);
         let look = Look::new(self.dark);
@@ -409,14 +420,7 @@ impl App {
                 });
             });
             if objects != self.prepare.object_settings {
-                self.prepare.object_settings = objects;
-                let scene = &self.editor.scene;
-                let one = scene.selected.first().filter(|_| objects && scene.selected.len() == 1);
-                self.settings.scope =
-                    one.map_or_else(Default::default, |&i| crate::fields::Scope::Object(scene.model.objects[i].id));
-                if objects {
-                    self.settings.page = "Frequent";
-                }
+                self.show_objects(objects);
             }
             let other = (self.settings.tab != "Process").then_some((self.settings.tab, self.settings.page));
             if other.is_some() {

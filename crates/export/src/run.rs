@@ -327,6 +327,9 @@ impl<'a> Exporter<'a> {
             let mut plan = || -> Result<()> {
                 for (i, (z, own)) in layers.iter().enumerate() {
                     self.check_templates()?;
+                    if let Some(on_layer) = self.on_layer {
+                        on_layer(i + 1);
+                    }
                     let alone = own.len() == 1 && (single.is_some() || self.print.objects.len() == 1);
                     let tools = tools::at(tools, *z)?;
                     if let Some(tower) = self.tower_state.as_mut().filter(|_| tools.has_wipe_tower) {
@@ -762,12 +765,12 @@ pub fn export_calibrated(
     seed: u32,
     calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
 ) -> Result<Export> {
-    write_plate(print, plate, seed, calibration, false)
+    write_plate(print, plate, seed, calibration, None)
 }
 
 /// The CLI does not supply the thumbnail callback used by the desktop.
-pub fn export_with_thumbnails(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
-    write_plate(print, plate, seed, None, true)
+pub fn export_with_thumbnails(print: &Print, plate: &Plate, seed: u32, on_layer: &dyn Fn(usize)) -> Result<Export> {
+    write_plate(print, plate, seed, None, Some(on_layer))
 }
 
 fn write_plate(
@@ -775,7 +778,7 @@ fn write_plate(
     plate: &Plate,
     seed: u32,
     calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
-    thumbnails: bool,
+    window: Option<&dyn Fn(usize)>,
 ) -> Result<Export> {
     let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
@@ -802,6 +805,7 @@ fn write_plate(
 
     let mut exporter = Exporter::new(print, plate, parser_of(print), &own)?;
     exporter.calibration = calibration;
+    exporter.on_layer = window;
     exporter.parser.context.seed(seed);
     let orders = if by_object(c) {
         let mut first = None;
@@ -830,7 +834,7 @@ fn write_plate(
     (filters.cooling.tool, filters.cooling.nozzle) = (start.filament, exporter.extruder_id(start.filament));
 
     let (mut warnings, mut notices) = (vec![], vec![]);
-    exporter.begin(&mut output, &start, thumbnails)?;
+    exporter.begin(&mut output, &start, window.is_some())?;
     let seam = orca_seams::precise::warning(print, &exporter.placers);
     let precise_seam_warning = (!seam.is_empty()).then_some(seam);
     let layers = if single { vec![] } else { layers_of_all(print, &mut warnings)? };

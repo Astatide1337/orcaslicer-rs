@@ -186,6 +186,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
     }
     let production = flags.contains(SaveStrategy::PRODUCTION_EXT);
     let split = flags.contains(SaveStrategy::SPLIT_MODEL);
+    let digits = if flags.contains(SaveStrategy::EXACT) { 17 } else { 9 };
     let uuid = |i: usize, s: &str| if production { format!(" p:UUID=\"{:08x}-{s}\"", i as u32) } else { String::new() };
     let header = model_header(production);
     let mut root = header.clone();
@@ -290,7 +291,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
             components += &format!(
                 "    <component{target} objectid=\"{volume_id}\"{} transform=\"{}\"/>\n",
                 uuid(code, "b206-40ff-9872-83e8017abed1"),
-                transform(v.transform, 9)
+                transform(v.transform, digits)
             );
             let stack = if let Some(data) = &v.displacement {
                 stack_id += 1;
@@ -310,7 +311,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
             build += &format!(
                 "  <item objectid=\"{id}\"{} transform=\"{}\" printable=\"{}\"/>\n",
                 uuid(id, "b1ec-4553-aec9-835e5b724bb4"),
-                transform(i.transform, 9),
+                transform(i.transform, digits),
                 i.printable as u8
             );
             if let Some((t, d)) = i.assemble {

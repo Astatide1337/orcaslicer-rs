@@ -143,9 +143,9 @@ impl App {
             "calib_vfa" => test(self, Some(Test::Vfa)),
             "view_default" => {
                 self.camera.select_view("view_plate", &mut self.desktop);
-                self.fit = true;
+                self.fit = Some(crate::camera::Fit::Bed);
             }
-            "view_fit_bed" => self.fit = true,
+            "view_fit_bed" => self.fit = Some(crate::camera::Fit::Bed),
             "view_toggle_perspective" => {
                 self.camera.set_type(!self.camera.perspective, &mut self.desktop);
             }
@@ -256,7 +256,6 @@ impl App {
                     self.message = e;
                 }
                 self.view = None;
-                self.fit = true;
             }
             "plate_rename" => {
                 self.show_prepare();
@@ -278,7 +277,6 @@ impl App {
                     s.current = index;
                     s.selected.clear();
                     self.view = None;
-                    self.fit = true;
                 }
             }
             "import_configs" => self.import_configs(),

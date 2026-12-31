@@ -140,6 +140,9 @@ pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
         DATA_FILE_ERROR
     };
     let mut wanted = LoadStrategy::LOAD_MODEL | LoadStrategy::ADD_DEFAULT_INSTANCES;
+    if std::env::var_os("ORCA_GUI_PROGRESS").is_some() {
+        wanted |= LoadStrategy::EXACT;
+    }
     if first {
         if !run.numbers("clone_objects").is_empty() || !run.numbers("load_filament_ids").is_empty() {
             return Err(INVALID_PARAMS.into());

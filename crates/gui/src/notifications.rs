@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 pub(super) mod hints;
 mod live;
 mod object_info;
+mod progress;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
@@ -132,8 +133,10 @@ impl Manager {
         self.push_notice(level, text, action, revision, Source::Other);
     }
     fn push_notice(&mut self, level: Level, text: String, action: Action, revision: Option<u64>, source: Source) {
+        let ends_progress = level >= Level::SeriousWarning || matches!(action, Action::Export(..));
         self.items.retain(|n| {
-            !((n.text == text && n.action == action)
+            !(ends_progress && n.level == Level::ProgressBar
+                || (n.text == text && n.action == action)
                 || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
         self.items.push(Notice { level, text, action, revision, age: 0., short: false, source });
@@ -425,7 +428,6 @@ impl App {
         self.preview.active = false;
         if let Some(i) = j.object.filter(|&i| i < self.editor.scene.model.objects.len()) {
             self.editor.scene.selected = [i].into();
-            self.fit = true;
         }
         if !j.setting.is_empty() {
             for tab in ["Process", "Filament", "Printer"] {
@@ -489,16 +491,19 @@ impl App {
         let mut close = None;
         let (mut fold, unfolded) = (None, self.desktop.flag("show_hints"));
         let mut eject = None;
+        let mut hovered = vec![];
         let signs = ["error", "close", "close_hover"].map(|n| self.icon(&format!("block_notification_{n}")));
+        let pictures = progress::Pictures::load(self);
+        let sliders = preview && self.preview.has_toolpaths();
         let cat = &self.cat;
         let objects = &self.editor.scene.model.objects;
         let job = &self.job;
         let manager = &mut self.notices;
-        let response = Area::new("notifications".into())
+        Area::new("notifications".into())
             .order(Order::Foreground)
             .movable(false)
             // `SLIDER_RIGHT_MARGIN` and `SLIDER_BOTTOM_MARGIN` in the preview
-            .anchor(Align2::RIGHT_BOTTOM, if preview { [-82., -76.] } else { [-10., -10.] })
+            .anchor(Align2::RIGHT_BOTTOM, if sliders { [-98.4, -38.4] } else { [-10., -10.] })
             .show(ctx, |ui| {
                 if self.calibration.is_some() {
                     ui.disable();
@@ -516,6 +521,15 @@ impl App {
                                 if event.jump {
                                     action = n.action.clone();
                                 }
+                                hovered.extend(event.hovered.then_some(i));
+                                return;
+                            }
+                            if n.level == Level::ProgressBar {
+                                let state = progress::State::Done(&n.text);
+                                let event = progress::card(ui, cat, state, &pictures, &mut manager.tips, unfolded);
+                                close = close.or(event.close.then_some(i));
+                                fold = fold.or(event.fold);
+                                hovered.extend(event.hovered.then_some(i));
                                 return;
                             }
                             let (heading, color) = match n.level {
@@ -595,11 +609,9 @@ impl App {
                                         }
                                     });
                                 });
-                                if n.level == Level::ProgressBar {
-                                    fold = manager.tips.panel(ui, cat, &self.root, unfolded);
-                                }
                             });
                             let rect = card.response.rect;
+                            hovered.extend(ui.rect_contains_pointer(rect).then_some(i));
                             let strip = Rect::from_min_max(rect.min, pos2(rect.left() + 8., rect.bottom()));
                             let round = CornerRadius { nw: 4, sw: 4, ..Default::default() };
                             ui.painter().rect_filled(strip, round, color);
@@ -613,30 +625,29 @@ impl App {
                             }
                         });
                     }
-                    if let Some(job) = job {
-                        Frame::popup(ui.style()).show(ui, |ui| {
-                            if let Some((n, p, msg)) = &job.progress {
-                                ui.label(format!("{} {n} · {}", cat.tr("Plate"), cat.tr(msg)));
-                                ui.add(ProgressBar::new(*p as f32 / 100.).show_percentage());
-                            } else {
-                                ui.spinner();
-                                ui.label(cat.tr("Preparing project…"));
-                            }
-                            if !job.cancelled() && ui.button(cat.tr("Cancel")).clicked() {
-                                job.cancel();
-                            }
-                            fold = manager.tips.panel(ui, cat, &self.root, unfolded);
-                        });
+                    if let Some(job) = job.as_ref().filter(|job| !job.cancelled())
+                        && let Some(running) = &job.progress
+                    {
+                        let state = progress::State::Running(running);
+                        let event = progress::card(ui, cat, state, &pictures, &mut manager.tips, unfolded);
+                        if event.close {
+                            job.cancel();
+                        }
+                        fold = fold.or(event.fold);
                     }
                 });
             });
         if let Some(open) = fold {
             self.desktop.config.settings["app"]["show_hints"] = open.into();
         }
+        // The time starts anew below the pointer.
+        for i in hovered {
+            manager.items[i].age = 0.;
+        }
         if let Some(i) = close {
             manager.items.remove(i);
         }
-        if focused && !response.response.contains_pointer() {
+        if focused {
             manager.counted = Some(now);
             if let Some(wait) = manager.count(dt) {
                 ctx.request_repaint_after(wait);
@@ -701,6 +712,7 @@ impl App {
 #[derive(Default)]
 struct Clicked {
     close: bool,
+    hovered: bool,
     jump: bool,
 }
 /// `PopNotification::bbl_render_block_notification`: white words on a filled card.
@@ -776,6 +788,7 @@ fn block(
     }
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "×"));
     clicked.close = r.clicked();
+    clicked.hovered = ui.rect_contains_pointer(rect);
     clicked
 }
 /// A small grey button with a cross or a line on it.

@@ -57,11 +57,8 @@ impl Look {
     pub fn toolbar_icon(self, enabled: bool) -> Color32 {
         if enabled { self.pick(0x2B3436, 0xB6B6B6) } else { self.pick(0xC8C8C8, 0x4C4C55) }
     }
-    pub fn cube_face(self, hovered: bool) -> Color32 {
-        if hovered { self.pick(0xAED8D4, 0x2C6963) } else { self.pick(0xC4C4C4, 0x3B3B3B) }
-    }
-    pub fn cube_border(self) -> Color32 {
-        self.pick(0xB4B4B4, 0x505050)
+    pub fn cube_face(self) -> Color32 {
+        self.pick(0xC4C4C4, 0x3B3B3B)
     }
     pub fn cube_text(self) -> Color32 {
         self.pick(0x333333, 0xE0E0E0)

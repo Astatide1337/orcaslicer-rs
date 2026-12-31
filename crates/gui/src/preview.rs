@@ -439,7 +439,7 @@ impl Tab {
                 self.shown.axes,
             ))
         });
-        bed.paint(rs, ui.painter(), rect, m, None, self.shown);
+        bed.paint(rs, ui.painter(), rect, m, render::Extra { shown: self.shown, ..Default::default() });
         crate::canvas_controls::preview_number(ui, scene, m, rect);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let slot = ui.painter().add(Shape::Noop);
