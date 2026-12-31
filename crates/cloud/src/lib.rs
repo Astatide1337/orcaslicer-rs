@@ -15,7 +15,7 @@ mod sync;
 mod updater;
 #[cfg(windows)]
 mod windows_credentials;
-pub use updater::{VendorOffer, VendorUpdater};
+pub use updater::{StagedVendor, VendorOffer, VendorUpdater};
 #[cfg(windows)]
 pub use windows_credentials::WindowsCredentialLocker;
 

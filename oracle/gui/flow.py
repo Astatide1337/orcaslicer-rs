@@ -109,6 +109,7 @@ def drive():
         raise RuntimeError(f'{name} is missing the control {label!r}')
 
     output = Path(sys.argv[1]).resolve()
+    vendor_flow = bool(os.environ.get("ORCA_GUI_VENDOR_UPDATE"))
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
@@ -123,6 +124,8 @@ def drive():
         root = Path(temp)
         env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
         env.pop('WAYLAND_DISPLAY', None)
+        # Other desktop flows use a refused loopback port for automatic OTA requests.
+        env['ORCA_PROFILE_UPDATE_URL'] = 'http://127.0.0.1:1/profile' 
         if os.environ.get('ORCA_GUI_ARCHIVE'):
             cube = root / 'multi.gcode.3mf'
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
@@ -314,6 +317,65 @@ def drive():
             chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
             chooser.chmod(0o755)
             env["PATH"] = f"{tools}:{env['PATH']}"
+        if vendor_flow:
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from urllib.parse import parse_qs, urlsplit
+
+            data = root / 'OrcaSlicer'
+            system = data / 'system'
+            system.mkdir(parents=True)
+            resources = cube.parents[2] / 'resources/profiles'
+            library = 'OrcaFilamentLibrary'
+            for name in ('BBL', 'BBL.json', library, f'{library}.json'):
+                (system / name).symlink_to(resources / name)
+            manifest = json.loads((resources / f'{library}.json').read_text())
+            manifest['version'] = '99.00.00.01'
+            archive_path = root / 'vendor.zip'
+            with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(f'{library}.json', json.dumps(manifest))
+                for path in (resources / library).rglob('*'):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(resources))
+            payload = archive_path.read_bytes()
+            digest = hashlib.sha256(payload).hexdigest()
+            user_file = data / 'user/default/process/Local draft.json'
+            user_file.parent.mkdir(parents=True)
+            local = json.dumps({'name': 'Local draft', 'from': 'User', 'version': '2.5.5.0',
+                                'inherits': '0.20mm Standard @BBL A1', 'wall_loops': '4'})
+            user_file.write_text(local)
+            (data / 'OrcaSlicer.conf').write_text(json.dumps({
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': 'Local draft',
+                            'filament': 'Bambu PLA Basic @BBL A1'},
+            }))
+
+            class Vendor(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    uri = urlsplit(self.path)
+                    query = parse_qs(uri.query)
+                    requests.append((uri.path, query))
+                    if uri.path == '/archive':
+                        body = payload
+                    elif query.get('vendor') == [library]:
+                        body = json.dumps({
+                            'vendor_version': manifest['version'],
+                            'download_url': f'http://127.0.0.1:{self.server.server_port}/archive',
+                            'sha256': digest,
+                            'changelog': 'Loopback vendor release notes',
+                        }).encode()
+                    else:
+                        body = b'{}'
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            vendor_server = ThreadingHTTPServer(('127.0.0.1', 0), Vendor)
+            threading.Thread(target=vendor_server.serve_forever, daemon=True).start()
+            env['ORCA_PROFILE_UPDATE_URL'] = f'http://127.0.0.1:{vendor_server.server_port}/profile'
         download_server = None
         opened = cube
         if archive_import:
@@ -434,6 +496,28 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if vendor_flow:
+                until(lambda: any(path == '/archive' for path, _ in requests))
+                def open_vendor_notice():
+                    try:
+                        click_label('vendor-update-notice', 'More', '1275x810+0+0')
+                        return True
+                    except RuntimeError:
+                        return False
+
+                until(open_vendor_notice)
+                capture('vendor-update-offer')
+                click(373, 513)  # OK
+                active = system / f'{library}.json'
+                until(lambda: not active.is_symlink()
+                      and json.loads(active.read_text())['version'] == manifest['version'])
+                assert user_file.read_text() == local
+                assert ('/profile', {'vendor': ['BBL'], 'orca_version': ['2.5.5']}) in requests
+                assert ('/profile', {'vendor': [library], 'orca_version': ['2.5.5']}) in requests
+                capture('vendor-update-installed')
+                vendor_server.shutdown()
+                print('Vendor desktop flow installed the loopback archive and preserved the user preset')
+                return
             if archive_import:
                 capture('archive-preview')
                 checkboxes = '14x34+460+393'
