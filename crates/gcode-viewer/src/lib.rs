@@ -92,6 +92,8 @@ pub struct Preview {
     pub travel: [f32; 2],
     pub roles: [[f32; 2]; 20],
     pub option_stats: [MoveStats; 9],
+    /// Changes of the filament and of the tool.
+    pub changes: [u32; 2],
     /// Length in metres, mass in grams, indexed like ROLES.
     pub material: [(f64, f64); 20],
     pub used_roles: [bool; 20],
@@ -173,6 +175,7 @@ impl Preview {
         p.tools = result.settings.extruder_colors.iter().map(|s| filament(s)).collect();
         p.colors = p.tools.clone();
         let u = &result.filament.usage;
+        p.changes = [u.filament_changes, result.extruder_changes];
         for (column, volumes) in [&u.model, &u.support, &u.flush, &u.prime_tower].into_iter().enumerate() {
             for (&tool, &volume) in volumes {
                 let Some(&diameter) = u.diameters.get(tool).filter(|d| **d > 0.) else { continue };

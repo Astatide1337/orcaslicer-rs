@@ -5,6 +5,16 @@ use super::*;
 use glam::Mat4;
 use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
 
+/// `GCodeViewer::m_settings_ids`: the presets that a file was sliced with.
+fn preset_names(c: &orca_config::DynamicConfig, data: &Preview) -> Vec<(String, String)> {
+    let name = |key| c.string(key).unwrap_or_default().to_owned();
+    let mut names =
+        vec![("Printer".into(), name("printer_settings_id")), ("Print settings".into(), name("print_settings_id"))];
+    let filaments = c.strings("filament_settings_id").unwrap_or_default();
+    names.extend(data.usage.keys().filter_map(|&i| Some(("Filament".into(), filaments.get(i)?.clone()))));
+    names.retain(|(_, name)| !name.is_empty());
+    names
+}
 #[derive(Default)]
 pub(super) struct Tab {
     pub active: bool,
@@ -13,7 +23,7 @@ pub(super) struct Tab {
     last: Option<View>,
     applied: Option<String>,
     data: Preview,
-    controls: Controls,
+    pub controls: Controls,
     source: Option<PathBuf>,
     plates: Vec<usize>,
     cards: std::collections::BTreeMap<usize, plates::Card>,
@@ -222,6 +232,7 @@ impl Tab {
         self.preference = settings["preview_default_view_type"].as_str().unwrap_or("auto").to_owned();
         self.last = view_for(d.text("preview_last_view_type"));
         self.controls.collapsed = d.flag("preview_collapsed");
+        self.controls.inches = d.flag("use_inches");
         self.controls.show_text = d.shown("show_gcode_window");
         if let Ok(opts) = serde_json::from_str(d.text("preview_options")) {
             self.controls.settings.options = opts;
@@ -264,6 +275,9 @@ impl Tab {
     }
     pub fn external_path(&self) -> Option<&Path> {
         self.source.as_deref()
+    }
+    pub fn belt(&self) -> bool {
+        self.data.belt_tilt > 0.
     }
     pub fn external(&self) -> bool {
         self.active && self.source.is_some()
@@ -314,6 +328,7 @@ impl Tab {
         self.bed = None;
         self.shells = shells;
         self.standalone = standalone;
+        self.controls.ids = self.standalone.as_ref().map(|scene| preset_names(&scene.config, &data));
         self.controls.has_template = has_template;
         self.controls.read_only = read_only;
         let mut tools = data.vertices.iter().filter(|v| v.kind == Kind::Extrude).map(|v| v.tool);
