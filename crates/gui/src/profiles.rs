@@ -24,6 +24,8 @@ pub struct Profiles {
     pub data: Option<PathBuf>,
     pub user: PathBuf,
     pub modal: Option<Dialog>,
+    /// What the Compare dialog still has to copy.
+    pub copies: std::collections::VecDeque<crate::compare::Copied>,
     pub filament: usize,
     pub wizard: Option<crate::guide::Guide>,
     pub flush: bool,
@@ -396,7 +398,11 @@ impl App {
             self.settings.profiles.modal = Some(dialog);
             return;
         };
-        if let Err(e) = self.answer_profile(dialog, answer) {
+        let mut done = self.answer_profile(dialog, answer);
+        if self.settings.profiles.modal.is_none() {
+            done = done.and_then(|()| self.continue_copies());
+        }
+        if let Err(e) = done {
             self.message = e.to_string();
         }
     }
