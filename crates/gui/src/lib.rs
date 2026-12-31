@@ -186,6 +186,24 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
     )
 }
 
+fn paint_menu_mark(ui: &Ui, mark: &str) {
+    let at = ui.min_rect().left_bottom() + vec2(12., -13.5);
+    let colour = look::Look::of(ui).text;
+    match mark {
+        "✓" => {
+            let path = [vec2(-4., 0.), vec2(-1., 3.), vec2(4., -3.)].map(|point| at + point);
+            ui.painter().add(Shape::line(path.to_vec(), Stroke::new(1.5, colour)));
+        }
+        "●" => {
+            ui.painter().circle_filled(at, 4., colour);
+        }
+        "○" => {
+            ui.painter().circle_stroke(at, 4., Stroke::new(1., colour));
+        }
+        _ => {}
+    }
+}
+
 fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     include_str!("shortcuts.tsv").lines().filter_map(|line| {
         let mut fields = line.split('\t');
@@ -407,6 +425,23 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip") && self.job.is_some() {
+            return false;
+        }
+        if matches!(id, "import_model" | "import_zip") && self.preview.external() {
+            return false;
+        }
+        if matches!(id, "save_project" | "save_project_as") {
+            return !self.preview.external() && (id == "save_project_as" || self.dirty());
+        }
+        if id == "deselect_all" {
+            return !self.home && !self.preview.active && !self.editor.scene.selected.is_empty();
+        }
+        if id == "duplicate_plate" {
+            return self.job.is_none()
+                && !self.preview.external()
+                && self.editor.scene.plates.plates.len() < orca_plates::MAX_PLATES;
+        }
         if id == "go_to_design" {
             return self.design.enabled;
         }
@@ -451,6 +486,7 @@ impl App {
                     | "export_gcode"
                     | "export_sliced_file"
                     | "export_all_archive"
+                    | "export_generic_3mf"
                     | "export_stl"
                     | "export_drc"
                     | "export_config"
@@ -489,6 +525,7 @@ impl App {
         if matches!(
             id,
             "export_project"
+                | "export_generic_3mf"
                 | "save_project"
                 | "save_project_as"
                 | "export_stl"
@@ -615,6 +652,20 @@ impl App {
                     self.load(&path);
                 }
             }
+            "deselect_all" => {
+                self.editor.scene.selected.clear();
+                self.editor.scene.focus = None;
+                self.view = None;
+            }
+            "duplicate_plate" => match self.editor.edit(scene::Scene::duplicate_plate) {
+                Ok(()) => {
+                    self.home = false;
+                    self.preview.active = false;
+                    self.view = None;
+                    self.fit = true;
+                }
+                Err(e) => self.message = e,
+            },
             "quit" => self.request(files::Next::Close, ctx),
             "new_project" => self.confirm_new_project(ctx),
             "search" => {
@@ -700,80 +751,103 @@ impl App {
             }
         }
     }
-    /// The rows of a menu for actions with a shortcut.
-    fn items(&mut self, ui: &mut Ui, ids: &[&str]) {
-        for &id in ids {
-            if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
-                && ui
-                    .add_enabled(
-                        self.enabled(id),
-                        Button::new(self.tr(label)).shortcut_text(key).selected(match id {
-                            "show_labels" => self.prepare.labels,
-                            "show_collision_volumes" => self.prepare.collisions,
-                            "show_wireframe" => self.prepare.wireframe,
-                            _ => false,
-                        }),
-                    )
-                    .clicked()
-            {
-                self.action(id, ui.ctx());
-                ui.close();
-            }
-        }
-    }
     fn help_items(&mut self, ui: &mut Ui) {
-        self.items(ui, &["keyboard_shortcuts"]);
-        if ui.button(self.tr("Setup Wizard")).clicked() {
+        self.menu_action(ui, "keyboard_shortcuts", "Keyboard Shortcuts", "", false);
+        if self.menu_item(ui, "Setup Wizard", "", "", true) {
             self.start_guide(guide::Page::Welcome, false);
-            ui.close();
         }
-        if self.root.join("data/hints.ini").is_file() && ui.button(self.tr("Show Tip of the Day")).clicked() {
-            self.notices.tips.open = true;
-            ui.close();
-        }
-        #[cfg(target_os = "linux")]
-        if ui.button(self.tr("Desktop Integration")).clicked() {
-            self.desktop.integration = true;
-            ui.close();
+        frame::menu_separator(ui);
+        if self.menu_item(ui, "Show Configuration Folder", "", "", self.desktop.path.is_some())
+            && let Some(Err(e)) = self.desktop.path.as_deref().and_then(Path::parent).map(pages::open_path)
+        {
+            self.message = e;
         }
         self.help_menu(ui);
-        if ui.button(self.tr("Check for Updates")).clicked() {
+        frame::menu_separator(ui);
+        if self.menu_item(ui, "Show Tip of the Day", "", "", self.root.join("data/hints.ini").is_file()) {
+            self.notices.tips.open = true;
+        }
+        if self.menu_item(ui, "Check for Updates", "", "", true) {
             self.update_check();
-            ui.close();
         }
-        if ui.button(self.tr("System Info")).clicked() {
-            self.desktop.info = true;
-            ui.close();
-        }
-        if ui.button(self.tr("About OrcaSlicer")).clicked() {
+        if self.menu_item(ui, "About OrcaSlicer", "", "", true) {
             self.desktop.about = true;
-            ui.close();
+        }
+        #[cfg(target_os = "linux")]
+        if self.menu_item(ui, "Desktop Integration", "", "", true) {
+            self.desktop.integration = true;
+        }
+        if self.menu_item(ui, "System Info", "", "", true) {
+            self.desktop.info = true;
         }
     }
     fn view_items(&mut self, ui: &mut Ui) {
-        if ui.add_enabled(!self.home, Button::new(self.tr("Reset Window Layout"))).clicked() {
-            self.reset_window_layout(ui.ctx());
-            ui.close();
-        }
-        for (perspective, label) in [(true, "Use Perspective View"), (false, "Use Orthogonal View")] {
-            if ui.radio(self.camera.perspective == perspective, self.cat.tr(label)).clicked() {
-                self.camera.set_type(perspective, &mut self.desktop);
+        for (id, label) in [
+            ("view_default", "Default View"),
+            ("view_top", "Top"),
+            ("view_bottom", "Bottom"),
+            ("view_front", "Front"),
+            ("view_rear", "Rear"),
+            ("view_left", "Left"),
+            ("view_right", "Right"),
+        ] {
+            let label =
+                if id == "view_default" { self.tr(label) } else { self.cat.context("Camera View", label).to_owned() };
+            if self.menu_row(ui, &label, &frame::menu_shortcut(id), "", self.enabled(id)).clicked() {
+                ui.close();
+                self.action(id, ui.ctx());
             }
         }
-        let mut auto = self.desktop.flag("auto_perspective");
-        if ui.add_enabled(!self.home, Checkbox::new(&mut auto, self.cat.tr("Auto Perspective"))).changed() {
-            self.desktop.config.settings["app"]["auto_perspective"] = auto.into();
-            self.desktop.dirty = true;
+        frame::menu_separator(ui);
+        for (perspective, label) in [(true, "Use Perspective View"), (false, "Use Orthogonal View")] {
+            let mark = if self.camera.perspective == perspective { "●" } else { "○" };
+            if self.menu_item(ui, label, "", "", !self.home) {
+                self.camera.set_type(perspective, &mut self.desktop);
+            }
+            paint_menu_mark(ui, mark);
         }
-        if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
-            self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
-            self.desktop.dirty = true;
+        self.view_flag(ui, "Auto Perspective", "auto_perspective", !self.home, false);
+        frame::menu_separator(ui);
+        self.menu_item(ui, "Show G-code Window", "C", "", false);
+        self.view_flag(ui, "Show 3D Navigator", "show_3d_navigator", !self.home, true);
+        self.view_flag(ui, "Show Gridlines", "show_plate_gridlines", !self.home, true);
+        self.menu_item(ui, "Show IDEX/IQEX Toolhead", "", "", false);
+        if self.menu_item(ui, "Reset Window Layout", "", "", !self.home) {
+            self.reset_window_layout(ui.ctx());
         }
-        let mut zoom = self.desktop.flag("zoom_to_mouse");
-        if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
-            self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
-            self.desktop.dirty = true;
+        frame::menu_separator(ui);
+        self.menu_item(ui, "Show 3Dconnexion Settings", "Ctrl+M", "", false);
+        frame::menu_separator(ui);
+        let prepare = !self.home && !self.preview.active;
+        for (id, label, selected) in [
+            ("show_labels", "Show Labels", self.prepare.labels),
+            ("show_collision_volumes", "Show all collision volumes", self.prepare.collisions),
+        ] {
+            self.menu_action(ui, id, label, "", false);
+            paint_menu_mark(ui, if selected { "✓" } else { "" });
         }
+        self.view_flag(ui, "Show Overhang", "show_overhang", prepare, false);
+        self.view_flag(ui, "Show Selected Outline (beta)", "show_outline", prepare, false);
+        frame::menu_separator(ui);
+        if !cfg!(windows) {
+            if self.menu_item(ui, "Enable dark Mode", "", "", true) {
+                self.dark = !self.dark;
+                self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                self.desktop.dirty = true;
+                ui.ctx().request_repaint();
+            }
+            paint_menu_mark(ui, if self.dark { "✓" } else { "" });
+        }
+        self.view_flag(ui, "Zoom to mouse position", "zoom_to_mouse", true, false);
+    }
+    fn view_flag(&mut self, ui: &mut Ui, label: &str, key: &str, on: bool, default: bool) {
+        let set = if default { self.desktop.shown(key) } else { self.desktop.flag(key) };
+        if self.menu_item(ui, label, "", "", on) {
+            self.desktop.config.settings["app"][key] = (!set).into();
+            self.desktop.dirty = true;
+            self.view = None;
+        }
+        paint_menu_mark(ui, if set { "✓" } else { "" });
     }
     /// The tabs in their order, with their pictures.
     fn tabs(&self) -> Vec<(&'static str, &'static str)> {
@@ -900,7 +974,7 @@ impl App {
         if ctx.input(|i| i.pointer.any_pressed() || !i.pointer.any_down()) {
             self.editor.end_drag();
         }
-        ctx.set_visuals(look::Look::new(self.dark).visuals(self.dark));
+        ctx.set_visuals(look::Look::new(self.dark).visuals());
         if self.recovery_pending(ctx) {
             return;
         }
@@ -933,6 +1007,11 @@ impl App {
                     continue;
                 }
                 if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
+                    continue;
+                }
+                if id == "deselect_all"
+                    && (Popup::is_any_open(ctx) || self.prepare.operation.is_some() || self.prepare.brush.is_some())
+                {
                     continue;
                 }
                 if id == "toggle_auto_drop" && !self.prepare.object_focus {
@@ -979,7 +1058,8 @@ impl App {
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
-        let frame = if self.home { Frame::central_panel(&ctx.style()) } else { Frame::NONE };
+        let homepage = self.home && matches!(self.pages.selected, None | Some("Home"));
+        let frame = if self.home && !homepage { Frame::central_panel(&ctx.style()) } else { Frame::NONE };
         CentralPanel::default().frame(frame).show(ctx, |ui| {
             if self.home {
                 match self.pages.selected {

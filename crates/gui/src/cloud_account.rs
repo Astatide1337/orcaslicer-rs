@@ -416,27 +416,27 @@ impl App {
         }
     }
 
-    pub(super) fn cloud_menu(&mut self, ui: &mut Ui) {
-        if self.desktop.flag("stealth_mode") {
+    /// The name of the account while one is signed in.
+    pub(super) fn cloud_name(&self) -> Option<String> {
+        let (_, name) = self.cloud_account.identity.as_ref()?;
+        Some(if name.is_empty() { self.tr("unknown name") } else { name.clone() })
+    }
+    pub(super) fn cloud_sync(&mut self, ctx: &Context) {
+        self.cloud_account.sync_at = Some(Instant::now());
+        self.cloud_account.manual = true;
+        ctx.request_repaint();
+    }
+    /// Signs in, or offers what an account can do.
+    pub(super) fn cloud_menu(&mut self, account: &Response) {
+        if self.cloud_account.identity.is_none() {
+            self.cloud_account.login |= account.clicked();
             return;
         }
-        if let Some((_, name)) = &self.cloud_account.identity {
-            let label = if name.is_empty() { self.tr("unknown name") } else { name.clone() };
-            ui.menu_button(label, |ui| {
-                if ui.button(self.tr("Sync now")).clicked() {
-                    self.cloud_account.sync_at = Some(Instant::now());
-                    self.cloud_account.manual = true;
-                    ui.ctx().request_repaint();
-                    ui.close();
-                }
-                if ui.add_enabled(self.cloud_account.events.is_none(), Button::new(self.tr("Log Out"))).clicked() {
-                    self.cloud_account.logout = true;
-                    ui.close();
-                }
-            });
-        } else if ui.button(self.tr("Login")).clicked() {
-            self.cloud_account.login = true;
-        }
+        Popup::menu(account).show(|ui| {
+            if ui.add_enabled(self.cloud_account.events.is_none(), Button::new(self.tr("Log Out"))).clicked() {
+                self.cloud_account.logout = true;
+            }
+        });
     }
 
     pub(super) fn cloud_dialogs(&mut self, ctx: &Context) {
@@ -542,7 +542,7 @@ impl App {
             if self.cloud_account.confirm_force {
                 ui.heading(self.tr("Resolve cloud sync conflict"));
                 ui.label(self.tr("Force push will overwrite the cloud copy of preset \"%s\" with your local changes.\nDo you want to continue?").replace("%s", name));
-                return crate::release_dialogs::confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No")).map(|yes| if yes { 3 } else { 4 });
+                return crate::release_dialogs::caution_buttons(ui, &self.tr("Yes"), &self.tr("No")).map(|yes| if yes { 3 } else { 4 });
             }
             ui.heading(self.tr("Cloud sync conflict for preset \"%s\":").replace("%s", name));
             ui.label(match conflict.code {

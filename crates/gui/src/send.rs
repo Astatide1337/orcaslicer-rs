@@ -592,15 +592,6 @@ impl App {
         if ui.add_enabled(self.enabled("print_plate"), Button::new("Send")).clicked() {
             self.action("print_plate", ui.ctx());
         }
-        if ui
-            .add_enabled(
-                self.printers.pending.is_none() && self.printers.send.is_none(),
-                Button::new("Physical Printer"),
-            )
-            .clicked()
-        {
-            self.printers.configure();
-        }
     }
     pub fn print(&mut self) {
         let plate = self.editor.scene.current;

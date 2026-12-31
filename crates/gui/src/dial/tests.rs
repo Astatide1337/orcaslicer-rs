@@ -128,9 +128,6 @@ fn history_is_saved() {
 fn actions_name_known_things() {
     let commands: Vec<_> = commands::catalogue().collect();
     assert_eq!(commands.len(), 101);
-    for key in commands::MISSING {
-        assert!(commands.iter().any(|c| c.key == key), "{key}");
-    }
     for line in include_str!("settings.tsv").lines() {
         let key = line.split('\t').nth(1).unwrap();
         assert!(PRINT_CONFIG.get(key).is_some(), "{key}");

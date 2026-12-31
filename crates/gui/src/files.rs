@@ -1,6 +1,7 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
     App, dialog, job, mesh_export,
+    release_dialogs::{MESSAGE_TEXT_INSET, dialog_buttons, dialog_footer, message_dialog, message_text},
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -363,6 +364,14 @@ impl App {
                 }
                 self.preview.export_obj(path)?;
             }
+            "export_generic_3mf" => {
+                let bytes = self.editor.scene.project_snapshot_with_strategy(
+                    true,
+                    self.settings.bundle.as_ref(),
+                    orca_project::SaveStrategy::SILENCE,
+                )?;
+                replace(path, &bytes)?;
+            }
             "export_project" => {
                 replace(path, &self.editor.scene.project_snapshot(true, self.settings.bundle.as_ref())?)?
             }
@@ -395,32 +404,31 @@ impl App {
         Ok(())
     }
     pub fn import_items(&mut self, ui: &mut Ui) {
-        for (id, label) in [("import_model", "Import 3MF/STL/STEP/SVG/OBJ/AMF"), ("import_zip", "Import ZIP Archive")] {
-            if ui.add_enabled(self.enabled(id), Button::new(format!("{}…", self.tr(label)))).clicked() {
-                ui.close();
-                self.action(id, ui.ctx());
-            }
+        self.menu_action(ui, "import_model", "Import 3MF/STL/STEP/SVG/OBJ/AMF", "menu_import", true);
+        if self.menu_item(ui, "Import ZIP Archive...", "", "menu_import", self.enabled("import_zip")) {
+            self.action("import_zip", ui.ctx());
         }
-        if self.settings.bundle.is_some() && ui.button(format!("{}…", self.tr("Import Configs"))).clicked() {
-            ui.close();
+        if self.menu_item(ui, "Import Configs...", "", "menu_import", self.settings.bundle.is_some()) {
             self.import_configs();
         }
     }
     pub fn export_items(&mut self, ui: &mut Ui) {
-        for (id, label) in [
-            ("export_stl", "Export all objects as one STL"),
-            ("stl", "Export all objects as STLs"),
-            ("export_drc", "Export all objects as one DRC"),
-            ("drc", "Export all objects as DRCs"),
-            ("export_sliced_file", "Export plate sliced file"),
-            ("export_all_archive", "Export all plate sliced file"),
-            ("export_gcode", "Export G-code"),
-            ("export_toolpaths", "Export toolpaths as OBJ"),
-            ("export_config", "Export Config"),
+        for (id, label, icon) in [
+            ("export_stl", "Export all objects as one STL", "menu_export_stl"),
+            ("stl", "Export all objects as STLs", "menu_export_stl"),
+            ("export_drc", "Export all objects as one DRC", "menu_export_stl"),
+            ("drc", "Export all objects as DRCs", "menu_export_stl"),
+            ("export_generic_3mf", "Export Generic 3MF", "menu_export_sliced_file"),
+            ("export_sliced_file", "Export plate sliced file", "menu_export_sliced_file"),
+            ("export_all_archive", "Export all plate sliced file", "menu_export_sliced_file"),
+            ("export_gcode", "Export G-code", "menu_export_gcode"),
+            ("export_toolpaths", "Export toolpaths as OBJ", "menu_export_toolpaths"),
         ] {
             let each = matches!(id, "stl" | "drc");
             let enabled = self.enabled(if each { "export_stl" } else { id });
-            if ui.add_enabled(enabled, Button::new(self.tr(label))).clicked() {
+            let chord = if id == "export_sliced_file" { crate::frame::menu_shortcut(id) } else { String::new() };
+            let label = format!("{}...", self.tr(label));
+            if self.menu_row(ui, &label, &chord, icon, enabled).clicked() {
                 ui.close();
                 if each {
                     self.export_each(id);
@@ -429,61 +437,69 @@ impl App {
                 }
             }
         }
-        if self.settings.bundle.is_some() && ui.button(self.tr("Export Preset Bundle")).clicked() {
-            ui.close();
+        if self.menu_item(ui, "Export Preset Bundle...", "", "menu_export_config", self.settings.bundle.is_some()) {
             self.export_bundle();
+        }
+        if self.menu_item(ui, "Export Config", "", "menu_export_config", self.enabled("export_config"))
+            && let Err(e) = self.save_file("export_config")
+        {
+            self.message = e;
         }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Some(next) = self.files.pending.take() {
-            let mut choice = None;
-            Modal::new(Id::new("save changes")).show(ctx, |ui| {
-                ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
-                ui.checkbox(&mut self.files.remember_choice, self.cat.tr("Remember my choice."));
-                ui.horizontal(|ui| {
-                    for label in ["Save", "Don't save", "Cancel"] {
-                        if ui.button(self.tr(label)).clicked() {
-                            choice = Some(label);
-                        }
-                    }
-                });
+            let title = format!("OrcaSlicer - {}", self.tr("Save"));
+            let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
+            let logo = self.icon("OrcaSlicer");
+            let message = self.tr("The current project has unsaved changes. Would you like to save before continuing?");
+            let remember = self.tr("Remember my choice.");
+            let response = message_dialog(ctx, "save changes", 730.).show(ctx, |ui| {
+                let line = ui.painter().layout_no_wrap(
+                    message.clone(),
+                    FontId::proportional(crate::look::TEXT),
+                    ui.visuals().text_color(),
+                );
+                let width = (line.size().x + MESSAGE_TEXT_INSET + 10.).min(ctx.content_rect().width() - 24.);
+                ui.set_width(width);
+                message_text(ui, &title, &message, logo);
+                dialog_footer(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0, |ui| {
+                    ui.add_space(MESSAGE_TEXT_INSET);
+                    ui.checkbox(&mut self.files.remember_choice, remember);
+                })
             });
-            if let Some(answer) = choice
-                && std::mem::take(&mut self.files.remember_choice)
-                && answer != "Cancel"
-            {
-                self.desktop.config.settings["app"]["save_project_choise"] =
-                    if answer == "Save" { "yes" } else { "no" }.into();
-                self.desktop.dirty = true;
+            let choice = response.inner;
+            let closed = response.should_close();
+            if choice.is_some() || closed {
+                let remember = std::mem::take(&mut self.files.remember_choice);
+                if remember && let Some(answer @ (0 | 1)) = choice {
+                    self.desktop.config.settings["app"]["save_project_choise"] =
+                        if answer == 0 { "yes" } else { "no" }.into();
+                    self.desktop.dirty = true;
+                }
             }
             match choice {
-                Some("Save") => match self.save_file("save_project") {
+                Some(0) => match self.save_file("save_project") {
                     Ok(true) => self.proceed(next, ctx),
                     Ok(false) => {}
                     Err(e) => self.message = e,
                 },
-                Some("Don't save") => self.proceed(next, ctx),
-                None => self.files.pending = Some(next),
+                Some(1) => self.proceed(next, ctx),
+                None if !closed => self.files.pending = Some(next),
                 _ => {}
             }
         } else if let Some((paths, mut auto)) = self.files.multi.take() {
-            let mut answer = None;
-            Modal::new(Id::new("multiple parts")).show(ctx, |ui| {
+            let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
+            let response = message_dialog(ctx, "multiple parts", 360.).show(ctx, |ui| {
+                ui.set_width(340.);
                 ui.heading(self.tr("An object with multiple parts was detected"));
                 ui.label(self.tr("Load these files as a single object with multiple parts?\n"));
                 ui.checkbox(&mut auto, self.tr("Auto-Drop"));
-                ui.horizontal(|ui| {
-                    for label in ["Yes", "No", "Cancel"] {
-                        if ui.button(self.tr(label)).clicked() {
-                            answer = Some(label);
-                        }
-                    }
-                });
+                dialog_buttons(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0)
             });
-            match answer {
-                Some("Cancel") => {}
-                Some(choice) => self.begin_import(paths, choice == "Yes", auto),
-                None => self.files.multi = Some((paths, auto)),
+            match response.inner {
+                Some(choice @ (0 | 1)) => self.begin_import(paths, choice == 0, auto),
+                None if !response.should_close() => self.files.multi = Some((paths, auto)),
+                _ => {}
             }
         } else {
             self.import_dialog(ctx, rs);
