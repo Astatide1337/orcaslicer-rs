@@ -460,7 +460,7 @@ impl<'a> Exporter<'a> {
                 let size = layer.lslices_bboxes[*i].size();
                 size.x as f64 * size.y as f64
             };
-            orca_clipper2::libstdcxx_sort::sort_by(&mut order, |a, b| area(a).total_cmp(&area(b)));
+            orca_clipper2::cxx_sort::sort_by(&mut order, |a, b| area(a).total_cmp(&area(b)));
             let island_of = |p: Point| {
                 let inside = |i: &&usize| {
                     let bounds = layer.lslices_bboxes[**i];

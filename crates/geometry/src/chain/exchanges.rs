@@ -1,6 +1,6 @@
 //! Two-exchange pass for unoriented polylines (ShortestPath.cpp).
 use super::*;
-use orca_clipper2::libstdcxx_sort::sort_by;
+use orca_clipper2::cxx_sort::sort_by;
 
 const PERMS: [[usize; 3]; 3] = [[0, 1, 2], [0, 2, 1], [1, 0, 2]];
 #[derive(Clone, Copy)]

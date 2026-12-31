@@ -2390,7 +2390,7 @@ impl ClipperBase {
     /// Direct port from clipper.engine.cpp ProcessIntersectList (line 2448)
     fn process_intersect_list(&mut self) {
         // Sort by y descending (bottom up), then x ascending
-        crate::libstdcxx_sort::sort_by(&mut self.intersect_nodes, intersect_list_sort);
+        crate::cxx_sort::sort_by(&mut self.intersect_nodes, intersect_list_sort);
 
         let len = self.intersect_nodes.len();
         for i in 0..len {

@@ -78,9 +78,9 @@ impl<'a> Exporter<'a> {
                 Overhangs { bounds, layers, shifts }
             })
             .collect();
-        orca_clipper2::libstdcxx_sort::sort_by(&mut objects, |a, b| b.bounds.area().total_cmp(&a.bounds.area()));
+        orca_clipper2::cxx_sort::sort_by(&mut objects, |a, b| b.bounds.area().total_cmp(&a.bounds.area()));
         for o in &mut objects {
-            orca_clipper2::libstdcxx_sort::sort_by(&mut o.layers, |a, b| b.0.area().total_cmp(&a.0.area()));
+            orca_clipper2::cxx_sort::sort_by(&mut o.layers, |a, b| b.0.area().total_cmp(&a.0.area()));
         }
         objects
     }

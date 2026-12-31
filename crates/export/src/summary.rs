@@ -2,7 +2,7 @@
 use crate::plate::Plate;
 use crate::tools::ToolOrdering;
 use orca_slicer::print::Print;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// Which filaments print which layers.
 #[derive(Debug, Default)]
@@ -24,17 +24,24 @@ impl FilamentUse {
 
     /// Each set of filaments with the ranges of layers that use it, as the hash table of the original orders them.
     pub fn ranges(&self) -> Vec<(Vec<u32>, Vec<[usize; 2]>)> {
-        let mut table = HashTable::default();
+        let mut table = HashMap::<_, Vec<[usize; 2]>>::new();
+        let mut order = vec![];
         for (i, layer) in self.layers.iter().enumerate() {
             let mut set = layer.clone();
             set.sort_unstable();
-            let ranges = table.entry(set);
+            let ranges = table.entry(set.clone()).or_default();
+            if ranges.is_empty() {
+                order.push(set)
+            }
             match ranges.last_mut() {
                 Some(last) if last[1] + 1 == i => last[1] = i,
                 _ => ranges.push([i, i]),
             }
         }
-        table.0
+        // FilamentSequenceHash
+        let hash = |i: usize| order[i].iter().fold(0, |hash, f| hash | 1usize.wrapping_shl(*f));
+        let order = orca_cxx::hash_order(0..order.len(), hash).into_iter().map(|i| order[i].clone());
+        order.map(|set| table.remove_entry(&set).unwrap()).collect()
     }
 
     /// The filament and its nozzle after each change.
@@ -43,38 +50,6 @@ impl FilamentUse {
         let mut out: Vec<_> = self.layers.iter().flatten().map(|f| [*f, nozzle(*f)]).collect();
         out.dedup();
         out
-    }
-}
-
-/// `std::unordered_map` of libstdc++ with `FilamentSequenceHash`, for the order of its elements.
-#[derive(Default)]
-struct HashTable(Vec<(Vec<u32>, Vec<[usize; 2]>)>);
-impl HashTable {
-    /// How many buckets the table grows through.
-    const BUCKETS: [u64; 14] = [13, 29, 59, 127, 257, 541, 1109, 2357, 5087, 10273, 20753, 42043, 85229, 172_933];
-
-    fn buckets(elements: usize) -> u64 {
-        *Self::BUCKETS.iter().find(|b| elements as u64 <= **b).unwrap_or(&Self::BUCKETS[13])
-    }
-    fn bucket(key: &[u32], buckets: u64) -> u64 {
-        key.iter().fold(0, |hash, f| hash | 1u64.wrapping_shl(*f)) % buckets
-    }
-    /// A bucket's elements are neighbors. A new one goes in front of them, or of everything if there are none.
-    fn insert(&mut self, element: (Vec<u32>, Vec<[usize; 2]>), buckets: u64) {
-        let own = Self::bucket(&element.0, buckets);
-        let place = self.0.iter().position(|e| Self::bucket(&e.0, buckets) == own).unwrap_or(0);
-        self.0.insert(place, element);
-    }
-    fn entry(&mut self, key: Vec<u32>) -> &mut Vec<[usize; 2]> {
-        if !self.0.iter().any(|e| e.0 == key) {
-            let buckets = Self::buckets(self.0.len() + 1);
-            if buckets != Self::buckets(self.0.len()) {
-                std::mem::take(&mut self.0).into_iter().for_each(|e| self.insert(e, buckets));
-            }
-            self.insert((key.clone(), vec![]), buckets);
-        }
-        let found = self.0.iter_mut().find(|e| e.0 == key);
-        &mut found.expect("it has just been inserted").1
     }
 }
 

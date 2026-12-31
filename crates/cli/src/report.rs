@@ -148,9 +148,10 @@ impl Report {
         nlohmann::to_string_pretty(&root, "\t") + "\n"
     }
 
-    /// `record_exit_reson`. Upstream writes the file on Linux only and does not mind when it cannot.
+    /// `record_exit_reson`. Upstream writes the file on Linux only and does not mind when it cannot. Our
+    /// window reads it on every system.
     pub fn write(&self, code: i32, plate: i32, message: &str) {
-        if cfg!(target_os = "linux") {
+        if cfg!(target_os = "linux") || std::env::var_os("ORCA_GUI_PROGRESS").is_some() {
             let _ = std::fs::write(Path::new(&self.directory).join("result.json"), self.json(code, plate, message));
         }
     }

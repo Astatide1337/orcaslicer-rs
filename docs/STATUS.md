@@ -36,11 +36,37 @@ Shift-drag selects projected triangles, including hidden geometry. The object tr
 
 ## Platform checks
 
-Run `oracle/platforms/check.sh` for Windows GNU x64, Intel and ARM macOS and
-ARM Linux. These checks compile test code without running it. Compare CLI
-slices with `python3 oracle/platforms/compare.py linux.gcode win.gcode`.
-The AppImage recipe is in `scripts/appimage.sh`. Native macOS, Windows GUI,
-ARM Linux runtime and a hosted matrix remain unverified.
+`.github/workflows/platforms.yml` runs the workspace tests on Windows, ARM macOS
+and ARM Linux, builds the program there and on Intel macOS and x86-64 Linux, and
+slices random cases with the official release for that system and with ours
+(`python3 oracle/platforms/native.py OFFICIAL OURS OUT SEED COUNT`). On ARM ours is
+compared with the official x86-64 results, since the official ARM releases round
+differently. Results also depend on the C library of the system: before glibc 2.41, `acosf`,
+`atan2f` and `tanf` have other last digits on ARM than on x86-64, so 1 of 240 cases differs
+on Ubuntu 24.04 for ARM, and the ARM comparison runs on Ubuntu 26.04. On ARM macOS 5 of 120
+cases of seed 7101 differ by 0.001 mm in some lines from the ones on Intel, for the same reason. Exit codes
+and every output byte except the time stamp have to match. Tests whose results
+were recorded with glibc and depend on the last digit of its sine and cosine run
+on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
+systems on Linux. The AppImage recipe is in `scripts/appimage.sh`.
+
+On Windows Server 2025 all 240 random cases (seeds 7100 and 7101, 118 of them
+sliced) equalled the official Windows release in every byte. It took 365 s with up
+to 262 MiB, ours 211 s with up to 213 MiB. The same cases agree on x86-64 Linux.
+`oracle/platforms/window.py` drives the packaged window there: it opens a model,
+slices it and exports the G-code. On Intel macOS all 120 cases of
+seed 7100 (90 sliced) equalled the official macOS release: 538 s and up to 203 MiB
+for the official one, 294 s and up to 135 MiB for ours. The window opens, slices and
+exports on ARM macOS too. The jobs for macOS run after a merge, since those machines
+are scarce.
+
+When a case differs, the original runs up to 12 more times. Some of its messages
+name whichever object its threads reach first, for example the one in a path
+conflict, and ours has to be an answer that the original really gives.
+
+The original checks all objects at the same time whether they need support, and only the last warning reaches `result.json`.
+For two equal objects (seed 7101, case 109) 13 of 24 runs of the official program named the first one and 11 the second. So
+the comparison ignores the number that tells such copies apart, and nothing else of the warning.
 
 ## Units
 

@@ -198,7 +198,7 @@ pub fn interlock(layers: &mut [Vec<Regions>], regions: &[InterlockingRegion], cf
             };
             let first = shell(a).0;
             let second = shell(b).1;
-            let mut cells = crate::arachne::hash_order(second, |p| {
+            let mut cells = orca_cxx::hash_order(second, |p| {
                 p.into_iter().fold(89i32, |acc, x| acc.wrapping_mul(31).wrapping_add(x as i32)) as usize
             });
             cells.retain(|p| first.contains(p));

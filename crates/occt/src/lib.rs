@@ -3,6 +3,7 @@
 //! LGPL-2.1 with the Open CASCADE exception, see the files in this crate.
 mod range;
 mod refine;
+use orca_clipper2::cxx_sort::{make_heap_by, pop_heap_by};
 pub use range::*;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 pub type Point = [f64; 2];
@@ -40,34 +41,14 @@ impl Circle {
         norm2(sub(p, self.center)) - self.r2 <= EPS * EPS
     }
 }
-// std::make_heap and sort_heap choose the right child on equal projections.
+// std::make_heap and sort_heap choose among equal projections, each library in its way.
 fn order(points: &[Point]) -> Vec<usize> {
     let mut ids: Vec<_> = (0..points.len()).collect();
-    let less = |a: usize, b: usize| points[a][0] + points[a][1] < points[b][0] + points[b][1];
-    let adjust = |ids: &mut [usize], top: usize, v: usize| {
-        let mut i = top;
-        while 2 * i + 1 < ids.len() {
-            let mut child = 2 * i + 1;
-            if child + 1 < ids.len() && !less(ids[child + 1], ids[child]) {
-                child += 1
-            }
-            ids[i] = ids[child];
-            i = child;
-        }
-        while i > top && less(ids[(i - 1) / 2], v) {
-            ids[i] = ids[(i - 1) / 2];
-            i = (i - 1) / 2
-        }
-        ids[i] = v;
-    };
-    for i in (0..ids.len() / 2).rev() {
-        let v = ids[i];
-        adjust(&mut ids, i, v)
-    }
-    for i in (1..ids.len()).rev() {
-        let v = ids[i];
-        ids[i] = ids[0];
-        adjust(&mut ids[..i], 0, v)
+    let key = |i: usize| points[i][0] + points[i][1];
+    let cmp = |&a: &usize, &b: &usize| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal);
+    make_heap_by(&mut ids, cmp);
+    for n in (2..=ids.len()).rev() {
+        pop_heap_by(&mut ids[..n], cmp);
     }
     ids
 }
