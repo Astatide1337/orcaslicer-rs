@@ -29,7 +29,7 @@ pub(super) struct Recipe {
 }
 
 impl Recipe {
-    fn read(c: &DynamicConfig, slot: usize) -> Self {
+    pub(super) fn read(c: &DynamicConfig, slot: usize) -> Self {
         let [components, ratios] =
             ["filament_mixed_components", "filament_mixed_sublayer_ratios"].map(|key| text(c, key, slot));
         let ids = mixer::parse_mixed_components(components);
@@ -248,10 +248,40 @@ impl App {
         match action {
             Some(Action::Add) => self.open_mix(None),
             Some(Action::Edit(slot)) => self.open_mix(Some(slot)),
-            Some(Action::Delete(slot, target)) => self.delete_mix(slot, target),
-            Some(Action::RemoveAll) => self.settings.profiles.remove_all_mixes = true,
+            Some(Action::Delete(slot, None)) => self.delete_filament(slot, None),
+            Some(Action::Delete(slot, Some(target))) => self.merge_filament(slot, target),
+            Some(Action::RemoveAll) => self.settings.profiles.question = Some(crate::filaments::Question::AllMixes),
             None => {}
         }
+    }
+
+    /// The other filaments with their names.
+    pub(super) fn merge_targets(&self, slot: usize) -> Vec<(usize, String)> {
+        let Some(b) = self.settings.bundle.as_ref() else { return vec![] };
+        let label = |(i, name): (usize, &String)| {
+            let label = if b.is_mixed_filament(i) {
+                self.cat.tr("Filament %d").replace("%d", &(i + 1).to_string())
+            } else {
+                b.filaments.find(name).map_or(name.as_str(), chooser::label).to_owned()
+            };
+            (i, label)
+        };
+        b.filament_names.iter().enumerate().filter(|&(i, _)| i != slot).map(label).collect()
+    }
+    pub(super) fn merge_menu(&self, ui: &mut Ui, targets: &[(usize, String)]) -> Option<usize> {
+        if targets.is_empty() {
+            return None;
+        }
+        let mut chosen = None;
+        ui.menu_button(self.cat.tr("Merge with"), |ui| {
+            for (i, name) in targets {
+                if ui.button(name).clicked() {
+                    chosen = Some(*i);
+                    ui.close();
+                }
+            }
+        });
+        chosen
     }
 
     fn open_mix(&mut self, slot: Option<usize>) {
@@ -313,20 +343,7 @@ impl App {
         {
             *action = Some(Action::Edit(slot));
         }
-        let names: Vec<_> = b
-            .filament_names
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i != slot)
-            .map(|(i, name)| {
-                let label = if b.is_mixed_filament(i) {
-                    self.cat.tr("Filament %d").replace("%d", &(i + 1).to_string())
-                } else {
-                    b.filaments.find(name).map_or(name.as_str(), chooser::label).to_owned()
-                };
-                (i, label)
-            })
-            .collect();
+        let names = self.merge_targets(slot);
         let menu = Rect::from_center_size(pos2(row.right() - 20., row.center().y), Vec2::splat(24.));
         let mut button = ui.new_child(UiBuilder::new().id_salt("menu").max_rect(menu));
         let (icon, tip) = if broken {
@@ -340,15 +357,8 @@ impl App {
                 *action = Some(Action::Edit(slot));
                 ui.close();
             }
-            if !names.is_empty() {
-                ui.menu_button(self.cat.tr("Merge with"), |ui| {
-                    for (i, name) in names {
-                        if ui.button(name).clicked() {
-                            *action = Some(Action::Delete(slot, Some(i)));
-                            ui.close();
-                        }
-                    }
-                });
+            if let Some(target) = self.merge_menu(ui, &names) {
+                *action = Some(Action::Delete(slot, Some(target)));
             }
             ui.separator();
             if ui.button(self.cat.tr("Delete")).clicked() {

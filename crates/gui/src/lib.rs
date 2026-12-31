@@ -1030,7 +1030,7 @@ impl App {
             && !self.settings.profiles.flush
             && self.settings.profiles.mix.is_none()
             && self.settings.profiles.decompose.is_none()
-            && !self.settings.profiles.remove_all_mixes
+            && self.settings.profiles.question.is_none()
             && self.settings.pending.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()

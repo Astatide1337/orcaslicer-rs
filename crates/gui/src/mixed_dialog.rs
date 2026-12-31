@@ -544,11 +544,7 @@ impl Mixed {
             ..Default::default()
         }));
         if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged()) {
-            let a = ((left.y - at.y) / (left.y - top.y)).clamp(0.1, 0.8);
-            let c = ((at.x - left.x - a * (top.x - left.x)) / (right.x - left.x)).clamp(0.1, 0.9 - a);
-            self.ratios[0] = (a * 100.).round() as i32;
-            self.ratios[2] = (c * 100.).round() as i32;
-            self.ratios[1] = 100 - self.ratios[0] - self.ratios[2];
+            self.ratios = shares(vertices, at).to_vec();
         }
         let pos = vertices.iter().zip(&self.ratios).fold(Vec2::ZERO, |p, (v, &r)| p + v.to_vec2() * (r as f32 / 100.));
         ui.painter().circle_stroke(pos.to_pos2(), 5., Stroke::new(2., Color32::WHITE));
@@ -754,6 +750,15 @@ fn check(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
     }
 }
 
+/// The percentages at a point of the triangle, with at least a tenth of each material.
+fn shares([top, left, right]: [Pos2; 3], at: Pos2) -> [i32; 3] {
+    let a = ((left.y - at.y) / (left.y - top.y)).clamp(0.1, 0.8);
+    // With the largest `a` the rest is a tenth less a rounding error.
+    let c = ((at.x - left.x - a * (top.x - left.x)) / (right.x - left.x)).clamp(0.1, (0.9 - a).max(0.1));
+    let [a, c] = [a, c].map(|share| (share * 100.).round() as i32);
+    [a, 100 - a - c, c]
+}
+
 pub enum Action {
     Save,
     Cancel,
@@ -780,6 +785,18 @@ mod tests {
         mix.curve[0].y = 0.7;
         mix.write(&mut c, 2);
         assert_eq!(text(&c, "filament_mixed_gradient_curve", 2), "0.0000,0.7000|1.0000,0.1000");
+    }
+
+    #[test]
+    fn every_point_of_the_triangle_has_shares() {
+        let corners = [pos2(80., 5.), pos2(10., 130.), pos2(150., 130.)];
+        assert_eq!(corners.map(|at| shares(corners, at)), [[80, 10, 10], [10, 80, 10], [10, 10, 80]]);
+        for i in 0..80 {
+            for j in 0..68 {
+                let [a, b, c] = shares(corners, pos2(i as f32 * 2., j as f32 * 2.));
+                assert!(a >= 10 && b >= 10 && c >= 10 && a + b + c == 100, "{i} {j}: {a} {b} {c}");
+            }
+        }
     }
 
     #[test]

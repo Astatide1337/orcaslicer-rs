@@ -125,7 +125,7 @@ impl App {
             return;
         }
         if !add && b.is_mixed_filament(n - 1) {
-            self.delete_mix(n - 1, None);
+            self.delete_filament(n - 1, None);
             return;
         }
         let result = if add && (0..n).any(|i| b.is_mixed_filament(i)) {
@@ -281,8 +281,8 @@ fn recalculate(root: &std::path::Path, c: &orca_config::DynamicConfig, colors: &
 }
 fn remove_slot(b: &mut PresetBundle, slot: usize) -> Result<()> {
     let n = b.filament_names.len();
-    if slot >= n || !b.is_mixed_filament(slot) {
-        return Err("The mixed filament no longer exists".into());
+    if slot >= n || !b.is_mixed_filament(slot) && physical_end(b) < 2 {
+        return Err("The filament no longer exists".into());
     }
     let nozzles = b.printers.selected()?.config.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
     let c = &mut b.project_config;
@@ -329,6 +329,54 @@ pub(super) fn move_tool_changes(
     }
 }
 
+/// `update_filament_values_for_items_when_delete_filament` for what has no part of its own in the list.
+fn move_slots(object: &mut orca_model::ModelObject, deleted: usize, replacement: Option<usize>) {
+    let deleted = deleted as i32 + 1;
+    let after = |id: i32| if id > deleted { id - 1 } else { id };
+    for key in ["support_filament", "support_interface_filament"] {
+        match object.config.int(key) {
+            Some(id) if id == deleted => _ = object.config.remove(key),
+            Some(id) => object.config.insert(key, Value::Int(after(id))),
+            None => {}
+        }
+    }
+    for range in object.layer_config_ranges.configs_mut() {
+        if let Some(id) = range.int("extruder") {
+            let to = if id == deleted { replacement.map_or(0, |slot| slot as i32 + 1) } else { after(id) };
+            range.insert("extruder", Value::Int(to));
+        }
+    }
+}
+
+/// The colours of the mixes follow those of their filaments (`Sidebar::update_mixed_filament_list`).
+pub(super) fn blend_mixes(b: &mut PresetBundle) {
+    let materials: Vec<_> =
+        mixed_dialog::materials(b).iter().map(|m| (m.id, m.color.to_owned(), m.kind.to_owned())).collect();
+    for slot in (0..b.filament_names.len()).filter(|&slot| b.is_mixed_filament(slot)).collect::<Vec<_>>() {
+        let recipe = crate::mixed_sidebar::Recipe::read(&b.project_config, slot);
+        let parts = recipe.components.iter().map(|(id, share)| Some((materials.iter().find(|m| m.0 == *id)?, *share)));
+        let Some(parts) = parts.collect::<Option<Vec<_>>>().filter(|parts| parts.len() > 1) else { continue };
+        if parts.iter().any(|(m, _)| m.2 != parts[0].0.2) {
+            continue;
+        }
+        let (colors, shares): (Vec<_>, Vec<_>) = parts.into_iter().map(|(m, share)| (m.1.clone(), share)).unzip();
+        let color = orca_config::mixer::blend_color_multi(&colors, &shares);
+        if mixed_dialog::text(&b.project_config, "filament_colour", slot) != color {
+            for key in ["filament_colour", "filament_multi_colour"] {
+                mixed_dialog::put_string(&mut b.project_config, key, slot, color.clone());
+            }
+        }
+    }
+}
+
+/// What a dialog asks before filaments go.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Question {
+    AllMixes,
+    /// The first filament is a part of the second one, a mix.
+    Merge(usize, usize),
+}
+
 impl App {
     /// Commit the project config and any moved assignments in one scene edit.
     fn change_mix(
@@ -345,6 +393,7 @@ impl App {
         let physical = mixed_dialog::materials(b).len();
         let result = (|| -> Result<()> {
             edit(b)?;
+            blend_mixes(b);
             if !b.filament_names.contains(&b.filaments.selected()?.name) {
                 b.filaments.select(&b.filament_names[0], true)?;
             }
@@ -374,6 +423,7 @@ impl App {
                     let count = b.filament_names.len().min(MAX_SLOTS) as u8;
                     for object in &mut scene.model.objects {
                         remap(&mut object.config);
+                        move_slots(object, slot, replacement);
                         for volume in &mut object.volumes {
                             remap(&mut volume.config);
                             if !volume.mmu_segmentation_facets.is_empty() && slot < MAX_SLOTS {
@@ -415,7 +465,19 @@ impl App {
         self.settings.persist(&mut self.desktop)
     }
 
-    pub(super) fn delete_mix(&mut self, slot: usize, target: Option<usize>) {
+    /// `Sidebar::change_filament`: the second filament takes the place of the first one.
+    pub(super) fn merge_filament(&mut self, from: usize, to: usize) {
+        let Some(b) = self.settings.bundle.as_ref() else { return };
+        let parts = mixed_dialog::text(&b.project_config, "filament_mixed_components", to);
+        let part = orca_config::mixer::parse_mixed_components(parts).contains(&(from as u32 + 1));
+        if part && !b.is_mixed_filament(from) && b.is_mixed_filament(to) {
+            self.settings.profiles.question = Some(Question::Merge(from, to));
+        } else {
+            self.delete_filament(from, Some(to));
+        }
+    }
+
+    pub(super) fn delete_filament(&mut self, slot: usize, target: Option<usize>) {
         if let Err(e) = self.change_mix(|b| remove_slot(b, slot), Some((slot, target))) {
             self.message = e.to_string();
         }
@@ -464,14 +526,22 @@ impl App {
                 }
                 Some(false) => {}
             }
-        } else if self.settings.profiles.remove_all_mixes {
+        } else if let Some(question) = self.settings.profiles.question {
             let slots: Vec<_> = (0..b.filament_names.len()).filter(|&slot| b.is_mixed_filament(slot)).collect();
-            let label = self
-                .cat
-                .plural("Remove %1% mixed filament?", "Remove all %1% mixed filaments?", slots.len() as u32)
-                .replace("%1%", &slots.len().to_string());
+            let count = slots.len();
+            let (title, label, icon, answers) = if question == Question::AllMixes {
+                let label = self
+                    .cat
+                    .plural("Remove %1% mixed filament?", "Remove all %1% mixed filaments?", count as u32)
+                    .replace("%1%", &count.to_string());
+                ("Mixed Filament", label, "question", ["Yes", "No"])
+            } else {
+                let label = "The target mixed filament uses this physical filament as a component. \
+                             Merging will remove this physical filament and may invalidate the mixed filament. Continue?";
+                ("Warning", self.cat.tr(label).to_owned(), "exclamation", ["OK", "Cancel"])
+            };
             use crate::release_dialogs::{confirmation_buttons, message_dialog, message_text};
-            let id = "remove all mixed filaments";
+            let id = "filament question";
             let width = 320.;
             let mut dialog = message_dialog(ctx, id, width);
             if let Some(sidebar) = containers::panel::PanelState::load(ctx, Id::new("sidebar")) {
@@ -479,22 +549,22 @@ impl App {
                 let area = Modal::default_area(Id::new(id)).anchor(Align2::LEFT_CENTER, vec2(left, 47.));
                 dialog = dialog.area(area.default_size(vec2(width, 0.)));
             }
-            let logo = self.icon("question");
+            let logo = self.icon(icon);
             let dialog = dialog.show(ctx, |ui| {
                 ui.set_width(width);
-                message_text(ui, self.cat.tr("Mixed Filament"), &label, logo);
+                message_text(ui, self.cat.tr(title), &label, logo);
                 if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
                     Some(false)
                 } else {
-                    confirmation_buttons(ui, self.cat.tr("Yes"), self.cat.tr("No"))
+                    confirmation_buttons(ui, self.cat.tr(answers[0]), self.cat.tr(answers[1]))
                 }
             });
             if let Some(remove) = dialog.inner.or_else(|| dialog.should_close().then_some(false)) {
-                self.settings.profiles.remove_all_mixes = false;
-                if remove {
-                    for slot in slots.into_iter().rev() {
-                        self.delete_mix(slot, None);
-                    }
+                self.settings.profiles.question = None;
+                match question {
+                    _ if !remove => {}
+                    Question::Merge(from, to) => self.delete_filament(from, Some(to)),
+                    Question::AllMixes => slots.into_iter().rev().for_each(|slot| self.delete_filament(slot, None)),
                 }
             }
         }
@@ -504,6 +574,28 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn height_ranges_and_supports_follow_their_filaments() {
+        let mut object = orca_model::ModelObject::default();
+        for (key, id) in [("support_filament", 3), ("support_interface_filament", 4)] {
+            object.config.insert(key, Value::Int(id));
+        }
+        for (i, id) in [2, 3, 4].into_iter().enumerate() {
+            let mut range = orca_config::DynamicConfig::default();
+            range.insert("extruder", Value::Int(id));
+            object.layer_config_ranges.insert([i as f64, i as f64 + 1.], range);
+        }
+        let ids = |object: &orca_model::ModelObject| {
+            object.layer_config_ranges.iter().map(|(_, c)| c.int("extruder").unwrap()).collect::<Vec<_>>()
+        };
+        let mut merged = object.clone();
+        move_slots(&mut merged, 2, Some(1));
+        assert_eq!(ids(&merged), [2, 2, 3]);
+        move_slots(&mut object, 2, None);
+        assert_eq!(ids(&object), [2, 0, 3]);
+        assert_eq!(object.config.int("support_filament"), None);
+        assert_eq!(object.config.int("support_interface_filament"), Some(3));
+    }
     #[test]
     fn mixed_slot_deletion_keeps_later_slots_and_their_flush_entries() -> Result<()> {
         use orca_config::{SubstitutionContext, SubstitutionRule};
@@ -529,6 +621,22 @@ mod tests {
         assert_eq!(c.strings("filament_mixed_components").unwrap(), ["", "", "2,1"]);
         assert_eq!(c.floats("flush_volumes_vector").unwrap(), [0., 1., 2., 3., 6., 7.]);
         assert_eq!(c.floats("flush_volumes_matrix").unwrap(), [0., 1., 3., 4., 5., 7., 12., 13., 15.]);
+
+        bundle.filament_names.insert(2, "PLA".into());
+        let c = &mut bundle.project_config;
+        c.insert("filament_is_mixed", Value::Bools(vec![0, 0, 0, 1]));
+        c.insert("filament_mixed_components", Value::Strings(["", "", "", "3,2"].map(str::to_owned).into()));
+        c.insert("filament_mixed_sublayer_ratios", Value::Strings(["", "", "", "0.5,0.5"].map(str::to_owned).into()));
+        let colors = ["#111111", "#FF0000", "#0000FF", "#00FF00"];
+        c.insert("filament_colour", Value::Strings(colors.map(str::to_owned).into()));
+        remove_slot(&mut bundle, 0)?;
+        blend_mixes(&mut bundle);
+        let c = &bundle.project_config;
+        assert_eq!(c.strings("filament_mixed_components").unwrap(), ["", "", "2,1"], "a physical filament goes too");
+        let blend = orca_config::mixer::blend_color_multi(&["#0000FF".into(), "#FF0000".into()], &[50, 50]);
+        assert_eq!(c.strings("filament_colour").unwrap(), ["#FF0000", "#0000FF", &blend]);
+        remove_slot(&mut bundle, 0)?;
+        assert!(remove_slot(&mut bundle, 0).is_err(), "the last physical filament stays");
         Ok(())
     }
 
