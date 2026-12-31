@@ -10,7 +10,7 @@ use crate::{
     settings::{self, Settings},
 };
 use eframe::egui::*;
-use orca_config::DynamicConfig;
+use orca_config::{DynamicConfig, variants::FILAMENT};
 use orca_presets::{Kind, PresetBundle, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -55,6 +55,8 @@ pub enum Dialog {
     Note {
         title: &'static str,
         text: String,
+        /// What was open before the note.
+        then: Option<Box<Dialog>>,
     },
     Temperatures(crate::save_preset::Warning),
     Save(crate::save_preset::Form),
@@ -65,6 +67,13 @@ pub fn kind_name(kind: Kind) -> &'static str {
         Kind::Machine => "Printer",
         Kind::Filament => "Filament",
         Kind::Process => "Process",
+    }
+}
+/// Whether a changed element of a list still fits a printer with other nozzles (`TabFilament::init_options_list`).
+fn any_nozzle(kind: Kind, key: &str) -> bool {
+    match crate::changes::split(key) {
+        (name, Some(_)) => kind == Kind::Filament && !FILAMENT.keys.contains(&name),
+        _ => true,
     }
 }
 impl Settings {
@@ -84,10 +93,16 @@ impl Settings {
         let Some(b) = &mut self.bundle else { return Ok(()) };
         let Some(p) = b.collection_mut(kind).edited.as_mut() else { return Ok(()) };
         let slot = self.profiles.filament;
+        let first = crate::changes::first_column(c, kind, slot);
+        let variants = kind == Kind::Filament && c.get(FILAMENT.id).is_some();
         for k in old.diff(c) {
             let Some(src) = c.get(&k) else { continue };
             let Some(dst) = p.config.get_mut(&k) else { continue };
-            if kind == Kind::Filament && src.len().is_some_and(|n| n > 1) && dst.len() == Some(1) {
+            if variants && FILAMENT.keys.contains(&k.as_str()) {
+                for i in 0..dst.len().unwrap_or_default() {
+                    dst.set_at(src, i, first + i)?;
+                }
+            } else if kind == Kind::Filament && src.len().is_some_and(|n| n > 1) && dst.len() == Some(1) {
                 dst.set_at(src, 0, slot)?;
             } else {
                 dst.set(src)?;
@@ -338,7 +353,7 @@ impl App {
                     answer = self.unsaved_form(ui, switch, *kind, table);
                 }
                 Dialog::Copy(copy) => answer = copy.show(ui, &self.cat),
-                Dialog::Note { title, text } => {
+                Dialog::Note { title, text, .. } => {
                     crate::controls::title(ui, self.tr(title));
                     ui.label(RichText::new(text.as_str()).size(look::TEXT));
                     let ok = crate::release_dialogs::dialog_buttons(ui, &[(&self.tr("OK"), true)], 0);
@@ -435,18 +450,20 @@ impl App {
                 let mut keys = if answer == "Transfer" { table.keys(true) } else { BTreeSet::new() };
                 let lost = s.kind == Kind::Machine && self.other_variants(&s.name) && {
                     let all = keys.len();
-                    keys.retain(|key| !key.contains('#'));
+                    keys.retain(|key| any_nozzle(k, key));
                     keys.len() < all
                 };
                 self.settings.profiles.transfer.insert(k, keys);
                 self.choose(s, true)?;
-                if lost && self.settings.profiles.modal.is_none() {
+                if lost {
                     let text = "Switching to a printer with different extruder types or numbers will discard or reset changes to extruder or multi-nozzle-related parameters.";
                     let text = self.tr(text);
-                    self.settings.profiles.modal = Some(Dialog::Note { title: "Use Modified Value", text });
+                    let then = self.settings.profiles.modal.take().map(Box::new);
+                    self.settings.profiles.modal = Some(Dialog::Note { title: "Use Modified Value", text, then });
                 }
             }
             (Dialog::Unsaved(s, k, table), "Save") => self.request_save(k, Some((s, table.keys(false))))?,
+            (Dialog::Note { then, .. }, _) => self.settings.profiles.modal = then.map(|d| *d),
             (Dialog::Copy(copy), "Yes") => copy.apply(self)?,
             (Dialog::Temperatures(w), _) => self.answer_temperatures(w, answer)?,
             (Dialog::Save(form), "OK") => self.finish_save(form)?,
@@ -490,6 +507,30 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn only_values_of_a_nozzle_are_lost_with_another_printer() {
+        assert!(any_nozzle(Kind::Filament, "hot_plate_temp#0") && any_nozzle(Kind::Filament, "filament_start_gcode#0"));
+        assert!(!any_nozzle(Kind::Filament, "filament_flow_ratio#0"));
+        assert!(any_nozzle(Kind::Process, "layer_height") && !any_nozzle(Kind::Process, "outer_wall_speed#1"));
+    }
+    #[test]
+    fn edits_of_the_second_filament_reach_its_own_columns() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut app = crate::preset_dialogs::tests::test_app(temp.path())?;
+        let settings = &mut app.settings;
+        settings.profiles.filament = 1;
+        let own = settings.bundle.as_mut().unwrap().filaments.edited.as_mut().unwrap();
+        own.config.insert("filament_flow_ratio", Value::Floats(vec![0.9, 0.8]));
+        let mut old = DynamicConfig::default();
+        old.insert("filament_self_index", Value::Ints(vec![1, 1, 2, 2]));
+        old.insert("filament_flow_ratio", Value::Floats(vec![1., 1.1, 0.9, 0.8]));
+        let mut new = old.clone();
+        new.insert("filament_flow_ratio", Value::Floats(vec![1., 1.1, 0.9, 0.7]));
+        settings.sync_edits(&old, &new, Kind::Filament)?;
+        let own = settings.bundle.as_ref().unwrap().filaments.edited.as_ref().unwrap();
+        assert_eq!(own.config.floats("filament_flow_ratio"), Some(&[0.9, 0.7][..]));
+        Ok(())
+    }
     #[test]
     fn returning_to_saved_presets_preserves_geometry_edits() -> Result<()> {
         let temp = tempfile::tempdir()?;

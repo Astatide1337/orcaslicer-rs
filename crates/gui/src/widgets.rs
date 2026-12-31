@@ -27,6 +27,8 @@ pub struct Field<'a> {
     pub option: &'a ConfigOption,
     pub base: &'a ConfigOption,
     pub slot: usize,
+    /// The element of the saved preset, which has only the values of one filament.
+    pub own: usize,
     pub enabled: bool,
     pub single_gantry: bool,
     /// In the window of the printer and filament settings.
@@ -92,8 +94,8 @@ impl Field<'_> {
                 commit = next.ok().map(Edit::Reset);
             }
         }
-        let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
-        let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
+        let changed = fields::text(self.base, self.own).as_ref() != Some(&original);
+        let system = self.system.and_then(|v| fields::text(v, self.own)).as_ref() == Some(&original);
         let colour = self.labels.field(system, changed);
         if changed && !def.readonly {
             let place = Rect::from_center_size(pos2(start - 9., row.center().y), Vec2::splat(16.));
@@ -105,7 +107,7 @@ impl Field<'_> {
                     && self.base.len().is_some_and(|n| n > 0)
                 {
                     reset = self.option.clone();
-                    if reset.set_at(self.base, self.slot, self.slot.min(self.base.len().unwrap() - 1)).is_err() {
+                    if reset.set_at(self.base, self.slot, self.own.min(self.base.len().unwrap() - 1)).is_err() {
                         return None;
                     }
                 }
@@ -433,7 +435,7 @@ impl App {
             for name in crate::gcode_dialog::icon_names() {
                 self.icon(name);
             }
-            Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
                 if let Some(key) = editor.placeholder_key {
                     crate::controls::title(ui, self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
@@ -449,14 +451,12 @@ impl App {
                     if crate::controls::main(ui, true, self.tr("OK")).clicked() {
                         result = Some(true);
                     }
-                    if crate::controls::other(ui, true, self.tr("Cancel")).clicked()
-                        || ui.input(|i| i.key_pressed(Key::Escape))
-                    {
+                    if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
                         result = Some(false);
                     }
                 });
             });
-            match result {
+            match result.or(modal.should_close().then_some(false)) {
                 Some(true) => self.apply_field(change, Edit::Text(editor.text)),
                 Some(false) => {}
                 None => self.settings.code = Some((change, editor)),

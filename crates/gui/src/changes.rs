@@ -27,6 +27,11 @@ pub fn columns(kind: Kind) -> Columns<'static> {
         Kind::Filament => FILAMENT,
     }
 }
+/// The first column of a filament in the settings of all of them; the lists of its preset begin there.
+pub fn first_column(c: &DynamicConfig, kind: Kind, slot: usize) -> usize {
+    let ids = c.ints(FILAMENT.id).filter(|_| kind == Kind::Filament).unwrap_or_default();
+    ids.iter().position(|&id| id == slot as i32 + 1).unwrap_or_default()
+}
 /// The key of a setting and the element after `#`.
 pub fn split(key: &str) -> (&str, Option<usize>) {
     match key.split_once('#') {

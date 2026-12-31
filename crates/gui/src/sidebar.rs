@@ -168,7 +168,7 @@ impl App {
         if !pages.contains(&self.settings.page) {
             self.settings.page = pages.first().copied().unwrap_or_default();
         }
-        ui.add_space(7.);
+        ui.add_space(6.);
         let labels = crate::mode::Labels::new(&self.desktop, self.dark);
         let dirty = match (&self.settings.bundle, scope) {
             (Some(b), Scope::Global) => b.collection(kind).dirty_options(),
@@ -190,7 +190,7 @@ impl App {
                 ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., if window { 31. } else { 28. });
             ui.add_space(14. - gap / 2.);
             for (page, text) in pages.iter().zip(texts) {
-                let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 27.), Sense::click());
+                let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 26.), Sense::click());
                 let place = rect.center() - text.size() / 2. - vec2(0., 2.);
                 let marked = marked(page).then_some(labels.modified());
                 if *page == self.settings.page {
@@ -235,9 +235,10 @@ impl App {
                 let collection = b.collection(kind);
                 Some(&collection.find(&collection.edited.as_ref()?.name)?.config)
             });
+            let base = crate::changes::first_column(c, kind, selected_slot);
             let differs = |key: &str, column: usize| {
                 let (Some(now), Some(before)) = (c.get(key), saved.and_then(|c| c.get(key))) else { return false };
-                let same = |i| crate::fields::text(now, i) == crate::fields::text(before, i);
+                let same = |i| crate::fields::text(now, i) == crate::fields::text(before, i - base);
                 match columns.pairs.contains(&key) {
                     true => !(same(2 * column) && same(2 * column + 1)),
                     false => columns.keys.contains(&key) && !same(column),
@@ -258,6 +259,7 @@ impl App {
                 None => {}
             }
         }
+        let first = crate::changes::first_column(c, kind, selected_slot);
         let mut action = None;
         let mut modes = None;
         let mut warnings = None;
@@ -460,6 +462,7 @@ impl App {
                             option,
                             base,
                             slot,
+                            own: if columns.keys.contains(&key) { slot.saturating_sub(first) } else { slot },
                             enabled: rules.enabled(key),
                             single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
                         };

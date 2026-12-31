@@ -165,6 +165,7 @@ impl App {
                     base,
                     option,
                     slot: 0,
+                    own: 0,
                     enabled: true,
                     single_gantry: false,
                     place: None,
