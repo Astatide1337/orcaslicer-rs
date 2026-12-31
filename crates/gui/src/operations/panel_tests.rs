@@ -250,7 +250,9 @@ fn a_style_with_another_font_makes_the_letters_of_that_font_at_once() {
         let catalog = fonts::Catalog::discover(b.dir.path());
         let settings = &mut b.app.desktop.config.settings;
         settings["font"] = serde_json::json!({ "active_font": active.to_string() });
-        for (k, font) in [(1, "Ubuntu"), (2, "Hack")] {
+        // Windows groups the weights of a font apart.
+        let ubuntu = if cfg!(windows) { "Ubuntu Light" } else { "Ubuntu" };
+        for (k, font) in [(1, ubuntu), (2, "Hack")] {
             settings[format!("font:{k}")] = serde_json::json!({
                 "name": format!("Style {k}"), "descriptor": catalog.regular(font).unwrap().descriptor(),
                 "line_height": "10.000000", "depth": "1.000000",
