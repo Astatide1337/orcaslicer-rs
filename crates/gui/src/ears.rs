@@ -1,6 +1,18 @@
 use super::*;
 use crate::operations::Operation;
 
+/// The choice of the panel that takes away the selected ears.
+pub(super) const REMOVE_SELECTED: usize = usize::MAX;
+
+pub(super) fn remove(o: &mut orca_model::ModelObject, selected: &mut Vec<usize>) {
+    let mut at = 0;
+    o.brim_points.retain(|_| {
+        at += 1;
+        !selected.contains(&(at - 1))
+    });
+    selected.clear();
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Drag {
     point: usize,
@@ -8,8 +20,27 @@ pub(super) struct Drag {
 }
 
 impl App {
+    /// Delete takes away the selected ears, not the object.
+    pub(super) fn delete_selected_ears(&mut self) -> bool {
+        let Some((i, revision, Operation::Ears { selected, .. })) = &mut self.prepare.operation else { return false };
+        if selected.is_empty() {
+            return false;
+        }
+        let i = *i;
+        let result = self.editor.edit(|s| {
+            remove(&mut s.model.objects[i], selected);
+            Ok::<_, String>(())
+        });
+        *revision = self.editor.revision;
+        if let Err(e) = result {
+            self.message = e;
+        }
+        true
+    }
     pub(super) fn ear_canvas(&mut self, ui: &mut Ui, r: &Response, m: glam::Mat4) {
-        let Some((index, revision, Operation::Ears { radius, xy, .. })) = &mut self.prepare.operation else { return };
+        let Some((index, revision, Operation::Ears { radius, xy, selected, .. })) = &mut self.prepare.operation else {
+            return;
+        };
         let i = *index;
         if self.editor.revision != *revision {
             return;
@@ -25,24 +56,47 @@ impl App {
         let painter = ui.painter_at(rect);
         let drag = &mut self.prepare.ear_drag;
         let start = ui.input(|i| i.pointer.press_origin());
+        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+        let mut on_ear = false;
         for (j, ear) in o.brim_points.iter().enumerate() {
             let local = drag.filter(|d| d.point == j).map_or(ear.pos, |d| d.local);
             let world = Vec3::from(inst.transform_point_f32(local));
             let pos = project(world);
             if r.clicked() && r.interact_pointer_pos().is_some_and(|p| p.distance(pos) <= 9.) {
-                return;
+                let was = selected.contains(&j);
+                if !shift && !alt {
+                    selected.clear();
+                } else {
+                    selected.retain(|&s| s != j);
+                }
+                // Shift adds or takes out, Alt takes out.
+                if !(alt || shift && was) {
+                    selected.push(j);
+                }
+                on_ear = true;
+                ui.ctx().request_repaint();
             }
+            let colour = if selected.contains(&j) { Color32::WHITE } else { Color32::YELLOW };
             let ring = (0..48)
                 .map(|k| {
                     let a = k as f32 * std::f32::consts::TAU / 48.;
                     project(world + ear.head_front_radius * Vec3::new(a.cos(), a.sin(), 0.))
                 })
                 .collect();
-            painter.add(Shape::closed_line(ring, Stroke::new(2., Color32::YELLOW)));
-            painter.circle_filled(pos, 5., Color32::YELLOW);
+            painter.add(Shape::closed_line(ring, Stroke::new(2., colour)));
+            painter.circle_filled(pos, 5., colour);
             if r.drag_started_by(PointerButton::Primary) && start.is_some_and(|p| p.distance(pos) <= 9.) {
                 *drag = Some(Drag { point: j, local });
             }
+        }
+        if on_ear {
+            return;
+        }
+        // A click beside the ears drops the selection before it adds one.
+        if r.clicked() && !selected.is_empty() {
+            selected.clear();
+            ui.ctx().request_repaint();
+            return;
         }
         if let Some(pos) = r.interact_pointer_pos() {
             let p = (pos - rect.center()) / rect.size();
@@ -96,6 +150,7 @@ impl App {
         anchor: Pos2,
         object: usize,
         [radius, angle, detection]: [&mut f32; 3],
+        selected: usize,
     ) -> (Option<usize>, bool) {
         let mut choice = None;
         let mut done = false;
@@ -130,8 +185,9 @@ impl App {
             });
             ui.horizontal(|ui| {
                 name(ui, self.tr("Remove"));
-                // Ears can't be selected yet.
-                ui.add_enabled(false, Button::new(self.tr("Selected")));
+                if ui.add_enabled(selected > 0, Button::new(self.tr("Selected"))).clicked() {
+                    choice = Some(REMOVE_SELECTED);
+                }
                 if ui.add_enabled(points, Button::new(self.tr("All"))).clicked() {
                     choice = Some(0);
                 }
@@ -228,5 +284,20 @@ mod tests {
         app.editor.command("undo")?;
         assert_eq!(app.editor.scene.model.objects[0].brim_points[0].pos, pos);
         Ok(())
+    }
+
+    #[test]
+    fn selected_ears_are_removed() {
+        let mut app = App::new(tempfile::tempdir().unwrap().path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        let o = &mut app.editor.scene.model.objects[0];
+        for x in 0..3 {
+            o.brim_points.push(orca_model::BrimPoint { pos: [x as f32, 0., 0.], head_front_radius: 1. });
+        }
+        let mut selected = vec![0, 2];
+        remove(o, &mut selected);
+        assert_eq!(o.brim_points.len(), 1);
+        assert_eq!(o.brim_points[0].pos[0], 1.);
+        assert!(selected.is_empty());
     }
 }

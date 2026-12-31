@@ -32,6 +32,8 @@ pub(super) struct Prepare {
     pub dial: Option<Box<dial::Dial>>,
     pub pending: Option<edit_worker::Pending>,
     pub ear_drag: Option<ears::Drag>,
+    /// The object under the right click that opened the menu, and where it was hit.
+    pub clicked: Option<(usize, operations::Spot)>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     pub start: Option<Pos2>,
     pub drag: Option<prime_tower::Drag>,
@@ -279,6 +281,9 @@ impl App {
         rows_with_menus.extend(choices.take_rows().into_iter().map(|r| (r, Target::Objects)));
         self.prepare.tree.choice = choices;
         for (row, target) in rows_with_menus {
+            if row.secondary_clicked() {
+                self.prepare.clicked = None;
+            }
             self.context_menu(&row, target);
         }
     }

@@ -38,6 +38,9 @@ enum Pick {
     Convert(ConversionType),
     ReplaceAll,
     ReplaceOnPlate,
+    /// A text or an SVG to add: as a part of a kind, or on its own.
+    Emboss(Option<orca_model::ModelVolumeType>, bool),
+    Edit(&'static str),
 }
 
 const SHAPES: [(&str, &str, &str); 6] = [
@@ -130,6 +133,8 @@ struct State {
     convert: [bool; 4],
     /// Text and vector shapes cannot block or enforce anything.
     shaped: bool,
+    /// The one chosen part is a text (`true`) or an SVG.
+    editable: Option<bool>,
 }
 #[derive(Default, PartialEq)]
 enum Level {
@@ -196,11 +201,21 @@ impl Menu<'_> {
             };
             self.entry(ui, name, "", icon, true, pick);
         }
-        // Text and SVG go in as parts only.
-        if kind.is_none_or(|k| k == orca_model::ModelVolumeType::ModelPart) {
-            self.entry(ui, "Text", "", "menu_obj_text", true, Pick::Command("add_primitive_text"));
-            self.entry(ui, "SVG", "", "menu_obj_svg", true, Pick::Command("add_primitive_svg"));
+        // Support blockers and seam shapes cannot be made of text or SVG.
+        use orca_model::ModelVolumeType as K;
+        if matches!(kind, None | Some(K::ModelPart | K::NegativeVolume | K::ParameterModifier)) {
+            frame::menu_separator(ui);
+            self.entry(ui, "Text", "", "menu_obj_text", true, Pick::Emboss(kind, true));
+            frame::menu_separator(ui);
+            self.entry(ui, "SVG", "", "menu_obj_svg", true, Pick::Emboss(kind, false));
         }
+    }
+    /// `append_menu_item_edit_text` and `append_menu_item_edit_svg`, at the top of the menu of such a part.
+    fn edit_shape(&mut self, ui: &mut Ui) {
+        let Some(text) = self.state.editable else { return };
+        let (label, id) = if text { ("Edit text", "gizmo_emboss") } else { ("Edit SVG", "svg") };
+        self.entry(ui, label, "", "", true, Pick::Edit(id));
+        frame::menu_separator(ui);
     }
     fn add_models(&mut self, ui: &mut Ui) {
         self.sub(ui, "Add Primitive", "menu_add_part", true, |m, ui| m.shapes(ui, None));
@@ -339,6 +354,7 @@ impl Menu<'_> {
     }
     /// `MenuFactory::create_extra_object_menu`
     fn object(&mut self, ui: &mut Ui) {
+        self.edit_shape(ui);
         let key = frame::menu_shortcut("clone_selected");
         self.entry(ui, "Clone", &key, "", true, Pick::Run("clone_selected"));
         self.sub(ui, "Instances", "", true, |m, ui| {
@@ -412,6 +428,7 @@ impl Menu<'_> {
     }
     /// `MenuFactory::create_bbl_part_menu`
     fn part(&mut self, ui: &mut Ui) {
+        self.edit_shape(ui);
         self.place(ui);
         self.sub(ui, "Transform", "", true, |m, ui| m.mirror_and_fit(ui, true));
         self.sub(ui, "Align/Distribute", "", false, |_, _| {});
@@ -595,6 +612,15 @@ impl App {
         } else if o.instances.len() > 1 && o.instances.iter().any(|v| chosen.contains(&v.id)) {
             state.level = Level::Instance;
         }
+        let one = match parts.as_slice() {
+            [part] => Some(*part),
+            [] => o.volumes.first().filter(|_| o.volumes.len() == 1),
+            _ => None,
+        };
+        state.editable = one.and_then(|v| {
+            let svg = v.emboss_shape.as_ref().is_some_and(|e| e.svg_file.is_some());
+            (v.text_configuration.is_some() || svg).then_some(!svg)
+        });
         let own = parts.first().copied().filter(|_| state.level == Level::Part);
         if let Some(v) = own {
             state.closed = crate::tree::closed(ui, v);
@@ -649,6 +675,14 @@ impl App {
             }
             Pick::Tree(action) => {
                 self.tree_dialog(ctx, Choices::of(action));
+                return;
+            }
+            Pick::Emboss(kind, text) => {
+                self.add_emboss(kind, text);
+                return;
+            }
+            Pick::Edit(id) => {
+                self.begin_operation(id);
                 return;
             }
             Pick::Align(axis, mode) => self.editor.edit(|s| {

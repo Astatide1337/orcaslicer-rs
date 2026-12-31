@@ -116,12 +116,27 @@ impl App {
         }
         let palette = self.filament_palette();
         if channel == PaintChannel::Colour && !ctx.wants_keyboard_input() {
-            const DIGITS: [Key; 9] =
-                [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
-            for (i, key) in DIGITS.into_iter().enumerate().take(palette.len()) {
-                if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(key)) {
-                    brush.state = i as u8 + 1;
-                }
+            const DIGITS: [Key; 10] = [
+                Key::Num0,
+                Key::Num1,
+                Key::Num2,
+                Key::Num3,
+                Key::Num4,
+                Key::Num5,
+                Key::Num6,
+                Key::Num7,
+                Key::Num8,
+                Key::Num9,
+            ];
+            let (typed, now) = ctx.input(|input| {
+                let typed = (0..10u8).find(|&d| input.modifiers.is_none() && input.key_pressed(DIGITS[d as usize]));
+                (typed, input.time)
+            });
+            if let Some(n) = number_key(&mut brush.tens, typed, now).filter(|&n| usize::from(n) <= palette.len()) {
+                brush.state = n;
+            }
+            if brush.tens.is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
         let anchor = self.tool_anchor(canvas);
@@ -467,6 +482,30 @@ fn remap_filaments(o: &mut orca_model::ModelObject, map: &[u8]) {
     }
 }
 
+/// The filament a number key chooses (`GLGizmosManager::on_char`): 1, 2 and 3 wait half a second for a second digit,
+/// as there can be 32.
+fn number_key(tens: &mut Option<(u8, f64)>, typed: Option<u8>, now: f64) -> Option<u8> {
+    const LIMIT: u8 = 32;
+    let starts = |d: u8| d > 0 && d * 10 <= LIMIT;
+    match (*tens, typed) {
+        (Some((first, at)), None) if now - at >= 0.5 => {
+            *tens = None;
+            Some(first)
+        }
+        (_, None) => None,
+        (Some((first, at)), Some(d)) if now - at < 0.5 && first * 10 + d <= LIMIT => {
+            *tens = None;
+            Some(first * 10 + d)
+        }
+        (pending, Some(d)) => {
+            *tens = starts(d).then_some((d, now));
+            // Out of range, or too late: the waiting digit counts first.
+            let chosen = if starts(d) { pending.map(|p| p.0) } else { Some(d) };
+            chosen.filter(|&n| n > 0)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,5 +538,23 @@ mod tests {
         remap_filaments(o, &[3, 1, 2]);
         assert_eq!(used_filaments(o), [1, 3]);
         assert_eq!(o.volumes[0].extruder_id(&o.config), 3);
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::number_key;
+
+    #[test]
+    fn filaments_above_nine_take_two_digits() {
+        let mut tens = None;
+        assert_eq!(number_key(&mut tens, Some(4), 0.), Some(4));
+        assert_eq!(number_key(&mut tens, Some(1), 1.), None);
+        assert_eq!(number_key(&mut tens, Some(2), 1.2), Some(12));
+        assert_eq!(number_key(&mut tens, Some(3), 2.), None);
+        assert_eq!(number_key(&mut tens, None, 2.6), Some(3));
+        // 39 is out of range: 3 counts, then 9.
+        assert_eq!(number_key(&mut tens, Some(3), 3.), None);
+        assert_eq!(number_key(&mut tens, Some(9), 3.1), Some(9));
     }
 }

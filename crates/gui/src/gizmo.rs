@@ -72,6 +72,15 @@ struct Joinery {
     kind: ConnectorKind,
     placed: Vec<orca_edit::Connector>,
     groove: Groove,
+    /// What the reset buttons of the groove go back to.
+    groove_start: Groove,
+    /// Which of the placed connectors are selected.
+    selected: Vec<bool>,
+    /// The connector under the pressed button.
+    held: Option<usize>,
+    angle: f32,
+    snap_space: f32,
+    snap_bulge: f32,
     xy: [f64; 2],
     radius: f32,
     height: f32,
@@ -82,22 +91,29 @@ struct Joinery {
 }
 impl Joinery {
     fn new(radius: f32) -> Self {
+        let groove = Groove {
+            width: 4.,
+            depth: 2.,
+            flap_angle: 60_f32.to_radians(),
+            angle: 0.,
+            width_tolerance: 0.1,
+            depth_tolerance: 0.1,
+            count: 1,
+            gap: 10.,
+            radius,
+        };
         Self {
             mode: Joint::Plane,
             editing: false,
             kind: ConnectorKind::Plug,
             placed: vec![],
-            groove: Groove {
-                width: 4.,
-                depth: 2.,
-                flap_angle: 60_f32.to_radians(),
-                angle: 0.,
-                width_tolerance: 0.1,
-                depth_tolerance: 0.1,
-                count: 1,
-                gap: 10.,
-                radius,
-            },
+            groove,
+            groove_start: groove,
+            selected: vec![],
+            held: None,
+            angle: 0.,
+            snap_space: 0.3,
+            snap_bulge: 0.15,
             xy: [0., 0.],
             radius: 1.25,
             height: 3.,
@@ -117,8 +133,14 @@ impl Joinery {
             let pins = self.prepare(o, cut.plane)?;
             dowels = pins.iter().filter(|p| p.kind == ConnectorKind::Dowel).count();
             cut.create_dowels = dowels > 0;
-            cut.connector_start =
-                Some(orca_edit::apply_cut_connectors(o, &pins, "Connector", 0.3, 0.15, crate::edit_worker::progress)?);
+            cut.connector_start = Some(orca_edit::apply_cut_connectors(
+                o,
+                &pins,
+                "Connector",
+                self.snap_space,
+                self.snap_bulge,
+                crate::edit_worker::progress,
+            )?);
         }
         if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane || connected) {
             let id = o.cut_id.get_or_insert_with(|| orca_model::CutId {
@@ -147,6 +169,8 @@ pub(super) struct Gizmo {
     center: [f64; 3],
     angles: [f64; 3],
     drag: Option<(DVec3, DVec3)>,
+    /// Where the cut line being drawn with Shift starts.
+    line: Option<Pos2>,
     boolean: boolean::Boolean,
     ratio: f32,
     by_count: bool,
@@ -184,6 +208,7 @@ impl Gizmo {
             center: o.raw_bounding_box()?.center(),
             angles: [0.; 3],
             drag: None,
+            line: None,
             boolean: Default::default(),
             ratio: 50.,
             by_count: false,
@@ -198,6 +223,18 @@ impl Gizmo {
             volume,
         })
     }
+    /// Delete and Ctrl+A while connectors are placed act on the connectors, not on the object.
+    pub(crate) fn connector_key(&mut self, id: &str) -> bool {
+        if self.id != "gizmo_cut" || !self.joinery.editing {
+            return false;
+        }
+        match id {
+            "delete_selected" => self.joinery.delete_selected(),
+            "select_all" => self.joinery.select_all(),
+            _ => return false,
+        }
+        true
+    }
     pub(crate) fn restart_measure(&mut self) -> bool {
         if !matches!(self.id, "gizmo_measure" | "gizmo_assembly") {
             return false;
@@ -209,6 +246,7 @@ impl Gizmo {
         let depth = (16. / zoom) as f32;
         self.joinery.groove.depth = depth.max(1.);
         self.joinery.groove.width = 4. * self.joinery.groove.depth;
+        self.joinery.groove_start = self.joinery.groove;
         self
     }
     fn count_by_ratio(&mut self, count: usize) {
@@ -229,6 +267,25 @@ impl Gizmo {
             below |= z < margin;
         }
         above && below
+    }
+    /// Sets the plane along a line drawn over the object (`process_cut_line`).
+    fn cut_by_line(&mut self, o: &orca_model::ModelObject, m: Mat4, from: V2, to: V2) {
+        let inverse = m.inverse();
+        let offset = DVec3::from(o.instances[0].transform.offset());
+        let at = |p: V2, z| inverse.project_point3(p.extend(z)).as_dvec3() - offset;
+        let (start, line, eye) = (at(from, 0.5), at(to, 0.5) - at(from, 0.5), at(to, 0.5) - at(to, 0.));
+        let Some(normal) = line.cross(eye).try_normalize() else { return };
+        let Some(bounds) = o.raw_bounding_box().filter(|_| line.length() >= 3.) else { return };
+        let middle = DVec3::from(bounds.center());
+        let old = (self.center, self.angles);
+        let (z, y, x) = glam::DQuat::from_rotation_arc(DVec3::Z, normal).to_euler(glam::EulerRot::ZYX);
+        self.angles = [x, y, z].map(f64::to_degrees);
+        self.center = (middle + normal * normal.dot(start - middle)).to_array();
+        if self.intersects(o) {
+            self.parts = None;
+        } else {
+            (self.center, self.angles) = old;
+        }
     }
     fn cut_plane(&self) -> Transformation {
         assemble_transform(self.center, self.angles.map(f64::to_radians), [1.; 3], [1.; 3])
@@ -448,6 +505,28 @@ impl App {
             _ => false,
         }
     }
+    /// Whether the press was on a connector, or starts a cut line: the view then stays as it is.
+    pub(super) fn grab_cut(&mut self, ui: &Ui, r: &Response, m: Mat4) -> bool {
+        let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation else { return false };
+        if g.id != "gizmo_cut" {
+            return false;
+        }
+        if r.drag_started_by(PointerButton::Primary)
+            && let Some(pos) = ui.input(|i| i.pointer.press_origin())
+            && let Some(o) = self.editor.scene.model.objects.get(g.selected)
+        {
+            if g.joinery.editing {
+                let p = (pos - r.rect.center()) / r.rect.size();
+                let offset = DVec3::from(o.instances[0].transform.offset());
+                if let Some(xy) = connectors::plane_hit(m, V2::new(2. * p.x, -2. * p.y), offset, g.cut_plane()) {
+                    g.joinery.hold(xy);
+                }
+            } else if ui.input(|i| i.modifiers.shift) {
+                g.line = Some(pos);
+            }
+        }
+        g.joinery.held.is_some() || g.line.is_some()
+    }
     pub(super) fn gizmo_canvas(&mut self, ui: &mut Ui, r: &Response, m: Mat4) {
         let Some((i, revision, operations::Operation::Window(mut g))) = self.prepare.operation.take() else { return };
         if revision != self.editor.revision || !self.enabled(g.id) || !self.editor.scene.selected.contains(&i) {
@@ -506,26 +585,57 @@ impl App {
             let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
             let corners = [[-size, -size, 0.], [size, -size, 0.], [size, size, 0.], [-size, size, 0.]]
                 .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()));
-            if g.joinery.editing
-                && (r.clicked() || r.secondary_clicked())
-                && let Some(pos) = r.interact_pointer_pos()
-            {
+            let ray = |pos: Pos2| {
                 let p = (pos - rect.center()) / rect.size();
-                if let Some(xy) = connectors::plane_hit(m, V2::new(2. * p.x, -2. * p.y), offset, g.cut_plane()) {
+                V2::new(2. * p.x, -2. * p.y)
+            };
+            let (shift, alt, pointer, released) = ui.input(|i| {
+                (i.modifiers.shift, i.modifiers.alt, i.pointer.interact_pos(), i.pointer.primary_released())
+            });
+            let plane = g.cut_plane();
+            let hit = move |pos| connectors::plane_hit(m, ray(pos), offset, plane);
+            if g.joinery.editing {
+                if r.dragged_by(PointerButton::Primary)
+                    && let Some(xy) = pointer.and_then(hit)
+                {
+                    g.joinery.drag_held(xy);
+                    ui.ctx().request_repaint();
+                }
+                if r.drag_stopped() {
+                    g.joinery.held = None;
+                }
+                if (r.clicked() || r.secondary_clicked())
+                    && let Some(xy) = r.interact_pointer_pos().and_then(hit)
+                {
                     if r.clicked() {
-                        g.joinery.xy = xy;
-                        g.joinery.add_pin(g.joinery.kind);
+                        g.joinery.click(xy, shift, alt);
                     } else {
                         g.joinery.remove_at(xy);
                     }
                     ui.ctx().request_repaint();
                 }
             }
-            for c in &g.joinery.placed {
+            if let (Some(from), Some(to)) = (g.line, pointer) {
+                painter.line_segment([from, to], Stroke::new(2., Color32::YELLOW));
+                if released {
+                    g.cut_by_line(o, m, ray(from), ray(to));
+                    g.line = None;
+                }
+                ui.ctx().request_repaint();
+            }
+            let invalid = g.joinery.invalid(o, g.cut_plane());
+            for (i, c) in g.joinery.placed.iter().enumerate() {
                 let outline = connectors::perimeter(c)
                     .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
                     .collect();
-                painter.add(Shape::closed_line(outline, Stroke::new(2., Color32::YELLOW)));
+                let colour = if invalid.outside_contour.contains(&i) || invalid.outside_object.contains(&i) {
+                    Color32::from_rgb(255, 77, 77)
+                } else if g.joinery.selected.get(i) == Some(&true) {
+                    Color32::GRAY
+                } else {
+                    Color32::WHITE
+                };
+                painter.add(Shape::closed_line(outline, Stroke::new(2., colour)));
             }
             painter.add(Shape::convex_polygon(
                 corners.to_vec(),

@@ -733,6 +733,16 @@ impl App {
             if self.prepare.brush.is_some() && self.close_brush().is_none() {
                 return;
             }
+            // The tool's own icon closes the Text panel, and another tool does too.
+            if self.close_text() && id == "gizmo_emboss" {
+                return;
+            }
+            if id == "gizmo_brim_ears"
+                && self.prepare.operation.as_ref().is_some_and(|(_, _, op)| op.tool() == Some(id))
+            {
+                self.prepare.operation = None;
+                return;
+            }
             if self.prepare.window().is_none_or(|g| g.id != id) {
                 self.prepare.operation = None;
             }
@@ -1219,7 +1229,7 @@ impl App {
             && ctx.memory(|m| m.top_modal_layer().is_none())
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()
-            && (self.prepare.operation.is_none() || self.prepare.window().is_some())
+            && !self.prepare.operation.as_ref().is_some_and(|(_, _, op)| op.asks())
             && !self.files.modal()
             && self.calibration.is_none()
             && !self.keys
@@ -1244,7 +1254,10 @@ impl App {
                 if id == "toggle_auto_drop" && !self.prepare.object_focus {
                     continue;
                 }
-                if !self.enabled(id) {
+                // The key of the text tool also makes a text on the bare bed, unlike its icon.
+                let bare_text =
+                    id == "gizmo_emboss" && !self.home && !self.preview.active && self.editor.scene.selected.is_empty();
+                if !bare_text && !self.enabled(id) {
                     continue;
                 }
                 let Some(key) = prepare::shortcut(chord) else { continue };
@@ -1257,9 +1270,11 @@ impl App {
                     })
                 }) {
                     if key==Key::Tab {ctx.memory_mut(|m|m.move_focus(FocusDirection::None));}
-                    if id == "delete_selected"
-                        && let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation
-                        && g.restart_measure()
+                    if id == "delete_selected" && self.delete_selected_ears() {
+                        break;
+                    }
+                    if let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation
+                        && (g.connector_key(id) || id == "delete_selected" && g.restart_measure())
                     {
                         break;
                     }
