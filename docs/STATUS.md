@@ -39,7 +39,9 @@ Shift-drag selects projected triangles, including hidden geometry. The object tr
 `.github/workflows/platforms.yml` runs the workspace tests on Windows, ARM macOS
 and ARM Linux, builds the program there and on Intel macOS and x86-64 Linux, and
 slices random cases with the official release for that system and with ours
-(`python3 oracle/platforms/native.py OFFICIAL OURS OUT SEED COUNT`). Exit codes
+(`python3 oracle/platforms/native.py OFFICIAL OURS OUT SEED COUNT`). On ARM ours is
+compared with the official x86-64 results, since the official ARM releases round
+differently. Exit codes
 and every output byte except the time stamp have to match. Tests whose results
 were recorded with glibc and depend on the last digit of its sine and cosine run
 on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
@@ -49,9 +51,11 @@ On Windows Server 2025 all 240 random cases (seeds 7100 and 7101, 118 of them
 sliced) equalled the official Windows release in every byte. It took 365 s with up
 to 262 MiB, ours 211 s with up to 213 MiB. The same cases agree on x86-64 Linux.
 `oracle/platforms/window.py` drives the packaged window there: it opens a model,
-slices it and exports the G-code. On Intel macOS an earlier run agreed in 94 of 120
-cases, before the order of its C++ library was copied. The jobs for macOS run after
-a merge, since those machines are scarce. A window on macOS is not checked yet.
+slices it and exports the G-code. On Intel macOS all 120 cases of
+seed 7100 (90 sliced) equalled the official macOS release: 538 s and up to 203 MiB
+for the official one, 294 s and up to 135 MiB for ours. The window opens, slices and
+exports on ARM macOS too. The jobs for macOS run after a merge, since those machines
+are scarce.
 
 When a case differs, the original runs up to 12 more times. Some of its messages
 name whichever object its threads reach first, for example the one in a path
