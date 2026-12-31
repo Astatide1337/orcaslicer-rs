@@ -274,9 +274,9 @@ impl App {
             return None;
         }
         let mut chosen = None;
-        ui.menu_button(self.cat.tr("Merge with"), |ui| {
+        crate::frame::submenu(ui, self.cat.tr("Merge with"), true, |ui| {
             for (i, name) in targets {
-                if ui.button(name).clicked() {
+                if crate::frame::menu_label(ui, name, "", true).1.clicked() {
                     chosen = Some(*i);
                     ui.close();
                 }
@@ -353,16 +353,18 @@ impl App {
             ("menu_filament", "Edit / Delete / Merge")
         };
         let button = self.picture(&mut button, icon, 16., tip);
-        Popup::menu(&button).show(|ui| {
-            if ui.button(self.cat.tr("Edit")).clicked() {
+        let frame = crate::menus::menu_frame(ui);
+        Popup::menu(&button).frame(frame).show(|ui| {
+            crate::frame::menu_style(ui, 188.);
+            if crate::frame::menu_label(ui, self.cat.tr("Edit"), "", true).1.clicked() {
                 *action = Some(Action::Edit(slot));
                 ui.close();
             }
             if let Some(target) = self.merge_menu(ui, &names) {
                 *action = Some(Action::Delete(slot, Some(target)));
             }
-            ui.separator();
-            if ui.button(self.cat.tr("Delete")).clicked() {
+            crate::frame::menu_separator(ui);
+            if crate::frame::menu_label(ui, self.cat.tr("Delete"), "", true).1.clicked() {
                 *action = Some(Action::Delete(slot, None));
                 ui.close();
             }

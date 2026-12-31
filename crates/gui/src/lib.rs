@@ -1,4 +1,5 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod about;
 mod arranging;
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
@@ -39,6 +40,7 @@ mod help;
 mod hints;
 mod import;
 mod job;
+mod keys_dialog;
 mod layers;
 mod lines;
 mod links;
@@ -59,6 +61,7 @@ mod notifications;
 mod nozzle_cards;
 mod nozzle_warning;
 mod nozzles;
+mod object_ops;
 mod pages;
 mod plate_controls;
 mod purge_mode;
@@ -870,15 +873,14 @@ impl App {
         if self.menu_item(ui, "Check for Updates", "", "", true) {
             self.update_check();
         }
-        if self.menu_item(ui, "About OrcaSlicer", "", "", true) {
+        let about = self.tr("&About %s").replace('&', "").replace("%s", "Orca Slicer");
+        if self.menu_row(ui, &about, "", "", true).clicked() {
+            ui.close();
             self.desktop.about = true;
         }
         #[cfg(target_os = "linux")]
         if self.menu_item(ui, "Desktop Integration", "", "", true) {
             self.desktop.integration = true;
-        }
-        if self.menu_item(ui, "System Info", "", "", true) {
-            self.desktop.info = true;
         }
     }
     fn view_items(&mut self, ui: &mut Ui) {
@@ -1224,6 +1226,7 @@ impl App {
         let choice = std::mem::take(&mut self.prepare.tree.choice);
         if !self.home && !self.preview.active {
             self.tree_dialog(ctx, choice);
+            self.list_dialog(ctx);
         }
         self.arrange_notices();
         self.tower_notices();
@@ -1244,17 +1247,7 @@ impl App {
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
         self.publish_dialog(ctx);
-        let mut open = self.keys;
-        Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
-            Grid::new("keys").striped(true).show(ui, |ui| {
-                for (id, name, key) in shortcuts().filter(|r| r.0 != "deselect_all") {
-                    ui.add_enabled(self.enabled(id), Label::new(self.tr(name)));
-                    ui.monospace(key);
-                    ui.end_row();
-                }
-            });
-        });
-        self.keys = open;
+        self.shortcuts_dialog(ctx);
         self.file_dialogs(ctx, rs);
         self.operation_dialog(ctx);
         self.poll_edit(ctx);

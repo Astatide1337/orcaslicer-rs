@@ -140,51 +140,79 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         let tr = |s| self.cat.tr(s);
-        let modal = Modal::new(Id::new("network test")).show(ctx, |ui| {
-            ui.set_width(700.);
+        let modal = Modal::new(Id::new("network test")).margin(5).show(ctx, |ui| {
+            ui.set_width(432.);
             crate::controls::title(ui, tr("Network Test"));
-            ui.horizontal(|ui| {
-                if ui.button(tr("Start Test Multi-Thread")).clicked() {
+            ui.spacing_mut().item_spacing = vec2(10., 0.);
+            row(ui, 34., |ui| {
+                if pill(ui, tr("Start Test Multi-Thread"), true, 145.) {
                     for job in [Job::Orca, Job::Bing] {
                         if !n.running[job as usize] {
                             n.start(&[job], false, ctx);
                         }
                     }
                 }
-                if ui.button(tr("Start Test Single-Thread")).clicked() {
+                if pill(ui, tr("Start Test Single-Thread"), false, 152.) {
                     n.start(&[Job::Bing, Job::Orca], true, ctx);
                 }
             });
-            ui.label(tr("Basic Info"));
+            row(ui, 30., |ui| ui.label(tr("Basic Info")));
             for (title, value) in [("OrcaSlicer Version:", env!("CARGO_PKG_VERSION")), ("System Version:", &n.system)] {
-                ui.horizontal(|ui| {
+                row(ui, 29., |ui| {
                     ui.label(tr(title));
                     ui.label(value);
                 });
             }
-            Grid::new("network sites").show(ui, |ui| {
-                for (job, button, title) in [
-                    (Job::Orca, "Test OrcaSlicer (GitHub)", "Test OrcaSlicer (GitHub):"),
-                    (Job::Bing, "Test bing.com", "Test bing.com:"),
-                ] {
-                    if ui.button(tr(button)).clicked() && !n.running[job as usize] {
+            for (job, button, title) in [
+                (Job::Orca, "Test OrcaSlicer (GitHub)", "Test OrcaSlicer (GitHub):"),
+                (Job::Bing, "Test bing.com", "Test bing.com:"),
+            ] {
+                row(ui, 34., |ui| {
+                    if pill(ui, tr(button), false, 149.) && !n.running[job as usize] {
                         n.start(&[job], false, ctx);
                     }
-                    ui.label(tr(title));
+                    let layout = Layout::right_to_left(Align::Center);
+                    ui.allocate_ui_with_layout(vec2(172., 34.), layout, |ui| ui.label(tr(title)));
+                    ui.add_space(4.);
                     ui.label(n.state[job as usize].as_deref().unwrap_or(tr("N/A")));
-                    ui.end_row();
-                }
+                });
+            }
+            row(ui, 30., |ui| ui.label(tr("Log Info")));
+            ui.add_space(4.);
+            let line = crate::look::Look::of(ui).line;
+            Frame::new().stroke(Stroke::new(1., line)).show(ui, |ui| {
+                ScrollArea::vertical().max_height(46.).min_scrolled_height(46.).stick_to_bottom(true).show(ui, |ui| {
+                    let edit = TextEdit::multiline(&mut n.log).desired_width(f32::INFINITY).desired_rows(3);
+                    ui.add(edit.frame(false));
+                });
             });
-            ui.label(tr("Log Info"));
-            ScrollArea::vertical().max_height(300.).stick_to_bottom(true).show(ui, |ui| {
-                ui.add(TextEdit::multiline(&mut n.log).desired_width(f32::INFINITY).desired_rows(12));
-            });
-            ui.button(tr("Close")).clicked()
+            ui.add_space(5.);
         });
-        if !modal.inner && !modal.should_close() {
+        if !modal.should_close() {
             self.help.network = Some(n);
         }
     }
+}
+
+fn row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) {
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_height(height);
+        add(ui)
+    });
+}
+
+/// A button of `ButtonType::Window`, the first of them in the accent colour.
+fn pill(ui: &mut Ui, text: &str, main: bool, width: f32) -> bool {
+    let mut label = RichText::new(text).size(crate::look::TEXT * 12. / 14.);
+    if main {
+        label = label.color(Color32::WHITE);
+    }
+    let mut button = egui::Button::new(label).min_size(vec2(width, 23.)).corner_radius(12);
+    if main {
+        button = button.fill(crate::look::TEAL);
+    }
+    ui.add(button).clicked()
 }
 
 #[test]

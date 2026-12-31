@@ -242,24 +242,30 @@ impl App {
                             let button = self.picture(ui, icon, 16., "Click to edit preset");
                             if action_menu {
                                 let targets = self.merge_targets(slot);
-                                Popup::menu(&button).show(|ui| {
-                                    if ui.button(self.cat.tr("Edit")).clicked() {
+                                let frame = crate::menus::menu_frame(ui);
+                                Popup::menu(&button).frame(frame).show(|ui| {
+                                    let item = |ui: &mut Ui, label: &str| {
+                                        let clicked = crate::frame::menu_label(ui, label, "", true).1.clicked();
+                                        if clicked {
+                                            ui.close();
+                                        }
+                                        clicked
+                                    };
+                                    crate::frame::menu_style(ui, 188.);
+                                    if item(ui, self.cat.tr("Edit")) {
                                         edit = Some((slot, name.to_owned()));
-                                        ui.close();
                                     }
                                     if let Some(target) = self.merge_menu(ui, &targets) {
                                         gone = Some((slot, Some(target)));
                                     }
-                                    if ui.button(self.cat.tr("Decompose Color")).clicked() {
+                                    if item(ui, self.cat.tr("Decompose Color")) {
                                         let b = self.settings.bundle.as_ref().unwrap();
                                         self.settings.profiles.decompose =
                                             Some(crate::colour::decompose_dialog::Decompose::new(slot, b, &self.root));
-                                        ui.close();
                                     }
-                                    ui.separator();
-                                    if ui.button(self.cat.tr("Delete")).clicked() {
+                                    crate::frame::menu_separator(ui);
+                                    if item(ui, self.cat.tr("Delete")) {
                                         gone = Some((slot, None));
-                                        ui.close();
                                     }
                                 });
                             } else if button.clicked() {
@@ -565,6 +571,7 @@ impl App {
                 self.settings.page = self.settings.process_page;
             }
             if self.prepare.object_settings {
+                self.range_editor(ui);
                 self.objects(ui);
             } else {
                 self.preset_row(ui, Kind::Process);

@@ -10,6 +10,7 @@ pub(super) struct Prepare {
     pub imex_picker: Option<imex_picker::Picker>,
     pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
+    pub list_dialog: Option<object_ops::Dialog>,
     /// The process settings copied from an object.
     pub copied_settings: Option<orca_config::DynamicConfig>,
     /// What the menu of the right button in the 3D view is about.
@@ -206,7 +207,9 @@ impl App {
                                 o.instances.len() > 1 || o.volumes.len() > 1 || !o.layer_config_ranges.is_empty();
                             let printable = tree::rows::printed(o);
                             let id = o.id;
-                            let chosen = scene.selected.contains(&i) && scene.focus().is_none();
+                            // A chosen height range takes the highlight from its object.
+                            let range = matches!(self.settings.scope, Scope::Layer(of, _) if of == id);
+                            let chosen = scene.selected.contains(&i) && scene.focus().is_none() && !range;
                             let response = tree::line(ui, 39., &label, chosen);
                             let mut below = true;
                             if more {
@@ -231,6 +234,15 @@ impl App {
                                 }
                             }
                             choices.drag_row(ui, &response, tree::rows::Row::Object(id), scene);
+                            let row = tree::rows::Row::Object(id);
+                            if !self.prepare.tree.edit_name(ui, &response, 39., row, &mut choices)
+                                && response.clicked()
+                                && chosen
+                                && scene.selected.len() == 1
+                                && !ui.input(|i| i.modifiers.any())
+                            {
+                                self.prepare.tree.start_name(ui, row, &o.name);
+                            }
                             if response.clicked() || response.secondary_clicked() {
                                 scene.focus = None;
                                 self.prepare.object_focus = true;
@@ -250,8 +262,8 @@ impl App {
                                 self.view = None;
                             }
                             rows_with_menus.push((response.clone(), Target::Objects));
-                            let scope = &mut self.settings.scope;
-                            if below && let Some(focus) = choices.children(ui, &self.cat, plate, i, scene, scope) {
+                            let other = (&mut self.settings.scope, &mut self.prepare.tree);
+                            if below && let Some(focus) = choices.children(ui, &self.cat, plate, i, scene, other) {
                                 match focus {
                                     Some(id) => scene.choose(i, id, ui.input(|i| i.modifiers.command)),
                                     None => (scene.selected, scene.focus) = ([i].into(), None),
@@ -264,6 +276,7 @@ impl App {
                 });
             }
         });
+        rows_with_menus.extend(choices.take_rows().into_iter().map(|r| (r, Target::Objects)));
         self.prepare.tree.choice = choices;
         for (row, target) in rows_with_menus {
             self.context_menu(&row, target);
