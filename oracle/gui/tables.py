@@ -38,6 +38,18 @@ compare('shortcuts', rows)
 tabs = re.findall(r'_L\("([^"]+)"\), "(tab_\w+_active)"', (gui / 'MainFrame.cpp').read_text())
 compare('tabs', list(dict.fromkeys(tabs)))
 
+factory = (gui / 'GUI_Factories.cpp').read_text()
+object_fields = []
+for scope in ('PART', 'OBJECT'):
+    block = factory.split(f'SettingsFactory::{scope}_CATEGORY_SETTINGS', 1)[1].split(';', 1)[0]
+    block = re.sub(r'//[^\n]*', '', block)
+    categories = list(re.finditer(r'\{\s*L\("([^"]+)"\)', block))
+    for current, after in zip(categories, categories[1:] + [None]):
+        body = block[current.end():after.start() if after else len(block)]
+        fields = re.findall(r'\{\s*"([^"]+)"\s*,\s*(?:""|L\("([^"]+)"\))\s*,\s*(\d+)\s*\}', body)
+        object_fields.extend((scope, current[1], key, priority, label) for key, label, priority in fields)
+compare('object_table', object_fields)
+
 # Compile the non-wx Camera methods verbatim. The viewport supplies min_zoom.
 import subprocess
 import tempfile

@@ -4,7 +4,10 @@ use orca_cloud::{ReleaseOffer, ReleaseQuery};
 use percent_encoding::percent_decode_str;
 use std::{
     io::{Read, Write},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 use url::Url;
@@ -31,7 +34,13 @@ fn target(text: &str) -> Option<Url> {
     };
     let decoded = percent_decode_str(data).decode_utf8().ok()?;
     let url = Url::parse(&decoded).ok()?;
-    if !url.username().is_empty() || url.password().is_some() || url.scheme() != "https" {
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    if scheme == "orcaslicer" && url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port().is_some() {
+        return Some(url);
+    }
+    if url.scheme() != "https" {
         return None;
     }
     let host = url.domain()?;
@@ -74,24 +83,93 @@ fn update(endpoint: &str, stable: bool) -> orca_presets::Result<Option<ReleaseOf
     let query = ReleaseQuery { version: env!("CARGO_PKG_VERSION"), os, architecture, ..Default::default() };
     orca_cloud::check_release(url.as_str(), query, stable, None)
 }
-fn download(url: Url, dir: PathBuf) -> orca_presets::Result<PathBuf> {
-    let name = url.path_segments().and_then(|mut s| s.next_back()).ok_or("Missing model name")?;
-    if ![".3mf", ".stl", ".obj"].iter().any(|ext| name.to_ascii_lowercase().ends_with(ext))
-        || name.contains([':', '/', '\\'])
-    {
-        return Err("Unsupported model file".into());
+const DOWNLOAD_LIMIT: u64 = 1024 * 1024 * 1024;
+
+#[derive(Default)]
+struct Progress {
+    bytes: AtomicU64,
+    total: AtomicU64,
+    cancelled: AtomicBool,
+}
+
+struct Transfer {
+    name: String,
+    progress: Arc<Progress>,
+}
+
+impl Drop for Transfer {
+    fn drop(&mut self) {
+        self.progress.cancelled.store(true, Ordering::Relaxed);
     }
+}
+
+fn filename(url: &Url) -> Option<String> {
+    let segment = url.path_segments()?.next_back()?;
+    let name = percent_decode_str(segment).decode_utf8().ok()?.into_owned();
+    (!name.is_empty() && !name.contains([':', '/', '\\']) && name != "." && name != "..").then_some(name)
+}
+
+fn download(url: Url, dir: PathBuf, status: &Progress) -> orca_presets::Result<PathBuf> {
+    if status.cancelled.load(Ordering::Relaxed) {
+        return Err(io_cancelled().into());
+    }
+    let supported = |name: &str| {
+        let path = Path::new(name);
+        files::accepted_path(path) && !files::is_gcode(path)
+    };
+    let mut name = filename(&url).filter(|value| supported(value));
+    let response = get(&url)?;
+    if name.is_none() {
+        name = response
+            .header("Content-Disposition")
+            .and_then(|h| h.split(';').map(str::trim).find_map(|part| part.strip_prefix("filename=")))
+            .map(|name| name.trim_matches('"'))
+            .filter(|name| supported(name) && !name.contains([':', '/', '\\']))
+            .map(str::to_owned);
+    }
+    let name = name.ok_or("Download failed; unknown file format.")?;
+    let total = response.header("Content-Length").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    if total > DOWNLOAD_LIMIT {
+        return Err("Download failed; File size exception.".into());
+    }
+    status.total.store(total, Ordering::Relaxed);
     std::fs::create_dir_all(&dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
-    let limit = 1024 * 1024 * 1024;
-    if std::io::copy(&mut get(&url)?.into_reader().take(limit + 1), &mut tmp)? > limit {
-        return Err("Download too large".into());
+    let (mut received, mut chunk) = (0, [0; 65536]);
+    let mut reader = response.into_reader();
+    loop {
+        if status.cancelled.load(Ordering::Relaxed) {
+            return Err(io_cancelled().into());
+        }
+        let count = reader.read(&mut chunk)?;
+        if count == 0 {
+            break;
+        }
+        received += count as u64;
+        if received > DOWNLOAD_LIMIT {
+            return Err("Download failed; File size exception.".into());
+        }
+        tmp.write_all(&chunk[..count])?;
+        status.bytes.store(received, Ordering::Relaxed);
+    }
+    if status.cancelled.load(Ordering::Relaxed) {
+        return Err(io_cancelled().into());
     }
     tmp.flush()?;
     let path = dir.join(name);
     tmp.persist_noclobber(&path)?;
     Ok(path)
 }
+
+fn io_cancelled() -> std::io::Error {
+    std::io::ErrorKind::Interrupted.into()
+}
+
+struct Pending {
+    receiver: mpsc::Receiver<Response>,
+    transfer: Option<Transfer>,
+}
+
 pub enum Response {
     File(PathBuf),
     Release(Result<Option<ReleaseOffer>, ()>),
@@ -99,13 +177,17 @@ pub enum Response {
 }
 #[derive(Default)]
 pub struct Requests {
-    pending: Vec<mpsc::Receiver<Response>>,
+    pending: Vec<Pending>,
     confirm: Option<Url>,
 }
 impl Requests {
-    fn start(&mut self, work: impl FnOnce() -> orca_presets::Result<Response> + Send + 'static) {
-        let (tx, rx) = mpsc::channel();
-        self.pending.push(rx);
+    fn start(
+        &mut self,
+        transfer: Option<Transfer>,
+        work: impl FnOnce() -> orca_presets::Result<Response> + Send + 'static,
+    ) {
+        let (tx, receiver) = mpsc::channel();
+        self.pending.push(Pending { receiver, transfer });
         std::thread::spawn(move || {
             let _ = tx.send(work().unwrap_or_else(|e| Response::Message(e.to_string())));
         });
@@ -120,7 +202,7 @@ impl App {
         let value = self.desktop.text("version_check_url");
         let endpoint = if value.is_empty() { "https://check-version.orcaslicer.com/latest" } else { value }.to_owned();
         let stable = self.desktop.flag("check_stable_update_only");
-        self.requests.start(move || Ok(Response::Release(update(&endpoint, stable).map_err(|_| ()))));
+        self.requests.start(None, move || Ok(Response::Release(update(&endpoint, stable).map_err(|_| ()))));
     }
     pub fn poll_requests(&mut self, ctx: &Context) {
         if let Some(url) = self.requests.confirm.clone() {
@@ -133,7 +215,10 @@ impl App {
                     } else {
                         dir.into()
                     };
-                    self.requests.start(move || download(url, folder).map(Response::File));
+                    let name = filename(&url).unwrap_or_default();
+                    let progress = Arc::new(Progress::default());
+                    let transfer = Transfer { name, progress: Arc::clone(&progress) };
+                    self.requests.start(Some(transfer), move || download(url, folder, &progress).map(Response::File));
                     self.requests.confirm = None;
                 }
                 if ui.button(self.tr("Cancel")).clicked() {
@@ -144,17 +229,44 @@ impl App {
         if !self.requests.pending.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
-        for rx in std::mem::take(&mut self.requests.pending) {
+        for request in std::mem::take(&mut self.requests.pending) {
+            if let Some(transfer) = &request.transfer {
+                let progress = &transfer.progress;
+                let total = progress.total.load(Ordering::Relaxed);
+                let bytes = progress.bytes.load(Ordering::Relaxed);
+                let fraction = if total == 0 { 0. } else { (bytes as f32 / total as f32).min(1.) };
+                let mut cancel = false;
+                Window::new(self.tr("Downloading"))
+                    .id(Id::new(("download", Arc::as_ptr(progress))))
+                    .collapsible(false)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui.set_width(390.);
+                        ui.label(&transfer.name);
+                        let bar = ProgressBar::new(fraction).animate(total == 0);
+                        ui.add(if total == 0 { bar.text(self.tr("Downloading...")) } else { bar.show_percentage() });
+                        cancel = ui.button(self.tr("Cancel")).clicked();
+                    });
+                if cancel {
+                    continue;
+                }
+            }
             // A previous response in this frame may itself have opened a file dialog.
             if self.files.modal() || self.calibration.is_some() {
-                self.requests.pending.push(rx);
+                self.requests.pending.push(request);
                 continue;
             }
-            match rx.try_recv() {
+            match request.receiver.try_recv() {
                 Ok(Response::Release(result)) => self.help.update = Some(result),
                 Ok(Response::File(path)) => self.import_paths(vec![path], ctx),
-                Ok(Response::Message(s)) => self.message = s,
-                Err(mpsc::TryRecvError::Empty) => self.requests.pending.push(rx),
+                Ok(Response::Message(s)) => {
+                    self.message = if request.transfer.is_some() {
+                        format!("{}\n{}", self.tr("The download has failed"), self.tr(&s))
+                    } else {
+                        s
+                    };
+                }
+                Err(mpsc::TryRecvError::Empty) => self.requests.pending.push(request),
                 Err(e) => self.message = e.to_string(),
             }
         }
@@ -192,7 +304,7 @@ fn calibration_keeps_downloads_queued_until_the_form_closes() {
     let ctx = Context::default();
     let (tx, rx) = mpsc::channel();
     tx.send(Response::File(Path::new("../project/examples/fixtures/vertices.obj").to_owned())).unwrap();
-    app.requests.pending.push(rx);
+    app.requests.pending.push(Pending { receiver: rx, transfer: None });
     app.command("calib_pressure_advance", "", &ctx);
     for _ in 0..2 {
         let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
@@ -215,7 +327,7 @@ fn completed_downloads_wait_for_each_import_decision() {
     for name in ["vertices.obj", "material.obj"] {
         let (tx, rx) = mpsc::channel();
         tx.send(Response::File(Path::new("../project/examples/fixtures").join(name))).unwrap();
-        app.requests.pending.push(rx);
+        app.requests.pending.push(Pending { receiver: rx, transfer: None });
     }
     app.poll_requests(&ctx);
     assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
@@ -252,9 +364,59 @@ fn downloaded_project_asks_before_replacing_unsaved_objects() {
     assert!(app.dirty());
     let (tx, rx) = mpsc::channel();
     tx.send(Response::File(project)).unwrap();
-    app.requests.pending.push(rx);
+    app.requests.pending.push(Pending { receiver: rx, transfer: None });
     app.poll_requests(&ctx);
     assert_eq!(app.editor.scene.model.objects.len(), 2);
     assert!(app.dirty());
     assert!(app.files.modal());
+}
+
+#[test]
+fn model_download_tracks_progress_and_removes_partial_data_on_cancel() {
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = target(&format!("orcaslicer://open?file=http://{}/fixture.stl", listener.local_addr().unwrap())).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let dir = directory.path().to_owned();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 1024];
+        assert!(socket.read(&mut request).unwrap() > 0);
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nOBJ").unwrap();
+    });
+    let progress = Progress::default();
+    assert_eq!(download(url, dir.clone(), &progress).unwrap(), dir.join("fixture.stl"));
+    assert_eq!(std::fs::read(dir.join("fixture.stl")).unwrap(), b"OBJ");
+    assert_eq!(progress.bytes.load(Ordering::Relaxed), 3);
+    assert_eq!(progress.total.load(Ordering::Relaxed), 3);
+    server.join().unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!("http://{}/cancelled.obj", listener.local_addr().unwrap())).unwrap();
+    let (proceed, reply) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = [0; 1024];
+        assert!(socket.read(&mut request).unwrap() > 0);
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nO").unwrap();
+        reply.recv().unwrap();
+        let _ = socket.write_all(b"B");
+    });
+    let progress = Arc::new(Progress::default());
+    let job = {
+        let (progress, dir) = (Arc::clone(&progress), dir.clone());
+        std::thread::spawn(move || download(url, dir, &progress).is_err())
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while progress.bytes.load(Ordering::Relaxed) < 1 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let started = progress.bytes.load(Ordering::Relaxed) == 1;
+    progress.cancelled.store(true, Ordering::Relaxed);
+    proceed.send(()).unwrap();
+    assert!(job.join().unwrap());
+    server.join().unwrap();
+    assert!(started);
+    assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1, "no final or partial file after cancellation");
 }

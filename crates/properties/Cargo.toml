@@ -1,0 +1,20 @@
+[package]
+name = "orca-properties"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Property-based tests of the other crates"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+orca-config.workspace = true
+orca-gcode = { path = "../gcode" }
+orca-geometry.workspace = true
+orca-mesh.workspace = true
+orca-model.workspace = true
+orca-project = { path = "../project" }
+proptest = { version = "1", default-features = false, features = ["std"] }
+tempfile = "3"

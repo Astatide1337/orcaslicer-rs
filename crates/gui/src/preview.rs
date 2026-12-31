@@ -241,7 +241,10 @@ impl Tab {
         self.source = None;
     }
     pub fn external_name(&self) -> Option<String> {
-        self.source.as_deref()?.file_name().map(|name| name.to_string_lossy().into_owned())
+        self.external_path()?.file_name().map(|name| name.to_string_lossy().into_owned())
+    }
+    pub fn external_path(&self) -> Option<&Path> {
+        self.source.as_deref()
     }
     pub fn external(&self) -> bool {
         self.active && self.source.is_some()
@@ -251,13 +254,13 @@ impl Tab {
         if data.layers.is_empty() {
             return Err("No moves".into());
         }
-        self.bed = None;
-        self.shells.clear();
-        self.controls.read_only = editor.is_none();
+        let mut shells = Vec::new();
+        let mut has_template = false;
+        let mut read_only = true;
         if let Some(e) = editor {
             let scene = &e.scene;
-            self.controls.has_template = scene.config.string("template_custom_gcode").is_some_and(|s| !s.is_empty());
-            self.controls.read_only =
+            has_template = scene.config.string("template_custom_gcode").is_some_and(|s| !s.is_empty());
+            read_only =
                 scene.config.get("print_sequence").and_then(|v| v.serialize().ok()).as_deref() == Some("by object");
             data.set_commands(&scene.model.plates_custom_gcodes.get(&(plate - 1)).cloned().unwrap_or_default());
             let bed = &scene.plates.plates[plate - 1];
@@ -266,12 +269,12 @@ impl Tab {
                 let obj = &scene.model.objects[o];
                 let mut mesh = obj.raw_mesh();
                 obj.instances[i].transform_mesh(&mut mesh, false);
-                self.shells.extend(
+                shells.extend(
                     mesh.indices().iter().map(|f| f.map(|j| (Vec3::from(mesh.vertices()[j]) - origin).to_array())),
                 );
             }
         }
-        self.standalone = editor.is_none().then(|| {
+        let standalone = editor.is_none().then(|| {
             let mut scene = scene::Scene::default();
             let mut ctx = orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::EnableSilent);
             if data.lines.iter().any(|l| l.starts_with("; CONFIG_BLOCK_START"))
@@ -281,12 +284,17 @@ impl Tab {
             }
             scene
         });
-        let scene = editor.map(|e| &e.scene).or(self.standalone.as_ref()).unwrap();
+        let scene = editor.map(|e| &e.scene).or(standalone.as_ref()).unwrap();
         if let Some(colors) = scene.config.strings("filament_colour").filter(|v| !v.is_empty()) {
             data.set_filaments(colors);
         }
-        self.belt = belt::Belt::new(&data, scene, &self.shells)?;
+        self.belt = belt::Belt::new(&data, scene, &shells)?;
         self.belt.select(&mut data, !self.controls.raw_belt);
+        self.bed = None;
+        self.shells = shells;
+        self.standalone = standalone;
+        self.controls.has_template = has_template;
+        self.controls.read_only = read_only;
         let mut tools = data.vertices.iter().filter(|v| v.kind == Kind::Extrude).map(|v| v.tool);
         let first = tools.next();
         let multi = tools.any(|t| Some(t) != first);
@@ -402,7 +410,9 @@ impl Tab {
                 }
             }
         }
-        self.belt.select(&mut self.data, !self.controls.raw_belt);
+        if self.belt.select(&mut self.data, !self.controls.raw_belt) {
+            ui.ctx().request_repaint();
+        }
         let eye = camera.target + camera.rotation().transpose().transform_vector3(Vec3::Z * 1000.) - origin;
         let view = camera.rotation() * Mat4::from_translation(-eye);
         // The viewer's shader expects OpenGL depth, Prepare uses WebGPU depth.
@@ -427,6 +437,7 @@ impl Tab {
                 camera: &cam,
                 shells: if self.controls.show_shells { &self.shells } else { &[] },
                 show_marker: self.controls.show_marker,
+                marker_orientation: self.belt.marker_orientation(),
             },
         );
         rs.queue.submit([encoder.finish()]);
@@ -662,5 +673,38 @@ mod tests {
         let frame = app.preview.data.frame(&app.preview.controls.settings);
         assert_eq!(frame.visible[1], frame.enabled[0]);
         assert!(!app.enabled("export_sliced_file"));
+    }
+
+    #[test]
+    fn standalone_reload_updates_the_preview_and_keeps_it_on_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preview.gcode");
+        let text = include_str!("../../gcode-viewer/tests/small.gcode");
+        std::fs::write(&path, text).unwrap();
+        let mut app = App::new(Path::new("."));
+        app.load(&path);
+        assert!(app.enabled("reload_gcode"));
+        let original = app.preview.counts();
+        assert!(original.0 > 0);
+        let ctx = Context::default();
+        let reload = |app: &mut App| {
+            let events = [true, false].map(|pressed| Event::Key {
+                key: Key::F5,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+            let _ = ctx.run(RawInput { events: events.to_vec(), ..Default::default() }, |ctx| app.draw(ctx, None));
+        };
+        std::fs::write(&path, format!("{text}G1 X20 E0.4\n")).unwrap();
+        reload(&mut app);
+        let edited = app.preview.counts();
+        assert!(edited.0 > original.0);
+        std::fs::remove_file(&path).unwrap();
+        app.action("reload_gcode", &ctx);
+        assert_eq!(app.preview.counts(), edited);
+        assert!(app.enabled("reload_gcode"));
+        assert!(!app.message.is_empty());
     }
 }
