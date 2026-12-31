@@ -290,7 +290,17 @@ impl App {
             paint_ramp(ui.painter(), chip, &ramp);
             ui.painter().text(chip.center(), Align2::CENTER_CENTER, slot + 1, FontId::proportional(14.), ink(middle));
         } else {
-            number_chip(ui, chip, Some(rgb(choices::color(c, slot))), slot as u32 + 1);
+            let blend = if broken {
+                choices::color(c, slot).to_owned()
+            } else {
+                let (colors, ratios): (Vec<_>, Vec<_>) = recipe
+                    .components
+                    .iter()
+                    .filter_map(|&(id, ratio)| material(id).map(|m| (m.color.to_owned(), ratio)))
+                    .unzip();
+                mixer::blend_color_multi(&colors, &ratios)
+            };
+            number_chip(ui, chip, Some(rgb(&blend)), slot as u32 + 1);
         }
         let content =
             Rect::from_min_max(pos2(chip.right() + 5., row.top() + 2.), pos2(row.right() - 33., row.bottom() - 2.));

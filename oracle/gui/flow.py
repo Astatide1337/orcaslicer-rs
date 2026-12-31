@@ -1368,8 +1368,8 @@ def drive():
                 time.sleep(3)
                 click(*find('Purge mode'))
                 capture('purge')
-                click(770, 420)  # Fast
-                click(406, 510)
+                click(*find('Fast'))
+                click(*find_button('Confirm'))
                 flush(.6)
                 click(*find('Purge mode'))
                 capture('fast')
@@ -1629,6 +1629,7 @@ def drive():
                 return
             if filament_flow:
                 def save_settings():
+                    flush(.6)  # Let the modal close before sending the shortcut.
                     control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
                     before = {p: p.stat().st_mtime_ns for p in root.glob('*.3mf')}
                     test.XTestFakeKeyEvent(display, control, 1, 0)
@@ -1671,7 +1672,8 @@ def drive():
                 click(386, header)  # Add a physical filament
                 click(*find('Add Mixed Filament'))
                 capture('mixed_open')
-                click(*find_button('OK'))
+                cancel, y = find_button('Cancel')
+                click(cancel + 110, y)  # OK
                 created = save_settings()
                 if (created['filament_is_mixed'][-1] != '1'
                         or created['filament_mixed_components'][-1] != '1,2'
@@ -1680,11 +1682,11 @@ def drive():
                 _, title = find('Mixed Filament')
                 click(23, title + 34)  # Virtual filament swatch
                 click(*find('Gradient Effect'))
-                _, ratio = find('Material Ratio')
-                click(247, ratio + 93)  # Add a custom anchor on the selected curve
-                click(*find('Enable per-part gradient effect'))
+                click(247, 409)  # Add a custom anchor on the selected curve
+                click(176, 524)  # Per-part gradient
                 capture('mixed_gradient')
-                click(*find_button('OK'))
+                cancel, y = find_button('Cancel')
+                click(cancel + 110, y)  # OK
                 edited = save_settings()
                 if (edited['filament_mixed_gradient_range'][-1] != '0.9000,0.1000'
                         or edited['filament_mixed_gradient_per_part'][-1] != '1'
@@ -1693,7 +1695,8 @@ def drive():
                 _, title = find('Mixed Filament')
                 click(425, title)  # Remove all mixed filaments
                 capture('mixed_delete')
-                click(*find_button('Yes'))
+                no, y = find_button('No')
+                click(no - 110, y)  # Yes
                 removed = save_settings()
                 if removed['filament_is_mixed'] != ['0', '0'] or len(removed['filament_colour']) != 2:
                     raise RuntimeError(('Mixed slot survived deletion', removed['filament_is_mixed']))
@@ -1706,7 +1709,8 @@ def drive():
                 click(215, header + 46)
                 click(*find('Decompose Color'))
                 capture('decompose')
-                click(*find_button('OK'))
+                cancel, y = find_button('Cancel')
+                click(cancel - 44, y)  # OK
                 saved = save_settings()
                 actual = (saved['filament_mixed_components'][-1], saved['filament_mixed_sublayer_ratios'][-1],
                           saved['filament_colour'][-1])
