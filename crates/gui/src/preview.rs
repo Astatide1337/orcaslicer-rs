@@ -595,6 +595,7 @@ impl App {
                     self.preview.all = false;
                     self.open_tab("Prepare", ctx);
                     self.editor.scene.current = id - 1;
+                    self.fit = true;
                     return;
                 }
                 tab.all = false;
@@ -842,6 +843,17 @@ mod tests {
         assert_eq!(states(&app)[0], (false, State::Failed));
         let all = All::new(&app.plate_items()).ok_or("no item for all plates")?;
         assert_eq!(all.texts(true, &str::to_owned), ["Failed", "0 / 2"]);
+
+        let ctx = Context::default();
+        app.home = false;
+        app.preview.active = true;
+        app.editor.scene.current = 1;
+        app.fit = false;
+        let items = app.plate_items();
+        app.click_plate(plates::Click::Plate(3), &items, &ctx);
+        assert!(app.preview.active && app.editor.scene.current == 1, "only a failed plate answers during a job");
+        app.click_plate(plates::Click::Plate(1), &items, &ctx);
+        assert!(app.fit && !app.preview.active && app.editor.scene.current == 0, "a failed plate is shown in Prepare");
         Ok(())
     }
     #[test]

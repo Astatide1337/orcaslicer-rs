@@ -933,7 +933,8 @@ impl App {
             Ok(job::Event::Lifecycle(name)) => self.plugins.event(&name, ""),
             Ok(job::Event::Slicing) => {
                 self.plugins.event("SliceStarted", "");
-                let plate = job.inputs.first_key_value().map_or(job.revision.1 + 1, |(&plate, _)| plate);
+                let first = job.inputs.iter().find(|(_, input)| !input.is_empty());
+                let plate = first.map_or(job.revision.1 + 1, |(&plate, _)| plate);
                 job.progress = Some((plate, 0, "Slicing".into()));
             }
             Ok(job::Event::Progress(n, p, msg)) => {
