@@ -92,6 +92,8 @@ pub struct Preview {
     pub travel: [f32; 2],
     pub roles: [[f32; 2]; 20],
     pub option_stats: [MoveStats; 9],
+    /// Changes of the filament and of the tool.
+    pub changes: [u32; 2],
     /// Length in metres, mass in grams, indexed like ROLES.
     pub material: [(f64, f64); 20],
     pub used_roles: [bool; 20],
@@ -122,6 +124,12 @@ pub fn plate_numbers(path: &Path) -> Result<Vec<usize>, Box<dyn std::error::Erro
     Ok(plates)
 }
 impl Preview {
+    /// Shows the gaps and scarf joints of the seams, which only the slicer knows, instead of the marks of the G-code.
+    pub fn set_seams(&mut self, length: f32) {
+        if length > 0. {
+            self.option_stats[4].distance = length;
+        }
+    }
     pub fn total_cost(&self) -> f64 {
         self.exported_cost.unwrap_or_else(|| self.usage.values().map(|row| row.cost).sum())
     }
@@ -167,6 +175,7 @@ impl Preview {
         p.tools = result.settings.extruder_colors.iter().map(|s| filament(s)).collect();
         p.colors = p.tools.clone();
         let u = &result.filament.usage;
+        p.changes = [u.filament_changes, result.extruder_changes];
         for (column, volumes) in [&u.model, &u.support, &u.flush, &u.prime_tower].into_iter().enumerate() {
             for (&tool, &volume) in volumes {
                 let Some(&diameter) = u.diameters.get(tool).filter(|d| **d > 0.) else { continue };
@@ -191,9 +200,7 @@ impl Preview {
             }
         }
         p.option_stats[5].time = [result.load_time + result.unload_time + result.change_time; 2];
-        if result.seam_gap + result.seam_scarf > 0. {
-            p.option_stats[4].distance = result.seam_gap + result.seam_scarf;
-        }
+        p.set_seams(result.seam_gap + result.seam_scarf);
         for (i, r) in ROLES.iter().enumerate() {
             p.material[i] = result.filament.by_role.get(&(*r as u8)).copied().unwrap_or_default();
         }
@@ -316,7 +323,7 @@ impl Preview {
         Some(t)
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub view: View,
     pub roles: [bool; 20],
@@ -353,7 +360,7 @@ impl Settings {
         }
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Frame {
     pub full: [usize; 2],
     pub enabled: [usize; 2],

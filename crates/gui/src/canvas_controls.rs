@@ -224,7 +224,7 @@ impl App {
         let mut bottom = rect.bottom() - 12.;
         let zoom = self.shown("show_canvas_zoom_button");
         for id in ["canvas_zoom", "canvas_menu", "canvas_section"] {
-            if id == "canvas_zoom" && !zoom || id == "canvas_section" && self.preview.active {
+            if id == "canvas_zoom" && !zoom || id == "canvas_section" && self.preview.external() {
                 continue;
             }
             let place = Rect::from_min_size(pos2(left, bottom - 36.), Vec2::splat(36.));
@@ -331,15 +331,23 @@ impl App {
             ("", "", true),
             ("show_labels", "Labels", !preview),
             ("show_center_of_mass", "Center of mass", true),
+            ("", "", preview && self.preview.belt()),
+            ("raw_belt", "Show raw G-code (belt only)", preview && self.preview.belt()),
         ] {
+            if key == "raw_belt" && !on {
+                continue;
+            }
             if key.is_empty() {
-                ui.separator();
+                if on {
+                    ui.separator();
+                }
                 continue;
             }
             let shown = match key {
                 "wireframe" => self.prepare.wireframe,
                 "perspective" => self.camera.perspective,
                 "show_labels" => self.prepare.labels,
+                "raw_belt" => self.preview.controls.raw_belt,
                 "show_overhang"
                 | "show_outline"
                 | "show_xray"
@@ -374,6 +382,7 @@ impl App {
                         self.view = None;
                     }
                     "perspective" => self.camera.set_type(!self.camera.perspective, &mut self.desktop),
+                    "raw_belt" => self.preview.controls.raw_belt = !shown,
                     "show_labels" => self.action("show_labels", ui.ctx()),
                     "show_overhang"
                     | "show_outline"

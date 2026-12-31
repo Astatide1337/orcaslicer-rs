@@ -62,7 +62,7 @@ impl App {
         let [w, h, _] = scene.plates.size;
         let size = V2::new(rect.width(), rect.height());
         let span = Vec3::new(w as f32, h as f32, 0.);
-        let fit = self.camera.fit_box(size, span, 2.);
+        let fit = self.camera.fit_box(size, span, camera::BED_FIT_MARGIN);
         let cam = &mut self.camera;
         if self.fit || r.double_clicked() {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
@@ -73,7 +73,7 @@ impl App {
         {
             // Preserve the user's zoom relative to the available canvas when
             // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / cam.fit_box(previous, span, 2.);
+            cam.zoom *= fit / cam.fit_box(previous, span, camera::BED_FIT_MARGIN);
         }
         self.previous_size = Some(size);
         let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears { .. })));

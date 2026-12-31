@@ -19,9 +19,25 @@ pub struct Scene<'a> {
 }
 pub struct Renderer {
     clear: gpu::Color,
+    format: gpu::TextureFormat,
     pipeline: gpu::RenderPipeline,
     marker: gpu::RenderPipeline,
 }
+const SAMPLES: u32 = 4;
+
+pub struct Surface {
+    color: gpu::TextureView,
+    depth: gpu::TextureView,
+}
+
+pub struct Geometry {
+    buffer: gpu::Buffer,
+    segments: u32,
+    options_end: u32,
+    marker_end: u32,
+    end: u32,
+}
+
 type Instance = [[f32; 4]; 7];
 fn vector([x, y, z]: [f32; 3], w: f32) -> [f32; 4] {
     [x, y, z, w]
@@ -171,7 +187,7 @@ impl Renderer {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: Default::default(),
+                multisample: gpu::MultisampleState { count: SAMPLES, ..Default::default() },
                 fragment: Some(gpu::FragmentState {
                     module: &module,
                     entry_point: Some("fragment"),
@@ -186,12 +202,12 @@ impl Renderer {
                 cache: None,
             })
         };
-        Self { pipeline: pipeline(true), marker: pipeline(false), clear: gpu::Color::BLACK }
+        Self { pipeline: pipeline(true), marker: pipeline(false), format, clear: gpu::Color::BLACK }
     }
     pub fn overlay(device: &gpu::Device, format: gpu::TextureFormat) -> Self {
         Self { clear: gpu::Color::TRANSPARENT, ..Self::new(device, format) }
     }
-    /// Record a single-sample color pass into the caller's texture view.
+    /// Resolve a four-sample color pass into the caller's texture view.
     pub fn draw(
         &self,
         device: &gpu::Device,
@@ -200,20 +216,56 @@ impl Renderer {
         size: [u32; 2],
         scene: &Scene<'_>,
     ) {
-        let depth = device
-            .create_texture(&gpu::TextureDescriptor {
-                label: Some("Preview depth"),
-                size: gpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: gpu::TextureDimension::D2,
-                format: gpu::TextureFormat::Depth32Float,
-                usage: gpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            })
-            .create_view(&Default::default());
-        let camera = scene.camera;
-        let matrix = [camera.view.as_slice(), &camera.projection, &vector(camera.eye, 1.)].concat();
+        let surface = self.surface(device, size);
+        let geometry = Self::geometry(device, scene);
+        self.draw_prepared(device, encoder, target, &surface, geometry.as_ref(), (scene.camera, [0.; 4]));
+    }
+
+    pub fn surface(&self, device: &gpu::Device, size: [u32; 2]) -> Surface {
+        let texture = |label, format| {
+            device
+                .create_texture(&gpu::TextureDescriptor {
+                    label: Some(label),
+                    size: gpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: SAMPLES,
+                    dimension: gpu::TextureDimension::D2,
+                    format,
+                    usage: gpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        Surface {
+            color: texture("Preview MSAA", self.format),
+            depth: texture("Preview depth", gpu::TextureFormat::Depth32Float),
+        }
+    }
+
+    pub fn geometry(device: &gpu::Device, scene: &Scene<'_>) -> Option<Geometry> {
+        let (data, segments, options_end) = scene.instances();
+        if data.is_empty() {
+            return None;
+        }
+        let buffer = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+            label: Some("Preview instances"),
+            contents: bytemuck::cast_slice(&data),
+            usage: gpu::BufferUsages::VERTEX,
+        });
+        let end = data.len() as u32;
+        Some(Geometry { buffer, segments, options_end, marker_end: end - scene.shells.len() as u32, end })
+    }
+
+    pub fn draw_prepared(
+        &self,
+        device: &gpu::Device,
+        encoder: &mut gpu::CommandEncoder,
+        target: &gpu::TextureView,
+        surface: &Surface,
+        geometry: Option<&Geometry>,
+        (camera, section): (&Camera, [f32; 4]),
+    ) {
+        let matrix = [camera.view.as_slice(), &camera.projection, &vector(camera.eye, 1.), &section].concat();
         let uniform = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&matrix),
@@ -229,39 +281,29 @@ impl Renderer {
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: target,
+                view: &surface.color,
                 depth_slice: None,
-                resolve_target: None,
-                ops: gpu::Operations { load: gpu::LoadOp::Clear(self.clear), store: gpu::StoreOp::Store },
+                resolve_target: Some(target),
+                ops: gpu::Operations { load: gpu::LoadOp::Clear(self.clear), store: gpu::StoreOp::Discard },
             })],
             depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
-                view: &depth,
+                view: &surface.depth,
                 depth_ops: Some(gpu::Operations { load: gpu::LoadOp::Clear(1.), store: gpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
             ..Default::default()
         });
-        let (data, n, m) = scene.instances();
-        if data.is_empty() {
-            return;
-        }
-        let buffer = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
-            label: Some("Preview instances"),
-            contents: bytemuck::cast_slice(&data),
-            usage: gpu::BufferUsages::VERTEX,
-        });
+        let Some(g) = geometry else { return };
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind(&self.pipeline), &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(0..24, 0..n);
-        pass.draw(0..96, n..m);
-        let end = data.len() as u32;
-        let shells = end - scene.shells.len() as u32;
-        pass.draw(0..3, shells..end);
-        if m < shells {
+        pass.set_vertex_buffer(0, g.buffer.slice(..));
+        pass.draw(0..24, 0..g.segments);
+        pass.draw(0..96, g.segments..g.options_end);
+        pass.draw(0..3, g.marker_end..g.end);
+        if g.options_end < g.marker_end {
             pass.set_pipeline(&self.marker);
             pass.set_bind_group(0, &bind(&self.marker), &[]);
-            pass.draw(0..3, m..shells);
+            pass.draw(0..3, g.options_end..g.marker_end);
         }
     }
 }

@@ -3,9 +3,11 @@ use super::*;
 use orca_gcode_viewer::FilamentUsage;
 use std::collections::BTreeMap;
 
-#[derive(Default)]
-pub(super) struct Card {
+#[derive(Clone, Default)]
+pub struct Card {
     paths: Vec<[Pos2; 2]>,
+    model: Option<ColorImage>,
+    texture: Option<TextureHandle>,
     usage: BTreeMap<usize, FilamentUsage>,
     seconds: [f64; 2],
     cost: f64,
@@ -20,25 +22,40 @@ impl Card {
             .filter(|v| v[0].kind == Kind::Extrude && v[1].kind == Kind::Extrude)
             .map(|v| [0, 1].map(|i| pos2(v[i].position[0], -v[i].position[1])))
             .collect();
-        Self { paths, usage: data.usage.clone(), seconds: data.estimated, cost: data.total_cost(), sliced: true }
-    }
-    pub fn from_plate(scene: &scene::Scene, id: usize) -> Self {
-        let mut paths = Vec::new();
-        for (o, i) in scene.plates.plates[id - 1].instances() {
-            let obj = &scene.model.objects[o];
-            let mut mesh = obj.raw_mesh();
-            obj.instances[i].transform_mesh(&mut mesh, false);
-            for face in mesh.indices().iter().step_by((mesh.indices().len() / 500).max(1)) {
-                let [a, b, c] = face.map(|i| {
-                    let [x, y, _] = mesh.vertices()[i];
-                    pos2(x, -y)
-                });
-                paths.extend([[a, b], [b, c], [c, a]]);
-            }
+        Self {
+            paths,
+            usage: data.usage.clone(),
+            seconds: data.estimated,
+            cost: data.total_cost(),
+            sliced: true,
+            ..Default::default()
         }
-        Self { paths, ..Default::default() }
     }
-    fn paint(&self, ui: &Ui, r: Rect) {
+    pub fn with_model(mut self, scene: &scene::Scene, id: usize) -> Self {
+        use orca_project::thumbnails::{Scene, View};
+        let mut objects = Scene::default();
+        let plate = &scene.plates.plates[id - 1];
+        for (o, i) in plate.instances() {
+            objects.add(&scene.model.objects[o], i, &scene.config, false);
+        }
+        let bed = plate.get_build_volume(false);
+        let picture = objects.render(128, 128, View::Plate, [bed.min, bed.max]);
+        let rgba: Vec<_> = picture.pixels.chunks_exact(128 * 4).rev().flatten().copied().collect();
+        self.model = Some(ColorImage::from_rgba_unmultiplied([128, 128], &rgba));
+        self.paths.clear();
+        self
+    }
+    fn paint(&mut self, ui: &Ui, r: Rect) {
+        if let Some(image) = self.model.take() {
+            self.texture = Some(ui.ctx().load_texture("Plate thumbnail", image, TextureOptions::LINEAR));
+        }
+        if let Some(tex) = &self.texture {
+            Image::new(tex).paint_at(ui, r);
+            return;
+        }
+        if self.paths.is_empty() {
+            return;
+        }
         let mut bounds = Rect::NOTHING;
         for &p in self.paths.iter().flatten() {
             bounds.extend_with(p);
@@ -61,21 +78,26 @@ impl Tab {
     ) -> bool {
         let tr = |s: &str| cat.tr(s).to_owned();
         let mut slice = false;
-        Area::new("Select Plate".into()).fixed_pos(rect.left_top() + vec2(5., 0.)).movable(false).show(
+        let dark = ui.visuals().dark_mode;
+        let panel =
+            if dark { Color32::from_rgba_unmultiplied(33, 33, 38, 128) } else { Color32::from_white_alpha(179) };
+        Area::new("Select Plate".into()).fixed_pos(rect.left_top() + vec2(5., 24.)).movable(false).show(
             ui.ctx(),
             |ui| {
-                Frame::window(ui.style()).inner_margin(8.).show(ui, |ui| {
+                Frame::new().fill(panel).inner_margin(8.).corner_radius(14).show(ui, |ui| {
                     if !enabled {
                         ui.disable();
                     }
                     ScrollArea::vertical().max_height((rect.height() - 101.).max(100.)).show(ui, |ui| {
                         let ready = self.cards.len() == self.plates.len() && self.cards.values().all(|v| v.sliced);
-                        if ui
-                            .add_enabled(
-                                ready || self.source.is_none(),
-                                Button::new(if ready { tr("All Plates") } else { tr("Slice all") }).selected(self.all),
-                            )
-                            .clicked()
+                        if self.plates.len() > 1
+                            && ui
+                                .add_enabled(
+                                    ready || self.source.is_none(),
+                                    Button::new(if ready { tr("All Plates") } else { tr("Slice all") })
+                                        .selected(self.all),
+                                )
+                                .clicked()
                         {
                             if ready {
                                 self.all = !self.all;
@@ -84,24 +106,35 @@ impl Tab {
                             }
                         }
                         for &id in &self.plates {
-                            let (r, response) = ui.allocate_exact_size(vec2(100., 100.), Sense::click());
+                            let (r, response) = ui.allocate_exact_size(vec2(110., 110.), Sense::click());
                             let selected = !self.all && id == *plate;
-                            let color = if selected {
-                                ui.visuals().selection.bg_fill
+                            let border = if selected {
+                                crate::look::TEAL
+                            } else if response.hovered() {
+                                Color32::from_gray(135)
                             } else {
-                                ui.style().interact(&response).bg_stroke.color
+                                Color32::TRANSPARENT
                             };
-                            ui.painter().rect_stroke(r, 4., Stroke::new(2., color), StrokeKind::Inside);
-                            if let Some(card) = self.cards.get(&id) {
-                                card.paint(ui, r.shrink(6.));
+                            let base = if dark { Color32::from_white_alpha(10) } else { Color32::from_black_alpha(10) };
+                            ui.painter().rect(r, 6., base, Stroke::new(2., border), StrokeKind::Inside);
+                            if let Some(card) = self.cards.get_mut(&id) {
+                                card.paint(ui, r.shrink(5.));
                             }
                             ui.painter().text(
-                                r.left_top() + vec2(4., 1.),
+                                r.left_top() + vec2(9., 6.),
                                 Align2::LEFT_TOP,
                                 id,
-                                FontId::proportional(13.),
-                                ui.visuals().text_color(),
+                                FontId::proportional(16.),
+                                Color32::from_gray(if dark { 230 } else { 77 }),
                             );
+                            response.widget_info(|| {
+                                WidgetInfo::selected(
+                                    WidgetType::SelectableLabel,
+                                    enabled,
+                                    selected,
+                                    format!("{} {id}", tr("Select Plate")),
+                                )
+                            });
                             if response.clicked() {
                                 *plate = id;
                                 self.all = false;
