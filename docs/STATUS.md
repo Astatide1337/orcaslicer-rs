@@ -127,6 +127,15 @@ the comparison ignores the number that tells such copies apart, and nothing else
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
+## Laws for random input
+
+`crates/properties` tests with proptest what has to hold for any input, not only for recorded cases: options and escaped
+text read back what they wrote, templates and G-code lines never panic, 3MF and STL files come back unchanged, layers of a
+box have its area, and damaged OBJ, STL, AMF, SVG, glTF, STEP and 3MF files always get an answer. Longer runs, also with a
+folder of real files to damage: see its `src/lib.rs`. The first long run, 60,000 damaged copies of 149 upstream files, found
+one crash (the convex hull of points at extreme distances), fixed and compared with the original on 3,000 point sets: 2,000
+ordinary and flat ones agree but for one order of corners, and 934 of 1,000 with random bits as coordinates.
+
 ## Whole slices
 
 The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` covers 78 scenarios from upstream `test_print.cpp` (77 Rust tests) and all 25 scenarios from `test_perimeters.cpp`. The new cases exercise slice sharing, belt G-code and supports, filament shrinkage, tower clearance and wall generation. After tower planning, the engine checks the actual compacted tower footprint and each visit height for nozzle, toolhead, rod and lid clearance. Run `cargo test --release -p orca-export --example plate_replay stored_cases_are_identical` to compare the 53 stored G-code cases. The pinned C++ `fff_print_tests` passed 1,300 assertions with `[Print]` and 6,341 with `[Perimeters]`.
