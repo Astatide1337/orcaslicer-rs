@@ -1,5 +1,5 @@
 //! The printer, filament and process cards of the sidebar: Plater.cpp `Sidebar`, ParamsPanel.cpp.
-use crate::controls::Tip;
+use crate::controls::{Modal, Tip};
 use crate::{
     App, chooser,
     look::{self, Look},
@@ -62,6 +62,7 @@ impl App {
         };
         let mut action = None;
         let mut plate = None;
+        let mut edit_printer = false;
         ui.add_space(11.);
         let mut edges = Rangef::point(ui.cursor().left() + 13.);
         ui.horizontal(|ui| {
@@ -83,6 +84,9 @@ impl App {
             };
             let (rect, r) = card(ui, wide);
             edges.max = rect.right();
+            // The button that edits the preset shows while the pointer is over the card.
+            let edit = Rect::from_center_size(pos2(rect.right() - 18., rect.center().y - 1.), Vec2::splat(16.));
+            let hovered = ui.rect_contains_pointer(rect);
             if let Some(art) = &art[0] {
                 let place = Rect::from_min_size(rect.min + vec2(10., 10.), Vec2::splat(40.));
                 Image::new(art).fit_to_exact_size(place.size()).paint_at(ui, place);
@@ -90,7 +94,19 @@ impl App {
             look::chevron(ui.painter(), pos2(rect.left() + 63., rect.center().y), look.soft);
             let text = WidgetText::from(RichText::new(&shown).size(look::TEXT).color(look.text));
             let text = text.into_galley(ui, Some(TextWrapMode::Truncate), rect.width() - 84., TextStyle::Body);
-            ui.painter().galley(pos2(rect.left() + 76., rect.center().y - text.size().y / 2.), text, look.text);
+            let clip = if hovered { edit.left() - 4. } else { rect.right() };
+            let clip = ui.painter().with_clip_rect(rect.with_max_x(clip));
+            clip.galley(pos2(rect.left() + 76., rect.center().y - text.size().y / 2.), text, look.text);
+            if hovered {
+                if let Some(icon) = self.icon("edit") {
+                    icon.paint_at(ui, edit);
+                }
+                let button = ui.interact(edit, ui.id().with("edit printer"), Sense::click());
+                button.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Click to edit preset"));
+                if button.tip(self.tr("Click to edit preset")).clicked() {
+                    edit_printer = true;
+                }
+            }
             r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &shown));
             let r = r.tip(&name);
             crate::controls::list(&r, |ui| {
@@ -171,6 +187,9 @@ impl App {
             });
         });
         action = action.or(self.nozzle_cards(ui, edges, &others));
+        if edit_printer {
+            self.open_params("Printer");
+        }
         ui.add_space(9.);
         if let Some(s) = action
             && let Err(e) = self.choose(s, false)
@@ -294,6 +313,15 @@ impl App {
             self.message = e.to_string();
         }
     }
+    /// `ModeSwitchButton`
+    fn mode_switch(&mut self, ui: &mut Ui) {
+        let mut mode = self.settings.mode;
+        let name = self.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
+        if look::modes(ui, &mut mode).tip(name).changed() {
+            self.settings.mode = mode;
+            self.desktop.select_mode(mode);
+        }
+    }
     /// The settings of the printer or the filament open in their own window, as in `ParamsDialog`.
     pub fn open_params(&mut self, tab: &'static str) {
         if self.settings.tab == "Process" {
@@ -308,15 +336,18 @@ impl App {
             return;
         }
         let title = self.tr(if tab == "Printer" { "Printer settings" } else { "Material settings" });
-        let mut open = true;
-        let size = vec2(560., (ctx.content_rect().height() - 90.).min(640.));
-        Window::new(title).id(Id::new("params dialog")).open(&mut open).default_size(size).show(ctx, |ui| {
-            ui.set_min_height(size.y - 60.);
+        // `ParamsDialog`: 75 em by 60 em with the title bar, which cannot be left open beside the window.
+        let size = vec2(890., (ctx.content_rect().height() - 110.).min(690.));
+        let shown = Modal::new(Id::new("params dialog")).margin(0).show(ctx, |ui| {
+            crate::controls::title(ui, title);
+            ui.set_min_size(size);
+            ui.set_max_size(size);
+            ui.spacing_mut().item_spacing.y = 0.;
             let kind = if tab == "Printer" { Kind::Machine } else { Kind::Filament };
             self.preset_row(ui, kind);
             self.settings_panel(ui);
         });
-        if !open {
+        if shown.should_close() {
             self.close_params();
         }
     }
@@ -347,7 +378,14 @@ impl App {
                 let tip = self.tr("Click to reset all settings to the last saved preset.");
                 back = look::undo(ui, place, ui.id().with("reset preset")).tip(tip).clicked();
             }
-            let buttons = if own { 100. } else { 72. };
+            let window = kind != Kind::Process;
+            // The window has the mode switch at the end of this row.
+            let buttons = match (window, own) {
+                (false, false) => 72.,
+                (false, true) => 100.,
+                (true, false) => 128.,
+                (true, true) => 162.,
+            };
             let r = look::choice(ui, vec2((ui.available_width() - buttons).max(100.), 36.), 0, &shown, None);
             let r = r.tip(&name);
             crate::controls::list(&r, |ui| {
@@ -356,18 +394,27 @@ impl App {
                     action = Some(Switch { kind, name, slot, physical: None });
                 }
             });
-            ui.add_space(4.);
+            // Between the buttons of the window and of the sidebar.
+            let gap = if window { 14. } else { 0. };
+            ui.add_space(if window { 8. } else { 4. });
             if self.picture(ui, "save", 16., "Save preset").clicked()
                 && let Err(e) = self.request_save(kind, None)
             {
                 self.message = e.to_string();
             }
+            ui.add_space(gap);
             if own && self.picture(ui, "cross", 16., "Delete preset").clicked() {
                 self.settings.profiles.modal = Some(Dialog::Delete(kind, name.clone()));
             }
-            ui.add_space(4.);
+            ui.add_space(if own { gap + 4. } else { 4. - gap.min(2.) });
             if self.picture(ui, "search", 16., "Search in preset").clicked() {
                 self.prepare.parameters.open_search();
+            }
+            if window {
+                ui.add_space(16.);
+                self.picture(ui, "advanced", 16., "Mode");
+                ui.add_space(3.);
+                self.mode_switch(ui);
             }
         });
         ui.add_space(2.);
@@ -411,8 +458,8 @@ impl App {
             self.section(ui, "printer", "Printer", 36., |app, ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(4.);
-                    if app.picture(ui, "settings", 16., "Click to edit preset").clicked() {
-                        app.open_params("Printer");
+                    if app.picture(ui, "settings", 16., "").clicked() {
+                        app.start_guide(crate::guide::Page::Printers, true);
                     }
                     let bambu = app.printer_kind(&app.editor.scene.config).0;
                     if !bambu {
@@ -496,12 +543,7 @@ impl App {
                         app.prepare.parameters.open_table();
                     }
                     ui.add_space(3.);
-                    let mut mode = app.settings.mode;
-                    let name = app.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
-                    if look::modes(ui, &mut mode).tip(name).changed() {
-                        app.settings.mode = mode;
-                        app.desktop.select_mode(mode);
-                    }
+                    app.mode_switch(ui);
                     ui.spacing_mut().item_spacing.x = 1.;
                     app.picture(ui, "advanced", 16., "Mode");
                 });

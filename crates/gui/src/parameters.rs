@@ -309,6 +309,7 @@ impl App {
                                         slot: index,
                                         enabled: rules.enabled(key),
                                         single_gantry: false,
+                                        place: None,
                                     };
                                     if let Some(edit) =
                                         ui.push_id((scope, key), |ui| field.draw(ui, &mut self.settings.draft)).inner

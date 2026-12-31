@@ -167,6 +167,7 @@ impl App {
                     slot: 0,
                     enabled: true,
                     single_gantry: false,
+                    place: None,
                 };
                 if let Some(edit) = ui.push_id(key, |ui| field.draw(ui, &mut p.input)).inner {
                     match edit {

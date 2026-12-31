@@ -519,6 +519,12 @@ Printer	Basic information	Advanced	use_3mf
 Printer	Basic information	Advanced	scan_first_layer
 Printer	Basic information	Advanced	enable_power_loss_recovery
 Printer	Basic information	Advanced	disable_m73
+Printer	Basic information	Advanced	thumbnails
+Printer	Basic information	Advanced	use_relative_e_distances
+Printer	Basic information	Advanced	use_firmware_retraction
+Printer	Basic information	Advanced	time_cost
+Printer	Basic information	Advanced	build_plate_tilt_x
+Printer	Basic information	Advanced	build_plate_tilt_y
 Printer	Basic information	Belt printer	belt_printer
 Printer	Basic information	Belt printer	belt_printer_infinite_y
 Printer	Basic information	Belt printer	belt_slice_rotation_angle
@@ -529,12 +535,6 @@ Printer	Basic information	Machine frame transforms	gcode_remap_y
 Printer	Basic information	Machine frame transforms	gcode_remap_z
 Printer	Basic information	Machine frame transforms	belt_frame_tilt_decouple
 Printer	Basic information	Machine frame transforms	belt_frame_tilt_angle
-Printer	Basic information	Machine frame transforms	thumbnails
-Printer	Basic information	Machine frame transforms	use_relative_e_distances
-Printer	Basic information	Machine frame transforms	use_firmware_retraction
-Printer	Basic information	Machine frame transforms	time_cost
-Printer	Basic information	Machine frame transforms	build_plate_tilt_x
-Printer	Basic information	Machine frame transforms	build_plate_tilt_y
 Printer	Basic information	Plugin Configuration	printer_plugin_config_overrides
 Printer	Basic information	Cooling Fan	fan_speedup_time
 Printer	Basic information	Cooling Fan	fan_speedup_time
@@ -567,33 +567,6 @@ Printer	Machine G-code	Change filament G-code	change_filament_gcode
 Printer	Machine G-code	Change extrusion role G-code	change_extrusion_role_gcode
 Printer	Machine G-code	Pause G-code	machine_pause_gcode
 Printer	Machine G-code	Template Custom G-code	template_custom_gcode
-Printer	Notes	Notes	printer_notes
-Printer	Motion ability	Advanced	emit_machine_limits_to_gcode
-Printer	Motion ability	Resonance Compensation	resonance_avoidance
-Printer	Motion ability	Resonance Compensation	min_resonance_avoidance_speed
-Printer	Motion ability	Resonance Compensation	max_resonance_avoidance_speed
-Printer	Motion ability	Resonance Compensation	input_shaping_emit
-Printer	Motion ability	Resonance Compensation	input_shaping_type
-Printer	Motion ability	Resonance Compensation	input_shaping_freq_x
-Printer	Motion ability	Resonance Compensation	input_shaping_freq_y
-Printer	Motion ability	Resonance Compensation	input_shaping_damp_x
-Printer	Motion ability	Resonance Compensation	input_shaping_damp_y
-Printer	Motion ability	Speed limitation	machine_max_speed_x
-Printer	Motion ability	Speed limitation	machine_max_speed_y
-Printer	Motion ability	Speed limitation	machine_max_speed_z
-Printer	Motion ability	Speed limitation	machine_max_speed_e
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_x
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_y
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_z
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_e
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_extruding
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_retracting
-Printer	Motion ability	Acceleration limitation	machine_max_acceleration_travel
-Printer	Motion ability	Jerk limitation	machine_max_junction_deviation
-Printer	Motion ability	Jerk limitation	machine_max_jerk_x
-Printer	Motion ability	Jerk limitation	machine_max_jerk_y
-Printer	Motion ability	Jerk limitation	machine_max_jerk_z
-Printer	Motion ability	Jerk limitation	machine_max_jerk_e
 Printer	Multimaterial	Single extruder multi-material setup	single_extruder_multi_material
 Printer	Multimaterial	Single extruder multi-material setup	manual_filament_change
 Printer	Multimaterial	Single extruder multi-material setup	bed_temperature_formula
@@ -652,3 +625,30 @@ Printer	Extruder	Retraction when switching material	retract_length_toolchange
 Printer	Extruder	Retraction when switching material	retract_restart_extra_toolchange
 Printer	Extruder	Retraction when switching material	long_retractions_when_cut
 Printer	Extruder	Retraction when switching material	retraction_distances_when_cut
+Printer	Motion ability	Advanced	emit_machine_limits_to_gcode
+Printer	Motion ability	Resonance Compensation	resonance_avoidance
+Printer	Motion ability	Resonance Compensation	min_resonance_avoidance_speed
+Printer	Motion ability	Resonance Compensation	max_resonance_avoidance_speed
+Printer	Motion ability	Resonance Compensation	input_shaping_emit
+Printer	Motion ability	Resonance Compensation	input_shaping_type
+Printer	Motion ability	Resonance Compensation	input_shaping_freq_x
+Printer	Motion ability	Resonance Compensation	input_shaping_freq_y
+Printer	Motion ability	Resonance Compensation	input_shaping_damp_x
+Printer	Motion ability	Resonance Compensation	input_shaping_damp_y
+Printer	Motion ability	Speed limitation	machine_max_speed_x
+Printer	Motion ability	Speed limitation	machine_max_speed_y
+Printer	Motion ability	Speed limitation	machine_max_speed_z
+Printer	Motion ability	Speed limitation	machine_max_speed_e
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_x
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_y
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_z
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_e
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_extruding
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_retracting
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_travel
+Printer	Motion ability	Jerk limitation	machine_max_junction_deviation
+Printer	Motion ability	Jerk limitation	machine_max_jerk_x
+Printer	Motion ability	Jerk limitation	machine_max_jerk_y
+Printer	Motion ability	Jerk limitation	machine_max_jerk_z
+Printer	Motion ability	Jerk limitation	machine_max_jerk_e
+Printer	Notes	Notes	printer_notes

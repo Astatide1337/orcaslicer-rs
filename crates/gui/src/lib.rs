@@ -70,6 +70,7 @@ mod operations;
 mod overrides;
 mod painting;
 mod parameters;
+mod params;
 mod plugin_permissions;
 mod plugins;
 mod preferences;

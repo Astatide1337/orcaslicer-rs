@@ -29,6 +29,8 @@ pub struct Field<'a> {
     pub slot: usize,
     pub enabled: bool,
     pub single_gantry: bool,
+    /// In the window of the printer and filament settings.
+    pub place: Option<crate::params::Place>,
 }
 impl Field<'_> {
     pub fn draw(&self, ui: &mut Ui, draft: &mut Option<(Id, String)>) -> Option<Edit> {
@@ -52,13 +54,28 @@ impl Field<'_> {
         });
         let mut commit = None;
         let look = Look::of(ui);
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 33.), Sense::hover());
+        let window = self.place.as_ref();
+        let row = match window {
+            Some(p) => p.row,
+            None => ui.allocate_exact_size(vec2(ui.available_width(), 33.), Sense::hover()).0,
+        };
         // `OG_CustomCtrl`: the label from 34, the field from 290 with a width of 144.
-        let wide = (row.width() / 470.).min(1.5);
+        let start = window.map_or(row.left() + 290. * (row.width() / 470.).min(1.5), |p| {
+            p.field_left() + if state.is_some() { 20. } else { 0. }
+        });
+        // The tooltip of a field in the window names its parameter.
+        let named = window.map(|_| {
+            let tip = self.cat.tr(def.tooltip);
+            let gap = if tip.is_empty() { "" } else { "\n\n" };
+            format!("{tip}{gap}{}: {}", self.cat.tr("parameter name"), def.key)
+        });
         let mut child = ui.new_child(UiBuilder::new().max_rect(row).layout(Layout::left_to_right(Align::Center)));
         child.spacing_mut().item_spacing.x = 4.;
         let ui = &mut child;
         if let Some(state) = state {
+            if window.is_some() {
+                ui.add_space(31.);
+            }
             let id = ui.id().with(("last meaningful", preset));
             let mut checked = state.checked;
             let previous = ui.data(|d| d.get_temp::<String>(id));
@@ -79,7 +96,7 @@ impl Field<'_> {
         let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
         let colour = self.labels.field(system, changed);
         if changed && !def.readonly {
-            let place = Rect::from_center_size(pos2(row.left() + 290. * wide - 9., row.center().y), Vec2::splat(16.));
+            let place = Rect::from_center_size(pos2(start - 9., row.center().y), Vec2::splat(16.));
             let reset = look::undo(ui, place, ui.id().with("reset")).tip(self.cat.tr("Reset"));
             if reset.clicked() {
                 let mut reset = self.base.clone();
@@ -95,9 +112,15 @@ impl Field<'_> {
                 commit = Some(Edit::Reset(reset));
             }
         }
+        // The window has its words 22 further right behind a box to tick.
+        let inset = match window {
+            Some(_) if state.is_some() => crate::params::Place::LABEL - 5.,
+            Some(_) => crate::params::Place::LABEL - 4.,
+            None => 30.,
+        };
         ui.advance_cursor_after_rect(Rect::from_min_max(
             row.min,
-            pos2((row.left() + 30.).max(ui.cursor().left()), row.max.y),
+            pos2((row.left() + inset).max(ui.cursor().left()), row.max.y),
         ));
         let enabled = state.is_none_or(|v| v.checked && v.reason.is_none());
         let original = if let Some(v) = state.filter(|s| !s.checked) {
@@ -105,21 +128,47 @@ impl Field<'_> {
         } else {
             original
         };
+        if let Some(place) = window {
+            if let Some((label, tip)) = &place.label {
+                let left = ui.cursor().left();
+                let font = FontId::proportional(look::TEXT);
+                let room = crate::params::Place::LABEL_WIDTH;
+                let text = ui.painter().layout(label.clone(), font, colour, room);
+                let at = pos2(left, row.center().y - text.size().y / 2.);
+                let area = Rect::from_min_size(at, text.size());
+                ui.painter().galley(at, text, colour);
+                let area = ui.interact(area, ui.id().with("label"), Sense::hover());
+                area.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, label));
+                area.tip(tip.as_str());
+            }
+            if let Some(sub) = &place.sub {
+                let at = pos2(place.sub_left(), row.center().y);
+                let font = FontId::proportional(look::TEXT);
+                ui.painter().text(at, Align2::LEFT_CENTER, sub, font, look.soft);
+            }
+        }
         ui.add_enabled_ui(!def.readonly && self.enabled && enabled, |ui| {
-            let start = row.left() + 290. * wide;
-            let room = Rect::from_min_max(
-                pos2(ui.cursor().left(), row.top()),
-                pos2(start - if changed { 19. } else { 6. }, row.bottom()),
-            );
-            let text = Label::new(RichText::new(label).color(colour).size(look::TEXT)).truncate();
-            ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)), |ui| {
-                ui.add(text).tip(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
-            });
-            ui.advance_cursor_after_rect(Rect::from_min_max(row.min, pos2(start - 4., row.max.y)));
-            let size = vec2(144., 33.);
+            if window.is_none() {
+                let room = Rect::from_min_max(
+                    pos2(ui.cursor().left(), row.top()),
+                    pos2(start - if changed { 19. } else { 6. }, row.bottom()),
+                );
+                let text = Label::new(RichText::new(label).color(colour).size(look::TEXT)).truncate();
+                ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)), |ui| {
+                    ui.add(text).tip(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
+                });
+            }
+            let at = pos2(start - 4., row.max.y);
+            ui.advance_cursor_after_rect(Rect::from_min_max(row.min, at.max(pos2(ui.cursor().left(), row.top()))));
+            let wide = window.is_some() && crate::params::wide(def.key);
+            let size = vec2(if wide { row.right() - 63. - start } else { 144. }, 33.);
+            let tip = |r: Response| match &named {
+                Some(tip) => r.tip(tip.as_str()),
+                None => r,
+            };
             if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
                 let mut value = original == "1";
-                if look::check(ui, &mut value).changed() {
+                if tip(look::check(ui, &mut value)).changed() {
                     commit = Some(Edit::Text(u8::from(value).to_string()));
                 }
             } else if !def.enum_values.is_empty() && matches!(self.option.value, Value::Enum(_) | Value::Enums(_)) {
@@ -131,7 +180,7 @@ impl Field<'_> {
                     })
                 };
                 let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
-                let box_ = look::choice(ui, size, 0, name, None);
+                let box_ = tip(look::choice(ui, size, 0, name, None));
                 crate::controls::list(&box_, |ui| {
                     for (i, &v) in def.enum_values.iter().enumerate() {
                         if self.single_gantry && i >= 2 {
@@ -142,6 +191,47 @@ impl Field<'_> {
                         }
                     }
                 });
+            } else if window.is_some() && matches!(def.key, "best_object_pos" | "extruder_offset") {
+                // A list of points reads "0x0,1x1", a single point "0,1".
+                let list = matches!(self.option.value, Value::Points(_));
+                let (between, within) = if list { (',', 'x') } else { ('\n', ',') };
+                let mut points: Vec<_> = original.split(between).map(str::to_owned).collect();
+                let slot = self.slot.min(points.len() - 1);
+                let mut xy: Vec<_> = points[slot].splitn(2, within).map(str::to_owned).collect();
+                xy.resize(2, "0".into());
+                for (i, name) in ["X", "Y"].into_iter().enumerate() {
+                    let id = ui.id().with(name);
+                    let (field, _) = ui.allocate_exact_size(vec2(144., 33.), Sense::hover());
+                    let focus = ui.memory(|m| m.has_focus(id));
+                    let line = if focus || ui.rect_contains_pointer(field) { look::TEAL } else { look.line };
+                    ui.painter().rect(field, 0., look.panel, Stroke::new(1., line), StrokeKind::Inside);
+                    let font = FontId::proportional(12.);
+                    let at = field.left_center() + vec2(8., 0.);
+                    ui.painter().text(at, Align2::LEFT_CENTER, name, font.clone(), look.soft);
+                    let at = field.right_bottom() - vec2(9., 5.);
+                    let unit = self.cat.tr(def.sidetext);
+                    ui.painter().text(at, Align2::RIGHT_BOTTOM, unit, font, look.soft);
+                    let shown = match xy[i].parse::<f64>() {
+                        Ok(v) if v.fract() != 0. => format!("{v:.2}"),
+                        _ => xy[i].clone(),
+                    };
+                    let mut text = draft.as_ref().filter(|d| d.0 == id).map_or(shown, |d| d.1.clone());
+                    let entry = Rect::from_min_max(field.min + vec2(20., 0.), field.max - vec2(34., 0.));
+                    let input =
+                        TextEdit::singleline(&mut text).id(id).frame(false).font(FontId::proportional(look::TEXT));
+                    let response = ui.put(entry, input.vertical_align(Align::Center).margin(Margin::ZERO));
+                    if response.changed() {
+                        *draft = Some((id, text.clone()));
+                    }
+                    if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
+                        *draft = None;
+                        if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                            xy[i] = text;
+                            points[slot] = xy.join(&within.to_string());
+                            commit = Some(Edit::Text(points.join(&between.to_string())));
+                        }
+                    }
+                }
             } else if def.key == "printable_area" {
                 if ui.button(format!("{} …", self.cat.tr("Set"))).tip(&original).clicked() {
                     commit = Some(Edit::Bed);
@@ -173,6 +263,9 @@ impl Field<'_> {
                     false => self.cat.tr(def.sidetext),
                 };
                 let (field, _) = ui.allocate_exact_size(size, Sense::hover());
+                if let Some(tip) = &named {
+                    ui.interact(field, id.with("tip"), Sense::hover()).tip(tip.as_str());
+                }
                 let focus = ui.memory(|m| m.has_focus(id));
                 let line = if focus || ui.rect_contains_pointer(field) { look::TEAL } else { look.line };
                 let fill = if ui.is_enabled() { look.panel } else { look.header };
@@ -189,6 +282,23 @@ impl Field<'_> {
                     }));
                 }
                 let mut left = 4.;
+                let listed = window.is_some()
+                    && !def.enum_values.is_empty()
+                    && matches!(self.option.value, Value::String(_) | Value::Strings(_));
+                if listed {
+                    left = 24.;
+                    look::chevron(ui.painter(), pos2(field.left() + 11., field.center().y), look.soft);
+                    let arrow = Rect::from_min_size(field.min, vec2(22., field.height()));
+                    let arrow = ui.interact(arrow, id.with("list"), Sense::click());
+                    crate::controls::list(&arrow, |ui| {
+                        ui.set_min_width(142.);
+                        for &value in def.enum_values {
+                            if crate::controls::row(ui, value == original, value).clicked() {
+                                commit = Some(Edit::Text(value.into()));
+                            }
+                        }
+                    });
+                }
                 if let (Value::Int(_) | Value::Ints(_), Ok(number)) = (&self.option.value, original.parse::<i32>()) {
                     left = 25.;
                     let next = number.saturating_add(look::arrows(ui, field, id));
@@ -212,6 +322,60 @@ impl Field<'_> {
         });
         commit
     }
+}
+/// A field over the whole width of the window, below a button that opens the editor for G-code.
+pub fn text_box(
+    ui: &mut Ui,
+    cat: &Language,
+    def: &'static OptionDef,
+    option: &ConfigOption,
+    height: f32,
+    draft: &mut Option<(Id, String)>,
+    edit_icon: &Option<Image<'static>>,
+) -> Option<Edit> {
+    let look = Look::of(ui);
+    let original = fields::text(option, 0)?;
+    let mut commit = None;
+    if crate::params::edits_gcode(def.key) {
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 31.), Sense::hover());
+        let place = Rect::from_center_size(pos2(row.left() + 57., row.center().y), Vec2::splat(16.));
+        let button = ui.interact(place, ui.id().with("edit"), Sense::click());
+        button.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, cat.tr("Edit")));
+        if let Some(icon) = edit_icon {
+            icon.clone().paint_at(ui, place);
+        }
+        if button.clicked() {
+            commit = Some(Edit::Code(original.clone()));
+        }
+    }
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height + 6.), Sense::hover());
+    let field = Rect::from_min_size(row.min + vec2(10., 0.), vec2(row.width() - 21., height));
+    let id = ui.id().with("box");
+    let focus = ui.memory(|m| m.has_focus(id));
+    let line = if focus || ui.rect_contains_pointer(field) { look::TEAL } else { look.line };
+    ui.painter().rect(field, 0., look.panel, Stroke::new(1., line), StrokeKind::Inside);
+    let mut text = draft.as_ref().filter(|d| d.0 == id).map_or_else(|| original.clone(), |d| d.1.clone());
+    let mut inside = ui.new_child(UiBuilder::new().max_rect(field.shrink(1.)));
+    let response = ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(&mut inside, |ui| {
+            let input = TextEdit::multiline(&mut text).id(id).frame(false).font(FontId::proportional(look::TEXT));
+            ui.add(input.desired_width(f32::INFINITY).margin(Margin::symmetric(0, 1)))
+        })
+        .inner;
+    let tip = cat.tr(def.tooltip);
+    let response = response.tip(format!("{tip}\n\n{}: {}", cat.tr("parameter name"), def.key));
+    if response.changed() {
+        *draft = Some((id, text.clone()));
+    }
+    if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
+        *draft = None;
+        if !ui.input(|i| i.key_pressed(Key::Escape)) && text != original {
+            commit = Some(Edit::Text(text));
+        }
+    }
+    commit
 }
 impl App {
     pub fn apply_field(&mut self, mut change: Change, edit: Edit) {

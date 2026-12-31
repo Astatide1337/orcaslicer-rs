@@ -703,6 +703,10 @@ pub fn filament(c: &DynamicConfig, i: usize, bambu: bool) -> Rules {
         r.corrections.push(("initial_layer_fan_speed", Value::Ints(vec![-1; values.len()])));
     }
     r.line("additional_cooling_fan_speed", b("auxiliary_fan"));
+    // The overrides for cutting show only where the printer leaves them to the filament.
+    let cut = c.int("enable_long_retraction_when_cut") == Some(2);
+    r.line("filament_long_retractions_when_cut", cut);
+    r.line("filament_retraction_distances_when_cut", cut && b("filament_long_retractions_when_cut"));
     let filter = b("support_air_filtration");
     r.line("activate_air_filtration", filter);
     for (key, speed) in [

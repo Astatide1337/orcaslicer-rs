@@ -9,6 +9,11 @@ use crate::{
 use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
 use orca_presets::Kind;
+/// The words at the start of a row. The limits of the motion have their whole names.
+fn row_label(def: &orca_config::defs::OptionDef, page: &str) -> &'static str {
+    let names = if page == "Motion ability" { [def.full_label, def.label] } else { [def.label, def.full_label] };
+    names.into_iter().find(|n| !n.is_empty()).unwrap_or(def.key)
+}
 impl App {
     /// Bambu Lab printers with two nozzles group the filaments for each of them.
     pub fn groups_filaments(&self) -> bool {
@@ -140,6 +145,8 @@ impl App {
         };
         let query = self.settings.query.trim().to_lowercase();
         let tab = self.settings.tab;
+        // The settings of the printer and the filament are in a window of their own.
+        let window = tab != "Process";
         const FREQUENT: [&str; 4] = ["layer_height", "sparse_infill_density", "wall_loops", "enable_support"];
         let mut pages: Vec<_> = settings::fields(tab).map(|f| f.0).collect();
         pages.dedup();
@@ -154,6 +161,8 @@ impl App {
         pages.retain(|p| {
             let mut fields = settings::fields(tab).filter(|f| f.0 == *p);
             *p == "Frequent"
+                // `TabFilament` keeps this page, empty as it is for a printer without the settings.
+                || (tab, *p) == ("Filament", "Multimaterial")
                 || fields.any(|f| rules.visible(f.2) && PRINT_CONFIG.get(f.2).is_none_or(|d| d.mode <= mode))
         });
         if !pages.contains(&self.settings.page) {
@@ -177,7 +186,8 @@ impl App {
                 .map(|p| ui.painter().layout_no_wrap(self.cat.tr(p).into(), bold.clone(), look.text))
                 .collect();
             let used: f32 = texts.iter().map(|t| t.size().x).sum();
-            let gap = ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., 28.);
+            let gap =
+                ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., if window { 31. } else { 28. });
             ui.add_space(14. - gap / 2.);
             for (page, text) in pages.iter().zip(texts) {
                 let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 27.), Sense::click());
@@ -274,6 +284,7 @@ impl App {
                     ui.add_space(7.);
                     rows.sort_by_key(|row| FREQUENT.iter().position(|key| *key == row.1.2));
                 }
+                let mut lines = Vec::new();
                 for (index, (page, group, key)) in rows {
                     if !scope.allows(key)
                         || !rules.visible(key)
@@ -330,6 +341,83 @@ impl App {
                         }
                         continue;
                     }
+                    // The fields of this row: one, or those of its line.
+                    let line = window.then(|| crate::params::line(key)).flatten().filter(|_| query.is_empty());
+                    if let Some(line) = line {
+                        if lines.contains(&line.0) {
+                            continue;
+                        }
+                        lines.push(line.0);
+                    }
+                    let keys: Vec<_> = match line {
+                        Some(line) => {
+                            let shown = |k: &&str| {
+                                rules.visible(k) && PRINT_CONFIG.get(k).is_some_and(|d| d.mode <= self.settings.mode)
+                            };
+                            line.2.iter().copied().filter(shown).collect()
+                        }
+                        None => vec![key],
+                    };
+                    let row = window.then(|| {
+                        if let Some(height) = crate::params::box_height(key) {
+                            return (height, true);
+                        }
+                        let text = line.map_or_else(|| row_label(def, page), |l| l.0);
+                        let font = FontId::proportional(look::TEXT);
+                        let wrapped = ui.painter().layout(
+                            cat.tr(text).into(),
+                            font,
+                            look.text,
+                            crate::params::Place::LABEL_WIDTH,
+                        );
+                        ((wrapped.rows.len() as f32 * 18. + 14.).max(33.), false)
+                    });
+                    if let Some((height, true)) = row {
+                        if let Some(option) = c.get(key)
+                            && let Some(edit) = ui
+                                .push_id((tab, index, key), |ui| {
+                                    widgets::text_box(ui, cat, def, option, height, &mut self.settings.draft, &edit_icon)
+                                })
+                                .inner
+                        {
+                            action = Some((
+                                Change {
+                                    key,
+                                    value: option.clone(),
+                                    scope,
+                                    index: 0,
+                                    kind,
+                                    bambu,
+                                    wrapping,
+                                    answers: Default::default(),
+                                    revision: self.editor.revision,
+                                },
+                                edit,
+                            ));
+                        }
+                        continue;
+                    }
+                    let row = row.map(|(height, _)| {
+                        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover()).0
+                    });
+                    for (column, key) in keys.into_iter().enumerate() {
+                    let Some(def) = PRINT_CONFIG.get(key) else { continue };
+                    let place = row.map(|row| crate::params::Place {
+                        row,
+                        label: (column == 0).then(|| {
+                            let (text, tip) = line.map_or_else(|| (row_label(def, page), def.tooltip), |l| (l.0, l.1));
+                            let tip = if tip.is_empty() { def.tooltip } else { tip };
+                            (cat.tr(text).into(), cat.tr(tip).into())
+                        }),
+                        sub: line
+                            .map(|_| crate::params::sublabel(key, def.label))
+                            .filter(|label| !label.is_empty())
+                            .map(|label| cat.tr(label).into()),
+                        column,
+                        ticked: line.is_some_and(|l| {
+                            PRINT_CONFIG.get(l.2[0]).is_some_and(|d| d.label.is_empty())
+                        }),
+                    });
                     let Some(option) = c.get(key) else {
                         ui.add_enabled(false, Label::new(cat.tr(def.label)));
                         continue;
@@ -364,6 +452,7 @@ impl App {
                     }
                     ui.push_id((tab, index, key, scope, slot), |ui| {
                         let field = widgets::Field {
+                            place,
                             labels,
                             system: if scope == Scope::Global { system.and_then(|p| p.config.get(key)) } else { None },
                             cat,
@@ -399,6 +488,7 @@ impl App {
                             ));
                         }
                     });
+                    }
                 }
             },
         );
