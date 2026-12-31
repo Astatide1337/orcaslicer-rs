@@ -45,7 +45,7 @@ pub struct Files {
     pub notices: std::collections::VecDeque<crate::project_load::Notice>,
     pub start_pending: Vec<String>,
     multi: Option<Vec<PathBuf>>,
-    closing: bool,
+    pub(crate) closing: bool,
     /// An export and the name for it that was refused.
     again: Option<(String, PathBuf)>,
     remember_choice: bool,
@@ -118,11 +118,16 @@ impl App {
     pub fn request(&mut self, next: Next, ctx: &Context) {
         if self.dirty() {
             match self.desktop.text("save_project_choise") {
-                "yes" => match self.save_file("save_project") {
-                    // Without a file for it the project is not saved, as if the answer were no.
-                    Ok(saved) => self.settle(After::Project(next), saved, ctx),
-                    Err(e) => self.message = e,
-                },
+                "yes" => {
+                    let errors = self.settings.errors.len();
+                    match self.save_file("save_project") {
+                        // The project could not be written and is still only here.
+                        Ok(false) if self.settings.errors.len() > errors => {}
+                        // Without a file for it the project is not saved, as if the answer were no.
+                        Ok(saved) => self.settle(After::Project(next), saved, ctx),
+                        Err(e) => self.message = e,
+                    }
+                }
                 "no" => self.settle(After::Project(next), false, ctx),
                 _ => self.files.pending = Some(next),
             }
@@ -133,6 +138,8 @@ impl App {
     pub(super) fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
             Next::Close if self.printers.keeps_open() => {}
+            // Why the export failed is still to be read.
+            Next::Close if !self.finish_export() => {}
             Next::Close => {
                 self.plugins.event("ProjectClosed", "");
                 self.desktop.finish_close();
@@ -166,32 +173,9 @@ impl App {
             }
             Next::New | Next::Benchmark | Next::Calibration(_) => {
                 self.plugins.event("NewProject", "");
-                let mut scene = Scene::default();
-                if let Some(b) = &mut self.settings.bundle {
-                    b.reset_project_embedded_presets();
-                    if let Ok(c) = b.full_config_secure() {
-                        scene.config = c;
-                        crate::nozzles::seed(&mut scene.config);
-                        scene.artwork = crate::settings::artwork(&self.root, b, &scene.config);
-                        if let Err(e) = scene.apply_bed().and_then(|_| scene.default_towers(0, true)) {
-                            self.message = e;
-                            return;
-                        }
-                    }
+                if !self.reset_project() {
+                    return;
                 }
-                let revision = self.editor.revision + 1;
-                self.desktop.clear_backup();
-                self.editor = Editor::default();
-                self.design.reset_body_view();
-                self.editor.scene = scene;
-                self.editor.revision = revision;
-                self.files.project = None;
-                self.publish = Default::default();
-                self.mark_saved();
-                self.output = None;
-                self.preview.leave_file();
-                self.home = false;
-                self.fit = Some(crate::camera::Fit::Bed);
                 match next {
                     Next::Benchmark => self.load_benchmark(ctx),
                     Next::Calibration(project) => {
@@ -203,6 +187,36 @@ impl App {
                 }
             }
         }
+    }
+    /// `Plater::reset`: an empty plate with the chosen presets.
+    pub(crate) fn reset_project(&mut self) -> bool {
+        let mut scene = Scene::default();
+        if let Some(b) = &mut self.settings.bundle {
+            b.reset_project_embedded_presets();
+            if let Ok(c) = b.full_config_secure() {
+                scene.config = c;
+                crate::nozzles::seed(&mut scene.config);
+                scene.artwork = crate::settings::artwork(&self.root, b, &scene.config);
+                if let Err(e) = scene.apply_bed().and_then(|_| scene.default_towers(0, true)) {
+                    self.message = e;
+                    return false;
+                }
+            }
+        }
+        let revision = self.editor.revision + 1;
+        self.desktop.clear_backup();
+        self.editor = Editor::default();
+        self.design.reset_body_view();
+        self.editor.scene = scene;
+        self.editor.revision = revision;
+        self.files.project = None;
+        self.publish = Default::default();
+        self.mark_saved();
+        self.output = None;
+        self.preview.leave_file();
+        self.home = false;
+        self.fit = Some(crate::camera::Fit::Bed);
+        true
     }
     /// OrcaSlicer.cpp selects the viewer only for an all-.gcode command line.
     /// GUI_App opens its first file, or passes the whole regular batch to Plater.
@@ -230,7 +244,7 @@ impl App {
                 if !self.files.modal() {
                     self.request(Next::Close, ctx);
                 }
-            } else if self.printers.keeps_open() {
+            } else if self.printers.keeps_open() || !self.finish_export() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             } else {
                 self.desktop.finish_close();
@@ -859,6 +873,18 @@ mod tests {
         assert_eq!(fresh.editor.scene.model.objects.len(), 1);
         assert!(!fresh.dirty());
         Ok(())
+    }
+    #[test]
+    fn a_project_that_cannot_be_saved_stays_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.desktop.config.settings["app"]["save_project_choise"] = "yes".into();
+        app.files.project = Some(temp.path().join("gone").join("a.3mf"));
+        close_window(&mut app);
+        assert!(app.dirty() && !app.files.closing);
+        assert_eq!(app.settings.errors.len(), 1);
     }
     fn close_window(app: &mut App) {
         let mut input = RawInput::default();

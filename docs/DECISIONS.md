@@ -895,6 +895,10 @@ original does. One slip of the original is not kept: a remembered "Save" loses
 the changes there because its list of names is empty. Here they are saved,
 after asking for a name when a preset can't be overwritten.
 
+The original also closes the program after telling that the project could not be
+saved, and drops the work. Here a failed save keeps the project open, and so
+does a failed export that was still running when the window was closed.
+
 Logging out doesn't ask about changed presets, since it leaves the folder of
 the presets as it is.
 

@@ -32,8 +32,19 @@ impl App {
     pub(crate) fn open_project(&mut self, path: PathBuf) {
         if self.desktop.text("project_load_behaviour") == "always_ask" {
             self.files.choice = Some(Choice { path, geometry: true, settled: true, rest: Default::default() });
+        } else if self.desktop.text("project_load_behaviour") == "load_geometry_only"
+            && !path.to_string_lossy().to_ascii_lowercase().ends_with(".gcode.3mf")
+        {
+            self.open_geometry(&path);
         } else {
             self.load(&path);
+        }
+    }
+    /// `Plater::load_project` with only the objects of the file, which take the place of the present ones.
+    fn open_geometry(&mut self, path: &Path) {
+        if self.reset_project() && self.load_3mf(path, true) {
+            self.files.project = Some(path.into());
+            self.desktop.remember(&crate::files::absolute(path).unwrap_or_else(|_| path.into()));
         }
     }
     /// Loads a project with its settings, whatever the preference says.
@@ -46,8 +57,10 @@ impl App {
     }
     fn take_3mf(&mut self, choice: Choice, ctx: &Context) {
         let Choice { path, geometry, settled, rest: (mut projects, models) } = choice;
-        if settled {
-            self.load_3mf(&path, geometry);
+        if settled && geometry {
+            self.open_geometry(&path);
+        } else if settled {
+            self.load_3mf(&path, false);
         } else if geometry {
             projects.insert(0, path);
             self.import_rest(projects, models);
@@ -133,8 +146,15 @@ mod tests {
             assert_eq!(app.editor.scene.model.objects.len(), objects, "{setting} {}", app.message);
         }
         app.desktop.config.settings["app"]["project_load_behaviour"] = "always_ask".into();
-        app.request(Next::Open(file), &ctx);
-        assert!(app.files.choice.is_some_and(|c| c.settled));
+        app.load(cube);
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        app.request(Next::Open(file.clone()), &ctx);
+        let choice = app.files.choice.take().expect("a question about the project");
+        assert!(choice.settled && choice.geometry);
+        // The objects of an opened file take the place of the present ones.
+        app.take_3mf(choice, &ctx);
+        assert_eq!(app.editor.scene.model.objects.len(), 1, "{}", app.message);
+        assert_eq!(app.files.project, Some(file));
         Ok(())
     }
 }

@@ -177,6 +177,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{Event, Key, Modifiers, RawInput};
     use orca_mesh::{IndexedTriangleSet, its_make_cube};
     use orca_model::ModelVolumeType::{ModelPart, NegativeVolume};
     use std::path::Path;
@@ -289,8 +290,17 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             assert!(app.editor.scene.model.objects.is_empty());
-            let question = app.questions.pop().expect("a question");
-            app.answer(question, yes);
+            // The question is on every page, also on the first one.
+            app.home = true;
+            let ctx = Context::default();
+            for key in [None, Some(if yes { Key::Enter } else { Key::Escape })] {
+                let event = |pressed| {
+                    let modifiers = Modifiers::NONE;
+                    key.map(|key| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
+                };
+                let events = [true, false].into_iter().filter_map(event).collect();
+                let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.draw(ctx, None));
+            }
             let b = app.editor.scene.model.objects[0].bounding_box_exact();
             assert_eq!(b.max[0] - b.min[0] > 5999., side, "{}", app.message);
         }

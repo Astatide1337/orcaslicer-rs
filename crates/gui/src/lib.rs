@@ -1272,8 +1272,8 @@ impl App {
         if !self.home && !self.preview.active {
             self.tree_dialog(ctx, choice);
             self.list_dialog(ctx);
-            self.question_dialog(ctx);
         }
+        self.question_dialog(ctx);
         self.arrange_notices();
         self.tower_notices();
         self.nozzle_notice();

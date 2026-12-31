@@ -173,6 +173,8 @@ fn start<T: Send + 'static>(
     rx
 }
 
+const LOST: &str = "Unknown error occurred during exporting G-code.";
+
 impl App {
     /// `None` without G-code of the selected plate.
     fn finisher(&self) -> Option<Finisher> {
@@ -239,32 +241,47 @@ impl App {
     }
     pub(crate) fn follow_finishing(&mut self, ctx: &Context) {
         use mpsc::TryRecvError::Empty;
-        let lost = |_| "Unknown error occurred during exporting G-code.".to_owned();
-        let done: Result<(), String> = match self.finishing.take() {
-            None => return,
+        match self.finishing.take() {
+            None => {}
             Some(Finishing::Export(rx)) => match rx.try_recv() {
                 Err(Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(50));
                     self.finishing = Some(Finishing::Export(rx));
-                    return;
                 }
-                result => result.map_err(lost).and_then(|r| r).map(|path| self.exported(&path)),
+                result => {
+                    self.export_done(result.ok());
+                }
             },
             Some(Finishing::Send(rx, action)) => match rx.try_recv() {
                 Err(Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(50));
                     self.finishing = Some(Finishing::Send(rx, action));
-                    return;
                 }
                 result => {
-                    result.map_err(lost).and_then(|r| r).and_then(|(file, send)| self.enqueue_send(file, &send, action))
+                    let done = result.unwrap_or_else(|_| Err(LOST.into()));
+                    let done = done.and_then(|(file, send)| self.enqueue_send(file, &send, action));
+                    self.finished(done);
                 }
             },
-        };
-        if let Err(e) = done {
-            self.desktop.record("error", &e);
-            self.connection_error(self.tr(&e));
         }
+    }
+    /// Waits for the file that is being written before the program closes. `false` when that failed.
+    pub(crate) fn finish_export(&mut self) -> bool {
+        let Some(Finishing::Export(rx)) = &self.finishing else { return true };
+        let result = rx.recv().ok();
+        self.finishing = None;
+        self.export_done(result)
+    }
+    fn export_done(&mut self, result: Option<Result<PathBuf, String>>) -> bool {
+        let done = result.unwrap_or_else(|| Err(LOST.into())).map(|path| self.exported(&path));
+        self.finished(done)
+    }
+    fn finished(&mut self, done: Result<(), String>) -> bool {
+        if let Err(e) = &done {
+            self.desktop.record("error", e);
+            self.connection_error(self.tr(e));
+        }
+        done.is_ok()
     }
     pub(crate) fn exported(&mut self, path: &Path) {
         if let Some(folder) = path.parent() {
@@ -347,6 +364,27 @@ mod tests {
         assert!(output.warned().is_empty());
         output.warnings = "Serious warning: Empty layers\nFloating parts\n\nFloating parts\n".into();
         assert_eq!(output.warned(), ["Empty layers", "Floating parts"]);
+    }
+    #[test]
+    fn closing_waits_for_the_export() {
+        let dir = tempfile::tempdir().unwrap();
+        for fails in [false, true] {
+            let mut app = crate::App::new(dir.path());
+            let (tx, rx) = mpsc::channel();
+            app.finishing = Some(Finishing::Export(rx));
+            let path = dir.path().join("a.gcode");
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                let done = fs::write(&path, "G28\n").map(|_| path).map_err(|e| e.to_string());
+                tx.send(if fails { Err("The disk is full".into()) } else { done })
+            });
+            app.request(crate::files::Next::Close, &Context::default());
+            assert!(dir.path().join("a.gcode").exists());
+            // A failed export is told about first.
+            assert_eq!((app.files.closing, app.settings.errors.len()), (!fails, usize::from(fails)));
+            app.request(crate::files::Next::Close, &Context::default());
+            assert!(app.files.closing);
+        }
     }
     #[test]
     fn a_folder_that_is_gone_is_named() {
