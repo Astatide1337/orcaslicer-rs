@@ -11,8 +11,6 @@ pub struct Scene<'a> {
     pub preview: &'a Preview,
     pub frame: &'a Frame,
     pub camera: &'a Camera,
-    /// Model triangles in plate coordinates.
-    pub shells: &'a [[[f32; 3]; 3]],
     pub show_marker: bool,
     /// Nozzle-local basis vectors in plate coordinates, when tilted.
     pub marker_orientation: Option<[[f32; 3]; 3]>,
@@ -22,6 +20,7 @@ pub struct Renderer {
     format: gpu::TextureFormat,
     pipeline: gpu::RenderPipeline,
     marker: gpu::RenderPipeline,
+    shell: gpu::RenderPipeline,
 }
 const SAMPLES: u32 = 4;
 
@@ -34,8 +33,28 @@ pub struct Geometry {
     buffer: gpu::Buffer,
     segments: u32,
     options_end: u32,
-    marker_end: u32,
     end: u32,
+}
+
+/// The corners of a triangle in plate coordinates, and its colour.
+pub type Shell = [[f32; 3]; 4];
+/// The objects behind the toolpaths.
+pub struct Shells {
+    buffer: gpu::Buffer,
+    count: u32,
+}
+impl Shells {
+    pub fn new(device: &gpu::Device, shells: &[Shell]) -> Option<Self> {
+        let count = shells.len() as u32;
+        (count > 0).then(|| Self {
+            buffer: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                label: Some("Shells"),
+                contents: bytemuck::cast_slice(shells),
+                usage: gpu::BufferUsages::VERTEX,
+            }),
+            count,
+        })
+    }
 }
 
 type Instance = [[f32; 4]; 7];
@@ -79,7 +98,7 @@ impl Scene<'_> {
             }
             rgba(c)
         };
-        let mut data = Vec::with_capacity(f.segments.len() + f.markers.len() + self.shells.len() + 1);
+        let mut data = Vec::with_capacity(f.segments.len() + f.markers.len() + 1);
         for &i in &f.segments {
             let (a, b) = (&vertices[i], &vertices[i + 1]);
             let [h, w] = shape(a);
@@ -109,9 +128,6 @@ impl Scene<'_> {
             && let Some(v) = vertices.get(f.visible[1])
         {
             tool_marker(&mut data, v.position, self.marker_orientation);
-        }
-        for &[a, b, c] in self.shells {
-            data.push([vector(a, 0.), vector(b, 2.), vector(c, 0.), [0.8, 0.8, 0.8, 0.25], [0.; 4], [0.; 4], [0.; 4]]);
         }
         (data, segments, options_end)
     }
@@ -164,22 +180,28 @@ impl Renderer {
     pub fn new(device: &gpu::Device, format: gpu::TextureFormat) -> Self {
         let module = device.create_shader_module(gpu::include_wgsl!("preview.wgsl"));
         let attrs = gpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4];
-        let layout = gpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Instance>() as u64,
+        let shell = gpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3,3=>Float32x3];
+        let layout = |stride: usize, attributes| gpu::VertexBufferLayout {
+            array_stride: stride as u64,
             step_mode: gpu::VertexStepMode::Instance,
-            attributes: &attrs,
+            attributes,
         };
-        let pipeline = |depth_write_enabled| {
+        let pipeline = |depth_write_enabled, shells: bool| {
+            let (entry, cull_mode, layout) = if shells {
+                ("shell", Some(gpu::Face::Back), layout(std::mem::size_of::<Shell>(), &shell[..]))
+            } else {
+                ("vertex", None, layout(std::mem::size_of::<Instance>(), &attrs[..]))
+            };
             device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
                 label: Some("G-code preview"),
                 layout: None,
                 vertex: gpu::VertexState {
                     module: &module,
-                    entry_point: Some("vertex"),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     buffers: std::slice::from_ref(&layout),
                 },
-                primitive: Default::default(),
+                primitive: gpu::PrimitiveState { cull_mode, ..Default::default() },
                 depth_stencil: Some(gpu::DepthStencilState {
                     format: gpu::TextureFormat::Depth32Float,
                     depth_write_enabled,
@@ -202,7 +224,13 @@ impl Renderer {
                 cache: None,
             })
         };
-        Self { pipeline: pipeline(true), marker: pipeline(false), format, clear: gpu::Color::BLACK }
+        Self {
+            pipeline: pipeline(true, false),
+            marker: pipeline(false, false),
+            shell: pipeline(false, true),
+            format,
+            clear: gpu::Color::BLACK,
+        }
     }
     pub fn overlay(device: &gpu::Device, format: gpu::TextureFormat) -> Self {
         Self { clear: gpu::Color::TRANSPARENT, ..Self::new(device, format) }
@@ -218,7 +246,7 @@ impl Renderer {
     ) {
         let surface = self.surface(device, size);
         let geometry = Self::geometry(device, scene);
-        self.draw_prepared(device, encoder, target, &surface, geometry.as_ref(), (scene.camera, [0.; 4]));
+        self.draw_prepared(device, encoder, target, &surface, (geometry.as_ref(), None), (scene.camera, [0.; 4]));
     }
 
     pub fn surface(&self, device: &gpu::Device, size: [u32; 2]) -> Surface {
@@ -253,7 +281,7 @@ impl Renderer {
             usage: gpu::BufferUsages::VERTEX,
         });
         let end = data.len() as u32;
-        Some(Geometry { buffer, segments, options_end, marker_end: end - scene.shells.len() as u32, end })
+        Some(Geometry { buffer, segments, options_end, end })
     }
 
     pub fn draw_prepared(
@@ -262,10 +290,12 @@ impl Renderer {
         encoder: &mut gpu::CommandEncoder,
         target: &gpu::TextureView,
         surface: &Surface,
-        geometry: Option<&Geometry>,
+        (geometry, shells): (Option<&Geometry>, Option<(&Shells, f32)>),
         (camera, section): (&Camera, [f32; 4]),
     ) {
-        let matrix = [camera.view.as_slice(), &camera.projection, &vector(camera.eye, 1.), &section].concat();
+        let matrix =
+            [camera.view.as_slice(), &camera.projection, &vector(camera.eye, shells.map_or(1., |s| s.1)), &section]
+                .concat();
         let uniform = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&matrix),
@@ -293,17 +323,23 @@ impl Renderer {
             }),
             ..Default::default()
         });
+        // Shells come first and leave no depth, so toolpaths always cover them.
+        if let Some((shells, _)) = shells {
+            pass.set_pipeline(&self.shell);
+            pass.set_bind_group(0, &bind(&self.shell), &[]);
+            pass.set_vertex_buffer(0, shells.buffer.slice(..));
+            pass.draw(0..3, 0..shells.count);
+        }
         let Some(g) = geometry else { return };
+        pass.set_vertex_buffer(0, g.buffer.slice(..));
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind(&self.pipeline), &[]);
-        pass.set_vertex_buffer(0, g.buffer.slice(..));
         pass.draw(0..24, 0..g.segments);
         pass.draw(0..96, g.segments..g.options_end);
-        pass.draw(0..3, g.marker_end..g.end);
-        if g.options_end < g.marker_end {
+        if g.options_end < g.end {
             pass.set_pipeline(&self.marker);
             pass.set_bind_group(0, &bind(&self.marker), &[]);
-            pass.draw(0..3, g.options_end..g.marker_end);
+            pass.draw(0..3, g.options_end..g.end);
         }
     }
 }

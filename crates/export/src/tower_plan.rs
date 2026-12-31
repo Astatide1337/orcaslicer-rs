@@ -3,6 +3,7 @@ use crate::exporter::fail;
 use crate::tools;
 use orca_config::cxx::format_g;
 use orca_config::enums::{PrimeVolumeMode, TimelapseType, WipeTowerType};
+use orca_config::keys::EXTRUDER_RETRACT_KEYS;
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::*;
@@ -198,7 +199,11 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     let top = &order.layers[order.layers.len() - 1];
     let origin = settings.origin;
     let mut config = settings.full_config.clone();
-    config.merge(&settings.filament_overrides);
+    for &key in EXTRUDER_RETRACT_KEYS {
+        if let Some(value) = settings.config.option(key) {
+            config.insert(key, value);
+        }
+    }
     config.insert("filament_nozzle_map", Value::Ints(groups.map.iter().map(|n| *n as i32 + 1).collect()));
     // A layer of the tower takes the nozzles of the layer of the print with the same number.
     let mut kinds: Vec<(&[usize], orca_config::DynamicConfig)> = vec![];

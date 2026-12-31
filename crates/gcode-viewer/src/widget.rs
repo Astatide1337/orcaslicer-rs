@@ -8,7 +8,6 @@ use slider::Rail;
 #[derive(Default)]
 pub struct Controls {
     pub settings: Settings,
-    pub show_shells: bool,
     pub show_marker: bool,
     pub show_text: bool,
     pub read_only: bool,
@@ -376,7 +375,6 @@ impl Controls {
     /// Reuses the prepared paths until the settings change. Invalidate after replacing the preview or its vertices.
     pub fn show_cached(&mut self, ui: &mut Ui, p: &mut Preview, tr: &dyn Fn(&str) -> String) -> Arc<Frame> {
         if p.layers.is_empty() {
-            ui.label(tr("No moves"));
             return Arc::default();
         }
         let rect = ui.max_rect();

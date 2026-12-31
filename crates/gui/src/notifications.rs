@@ -71,8 +71,16 @@ struct Notice {
     revision: Option<u64>,
     /// Only the first two lines are shown.
     short: bool,
-    /// Found by a check before slicing.
-    check: bool,
+    source: Source,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Source {
+    #[default]
+    Other,
+    /// A check before slicing.
+    Check,
+    /// A project with wrong values, whose text has a heading of its own.
+    Project,
 }
 /// Between two pictures of something that moves.
 const FRAME: Duration = Duration::from_millis(32);
@@ -104,7 +112,7 @@ impl Manager {
             !((n.text == text && n.action == action)
                 || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
-        self.items.push(Notice { level, text, action, revision, age: 0., short: false, check: false });
+        self.items.push(Notice { level, text, action, revision, age: 0., short: false, source: Source::Other });
         self.items.sort_by_key(|n| n.level);
     }
     pub fn exported(&mut self, path: &Path) {
@@ -187,6 +195,17 @@ impl Manager {
         }
         self.standing = next;
     }
+    /// `bbl_show_3mf_warn_notification`
+    pub fn check_project(&mut self, config: &orca_config::DynamicConfig, cat: &Language) {
+        let wrong = config.validate(false);
+        if wrong.is_empty() {
+            return;
+        }
+        let list: String = wrong.iter().map(|(key, error)| format!("-{key}: {error}\n")).collect();
+        let [head, tail] = ["Invalid values found in the 3MF:", "Please correct them in the Param tabs"];
+        self.error(format!("{}\n{list}\n{}", cat.tr(head), cat.tr(tail)));
+        self.items.iter_mut().filter(|n| n.text.starts_with(cat.tr(head))).for_each(|n| n.source = Source::Project);
+    }
     pub fn cancelled(&mut self, revision: u64) {
         self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
     }
@@ -242,20 +261,17 @@ impl Manager {
     pub fn issue(&mut self, revision: u64, text: String, jump: Jump, warning: bool) {
         let action = if jump == Jump::default() { Action::None } else { Action::Jump(jump) };
         self.push(if warning { Level::Warning } else { Level::Error }, text.clone(), action, Some(revision));
-        self.items.iter_mut().filter(|n| n.text == text).for_each(|n| n.check = true);
+        self.items.iter_mut().filter(|n| n.text == text).for_each(|n| n.source = Source::Check);
     }
     /// A check found an error in this state of the project.
     pub fn refused(&self, revision: u64) -> bool {
-        self.items.iter().any(|n| n.check && n.level == Level::Error && n.revision == Some(revision))
+        self.items.iter().any(|n| n.source == Source::Check && n.level == Level::Error && n.revision == Some(revision))
     }
     pub fn failed(&mut self, text: String, revision: u64) {
         self.push(Level::Error, text, Action::None, Some(revision));
     }
 }
 pub(super) fn validate(s: &scene::Scene) -> Result<Vec<(String, Jump)>, (String, Jump)> {
-    if let Some((setting, message)) = s.config.validate(false).into_iter().next() {
-        return Err((message, Jump { setting, ..Default::default() }));
-    }
     // Multi-plate CLI jobs transform each plate to local coordinates first.
     if s.plates.plates.len() != 1 {
         return Ok(vec![]);
@@ -371,7 +387,7 @@ impl App {
                                 return;
                             }
                             let (heading, color) = match n.level {
-                                Level::Warning if n.check => ("WARNING:", WARNING),
+                                Level::Warning if n.source == Source::Check => ("WARNING:", WARNING),
                                 Level::Warning => ("Warning:", WARNING),
                                 _ if matches!(n.action, Action::Object(_, true)) => ("", WARNING),
                                 _ => ("", TEAL),
@@ -539,8 +555,10 @@ fn block(
     const LINE: f32 = 18.;
     let serious = n.level == Level::SeriousWarning;
     let fill = if serious { WARNING } else { ERROR };
-    let heading = cat.tr(if serious { "Serious warning:" } else { "Error:" });
-    let words = format!("{heading}\n{}", n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n"));
+    let mut words = n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n");
+    if n.source != Source::Project {
+        words = format!("{}\n{words}", cat.tr(if serious { "Serious warning:" } else { "Error:" }));
+    }
     let font = FontId::proportional(crate::look::TEXT);
     let mut job = text::LayoutJob::simple(words, font.clone(), Color32::WHITE, 450. - 90.);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
@@ -599,15 +617,16 @@ fn corner_button(ui: &mut Ui, place: Rect, sign: &str) -> bool {
 #[test]
 fn blocking_validation_opens_the_offending_setting() {
     let mut app = App::new(Path::new("."));
-    app.editor.scene.config.set("layer_height", orca_config::Value::Float(0.)).unwrap();
-    let expected = app.editor.scene.config.validate(false);
+    app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+    let width = orca_config::Value::FloatOrPercent(orca_config::FloatOrPercent { value: 0.05, percent: false });
+    app.editor.scene.config.set("line_width", width).unwrap();
     let job = job::Job::start(app.editor.scene.clone(), 0, PathBuf::new(), false);
     let job::Event::Issue(text, jump, false) = job.events.recv().unwrap() else {
         panic!("invalid config reached slicer")
     };
-    assert_eq!(text, expected["layer_height"]);
+    assert_eq!(text, "Line width too small");
     app.jump(jump);
-    assert_eq!(app.settings.query, "layer_height");
+    assert_eq!(app.settings.query, "line_width");
     assert_eq!(app.settings.page, "Quality");
     assert!(app.settings.focus_search);
 }

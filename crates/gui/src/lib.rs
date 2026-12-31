@@ -401,6 +401,7 @@ impl App {
                         }
                         return true;
                     }
+                    self.notices.check_project(&self.editor.scene.config, &self.cat);
                     self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
                         self.message = error.to_string();
@@ -612,7 +613,8 @@ impl App {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
             }
-            "switch_view" => self.preview.active = !self.preview.active,
+            "switch_view" if self.preview.active => self.preview.active = false,
+            "switch_view" => self.open_preview(ctx),
             "go_to_design" if self.design.enabled => {
                 self.home = true;
                 self.preview.active = false;
@@ -635,7 +637,10 @@ impl App {
                 };
                 self.pages.selected = None;
                 self.home = next == 0;
-                self.preview.active = next == 2;
+                self.preview.active = false;
+                if next == 2 {
+                    self.open_preview(ctx);
+                }
             }
             "show_labels" | "show_collision_volumes" => {
                 let shown = if id == "show_labels" { &mut self.prepare.labels } else { &mut self.prepare.collisions };
@@ -874,7 +879,34 @@ impl App {
         } else {
             self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
             self.pages.selected = self.home.then_some(name);
-            self.preview.active = name == "Preview";
+            self.preview.active = false;
+            if name == "Preview" {
+                self.open_preview(ctx);
+            }
+        }
+    }
+    /// `Plater::priv::set_current_panel`: the preview slices a plate that has no toolpaths yet.
+    fn open_preview(&mut self, ctx: &Context) {
+        self.preview.active = true;
+        if self.preview.external() {
+            return;
+        }
+        let (revision, current) = (self.editor.revision, self.editor.scene.current);
+        if let Some(job) = &self.job {
+            if job.revision.0 == revision
+                && let Some((plate, ..)) = job.progress
+            {
+                self.editor.scene.current = plate - 1;
+            }
+            return;
+        }
+        let model = &self.editor.scene.model;
+        let printable = self.editor.scene.plates.plates[current]
+            .instances()
+            .any(|(o, i)| model.objects[o].printable && model.objects[o].instances[i].printable);
+        let sliced = self.output.as_ref().is_some_and(|(rev, out)| rev.0 == revision && out.contains(current));
+        if printable && !sliced && !self.notices.refused(revision) {
+            self.action("slice_plate", ctx);
         }
     }
     fn poll_job(&mut self) {

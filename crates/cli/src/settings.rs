@@ -587,7 +587,9 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         config.ensure_filament_variant_columns(count);
     }
     normalize_filament_values(&mut config).map_err(invalid)?;
-    let errors = config.validate(true);
+    // The window of the original only warns of such values when it loads a project.
+    let window = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
+    let errors = if window { Default::default() } else { config.validate(true) };
     if !errors.is_empty() {
         eprintln!("Param values in 3mf/config error: ");
         errors.iter().for_each(|(key, error)| eprintln!("{key}: {error}"));

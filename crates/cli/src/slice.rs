@@ -615,6 +615,7 @@ pub fn slice(
             print.settings.plate_index = index;
             print.settings.plate_name.clone_from(&plate.name);
             print.settings.origin = plate.origin;
+            let before = config.clone();
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
             if let Some(path) = std::env::var_os("ORCA_GUI_AMS_SLOTS") {
@@ -622,7 +623,14 @@ pub fn slice(
                 print.settings.ams_slots = Some(serde_json::from_reader(file).map_err(internal)?);
             }
             print.settings.no_check = limits.no_check;
-            print.settings.applied_before = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
+            // The window of the original first applies these settings to an empty plate. If the objects then change
+            // them, it fills in the values for custom G-code again and leaves out those of the filaments.
+            let changed = |key| before.get(key) != print.settings.full_config.get(key);
+            if std::env::var_os("ORCA_GUI_PROGRESS").is_some()
+                && (changed("enable_prime_tower") || changed("independent_support_layer_height"))
+            {
+                print.settings.filament_overrides = Default::default();
+            }
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 run.log_error(&format!(
