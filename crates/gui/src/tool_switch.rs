@@ -216,6 +216,7 @@ pub fn copies(c: &DynamicConfig, kind: Kind, page: &str, from: &Tag) -> bool {
 
 /// Copies changed values of one nozzle to others: `Tab::sync_excluder`.
 pub struct Copy {
+    kind: Kind,
     title: String,
     question: String,
     /// Where the values of a setting are in each column of the table.
@@ -249,10 +250,12 @@ impl Copy {
             }
         }
         if !changes.is_empty() {
+            let before = app.editor.scene.config.clone();
             app.editor.configure_fields(|scene| {
                 changes.into_iter().for_each(|(key, option)| scene.config.insert(&key, option.value));
                 Ok(())
             })?;
+            app.sync_edits(&before, self.kind)?;
         }
         Ok(())
     }
@@ -288,6 +291,7 @@ impl App {
                 columns.push(tag);
             }
         }
+        let base = changes::first_column(c, kind, self.settings.profiles.filament);
         let Some(source) = columns.iter().position(|t| **t == *from) else { return };
         let drives = c.enums("extruder_type").unwrap_or_default();
         let place = |key: &str, tag: &Tag| -> Option<usize> {
@@ -310,7 +314,7 @@ impl App {
             let Some(first) = place(key, from) else { continue };
             let text = |option, i| crate::fields::text(option, i);
             let differs = |option, a: usize, b: usize| (0..stride).any(|i| text(option, a + i) != text(option, b + i));
-            if (first..first + stride).all(|i| text(option, i) == text(before, i)) || places.contains_key(key) {
+            if (first..first + stride).all(|i| text(option, i) == text(before, i - base)) || places.contains_key(key) {
                 continue;
             }
             let own: Vec<_> = columns.iter().map(|tag| place(key, tag)).collect();
@@ -327,7 +331,7 @@ impl App {
         }
         if lines.is_empty() || columns.len() < 2 {
             let text = self.tr("No modifications need to be copied.");
-            self.settings.profiles.modal = Some(Dialog::Note { title: "Copy parameters", text });
+            self.settings.profiles.modal = Some(Dialog::Note { title: "Copy parameters", text, then: None });
             return;
         }
         let heads = self.tool_heads(c).filter(|_| kind != Kind::Filament && c.support_different_extruders().1 == 2);
@@ -345,6 +349,7 @@ impl App {
             text.replacen("%1%", &name(from), 1).replacen("%2%", &names, 1)
         };
         let copy = Copy {
+            kind,
             title: self.tr("Modify parameters of %s").replacen("%s", &names, 1),
             question,
             places,
@@ -431,6 +436,12 @@ mod tests {
         assert_eq!(copy.table.copies(), [("outer_wall_speed", 1)]);
         app.answer_profile(Dialog::Copy(copy), "Yes")?;
         assert_eq!(app.editor.scene.config.floats("outer_wall_speed"), Some(&[55., 60., 55., 60.][..]));
+        let edited = app.settings.bundle.as_ref().unwrap().prints.edited.as_ref().unwrap();
+        assert_eq!(
+            edited.config.floats("outer_wall_speed"),
+            Some(&[55., 60., 55., 60.][..]),
+            "the preset has them too"
+        );
         app.copy_values(Kind::Process, &tags, 1);
         let Some(Dialog::Note { text, .. }) = app.settings.profiles.modal.take() else { panic!("the second is equal") };
         assert_eq!(text, "No modifications need to be copied.");

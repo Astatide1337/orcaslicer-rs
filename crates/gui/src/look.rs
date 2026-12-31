@@ -13,6 +13,8 @@ pub struct Look {
     pub panel: Color32,
     pub header: Color32,
     pub pane: Color32,
+    /// The line around a dockable pane.
+    pub edge: Color32,
     pub canvas: Color32,
     pub hover: Color32,
     pub track: Color32,
@@ -39,6 +41,7 @@ impl Look {
             panel: pick(0xFFFFFF, 0x2D2D31),
             header: pick(0xF5F5F5, 0x36363B),
             pane: pick(0xCECECE, 0x54545B),
+            edge: pick(0xA5A5A5, 0x54545B),
             canvas: pick(0xE7E7E7, 0x54545A),
             hover: pick(0xEEEEEE, 0x4C4C55),
             track: pick(0xCECECE, 0x818183),
@@ -204,8 +207,8 @@ pub fn fonts(root: &std::path::Path) -> FontDefinitions {
 
 /// A chevron that points down.
 pub fn chevron(painter: &Painter, center: Pos2, colour: Color32) {
-    let points = [vec2(-4., -2.), vec2(0., 1.5), vec2(4., -2.)].map(|v| center + v).to_vec();
-    painter.add(Shape::line(points, Stroke::new(1.2, colour)));
+    let points = [vec2(-4.5, -1.), vec2(0.5, 1.5), vec2(5.5, -1.)].map(|v| center + v).to_vec();
+    painter.add(Shape::line(points, Stroke::new(1., colour)));
 }
 /// A box with a border that opens a list below it, like `ComboBox` and `DropDown`.
 pub fn choice(ui: &mut Ui, size: Vec2, radius: u8, text: &str, icon: Option<Image<'_>>) -> Response {
@@ -358,24 +361,24 @@ pub fn arrows(ui: &mut Ui, field: Rect, id: Id) -> i32 {
 /// `ModeSwitchButton`: three stops for simple, advanced and expert.
 pub fn modes(ui: &mut Ui, mode: &mut Mode) -> Response {
     let look = Look::of(ui);
-    let (rect, mut response) = ui.allocate_exact_size(vec2(48., 20.), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(48., 18.), Sense::click());
     let stops = [Mode::Simple, Mode::Advanced, Mode::Expert];
-    let place = |i: usize| pos2(rect.left() + 10. + 14. * i as f32, rect.center().y);
+    let place = |i: usize| pos2(rect.left() + 9. + 15. * i as f32, rect.center().y);
     if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
         let i = (0..3).min_by(|&a, &b| (place(a).x - at.x).abs().total_cmp(&(place(b).x - at.x).abs())).unwrap();
         *mode = stops[i];
         response.mark_changed();
     }
     let now = stops.iter().position(|m| m == mode).unwrap_or(2);
-    ui.painter().rect_filled(rect, 10., look.track);
-    let done = Rect::from_min_max(rect.min, pos2(place(now).x + 10., rect.max.y));
-    ui.painter().rect_filled(done, 10., TEAL);
+    ui.painter().rect_filled(rect, 9., look.track);
+    let done = Rect::from_min_max(rect.min, pos2(place(now).x + 9., rect.max.y));
+    ui.painter().rect_filled(done, 9., TEAL);
     for i in 0..3 {
         if i != now {
             ui.painter().circle_filled(place(i), 2., Color32::WHITE);
         }
     }
-    ui.painter().circle_filled(place(now), 6.5, Color32::WHITE);
+    ui.painter().circle_filled(place(now), 6., Color32::WHITE);
     response
 }
 /// `SideButton`: a rounded button in the tab bar.
@@ -434,7 +437,19 @@ impl App {
     pub fn section(&mut self, ui: &mut Ui, icon: &str, title: &str, height: f32, add: impl FnOnce(&mut Self, &mut Ui)) {
         let look = Look::of(ui);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        ui.painter().rect_filled(rect, 0., look.header);
+        let (top, bottom) = (look.pick(0xF8F8F8, 0x36363C), look.pick(0xF1F1F1, 0x36363B));
+        let mut fill = Mesh::default();
+        for (corner, colour) in [
+            (rect.left_top(), top),
+            (rect.right_top(), top),
+            (rect.left_bottom(), bottom),
+            (rect.right_bottom(), bottom),
+        ] {
+            fill.colored_vertex(corner, colour);
+        }
+        fill.add_triangle(0, 1, 2);
+        fill.add_triangle(1, 2, 3);
+        ui.painter().add(fill);
         let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)));
         inner.spacing_mut().item_spacing.x = 10.;
         inner.add_space(9.);
@@ -442,7 +457,11 @@ impl App {
             inner.add(image.fit_to_exact_size(Vec2::splat(16.)));
             inner.add_space(-4.);
         }
-        inner.label(RichText::new(self.tr(title)).size(TEXT).color(look.text));
+        let text = self.tr(title);
+        let galley = inner.painter().layout_no_wrap(text.clone(), FontId::proportional(TEXT), look.text);
+        let (place, r) = inner.allocate_exact_size(galley.size(), Sense::hover());
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &text));
+        inner.painter().galley(place.min - vec2(0., 1.), galley, look.text);
         add(self, &mut inner);
     }
 }

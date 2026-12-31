@@ -307,6 +307,7 @@ impl App {
                                         option,
                                         base,
                                         slot: index,
+                                        own: index,
                                         enabled: rules.enabled(key),
                                         single_gantry: false,
                                     };

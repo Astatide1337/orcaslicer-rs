@@ -19,6 +19,7 @@ pub struct Modal {
     inner: egui::Modal,
     id: Id,
     margin: i8,
+    fixed: bool,
     /// Without a title bar.
     plain: bool,
 }
@@ -35,10 +36,21 @@ impl<T> Shown<T> {
 }
 impl Modal {
     pub fn new(id: Id) -> Self {
-        Self { inner: egui::Modal::new(id).backdrop_color(Color32::TRANSPARENT), id, margin: MARGIN, plain: false }
+        Self {
+            inner: egui::Modal::new(id).backdrop_color(Color32::TRANSPARENT),
+            id,
+            margin: MARGIN,
+            fixed: false,
+            plain: false,
+        }
     }
     pub fn default_area(id: Id) -> Area {
         egui::Modal::default_area(id)
+    }
+    /// For a question that must be answered: without a cross.
+    pub fn fixed(mut self) -> Self {
+        self.fixed = true;
+        self
     }
     pub fn margin(mut self, margin: i8) -> Self {
         self.margin = margin;
@@ -77,7 +89,7 @@ impl Modal {
             let name = ui.data_mut(|d| d.remove_temp::<String>(title_key()));
             let content = ui.min_rect().expand(f32::from(self.margin));
             let bar = Rect::from_min_max(content.min - vec2(0., BAR), pos2(content.right(), content.top()));
-            let (crossed, dragged) = title_bar(ui, bar, name.as_deref().unwrap_or("OrcaSlicer"));
+            let (crossed, dragged) = title_bar(ui, bar, name.as_deref().unwrap_or("OrcaSlicer"), self.fixed);
             if dragged != Vec2::ZERO {
                 ui.data_mut(|d| d.insert_temp(place, moved + dragged));
             }
@@ -94,7 +106,7 @@ impl Modal {
         Shown { close, inner: r.inner.0, backdrop_response: r.backdrop_response }
     }
 }
-fn title_bar(ui: &Ui, bar: Rect, name: &str) -> (bool, Vec2) {
+fn title_bar(ui: &Ui, bar: Rect, name: &str, fixed: bool) -> (bool, Vec2) {
     let look = Look::of(ui);
     let id = ui.id().with("title bar");
     let drag = ui.interact(bar, id, Sense::drag());
@@ -104,6 +116,9 @@ fn title_bar(ui: &Ui, bar: Rect, name: &str) -> (bool, Vec2) {
     let text = ui.painter().layout_no_wrap(name.into(), font, look.text);
     let clip = ui.painter().with_clip_rect(Rect::from_min_max(bar.min, bar.max - vec2(BAR, 0.)));
     clip.galley(pos2(bar.left() + 10., bar.center().y - text.size().y / 2.), text, look.text);
+    if fixed {
+        return (false, drag.drag_delta());
+    }
     let corner = Rect::from_min_max(bar.right_top() - vec2(BAR + 10., 0.), bar.max);
     let cross = ui.interact(corner, id.with("close"), Sense::click());
     cross.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Close"));

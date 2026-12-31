@@ -276,7 +276,7 @@ impl App {
             });
         });
         self.mixed_section(ui);
-        ui.add_space(8.);
+        ui.add_space(7.);
         match gone {
             Some((slot, None)) => return self.delete_filament(slot, None),
             Some((slot, Some(target))) => return self.merge_filament(slot, target),
@@ -338,9 +338,9 @@ impl App {
         let dirty = coll.current_is_dirty();
         let mut back = false;
         let mut action = None;
-        ui.add_space(10.);
+        ui.add_space(9.);
         ui.horizontal(|ui| {
-            ui.add_space(33.);
+            ui.add_space(34.);
             ui.spacing_mut().item_spacing.x = 2.;
             if dirty {
                 let place = Rect::from_center_size(ui.cursor().left_top() + vec2(-13., 18.), Vec2::splat(20.));
@@ -403,7 +403,7 @@ impl App {
             // The gap between the panes
             let whole = ui.max_rect();
             let strip = Rect::from_min_max(pos2(whole.right() + 1., whole.top()), whole.max + vec2(6., 0.));
-            ui.painter().with_clip_rect(strip).rect_filled(strip, 0., look.line);
+            ui.painter().with_clip_rect(strip).rect_filled(strip, 0., look.pane);
             ui.spacing_mut().item_spacing.y = 0.;
             // The caption of the dockable pane
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 19.), Sense::hover());
@@ -480,7 +480,7 @@ impl App {
             });
             self.filament_cards(ui);
             let mut objects = self.prepare.object_settings;
-            self.section(ui, "process", "Process", 32., |app, ui| {
+            self.section(ui, "process", "Process", 34., |app, ui| {
                 ui.add_space(10.);
                 let words = [app.tr("Global"), app.tr("Objects")];
                 look::switch(ui, [&words[0], &words[1]], &mut objects);
@@ -495,14 +495,14 @@ impl App {
                     if table.inner.clicked() {
                         app.prepare.parameters.open_table();
                     }
-                    ui.add_space(3.);
+                    ui.add_space(4.);
                     let mut mode = app.settings.mode;
                     let name = app.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
                     if look::modes(ui, &mut mode).tip(name).changed() {
                         app.settings.mode = mode;
                         app.desktop.select_mode(mode);
                     }
-                    ui.spacing_mut().item_spacing.x = 1.;
+                    ui.spacing_mut().item_spacing.x = -7.;
                     app.picture(ui, "advanced", 16., "Mode");
                 });
             });
@@ -524,6 +524,8 @@ impl App {
                 self.settings.process_page = self.settings.page;
                 (self.settings.tab, self.settings.page) = (tab, page);
             }
+            let pane = Rect::from_min_max(whole.min, pos2(whole.right() + 1., whole.bottom()));
+            ui.painter().with_clip_rect(pane).rect_stroke(pane, 0., Stroke::new(1., look.edge), StrokeKind::Inside);
         });
     }
 }
