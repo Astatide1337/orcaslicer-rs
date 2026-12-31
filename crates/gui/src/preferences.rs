@@ -544,7 +544,11 @@ fn typed_numbers_are_kept_as_preferences_cpp_keeps_them() {
 #[test]
 fn rows_carry_the_originals_tooltips_notes_and_units() {
     let row = |key: &str| rows().find(|r| r[1] == key).unwrap();
-    assert_eq!(row("window_buttons_on_left")[3..5], ["", "(Requires restart)"]);
+    // Only Linux has this setting.
+    assert_eq!(rows().any(|r| r[1] == "window_buttons_on_left"), cfg!(target_os = "linux"));
+    if cfg!(target_os = "linux") {
+        assert_eq!(row("window_buttons_on_left")[3..5], ["", "(Requires restart)"]);
+    }
     assert_eq!(row("group_filament_presets")[3], "Group user filament presets based on selection");
     assert_eq!(row("opengl_fps_cap")[4..], ["(0 = unlimited)", "FPS"]);
     assert_eq!(row("drc_bits")[5], "bits");
