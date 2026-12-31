@@ -36,12 +36,125 @@ fn contains(shell: &Shell, points: &[[f32; 3]], sample: [f32; 3]) -> bool {
     inside
 }
 
+// orient_soup connects triangle corners only across two-use edges. In
+// particular, two closed shells can share a vertex or an entire edge.
+fn fans(mesh: &Mesh) -> (Vec<usize>, Vec<bool>) {
+    let mut border = vec![false; mesh.vertices().len()];
+    let mut parent: Vec<_> = (0..3 * mesh.indices().len()).collect();
+    let mut edges = std::collections::HashMap::new();
+    for (i, f) in mesh.indices().iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (f[k], f[(k + 1) % 3]);
+            let mut ends = [3 * i + k, 3 * i + (k + 1) % 3];
+            if a > b {
+                ends.reverse();
+            }
+            let (count, pair) = edges.entry((a.min(b), a.max(b))).or_insert((0, [[0; 2]; 2]));
+            if *count < 2 {
+                pair[*count] = ends;
+            }
+            *count += 1;
+        }
+    }
+    for ((u, v), (count, [a, b])) in edges {
+        if count == 1 {
+            border[u] = true;
+            border[v] = true;
+        }
+        if count == 2 {
+            for (u, v) in a.into_iter().zip(b) {
+                let x = super::root(&mut parent, u);
+                let y = super::root(&mut parent, v);
+                parent[x.max(y)] = x.min(y);
+            }
+        }
+    }
+    for i in 0..parent.len() {
+        super::root(&mut parent, i);
+    }
+    (parent, border)
+}
+
+fn split_fans(
+    mesh: &Mesh,
+    cuts: &mut Vec<(usize, usize)>,
+    stitched: &mut Vec<(usize, usize)>,
+) -> Result<Option<Mesh>, &'static str> {
+    // A collinear flap with an isolated tip vanishes before the boundary
+    // cycles are joined. It does not contribute to removed_triangles.
+    let mut degree = vec![0; mesh.vertices().len()];
+    for &i in mesh.indices().iter().flatten() {
+        degree[i] += 1;
+    }
+
+    let trimmed;
+    let mesh = if degree.contains(&1) {
+        let faces = mesh
+            .indices()
+            .iter()
+            .copied()
+            .filter(|&f| {
+                let Some(k) = f.iter().position(|&i| degree[i] == 1) else {
+                    return true;
+                };
+                if super::plane(f, mesh.vertices()).0 != [0.; 3] {
+                    return true;
+                }
+                cuts.push((f[(k + 1) % 3], f[(k + 2) % 3]));
+                false
+            })
+            .collect();
+        trimmed = Mesh::new(mesh.vertices().to_vec(), faces).map_err(|_| "invalid trimmed soup")?;
+        &trimmed
+    } else {
+        mesh
+    };
+    let (roots, border) = fans(mesh);
+    // A three-use edge cut at just one open endpoint is zipped back
+    // together. The second face takes the first border halfedge.
+    for &(a, b) in cuts.iter() {
+        if border[a] != border[b] {
+            stitched.push(if border[a] { (a, b) } else { (b, a) });
+        }
+    }
+    let mut points = mesh.vertices().to_vec();
+    let mut used = vec![false; points.len()];
+    let mut copies = vec![None; roots.len()];
+    let mut faces = mesh.indices().to_vec();
+    for (v, root) in faces.iter_mut().flatten().zip(roots) {
+        // The boundary pass merges coincident tips of open fans. Leave
+        // them joined so snapping and cycle extraction see the same tip.
+        if border[*v] {
+            continue;
+        }
+        *v = *copies[root].get_or_insert_with(|| {
+            if std::mem::replace(&mut used[*v], true) {
+                points.push(points[*v]);
+                points.len() - 1
+            } else {
+                *v
+            }
+        });
+    }
+    if points.len() == mesh.vertices().len() && cuts.is_empty() {
+        return Ok(None);
+    }
+    Mesh::new(points, faces).map(Some).map_err(|_| "invalid split fans")
+}
+
 // take_closed_shells partitions by vertex connectivity before clean_soup.
 // Four-use edges can pair all halfedges, so also reject repeated directions.
 fn partition(mesh: &Mesh) -> (Vec<Face>, Vec<Face>) {
     let mut parent: Vec<_> = (0..mesh.vertices().len()).collect();
-    let mut edges = std::collections::HashSet::new();
     let mut damaged = vec![false; parent.len()];
+    let mut fan = vec![None; parent.len()];
+    for (&v, r) in mesh.indices().iter().flatten().zip(fans(mesh).0) {
+        if fan[v].replace(r).is_some_and(|old| old != r) {
+            damaged[v] = true;
+        }
+    }
+    drop(fan);
+    let mut edges = std::collections::HashSet::new();
     for face in mesh.indices() {
         for k in 0..3 {
             let (a, b) = (face[k], face[(k + 1) % 3]);
@@ -180,6 +293,7 @@ fn close_parts(
     tolerance: f64,
     stats: &mut RepairStats,
     order_before_split: Option<&super::EdgeOrder>,
+    cuts: &[(usize, usize)],
 ) -> Result<Mesh, &'static str> {
     // A weld may join two otherwise disconnected fans at a single vertex.
     // Surface_mesh keeps separate vertex handles for such fans.
@@ -256,7 +370,7 @@ fn close_parts(
     for (id, group) in groups.iter_mut().enumerate() {
         let mut part = RepairStats::default();
         let n = group.len();
-        super::close_part(group, &vertices, &mut part, order_before_split)?;
+        super::close_part(group, &vertices, &mut part, order_before_split, cuts)?;
         stats.filled_holes += part.filled_holes;
         stats.reversed_shells += part.reversed_shells;
         let unit = super::root(&mut units, id);
@@ -292,6 +406,9 @@ pub(super) fn closed(
 ) -> Result<Option<(Mesh, RepairStats)>, &'static str> {
     let tolerance = shell::tolerance(mesh);
     let (intact, mut damaged) = partition(mesh);
+    if !progress(10, 100) {
+        return Err("repair cancelled");
+    }
     let dirty = !damaged.is_empty();
     let mut removed = 0;
     let mut stats = RepairStats::default();
@@ -306,22 +423,44 @@ pub(super) fn closed(
         removed = soup.indices().len() - faces.len();
         let vertices = super::compact(&soup, &mut faces);
         soup = Mesh::new(vertices, faces).map_err(|_| "invalid cleaned shell")?;
-        let original = soup.face_neighbors();
-        if original.iter().flatten().any(Option::is_none) {
-            if let Some((candidate, count)) = super::weld::close(&soup, tolerance) {
-                removed += soup.indices().len() - candidate.indices().len();
-                stats.welded_vertices = count;
-                soup = candidate;
-            }
-            if !intact.is_empty() || stats.welded_vertices > 0 || soup.is_splittable() {
+        if let Some((candidate, count)) = super::weld::close(&soup, tolerance) {
+            removed += soup.indices().len() - candidate.indices().len();
+            stats.welded_vertices = count;
+            soup = candidate;
+        }
+        if !progress(25, 100) {
+            return Err("repair cancelled");
+        }
+        let mut cuts = vec![];
+        let mut stitched = vec![];
+        let split = split_fans(&soup, &mut cuts, &mut stitched)?;
+        let pinched = split.is_some();
+        if let Some(m) = split {
+            soup = m;
+        }
+        if let Some((m, filled)) = super::region::fill(&soup, tolerance) {
+            soup = m;
+            stats.filled_holes += filled;
+        }
+        if soup.face_neighbors().iter().flatten().any(Option::is_none) {
+            if pinched || !intact.is_empty() || stats.welded_vertices > 0 || soup.is_splittable() {
                 let order = overlap(&soup, tolerance).map(|(joined, ranks)| {
                     soup = joined;
                     ranks
                 });
-                soup = close_parts(&soup, tolerance, &mut stats, order.as_ref())?;
+                soup = close_parts(&soup, tolerance, &mut stats, order.as_ref(), &cuts)?;
             } else {
                 return Ok(None);
             }
+        }
+        if !stitched.is_empty() {
+            let mut faces = soup.indices().to_vec();
+            for f in &mut faces {
+                if let Some(i) = (0..3).find(|&i| stitched.contains(&(f[i], f[(i + 1) % 3]))) {
+                    f.rotate_left((i + 1) % 3);
+                }
+            }
+            soup = Mesh::new(soup.vertices().to_vec(), faces).map_err(|_| "invalid stitched shell")?;
         }
         if intact.is_empty() {
             combined = soup;
@@ -336,6 +475,9 @@ pub(super) fn closed(
     let neighbors = mesh.face_neighbors();
     if neighbors.iter().flatten().any(Option::is_none) {
         return Ok(None);
+    }
+    if dirty && !progress(60, 100) {
+        return Err("repair cancelled");
     }
     let mut points = mesh.vertices().to_vec();
     let mut seen = vec![false; neighbors.len()];
@@ -365,7 +507,10 @@ pub(super) fn closed(
                 return Err("pinched shell repair unavailable");
             }
         }
-        let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, &mut *progress)? else {
+        let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, |_, _| {
+            progress(if dirty { 60 } else { 10 }, 100)
+        })?
+        else {
             flat += 1;
             for &v in faces.iter().flatten() {
                 owner[v] = Some(usize::MAX);
@@ -386,6 +531,9 @@ pub(super) fn closed(
         let sign = if inward { -1 } else { 1 };
         shells.push(Shell { faces, lo, hi, sign, crossing: false });
     }
+    if !progress(90, 100) {
+        return Err("repair cancelled");
+    }
     if shells.is_empty() {
         return Err("The mesh does not enclose any volume.");
     }
@@ -401,7 +549,7 @@ pub(super) fn closed(
     };
     let tree = orca_geometry::AabbTreeTriangles::new_f32(points, index, 0.).ok_or("invalid shell index")?;
     for (i, &face) in index.iter().enumerate() {
-        if i % 64 == 0 && !progress(i, mesh.indices().len()) {
+        if i % 64 == 0 && !progress(90, 100) {
             return Err("repair cancelled");
         }
         let a = owner[face[0]].unwrap();
@@ -427,7 +575,7 @@ pub(super) fn closed(
     }
     let mut enclosing = vec![vec![]; shells.len()];
     for i in 0..shells.len() {
-        if !progress(i, shells.len()) {
+        if !progress(95, 100) {
             return Err("repair cancelled");
         }
         for j in 0..i {
@@ -484,7 +632,7 @@ pub(super) fn closed(
         output.merge(&Mesh::new(vertices, faces).map_err(|_| "invalid shell")?);
     }
     stats.modified = dirty || stats.fixed_intersections > 0 || stats.removed_shells + stats.reversed_shells > 0;
-    if !progress(shells.len(), shells.len()) {
+    if !progress(95, 100) {
         return Err("repair cancelled");
     }
     Ok(Some((if stats.modified { output } else { mesh.clone() }, stats)))

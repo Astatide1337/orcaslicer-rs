@@ -45,7 +45,7 @@ fn emit(i: usize, k: usize, table: &[Vec<Option<Patch>>], ids: &[usize], out: &m
 // For a convex planar loop, split each interval at the vertex whose
 // circumcircle contains no other vertex of that interval. CGAL breaks
 // ties by excluding the greatest projected vertex from the diagonal.
-fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) -> bool {
+fn planar(ids: &[usize], points: &[[f32; 3]]) -> Option<Vec<Face>> {
     use robust::{Coord, incircle, orient2d};
     // Triangulate_hole_polyline projects near-planar boundaries onto
     // the averaged fan normal. Its default threshold uses the Z span.
@@ -61,7 +61,7 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
         }
     }
     if count == 0 {
-        return false;
+        return None;
     }
     let n = n.map(|x| x / f64::from(count));
     let vertices: Vec<_> = ids.iter().map(|&i| points[i].map(f64::from)).collect();
@@ -71,7 +71,7 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
     // The closed polyline contributes its first point twice to this sum.
     let sum = vertices.iter().chain(&vertices[..1]).map(|&v| dot(n, sub(v, p)).powi(2) / dot(n, n)).sum::<f64>();
     if sum / ids.len() as f64 > (high - low).powi(2) / 16. {
-        return false;
+        return None;
     }
     let [x, y, z] = n;
     let u = if z.abs() >= y.abs() { [z, 0., -x] } else { [y, -x, 0.] };
@@ -81,6 +81,12 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
     let mut xy = vec![];
     let vertices_origin = vertices[0];
     for vertex in vertices {
+        // Avoid rounding an axis-aligned projection before the exact
+        // incircle test, especially for symmetric, cocircular vertices.
+        if x == 0. && y == 0. {
+            xy.push(Coord { x: vertex[0], y: vertex[1] });
+            continue;
+        }
         let q = sub(vertex, vertices_origin);
         xy.push(Coord { x: dot(u, q) / length_u, y: dot(v, q) / length_v });
     }
@@ -89,10 +95,13 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
     for i in 0..len {
         for j in 0..len {
             if j != i && j != (i + 1) % len && sign * orient2d(xy[i], xy[(i + 1) % len], xy[j]) <= 0. {
-                return false;
+                return None;
             }
         }
     }
+    // Reverse root-right-left traversal to get the same postorder as
+    // emit(), without allocating the cubic search's quadratic table.
+    let mut out = Vec::with_capacity(len - 2);
     let mut todo = vec![(0, len - 1)];
     while let Some((i, k)) = todo.pop() {
         if i + 1 == k {
@@ -114,10 +123,12 @@ fn planar(ids: &[usize], points: &[[f32; 3]], table: &mut [Vec<Option<Patch>>]) 
                 j = t;
             }
         }
-        table[i][k] = Some(Patch { middle: j, ..Default::default() });
+        let [a, b, c] = [i, j, k].map(|v| ids[v]);
+        out.push(if i == 0 && k + 1 == len { [c, a, b] } else { [a, b, c] });
         todo.extend([(i, j), (j, k)]);
     }
-    true
+    out.reverse();
+    Some(out)
 }
 
 type Edge = (usize, usize);
@@ -168,7 +179,7 @@ pub(super) fn cycles(border: &[Edge]) -> Result<Vec<Vec<Edge>>, &'static str> {
 
 pub(super) fn fill(border: &[(usize, usize)], faces: &[Face], points: &[[f32; 3]]) -> Result<Vec<Face>, &'static str> {
     let n = border.len();
-    if !(4..=100).contains(&n) {
+    if n < 4 {
         return Err("unsupported hole boundary");
     }
     let mut ids = vec![border[0].0];
@@ -199,17 +210,19 @@ pub(super) fn triangulate(
     local: Option<&HashMap<(usize, usize), V>>,
 ) -> Result<Vec<Face>, &'static str> {
     let n = ids.len();
-    let mut table = vec![vec![None; n]; n];
-    if local.is_none() && planar(ids, points, &mut table) {
-        let mut out = Vec::new();
-        emit(0, n - 1, &table, ids, &mut out);
+    if local.is_none()
+        && let Some(out) = planar(ids, points)
+    {
         // A planar diagonal may already belong to the surrounding mesh.
         // In that case use the search with existing edges excluded.
         if out.iter().all(|f| (0..3).all(|i| !edges.contains_key(&(f[i], f[(i + 1) % 3])))) {
             return Ok(out);
         }
-        table.iter_mut().for_each(|row| row.fill(None));
     }
+    if local.is_none() && n > 200 {
+        return Err("long non-planar boundary requires Delaunay search");
+    }
+    let mut table = vec![vec![None; n]; n];
     for i in 0..n - 1 {
         table[i][i + 1] = Some(Patch::default());
     }
