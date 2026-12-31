@@ -41,7 +41,10 @@ and ARM Linux, builds the program there and on Intel macOS and x86-64 Linux, and
 slices random cases with the official release for that system and with ours
 (`python3 oracle/platforms/native.py OFFICIAL OURS OUT SEED COUNT`). On ARM ours is
 compared with the official x86-64 results, since the official ARM releases round
-differently. Exit codes
+differently. Results also depend on the C library of the system: before glibc 2.41, `acosf`,
+`atan2f` and `tanf` have other last digits on ARM than on x86-64, so 1 of 240 cases differs
+on Ubuntu 24.04 for ARM, and the ARM comparison runs on Ubuntu 26.04. On ARM macOS 5 of 120
+cases of seed 7101 differ by 0.001 mm in some lines from the ones on Intel, for the same reason. Exit codes
 and every output byte except the time stamp have to match. Tests whose results
 were recorded with glibc and depend on the last digit of its sine and cosine run
 on Linux only. `oracle/platforms/check.sh` compiles the test code for the other
