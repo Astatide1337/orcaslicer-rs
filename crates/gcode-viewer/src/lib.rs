@@ -316,7 +316,7 @@ impl Preview {
         Some(t)
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub view: View,
     pub roles: [bool; 20],
@@ -353,7 +353,7 @@ impl Settings {
         }
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Frame {
     pub full: [usize; 2],
     pub enabled: [usize; 2],

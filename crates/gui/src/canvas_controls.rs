@@ -228,7 +228,7 @@ impl App {
         let mut bottom = rect.bottom() - 12.;
         let zoom = self.shown("show_canvas_zoom_button");
         for id in ["canvas_zoom", "canvas_menu", "canvas_section"] {
-            if id == "canvas_zoom" && !zoom || id == "canvas_section" && self.preview.active {
+            if id == "canvas_zoom" && !zoom || id == "canvas_section" && self.preview.external() {
                 continue;
             }
             let place = Rect::from_min_size(pos2(left, bottom - 36.), Vec2::splat(36.));

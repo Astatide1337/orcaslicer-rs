@@ -129,7 +129,7 @@ impl View {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ColorRange {
     pub bounds: [f32; 2],
     count: usize,

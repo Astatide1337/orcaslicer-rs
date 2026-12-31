@@ -17,14 +17,14 @@ pub struct Rail {
 impl Rail {
     pub fn layers(r: Rect, max: usize) -> Self {
         let x = r.right() - INSET;
-        let dy = (0.4 * r.height() - 60. * SCALE).max(1.);
+        let dy = (0.4 * r.height() - 78. * SCALE).max(1.);
         Self { start: pos2(x, r.center().y + dy), end: pos2(x, r.center().y - dy), max, vertical: true }
     }
     pub fn moves(r: Rect, max: usize) -> Self {
         let margin = (113. * SCALE).max(0.2 * r.width());
         let y = r.bottom() - INSET;
         let x = r.left() + margin + 10. * SCALE;
-        Self { start: pos2(x, y), end: pos2((r.right() - margin - 80. * SCALE).max(x + 1.), y), max, vertical: false }
+        Self { start: pos2(x, y), end: pos2((r.right() - margin - 100. * SCALE).max(x + 1.), y), max, vertical: false }
     }
     pub fn at(&self, i: usize) -> Pos2 {
         self.start.lerp(self.end, i as f32 / self.max.max(1) as f32)
@@ -71,32 +71,59 @@ impl Rail {
         let bg = if dark { Color32::from_rgb(65, 65, 71) } else { Color32::WHITE };
         let groove = if dark { Color32::from_rgb(45, 45, 49) } else { Color32::from_gray(206) };
         let p = ui.painter();
-        for (width, color) in [(GROOVE_WIDTH + 12., bg), (GROOVE_WIDTH, groove)] {
-            p.line_segment([self.start, self.end], Stroke::new(width * SCALE, color));
-        }
-        p.line_segment(range.map(|i| self.at(i)), Stroke::new(8. * SCALE, BRAND_COLOR));
+        let rail = Rect::from_two_pos(self.start, self.end).expand(GROOVE_WIDTH * SCALE * 0.5);
+        p.rect_filled(rail.expand(6. * SCALE), 8., bg);
+        p.rect_stroke(rail, 4., Stroke::new(SCALE, groove), StrokeKind::Inside);
+        p.rect_filled(rail.shrink(2. * SCALE), 3., groove);
+        let range_color = Color32::from_rgba_unmultiplied(0, 150, 136, if dark { 210 } else { 190 });
+        p.rect_filled(Rect::from_two_pos(self.at(range[0]), self.at(range[1])).expand(8. * SCALE), 6., range_color);
         for (i, &value) in range.iter().enumerate() {
             if i == 0 && (single || !self.vertical) {
                 continue;
             }
             let center = self.at(value);
             p.circle(center, HANDLE_RADIUS, BRAND_COLOR, Stroke::new(2. * SCALE, bg));
-            if self.vertical && i == index {
-                p.circle_stroke(center, HANDLE_RADIUS + 3. * SCALE, Stroke::new(2. * SCALE, BRAND_COLOR));
-                for d in [vec2(0., 3.6), vec2(3.6, 0.)] {
-                    p.line_segment([center - d, center + d], Stroke::new(1., bg));
+            if i == index {
+                p.circle_stroke(center, HANDLE_RADIUS + 2. * SCALE, Stroke::new(2. * SCALE, BRAND_COLOR));
+                if self.vertical {
+                    for d in [vec2(0., 3.6), vec2(3.6, 0.)] {
+                        p.line_segment([center - d, center + d], Stroke::new(1., bg));
+                    }
                 }
             }
         }
         r
     }
     pub fn label(&self, ui: &mut Ui, i: usize, text: String, offset: f32) -> Response {
-        let center = self.at(i) + if self.vertical { vec2(-42., offset) } else { vec2(0., -21.) };
-        let rect = Rect::from_center_size(center, vec2(46., if self.vertical { 32. } else { 18. }));
+        let pos = self.at(i);
+        let font = FontId::proportional(16.);
+        let galley = ui.painter().layout_no_wrap(text.clone(), font, BRAND_COLOR);
+        let rect = if self.vertical {
+            Rect::from_center_size(pos + vec2(-44., offset), vec2(62., 38.))
+        } else {
+            Rect::from_min_size(pos + vec2(12., -10.), vec2(galley.size().x + 6., 20.))
+        };
         let r = ui.allocate_rect(rect, Sense::click_and_drag());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, ui.is_enabled(), &text));
         let p = ui.painter();
-        p.rect(rect, 4., ui.visuals().window_fill(), Stroke::new(1., Color32::from_gray(160)), StrokeKind::Inside);
-        p.text(center, Align2::CENTER_CENTER, text, FontId::proportional(12.), ui.visuals().text_color());
+        let dark = ui.visuals().dark_mode;
+        let bg = if dark { Color32::from_rgb(65, 65, 71) } else { Color32::WHITE };
+        let border = if r.hovered() { BRAND_COLOR } else { Color32::from_gray(if dark { 100 } else { 206 }) };
+        p.rect_filled(rect.translate(vec2(1.2, 1.2)), 3., Color32::from_black_alpha(if dark { 84 } else { 38 }));
+        p.rect(rect, 3., bg, Stroke::new(SCALE, border), StrokeKind::Inside);
+        if self.vertical {
+            for (i, line) in text.lines().enumerate() {
+                p.text(
+                    rect.center() + vec2(0., if i == 0 { -9. } else { 9. }),
+                    Align2::CENTER_CENTER,
+                    line,
+                    FontId::proportional(16.),
+                    BRAND_COLOR,
+                );
+            }
+        } else {
+            p.galley(rect.center() - galley.size() / 2., galley, BRAND_COLOR);
+        }
         r
     }
     pub fn drag_label(&self, response: &Response, value: &mut usize) {

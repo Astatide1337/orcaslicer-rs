@@ -23,6 +23,7 @@ pub(super) struct Tab {
     failed_plate: Option<(u64, usize)>,
     shells: Vec<[[f32; 3]; 3]>,
     target: Option<Target>,
+    geometry: Option<Geometry>,
     bed: Option<Arc<render::View>>,
     shown: render::Shown,
     standalone: Option<scene::Scene>,
@@ -34,6 +35,8 @@ struct Target {
     view: wgpu::TextureView,
     id: TextureId,
     renderer: gpu::Renderer,
+    surface: gpu::Surface,
+    painted: Option<(Mat4, [f32; 4])>,
 }
 impl Target {
     fn new(rs: &RenderState, size: [u32; 2]) -> Self {
@@ -52,8 +55,18 @@ impl Target {
             })
             .create_view(&Default::default());
         let id = rs.renderer.write().register_native_texture(&rs.device, &view, wgpu::FilterMode::Linear);
-        Self { size, view, id, renderer: gpu::Renderer::overlay(&rs.device, format) }
+        let renderer = gpu::Renderer::overlay(&rs.device, format);
+        let surface = renderer.surface(&rs.device, size);
+        Self { size, view, id, renderer, surface, painted: None }
     }
+}
+
+struct Geometry {
+    frame: Arc<orca_gcode_viewer::Frame>,
+    dim: Option<f32>,
+    marker: bool,
+    shells: bool,
+    buffer: Option<gpu::Geometry>,
 }
 
 /// A temporary file beside the file it will replace.
@@ -206,6 +219,7 @@ impl Tab {
         self.preference = settings["preview_default_view_type"].as_str().unwrap_or("auto").to_owned();
         self.last = view_for(d.text("preview_last_view_type"));
         self.controls.collapsed = d.flag("preview_collapsed");
+        self.controls.show_text = d.shown("show_gcode_window");
         if let Ok(opts) = serde_json::from_str(d.text("preview_options")) {
             self.controls.settings.options = opts;
         }
@@ -218,6 +232,7 @@ impl Tab {
         }
         prefs["preview_translucent_filaments"] = self.controls.settings.translucent.into();
         prefs["preview_collapsed"] = self.controls.collapsed.into();
+        prefs["show_gcode_window"] = self.controls.show_text.into();
         prefs["preview_options"] = serde_json::json!(self.controls.settings.options).to_string().into();
         d.dirty = true;
     }
@@ -302,12 +317,14 @@ impl Tab {
         self.defaults(multi);
         if self.plate != plate || !self.active || self.source.is_some() || editor.is_none() {
             self.controls.settings.layers = [0, usize::MAX];
-            self.fit = true;
+            self.fit = editor.is_none() || self.plate != 0 && self.plate != plate;
         }
         self.controls.settings.moves = [0, usize::MAX];
         self.controls.settings.top_layer_only = true;
         self.revision = editor.map(|e| e.revision);
         self.failed_plate = None;
+        self.controls.invalidate();
+        self.geometry = None;
         self.data = data;
         self.plate = plate;
         self.active = true;
@@ -349,9 +366,9 @@ impl Tab {
             } else if out.contains(id - 1) {
                 plates::Card::from_preview(&Preview::open(&out.path(id - 1), id).map_err(|e| e.to_string())?)
             } else {
-                plates::Card::from_plate(&editor.scene, id)
+                plates::Card::default()
             };
-            self.cards.insert(id, card);
+            self.cards.insert(id, card.with_model(&editor.scene, id));
         }
         Ok(())
     }
@@ -361,15 +378,13 @@ impl Tab {
         rs: &RenderState,
         scene: &scene::Scene,
         camera: &camera::Camera,
-        rect: Rect,
-        cat: &orca_i18n::Language,
+        (cat, section): (&orca_i18n::Language, Option<section::Section>),
     ) {
+        let rect = ui.max_rect();
         let scene = self.standalone.as_ref().unwrap_or(scene);
         let size = V2::new(rect.width(), rect.height()).max(V2::ONE);
         let m = camera.matrix(size);
-        // GLCanvas3D::_render_background sends bottom_color to both gradient stops.
-        let background = if ui.visuals().dark_mode { Color32::from_rgb(84, 84, 90) } else { Color32::from_gray(231) };
-        ui.painter().rect_filled(rect, 0., background);
+        ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         let bed = self.bed.get_or_insert_with(|| {
             Arc::new(render::View::build(
                 rs,
@@ -384,29 +399,10 @@ impl Tab {
         bed.paint(rs, ui.painter(), rect, m, None, self.shown);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let slot = ui.painter().add(Shape::Noop);
-        let mut frame = self.controls.show_translated(ui, &mut self.data, &|s| cat.tr(s).to_owned());
-        if let Some(brightness) = self.dim
-            && self.controls.settings.top_layer_only
-            && !self.data.layers.is_empty()
-        {
-            let [lo, hi] = self.controls.settings.layers;
-            let last = self.data.layers.len() - 1;
-            let hi = hi.min(last);
-            let top = hi < last || frame.full[1] != frame.visible[1];
-            if lo > 0 || top {
-                frame.grey_below = 0;
-                for (i, (color, vertex)) in frame.colors.iter_mut().zip(&self.data.vertices).enumerate() {
-                    let layer = vertex.layer_id as usize;
-                    if (lo > 0 && lo == layer) || (top && hi == layer) || (self.data.spiral && i == frame.enabled[0]) {
-                        continue;
-                    }
-                    for v in &mut color[..3] {
-                        *v = (*v as f32 * brightness).round() as u8;
-                    }
-                }
-            }
-        }
+        let frame = self.controls.show_cached(ui, &mut self.data, &|s| cat.tr(s).to_owned());
         if self.belt.select(&mut self.data, !self.controls.raw_belt) {
+            self.controls.invalidate();
+            self.geometry = None;
             ui.ctx().request_repaint();
         }
         let eye = camera.target + camera.rotation().transpose().transform_vector3(Vec3::Z * 1000.) - origin;
@@ -420,25 +416,65 @@ impl Tab {
         if self.target.as_ref().is_some_and(|t| t.size != size) {
             rs.renderer.write().free_texture(&self.target.take().unwrap().id);
         }
-        let target = self.target.get_or_insert_with(|| Target::new(rs, size));
-        let mut encoder = rs.device.create_command_encoder(&Default::default());
-        target.renderer.draw(
-            &rs.device,
-            &mut encoder,
-            &target.view,
-            size,
-            &gpu::Scene {
-                preview: &self.data,
-                frame: &frame,
-                camera: &cam,
-                shells: if self.controls.show_shells { &self.shells } else { &[] },
-                show_marker: self.controls.show_marker,
-                marker_orientation: self.belt.marker_orientation(),
-            },
-        );
-        rs.queue.submit([encoder.finish()]);
+        self.target.get_or_insert_with(|| Target::new(rs, size));
+        let (marker, shells) = (self.controls.show_marker, self.controls.show_shells);
+        let changed = self.geometry.as_ref().is_none_or(|g| {
+            !Arc::ptr_eq(&g.frame, &frame) || g.dim != self.dim || g.marker != marker || g.shells != shells
+        });
+        if changed {
+            let dimmed = self.dimmed_frame(&frame);
+            let buffer = gpu::Renderer::geometry(
+                &rs.device,
+                &gpu::Scene {
+                    preview: &self.data,
+                    frame: dimmed.as_ref().unwrap_or(&frame),
+                    camera: &cam,
+                    shells: if shells { &self.shells } else { &[] },
+                    show_marker: marker,
+                    marker_orientation: self.belt.marker_orientation(),
+                },
+            );
+            self.geometry = Some(Geometry { frame, dim: self.dim, marker, shells, buffer });
+        }
+        let target = self.target.as_mut().unwrap();
+        let clip = section.map_or([0.; 4], |s| s.normal.extend(s.distance - s.normal.dot(origin)).to_array());
+        if changed || target.painted != Some((m, clip)) {
+            let mut encoder = rs.device.create_command_encoder(&Default::default());
+            target.renderer.draw_prepared(
+                &rs.device,
+                &mut encoder,
+                &target.view,
+                &target.surface,
+                self.geometry.as_ref().and_then(|g| g.buffer.as_ref()),
+                (&cam, clip),
+            );
+            rs.queue.submit([encoder.finish()]);
+            target.painted = Some((m, clip));
+        }
         ui.painter()
             .set(slot, Shape::image(target.id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE));
+    }
+    fn dimmed_frame(&self, frame: &orca_gcode_viewer::Frame) -> Option<orca_gcode_viewer::Frame> {
+        let brightness = self.dim.filter(|_| self.controls.settings.top_layer_only && !self.data.layers.is_empty())?;
+        let [lo, hi] = self.controls.settings.layers;
+        let last = self.data.layers.len() - 1;
+        let hi = hi.min(last);
+        let top = hi < last || frame.full[1] != frame.visible[1];
+        if lo == 0 && !top {
+            return None;
+        }
+        let mut frame = frame.clone();
+        frame.grey_below = 0;
+        for (i, (color, vertex)) in frame.colors.iter_mut().zip(&self.data.vertices).enumerate() {
+            let layer = vertex.layer_id as usize;
+            if (lo > 0 && lo == layer) || (top && hi == layer) || (self.data.spiral && i == frame.enabled[0]) {
+                continue;
+            }
+            for v in &mut color[..3] {
+                *v = (*v as f32 * brightness).round() as u8;
+            }
+        }
+        Some(frame)
     }
 }
 
@@ -450,7 +486,10 @@ impl App {
             .map(|name| self.icon(name).map(|icon| icon.fit_to_exact_size(Vec2::splat(14.))));
         self.preview.controls.lock_icon =
             self.icon(&format!("one_layer_{state}{mode}")).map(|icon| icon.fit_to_exact_size(Vec2::splat(33.6)));
+        self.preview.controls.icons = ["im_fold", "im_unfold", "im_code", "im_visible", "im_hidden"]
+            .map(|name| self.icon(name).map(|icon| icon.fit_to_exact_size(Vec2::splat(16.))));
         let shown = self.shown_parts();
+        let section = (!self.preview.external()).then(|| self.view_section()).flatten();
         let tab = &mut self.preview;
         if tab.shown != shown {
             tab.shown = shown;
@@ -485,14 +524,15 @@ impl App {
             tab.controls.collapsed,
             tab.controls.settings.options,
             tab.controls.settings.translucent,
+            tab.controls.show_text,
         );
         let rect = ui.available_rect_before_wrap();
         let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
             if let Some(rs) = rs {
-                tab.paint(ui, rs, &self.editor.scene, &self.camera, rect, &self.cat);
+                tab.paint(ui, rs, &self.editor.scene, &self.camera, (&self.cat, section));
             } else {
-                tab.controls.show_translated(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned());
+                tab.controls.show_cached(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned());
             }
         });
         if previous.0 != tab.controls.settings.view {
@@ -504,6 +544,7 @@ impl App {
                 tab.controls.collapsed,
                 tab.controls.settings.options,
                 tab.controls.settings.translucent,
+                tab.controls.show_text,
             )
         {
             tab.save(&mut self.desktop);
@@ -519,7 +560,7 @@ impl App {
             &mut self.previous_size,
             &mut self.desktop,
         );
-        if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
+        if !tab.plates.is_empty() && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
             self.action("slice_all", ui.ctx());
             return;
         }
@@ -571,6 +612,8 @@ impl App {
                 }
             }
         }
+        self.collapse_button(ui, rect);
+        self.corner(ui, rect);
     }
 }
 
