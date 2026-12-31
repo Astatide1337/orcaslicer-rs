@@ -55,8 +55,62 @@ enum Action {
     Replace,
     Import(Kind),
     ResizeRange(usize, [f64; 2]),
+    SetRange(ObjectId, usize, [f64; 2]),
+    RangeAfter(usize),
+    InvalidRange,
     Separate,
 }
+fn range_config(o: &ModelObject, parent: &DynamicConfig) -> Result<DynamicConfig, String> {
+    let height = o.config.float("layer_height").or(parent.float("layer_height")).ok_or("Layer height")?;
+    let mut config = DynamicConfig::default();
+    config.insert("layer_height", Value::Float(height));
+    config.insert("extruder", Value::Int(0));
+    Ok(config)
+}
+
+fn parse_range_bound(text: &str) -> Option<f64> {
+    let text = text.trim().replacen(',', ".", 1);
+    let value = if text == "." { 0. } else { text.parse::<f64>().ok()? };
+    (value.is_finite() && value >= 0.).then_some(value)
+}
+
+fn new_bound(mut range: [f64; 2], i: usize, value: f64) -> [f64; 2] {
+    if i == 0 && value >= range[1] {
+        range[1] = value + 0.5;
+    }
+    if i == 0 || value >= range[0] {
+        range[i] = value;
+    }
+    range
+}
+
+fn minimum_height(config: &DynamicConfig, extruder: i32) -> f64 {
+    config
+        .floats("min_layer_height")
+        .and_then(|values| values.get(extruder.saturating_sub(1).max(0) as usize).or_else(|| values.first()))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// Fill a gap or split the following range while preserving its settings on the upper half.
+fn range_after(o: &ModelObject, config: &DynamicConfig, n: usize) -> Option<([f64; 2], Option<[f64; 2]>)> {
+    let [_, end] = o.layer_config_ranges.iter().nth(n)?.0;
+    let Some((&[low, high], old)) = o.layer_config_ranges.iter().nth(n + 1).map(|(range, cfg)| (range, cfg)) else {
+        return Some(([end, end + 2.], None));
+    };
+    let new_min = minimum_height(config, 0);
+    if low > end {
+        return (low - end >= new_min - 1e-6).then_some(([end, low], None));
+    }
+    let old_min = minimum_height(config, old.int("extruder").unwrap_or(0));
+    let half = (high - low) * 0.5;
+    if low != end || 2. * half < old_min + new_min - 1e-6 {
+        return None;
+    }
+    let middle = if new_min > half { high - new_min } else { low + old_min.max(half) };
+    Some(([end, middle], Some([middle, high])))
+}
+
 impl Scene {
     pub(super) fn focus(&self) -> Option<ObjectId> {
         self.focus.filter(|_| self.selected.len() == 1)
@@ -162,7 +216,11 @@ impl Scene {
         }
         let focus = self.focus();
         let chosen = self.chosen();
-        let i = *self.selected.first().ok_or("Select an object")?;
+        let i = if let Action::SetRange(id, ..) = a {
+            self.model.objects.iter().position(|o| o.id == id).ok_or("Missing object")?
+        } else {
+            *self.selected.first().ok_or("Select an object")?
+        };
         let o = &mut self.model.objects[i];
         let j = o.volumes.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
         let k = o.instances.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
@@ -233,29 +291,50 @@ impl Scene {
                 orca_edit::simplify(&mut o.volumes[j], n, f32::MAX, true, |_, _| true)?;
             }
             Action::Range([lo, hi]) => {
-                if lo < 0. || hi <= lo || o.layer_config_ranges.iter().any(|([a, b], _)| lo < *b && hi > *a) {
-                    return Err("Invalid layer range".into());
+                if !lo.is_finite()
+                    || !hi.is_finite()
+                    || lo < 0.
+                    || hi <= lo
+                    || o.layer_config_ranges.iter().any(|([a, b], _)| lo < *b && hi > *a)
+                {
+                    return Err("Invalid numeric.".into());
                 }
-                let mut cfg = DynamicConfig::default();
-                cfg.insert(
-                    "layer_height",
-                    Value::Float(
-                        o.config.float("layer_height").or(self.config.float("layer_height")).ok_or("Layer height")?,
-                    ),
-                );
+                let cfg = range_config(o, &self.config)?;
                 o.layer_config_ranges.insert([lo, hi], cfg);
             }
-            Action::ResizeRange(n, [lo, hi]) => {
-                if lo < 0.
-                    || hi <= lo
-                    || o.layer_config_ranges.iter().enumerate().any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a)
+            Action::ResizeRange(n, [lo, hi]) | Action::SetRange(_, n, [lo, hi]) => {
+                if !lo.is_finite()
+                    || !hi.is_finite()
+                    || lo < 0.
+                    || hi < lo
+                    || matches!(a, Action::ResizeRange(..))
+                        && (lo == hi
+                            || o.layer_config_ranges
+                                .iter()
+                                .enumerate()
+                                .any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a))
                 {
-                    return Err("Invalid layer range".into());
+                    return Err("Invalid numeric.".into());
                 }
                 let old = std::mem::take(&mut o.layer_config_ranges);
                 for (idx, (range, cfg)) in old.iter().enumerate() {
-                    o.layer_config_ranges.insert(if idx == n { [lo, hi] } else { *range }, cfg.clone());
+                    if idx != n {
+                        o.layer_config_ranges.insert(*range, cfg.clone());
+                    }
                 }
+                let (_, cfg) = old.iter().nth(n).ok_or("Missing layer range")?;
+                o.layer_config_ranges.insert([lo, hi], cfg.clone());
+            }
+            Action::RangeAfter(n) => {
+                let (range, tail) = range_after(o, &self.config, n).ok_or("Invalid numeric.")?;
+                let config = range_config(o, &self.config)?;
+                if let Some(tail) = tail {
+                    let ranges = std::mem::take(&mut o.layer_config_ranges);
+                    for (i, (old, cfg)) in ranges.iter().enumerate() {
+                        o.layer_config_ranges.insert(if i == n + 1 { tail } else { *old }, cfg.clone());
+                    }
+                }
+                o.layer_config_ranges.insert(range, config);
             }
             Action::RemoveRange(n) => {
                 let ranges = std::mem::take(&mut o.layer_config_ranges);
@@ -518,14 +597,54 @@ impl Choices {
         }
         for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate() {
             let target = fields::Scope::Layer(o.id, n);
-            let r = ui.selectable_label(*scope == target, format!("{lo}–{hi} mm"));
-            if r.clicked() || r.secondary_clicked() {
-                *scope = target;
-                focus = Some(None)
-            }
-            r.context_menu(|ui| {
-                self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
-                self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
+            ui.horizontal(|ui| {
+                let r = ui.selectable_label(*scope == target, cat.tr("Range"));
+                if r.clicked() || r.secondary_clicked() {
+                    *scope = target;
+                    focus = Some(None);
+                }
+                r.context_menu(|ui| {
+                    self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
+                    self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
+                });
+                for (index, value) in [*lo, *hi].into_iter().enumerate() {
+                    if index != 0 {
+                        ui.label("-");
+                    }
+                    let id = ui.id().with(("range", o.id, n, index));
+                    let mut draft = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.to_string());
+                    let response = ui.add(TextEdit::singleline(&mut draft).id(id).desired_width(46.));
+                    if response.has_focus() {
+                        ui.data_mut(|d| d.insert_temp(id, draft.clone()));
+                    }
+                    if response.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(id));
+                        if ui.input(|i| !i.key_pressed(Key::Escape)) {
+                            match parse_range_bound(&draft) {
+                                None => self.0 = Some(Action::InvalidRange),
+                                Some(next) if (next - value).abs() >= 1e-6 => {
+                                    let before = [*lo, *hi];
+                                    let range = new_bound(before, index, next);
+                                    if range != before {
+                                        self.0 = Some(Action::SetRange(o.id, n, range));
+                                    }
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                    }
+                }
+                ui.label(cat.tr("mm"));
+                if ui.small_button("-").on_hover_text(cat.tr("Remove height range")).clicked() {
+                    self.0 = Some(Action::RemoveRange(n));
+                }
+                if ui
+                    .add_enabled(range_after(o, &s.config, n).is_some(), Button::new("+").small())
+                    .on_hover_text(cat.tr("Add height range"))
+                    .clicked()
+                {
+                    self.0 = Some(Action::RangeAfter(n));
+                }
             });
         }
         focus
@@ -565,6 +684,10 @@ impl App {
         }
         let Some((mut a, rev)) = self.prepare.tree.pending.take() else { return };
         if rev != self.editor.revision {
+            return;
+        }
+        if matches!(a, Action::InvalidRange) {
+            self.message = self.tr("Invalid numeric.");
             return;
         }
         let mut ask = true;
@@ -696,9 +819,17 @@ impl App {
         };
         let keep_paint = self.desktop.flag("keep_painting");
         if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref(), keep_paint)) {
-            self.message = e;
+            self.message = self.tr(&e);
         } else {
             self.view = None;
+            if let Action::SetRange(id, _, range) = a
+                && let Some(object) =
+                    self.editor.scene.selected.first().and_then(|i| self.editor.scene.model.objects.get(*i))
+                && object.id == id
+                && let Some(index) = object.layer_config_ranges.iter().position(|(key, _)| *key == range)
+            {
+                self.settings.scope = fields::Scope::Layer(object.id, index);
+            }
             if let Action::Move(_, _) = a {
                 let s = &self.editor.scene;
                 let oid = s.model.objects[*s.selected.first().unwrap()].id;
@@ -709,6 +840,17 @@ impl App {
             }
         }
     }
+}
+
+#[test]
+fn range_bounds_accept_both_decimal_separators() {
+    assert_eq!(parse_range_bound("1,75"), Some(1.75));
+    assert_eq!(parse_range_bound("."), Some(0.));
+    for bad in ["-0.3", "inf", "NaN", "broken", "1.2,3"] {
+        assert_eq!(parse_range_bound(bad), None);
+    }
+    assert_eq!(new_bound([0., 2.], 0, 3.), [3., 3.5]);
+    assert_eq!(new_bound([1., 2.], 1, 0.5), [1., 2.]);
 }
 
 #[cfg(test)]
@@ -863,6 +1005,31 @@ mod tests {
         assert_eq!(reopen(&e)?.scene.model.objects[0].instances.len(), 2);
         Ok(())
     }
+    #[test]
+    fn finishing_a_range_edit_does_not_depend_on_selection() -> Result<(), String> {
+        let mut e = cube()?;
+        e.edit(|s| s.tree_action(Action::Range([0., 2.]), None, false))?;
+        let id = e.scene.model.objects[0].id;
+        e.scene.selected.clear();
+        e.edit(|s| s.tree_action(Action::SetRange(id, 0, [1.5, 2.]), None, false))?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1.5, 2.]);
+        Ok(())
+    }
+
+    #[test]
+    fn adjacent_ranges_split_the_next_range_and_keep_its_settings() -> Result<(), String> {
+        let mut e = cube()?;
+        e.edit(|s| s.tree_action(Action::Range([0., 2.]), None, false))?;
+        e.edit(|s| s.tree_action(Action::Range([2., 4.]), None, false))?;
+        e.scene.model.objects[0].layer_config_ranges.configs_mut().nth(1).unwrap().insert("wall_loops", Value::Int(7));
+        e.edit(|s| s.tree_action(Action::RangeAfter(0), None, false))?;
+        let ranges: Vec<_> = e.scene.model.objects[0].layer_config_ranges.iter().collect();
+        assert_eq!(ranges.iter().map(|(key, _)| *key).collect::<Vec<_>>(), [[0., 2.], [2., 3.], [3., 4.]]);
+        assert_eq!(ranges[1].1.int("wall_loops"), None);
+        assert_eq!(ranges[2].1.int("wall_loops"), Some(7));
+        Ok(())
+    }
+
     #[test]
     fn parts_and_height_ranges_round_trip() -> Result<(), String> {
         let mut e = cube()?;

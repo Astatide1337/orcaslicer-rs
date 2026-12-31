@@ -390,6 +390,10 @@ impl App {
         Ok(())
     }
     pub fn file_menu(&mut self, ui: &mut Ui) {
+        if self.monitor.is_some() && ui.add_enabled(self.can_print_all(), Button::new(self.tr("Print all"))).clicked() {
+            self.print_all(ui.ctx());
+            ui.close();
+        }
         ui.menu_button(self.tr("Recent Projects"), |ui| {
             for p in self.desktop.recent().into_iter().map(PathBuf::from) {
                 if ui.button(p.to_string_lossy()).clicked() {

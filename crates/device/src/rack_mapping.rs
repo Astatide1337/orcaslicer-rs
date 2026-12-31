@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::{Device, DispatchError, NozzleFlow, Transport};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LogicalNozzle {
     pub group: i32,
     pub extruder: i32,
@@ -15,7 +15,7 @@ pub struct LogicalNozzle {
     pub flow: NozzleFlow,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MappingFilament {
     pub id: u8,
     pub ams: u8,
@@ -25,7 +25,7 @@ pub struct MappingFilament {
     pub nozzles: Vec<LogicalNozzle>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PhysicalNozzle {
     pub position: i32,
     pub diameter: String,
@@ -35,6 +35,7 @@ pub struct PhysicalNozzle {
     pub color: String,
 }
 
+#[derive(Clone, PartialEq)]
 pub enum RackMappingRequest {
     Static {
         sequence: Vec<u8>,

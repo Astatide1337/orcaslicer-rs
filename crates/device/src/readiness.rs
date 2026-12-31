@@ -29,11 +29,17 @@ pub struct Nozzle {
     /// The name in the settings, such as `hardened_steel`. Empty when unknown.
     pub material: &'static str,
     pub status: i32,
+    #[serde(skip)]
+    pub rack_material: String,
+    #[serde(skip)]
+    pub rack_color: String,
+    #[serde(skip)]
+    pub wear: f32,
 }
 impl Nozzle {
     /// `s_parse_nozzle_type`
     pub(crate) fn new(id: i32, diameter: f32, kind: &str, status: i32) -> Self {
-        let mut nozzle = Self { id, diameter, flow: Some(NozzleFlow::Standard), material: "", status };
+        let mut nozzle = Self { id, diameter, flow: Some(NozzleFlow::Standard), status, ..Self::default() };
         const NAMES: [&str; 5] = ["hardened_steel", "stainless_steel", "tungsten_carbide", "brass", "E3D"];
         if let Some(name) = NAMES.iter().find(|n| **n == kind) {
             nozzle.material = name;
@@ -125,6 +131,8 @@ pub struct Readiness {
     pub extruders: Vec<Extruder>,
     pub nozzles: Vec<Nozzle>,
     pub rack: Vec<Nozzle>,
+    #[serde(skip)]
+    pub rack_replacement: Option<i32>,
 }
 impl Default for Readiness {
     fn default() -> Self {
@@ -149,6 +157,7 @@ impl Default for Readiness {
             extruders: vec![Extruder::default()],
             nozzles: vec![],
             rack: vec![],
+            rack_replacement: None,
         }
     }
 }
@@ -268,16 +277,22 @@ impl Readiness {
         if let Some(tool) = device.get("ext_tool") {
             self.fan_missing = tool["type"] == "F000" && int(&tool["mount_3d"]) != Some(1);
         }
+        if let Some(target) = int(&device["nozzle"]["tar_id"]) {
+            self.rack_replacement = (target >= 16).then_some(target);
+        }
         if let Some(list) = device["nozzle"]["info"].as_array() {
             (self.nozzles, self.rack) = (vec![], vec![]);
             for row in list {
                 let Some(id) = int(&row["id"]) else { continue };
-                let nozzle = Nozzle::new(
+                let mut nozzle = Nozzle::new(
                     id & 15,
                     row["diameter"].as_f64().unwrap_or_default() as f32,
                     row["type"].as_str().unwrap_or_default(),
                     int(&row["stat"]).unwrap_or(0),
                 );
+                nozzle.rack_material = row["fila_id"].as_str().unwrap_or_default().to_owned();
+                nozzle.rack_color = row["color_m"].as_str().unwrap_or_default().to_owned();
+                nozzle.wear = row["wear"].as_f64().unwrap_or_default() as f32;
                 let list = if (id >> 4) & 15 == 1 { &mut self.rack } else { &mut self.nozzles };
                 list.retain(|n| n.id != nozzle.id);
                 list.push(nozzle);

@@ -263,6 +263,11 @@ fn windows_backup_recovery() -> Result<()> {
     fs::write(&path, "{")?;
     fs::write(path.with_added_extension("bak"), text.replace("OrcaSlicer", "changed"))?;
     assert!(AppConfig::load_with_backup(&path, true).is_err());
+    for ending in ["", "\n"] {
+        fs::write(&path, "{not json")?;
+        fs::write(path.with_added_extension("bak"), format!(r#"{{"app":{{"k":"v"}}}}{ending}"#))?;
+        assert!(AppConfig::load_with_backup(&path, true).is_err());
+    }
     fs::remove_dir_all(dir)?;
     Ok(())
 }

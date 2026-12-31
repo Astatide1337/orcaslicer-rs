@@ -18,7 +18,13 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
         }
         bytes
     };
-    let doc = xml(&data)?;
+    let text = std::str::from_utf8(&data).map_err(|_| bad())?;
+    if !bounded_entities(text) {
+        return Err(bad());
+    }
+    // AMF files may declare their own entities.
+    let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: 4_000_000 };
+    let doc = Document::parse_with_options(text, options).map_err(|_| bad())?;
     let root = doc.root_element();
     if root.tag_name().name() != "amf" {
         return Err(bad());
@@ -36,7 +42,7 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
         let index = p.model.objects.len();
         ids.insert(n.attribute("id").ok_or_else(bad)?, index);
         let o = p.model.add_object();
-        o.name = name(n);
+        o.name = name(n)?;
         for mesh in children(n, "mesh") {
             let mut vertices = vec![];
             for v in children(mesh, "vertices").flat_map(|v| children(v, "vertex")) {
@@ -81,7 +87,7 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
                 v.source.input_file = path.to_string_lossy().into_owned();
                 v.source.object_idx = Some(index);
                 v.source.volume_idx = Some(j);
-                v.name = name(part);
+                v.name = name(part)?;
             }
         }
     }
@@ -142,6 +148,20 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
 fn value(n: Node<'_, '_>, k: &'static str, d: f32) -> f32 {
     children(n, k).next().and_then(|t| t.text()).and_then(|s| s.trim().parse().ok()).unwrap_or(d)
 }
-fn name(n: Node<'_, '_>) -> String {
-    children(n, "metadata").find(|m| attr(*m, "type") == "name").and_then(|m| m.text()).unwrap_or_default().into()
+/// The name metadata. Every metadata element of an object or volume needs a type.
+fn name(n: Node<'_, '_>) -> Result<String> {
+    if children(n, "metadata").any(|m| attribute(m, "type").is_none()) {
+        return Err(bad());
+    }
+    Ok(children(n, "metadata").find(|m| attr(*m, "type") == "name").and_then(|m| m.text()).unwrap_or_default().into())
+}
+/// Expat's amplification guard: declared entities may not expand past both 8 MiB and 100 times
+/// the file. roxmltree bounds only the references made from inside another entity, to 255.
+fn bounded_entities(text: &str) -> bool {
+    let Some(subset) = text.split_once("<!DOCTYPE").and_then(|(_, dtd)| dtd.rsplit_once("]>")).map(|d| d.0) else {
+        return true;
+    };
+    let nested = if subset.contains('&') { 255 } else { 1 };
+    let expanded = text.matches('&').count().saturating_mul(subset.len()).saturating_mul(nested);
+    expanded <= (8 << 20).max(text.len().saturating_mul(100))
 }

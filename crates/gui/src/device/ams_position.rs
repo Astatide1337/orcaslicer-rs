@@ -26,6 +26,10 @@ impl Sequence {
         Some(sequence)
     }
 
+    pub(super) fn changes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.filament_sequence.iter().filter_map(|id| id.checked_sub(1))
+    }
+
     pub(super) fn used(&self) -> BTreeSet<usize> {
         self.filament_sequence.iter().filter_map(|f| f.checked_sub(1)).collect()
     }

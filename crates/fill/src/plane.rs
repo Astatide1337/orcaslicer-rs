@@ -82,6 +82,26 @@ impl PlanePath {
         }
         out
     }
+    /// InfillPolylineOutput: the generated grid points scaled by the line distance, with the
+    /// corners of the two cornered patterns rounded.
+    fn points(
+        self,
+        raw: Vec<[f64; 2]>,
+        smooth_factor: f64,
+        resolution: f64,
+        distance: f64,
+        scale: Scale,
+    ) -> Vec<Point> {
+        if self != Self::ArchimedeanChords && smooth_factor.is_finite() && smooth_factor > 0. {
+            let unit = distance * scale.factor();
+            let resolution = (resolution * unit).max(0.005) / unit;
+            smooth::rounded(&raw, false, smooth_factor, resolution, 0., |_, _| true, distance)
+        } else {
+            raw.into_iter()
+                .map(|[x, y]| Point::new((x * distance + 0.5).floor() as Coord, (y * distance + 0.5).floor() as Coord))
+                .collect()
+        }
+    }
 }
 
 fn clip_run(points: Vec<Point>, bb: BoundingBox) -> Vec<Point> {
@@ -163,27 +183,7 @@ impl Fill {
             let grid =
                 |p: Point| Point::new((p.x as f64 / distance).ceil() as Coord, (p.y as f64 / distance).ceil() as Coord);
             let raw = pattern.generate(grid(bb.min), grid(bb.max), resolution);
-            let mut points = if pattern != PlanePath::ArchimedeanChords
-                && params.smooth_factor.is_finite()
-                && params.smooth_factor > 0.
-            {
-                let unit = distance * self.scale.factor();
-                smooth::rounded(
-                    &raw,
-                    false,
-                    params.smooth_factor,
-                    (resolution * unit).max(0.005) / unit,
-                    0.,
-                    |_, _| true,
-                    distance,
-                )
-            } else {
-                raw.into_iter()
-                    .map(|[x, y]| {
-                        Point::new((x * distance + 0.5).floor() as Coord, (y * distance + 0.5).floor() as Coord)
-                    })
-                    .collect()
-            };
+            let mut points = pattern.points(raw, params.smooth_factor, resolution, distance, self.scale);
             if matches!(bounds, PlaneBounds::Sparse(_)) {
                 points = clip_run(points, snug)
             }
@@ -228,5 +228,129 @@ impl Fill {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! tests/libslic3r/test_fill_plane_path.cpp
+    use super::*;
+
+    const OUTPUT: f64 = 1_000_000.;
+
+    fn generate(pattern: PlanePath, resolution: f64, smooth: f64, max: Coord, distance: f64) -> Vec<Point> {
+        let min = if pattern == PlanePath::HilbertCurve { 0 } else { -max };
+        let raw = pattern.generate(Point::new(min, min), Point::new(max, max), resolution);
+        pattern.points(raw, smooth, resolution, distance, Scale::Standard)
+    }
+    fn hilbert_path(resolution: f64, smooth: f64) -> Vec<Point> {
+        generate(PlanePath::HilbertCurve, resolution, smooth, 7, OUTPUT)
+    }
+    fn spiral(smooth: f64) -> Vec<Point> {
+        generate(PlanePath::OctagramSpiral, 0.005, smooth, 7, OUTPUT)
+    }
+    fn segments(points: &[Point]) -> Vec<[f64; 2]> {
+        points.windows(2).map(|w| [(w[1].x - w[0].x) as f64, (w[1].y - w[0].y) as f64]).collect()
+    }
+    /// (sine, cosine) of every turn.
+    fn turns(points: &[Point]) -> Vec<(f64, f64)> {
+        segments(points)
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0], w[1]);
+                let norm = a[0].hypot(a[1]) * b[0].hypot(b[1]);
+                ((a[0] * b[1] - a[1] * b[0]) / norm, (a[0] * b[0] + a[1] * b[1]) / norm)
+            })
+            .collect()
+    }
+    fn sharpest(points: &[Point]) -> f64 {
+        turns(points).iter().fold(1., |m, t| m.min(t.1))
+    }
+    fn length(points: &[Point]) -> f64 {
+        segments(points).iter().map(|s| s[0].hypot(s[1])).sum()
+    }
+    fn distinct(points: &[Point]) -> bool {
+        points.windows(2).all(|w| w[0] != w[1])
+    }
+
+    #[test]
+    fn the_smoothing_factor_is_a_percentage_defaulting_to_zero() {
+        let def = orca_config::defs::PRINT_CONFIG.get("sparse_infill_smooth_factor").unwrap();
+        assert_eq!(def.option_type, orca_config::OptionType::Percent);
+        assert_eq!((def.min, def.max), (0., 100.));
+        let config = orca_config::static_config::PrintRegionConfig::default();
+        assert_eq!(config.sparse_infill_smooth_factor, 0.);
+    }
+
+    #[test]
+    fn hilbert_smoothing_rounds_right_angle_turns() {
+        let (sharp, smooth) = (hilbert_path(0.005, 0.), hilbert_path(0.005, 1.));
+        assert_eq!((smooth[0], smooth.last()), (sharp[0], sharp.last()));
+        assert!(smooth.len() > sharp.len());
+        assert!(distinct(&smooth));
+        assert!(turns(&smooth).iter().all(|t| t.1 > 0.));
+        assert!(turns(&smooth).iter().any(|t| t.0 != 0.));
+        let max = 7 * OUTPUT as Coord;
+        assert!(smooth.iter().all(|p| (0..=max).contains(&p.x) && (0..=max).contains(&p.y)));
+    }
+
+    #[test]
+    fn a_smoothed_hilbert_curve_honors_the_resolution() {
+        let (coarse, fine) = (hilbert_path(0.1, 1.), hilbert_path(0.001, 1.));
+        assert!(fine.len() > coarse.len());
+        assert_eq!((fine[0], fine.last()), (coarse[0], coarse.last()));
+    }
+
+    #[test]
+    fn smoothed_hilbert_corners_turn_evenly_and_ease_into_the_turn() {
+        let angles: Vec<_> = turns(&generate(PlanePath::HilbertCurve, 0.0035, 1., 1, OUTPUT))
+            .iter()
+            .map(|&(sin, cos)| sin.abs().atan2(cos))
+            .filter(|&a| a > 1e-6)
+            .collect();
+        assert!(angles.len() > 2);
+        let (low, high) = angles.iter().fold((f64::MAX, 0f64), |(l, h), &a| (l.min(a), h.max(a)));
+        assert!((high - low) / high <= 0.02, "{low} {high}");
+
+        // The edges of the first rounded corner of the order 1 curve, between x = 0 and y = 1.
+        let distance = 25. * OUTPUT;
+        let points = generate(PlanePath::HilbertCurve, 0.0002, 1., 1, distance);
+        let y = distance as Coord;
+        let edges: Vec<_> = points
+            .windows(2)
+            .filter(|w| !(w[0].x == 0 && w[1].x == 0))
+            .take_while(|w| !(w[0].y == y && w[1].y == y))
+            .map(length)
+            .collect();
+        assert!(edges.len() >= 16);
+        assert!(edges[0] / edges[1] > 1.1);
+    }
+
+    #[test]
+    fn smoothed_hilbert_corners_are_split_no_finer_than_5_microns() {
+        assert_eq!(hilbert_path(0.001, 1.), hilbert_path(0.005, 1.));
+        assert!(hilbert_path(0.0125, 1.).len() < hilbert_path(0.005, 1.).len());
+    }
+
+    #[test]
+    fn octagram_smoothing_rounds_the_turns_of_the_spiral() {
+        let (sharp, smooth) = (spiral(0.), spiral(1.));
+        assert!(smooth.len() > sharp.len());
+        assert_eq!((smooth[0], smooth.last()), (sharp[0], sharp.last()));
+        assert!(sharpest(&sharp) < -0.7);
+        assert!(sharpest(&smooth) > 0.9);
+        assert!(distinct(&smooth));
+    }
+
+    #[test]
+    fn the_smooth_factor_controls_corner_curvature() {
+        for path in [spiral, |smooth| hilbert_path(0.005, smooth)] {
+            let (sharp, half, full) = (path(0.), path(0.5), path(1.));
+            assert_eq!((full[0], full.last()), (half[0], half.last()));
+            assert!(length(&full) < length(&half));
+            assert!(length(&half) < length(&sharp));
+            assert_eq!(path(f64::NAN), sharp);
+            assert!(distinct(&full));
+        }
     }
 }
