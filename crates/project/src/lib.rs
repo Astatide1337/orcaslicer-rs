@@ -152,6 +152,9 @@ pub struct Project {
     pub model: Model,
     pub config: DynamicConfig,
     pub substitutions: SubstitutionContext,
+    /// The embedded presets that contributed substitutions, with ranges into the combined list.
+    pub preset_substitutions: Vec<(PresetKind, String, std::ops::Range<usize>)>,
+    pub from_prusa: bool,
     pub metadata: BTreeMap<String, String>,
     /// Added when saving, over everything else with the same name.
     pub new_metadata: Vec<(String, String)>,
@@ -176,6 +179,8 @@ impl Default for Project {
             model: Model::default(),
             config: DynamicConfig::default(),
             substitutions: SubstitutionContext::new(SubstitutionRule::Enable),
+            preset_substitutions: vec![],
+            from_prusa: false,
             metadata: BTreeMap::new(),
             new_metadata: vec![],
             plates: vec![],

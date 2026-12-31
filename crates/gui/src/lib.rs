@@ -73,6 +73,7 @@ mod preset_dialogs;
 mod preview;
 mod prime_tower;
 mod profiles;
+mod project_load;
 mod publish;
 mod release_dialogs;
 mod render;
@@ -177,7 +178,11 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             if app.settings.profiles.wizard.is_none() {
                 app.check_filament_migration(false);
             }
-            app.open_startup_files(inputs, &cc.egui_ctx);
+            if app.settings.preset_load.is_some() {
+                app.files.start_pending = inputs.to_vec();
+            } else {
+                app.open_startup_files(inputs, &cc.egui_ctx);
+            }
             if let Some(e) = startup_error {
                 app.message = format!("{e} {}", app.message);
             }
@@ -376,7 +381,35 @@ impl App {
     // A preset warning can occur after the editor has already adopted the project.
     fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
         let previous = self.editor.scene.original.clone();
-        match self.editor.load_project(path, geometry_only) {
+        let mut notices = Vec::new();
+        let mut geometry = None;
+        let loaded = self.editor.load_project_with(path, geometry_only, |project| {
+            notices = project_load::notices(
+                project,
+                path,
+                geometry_only,
+                self.settings.bundle.as_ref(),
+                self.desktop.flag(project_load::GCODE_PREFERENCE),
+                &self.cat,
+            );
+            let geometry_import = geometry_only
+                || ((!project.native || project.config.is_empty())
+                    && !project_load::has_recipe(project)
+                    && project.metadata.get("orca_published").is_none_or(|flag| flag != "1"));
+            if geometry_import {
+                geometry = Some(std::mem::take(&mut project.model));
+            }
+            geometry_import
+        });
+        self.files.notices.extend(notices);
+        if let Some(model) = geometry {
+            if let Err(error) = self.open_archive_geometry(path, model) {
+                self.message = error;
+                return false;
+            }
+            return true;
+        }
+        match loaded {
             Ok(import) => {
                 self.home = false;
                 self.desktop.log("Model opened");
@@ -422,12 +455,21 @@ impl App {
             }
             Err(e) => {
                 self.desktop.record("error", &e);
-                self.message = format!("{} — {e}", path.display());
+                if e == "The file does not contain any geometry data." {
+                    let mut notice = project_load::Notice::info(&self.tr("Warning"), self.tr(&e));
+                    notice.icon = "exclamation";
+                    self.files.notices.push_back(notice);
+                } else {
+                    self.message = format!("{} — {e}", path.display());
+                }
                 false
             }
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if !self.files.notices.is_empty() || self.settings.preset_load.is_some() {
+            return false;
+        }
         if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip" | "add_plate")
             && self.job.is_some()
         {
@@ -1134,7 +1176,6 @@ impl App {
         self.cloud_tick(ctx);
         self.notifications(ctx);
         self.settings_dialogs(ctx);
-        self.preset_load_dialog(ctx);
         self.filament_dialogs(ctx);
         self.filament_grouping_dialog(ctx);
         self.daily_tips(ctx);

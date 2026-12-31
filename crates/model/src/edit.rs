@@ -205,12 +205,12 @@ impl ModelObject {
 impl Model {
     /// CLI convert_unit chooses metres before inches for the entire model,
     /// then scales only volumes belonging to objects below that threshold.
-    pub fn convert_small_units(&mut self) {
+    pub fn small_unit_conversion(&self) -> Option<ConversionType> {
         const METRES: f64 = 0.008;
         const INCHES: f64 = 8.;
         let sizes: Vec<_> = self.objects.iter().map(ModelObject::stl_volume).collect();
-        let (threshold, conversion) = if sizes.iter().any(|&v| v < METRES) {
-            (METRES, ConversionType::FromMeter)
+        if sizes.iter().any(|&v| v < METRES) {
+            Some(ConversionType::FromMeter)
         } else if self.objects.iter().zip(&sizes).any(|(o, &v)| {
             v < INCHES
                 && o.cut_id.as_ref().is_none_or(|cut| {
@@ -222,9 +222,20 @@ impl Model {
                             .any(|(other, &size)| other.cut_id.as_ref() == Some(cut) && size >= INCHES)
                 })
         }) {
-            (INCHES, ConversionType::FromInch)
+            Some(ConversionType::FromInch)
         } else {
-            return;
+            None
+        }
+    }
+    pub fn convert_small_units(&mut self) {
+        let Some(conversion) = self.small_unit_conversion() else { return };
+        self.convert_small_units_from(conversion);
+    }
+    pub fn convert_small_units_from(&mut self, conversion: ConversionType) {
+        let threshold = match conversion {
+            ConversionType::FromMeter => 0.008,
+            ConversionType::FromInch => 8.,
+            _ => return,
         };
         let factor = conversion.factor();
         // The original scales shared geometry in place, then checks the

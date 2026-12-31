@@ -245,6 +245,7 @@ pub(super) fn presets(parts: &BTreeMap<String, Vec<u8>>, p: &mut Project) {
             continue;
         };
         let mut config = DynamicConfig::default();
+        let start = p.substitutions.substitutions.len();
         let version = if ini {
             if std::str::from_utf8(data).ok().and_then(|s| config.load_ini(s, &mut p.substitutions).ok()).is_none() {
                 p.warnings.push(format!("Invalid embedded preset {path}"));
@@ -264,6 +265,10 @@ pub(super) fn presets(parts: &BTreeMap<String, Vec<u8>>, p: &mut Project) {
             PresetKind::Filament => config.strings("filament_settings_id").and_then(|v| v.first()).map(String::as_str),
         };
         if let Some(name) = name {
+            let end = p.substitutions.substitutions.len();
+            if end > start {
+                p.preset_substitutions.push((kind, name.into(), start..end));
+            }
             p.presets.push(EmbeddedPreset { kind, name: name.into(), version, config })
         } else {
             p.warnings.push(format!("Missing settings ID in {path}"))

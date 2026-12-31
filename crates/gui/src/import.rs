@@ -3,6 +3,7 @@
 mod computation;
 pub(crate) use computation::Queue;
 mod mixing;
+pub(super) mod preflight;
 mod preview;
 use crate::{
     App, filaments,
@@ -32,6 +33,7 @@ pub struct Batch {
     files: Vec<(PathBuf, bool)>,
     folders: Vec<tempfile::TempDir>,
     multipart: bool,
+    ask_multiple: bool,
     auto: bool,
     step: StepOptions,
 }
@@ -39,6 +41,8 @@ pub enum Prompt {
     Computing(computation::Pending<Result<Paint, String>>),
     Archive(Batch),
     Step(Batch),
+    Check(Box<preflight::Pending>),
+    Multiple(Box<Decoded>),
     Repair(Box<Decoded>, usize),
     TextureWarning(Box<Paint>),
     Colors(Box<Paint>),
@@ -134,7 +138,7 @@ impl Batch {
             }
             folders.push(dir);
         }
-        Ok(Self { sources, files, folders, multipart, auto, step: StepOptions::default() })
+        Ok(Self { sources, files, folders, multipart, auto, ask_multiple: false, step: StepOptions::default() })
     }
     #[cfg(test)]
     pub fn decode(self) -> Result<Paint, String> {
@@ -142,30 +146,23 @@ impl Batch {
     }
     #[cfg(test)]
     fn decode_with_budget(self, remaining: usize) -> Result<Paint, String> {
-        self.read_models(remaining)?.convert(&|_| true)
+        self.read_files(remaining)?.combine()?.convert(&|_| true)
     }
-    fn read_models(self, mut remaining: usize) -> Result<Decoded, String> {
-        let mut model = Model::default();
-        let mut sources = vec![];
+    fn read_files(self, mut remaining: usize) -> Result<preflight::Files, String> {
+        let mut files = std::collections::VecDeque::new();
         for (path, selected) in &self.files {
             if !selected {
                 continue;
             }
             let archive = self.folders.iter().find(|dir| path.starts_with(dir.path()));
-            let i = model.objects.len();
-
-            let (mut part, samples) = read(path, self.step, i, archive.is_some(), remaining)
+            let (mut model, sample) = read(path, self.step, 0, archive.is_some(), remaining)
                 .map_err(|e| format!("{} — {e}", path.display()))?;
-            if part.objects.is_empty() {
-                return Err("This file does not contain any geometry data.".into());
-            }
-            if let Some(src) = samples {
+            if let Some(src) = &sample {
                 remaining = src.textures.remaining();
-                sources.push(src);
             }
             if let Some(dir) = archive {
                 let member = path.strip_prefix(dir.path()).map_err(|e| e.to_string())?.to_string_lossy();
-                for obj in &mut part.objects {
+                for obj in &mut model.objects {
                     obj.input_file.clear();
                     if obj.name.is_empty() {
                         obj.name = member.to_string();
@@ -175,15 +172,13 @@ impl Batch {
                     }
                 }
             }
-            for (id, material) in part.materials {
-                model.materials.entry(id).or_insert(material);
-            }
-            model.objects.append(&mut part.objects);
+            files.push_back(preflight::File {
+                name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                model,
+                sample,
+            });
         }
-        if model.objects.is_empty() {
-            return Err("No model selected".into());
-        }
-        Ok(Decoded { batch: self, model, sources })
+        Ok(preflight::Files { batch: self, files })
     }
 }
 
@@ -319,7 +314,16 @@ fn rgba(samples: Vec<[u8; 3]>) -> Vec<[f32; 4]> {
 
 impl App {
     pub fn begin_import(&mut self, paths: Vec<PathBuf>, multipart: bool, auto: bool) {
-        let result = Batch::new(paths, multipart, auto).map_err(|e| e.to_string()).and_then(|batch| {
+        self.begin_batch(Batch::new(paths, multipart, auto));
+    }
+    pub(super) fn begin_multiple_import(&mut self, paths: Vec<PathBuf>) {
+        self.begin_batch(Batch::new(paths, false, true).map(|mut batch| {
+            batch.ask_multiple = true;
+            batch
+        }));
+    }
+    fn begin_batch(&mut self, batch: io::Result<Batch>) {
+        let result = batch.map_err(|e| e.to_string()).and_then(|batch| {
             if !batch.folders.is_empty() {
                 self.files.import = Some(Prompt::Archive(batch));
                 Ok(())
@@ -332,15 +336,27 @@ impl App {
         }
     }
     fn step_prompt(&mut self, batch: Batch) -> Result<(), String> {
-        if batch.files.iter().any(|(p, on)| *on && matches!(ext(p).as_str(), "stp" | "step")) {
-            self.files.import = Some(Prompt::Step(batch));
-            Ok(())
-        } else {
-            self.prepare_import(batch)
+        let mut steps =
+            batch.files.iter().filter(|(p, on)| *on && matches!(ext(p).as_str(), "stp" | "step")).peekable();
+        if steps.peek().is_some() {
+            if !self.desktop.flag("step_not_utf8_no_warn") {
+                for (path, _) in steps {
+                    if preflight::non_utf8(path)? {
+                        self.files.notices.push_back(preflight::encoding_notice(&self.cat));
+                    }
+                }
+            }
+
+            if self.desktop.shown("enable_step_mesh_setting") {
+                self.files.import = Some(Prompt::Step(batch));
+                return Ok(());
+            }
         }
+        self.prepare_import(batch)
     }
     fn prepare_import(&mut self, batch: Batch) -> Result<(), String> {
-        self.check_open_meshes(batch.read_models(128 << 20)?, 0)
+        let files = batch.read_files(128 << 20)?;
+        self.continue_import(files, Default::default())
     }
     fn check_open_meshes(&mut self, decoded: Decoded, start: usize) -> Result<(), String> {
         for (i, src) in decoded.sources.iter().enumerate().skip(start) {
@@ -468,6 +484,14 @@ impl App {
                 }
                 return;
             }
+            Some(Prompt::Check(pending)) => {
+                self.import_check(ctx, *pending);
+                return;
+            }
+            Some(Prompt::Multiple(decoded)) => {
+                self.import_multiple(ctx, *decoded);
+                return;
+            }
             Some(Prompt::Computing(worker)) => {
                 self.initial_colors(ctx, worker);
                 return;
@@ -493,7 +517,7 @@ impl App {
         let reminder = self.tr("Reminder: parameters changed, click Apply to take effect");
         let modal = Modal::new(Id::new("model import")).show(ctx, |ui| {
             match &mut prompt {
-                Prompt::Computing(_) => unreachable!("handled before import controls"),
+                Prompt::Computing(_) | Prompt::Check(_) | Prompt::Multiple(_) => unreachable!("handled before import controls"),
                 Prompt::Archive(batch) => {
                     ui.heading(self.tr("Archive preview"));
                     ui.set_min_width(360.);
@@ -629,7 +653,9 @@ impl App {
             return;
         };
         let result = match prompt {
-            Prompt::Computing(_) => unreachable!("handled before import controls"),
+            Prompt::Computing(_) | Prompt::Check(_) | Prompt::Multiple(_) => {
+                unreachable!("handled before import controls")
+            }
             Prompt::Archive(batch) => self.step_prompt(batch),
             Prompt::Step(batch) => self.prepare_import(batch),
             Prompt::Repair(mut decoded, i) => {
