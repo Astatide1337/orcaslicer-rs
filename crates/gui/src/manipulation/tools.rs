@@ -671,7 +671,8 @@ impl App {
                 let text = self.tr("Drop");
                 let place = button(ui, help.right() + 12., &text);
                 let on = self.editor.scene.can_drop();
-                let r = ui.add_enabled_ui(on, |ui| ui.put(place, Button::new(text).min_size(place.size()))).inner;
+                let mut row = ui.new_child(UiBuilder::new().max_rect(place));
+                let r = row.add_enabled(on, Button::new(text).min_size(place.size()));
                 panel::tip(&r, rect, &hint);
                 if r.clicked() {
                     out = Some(Edit::Drop);

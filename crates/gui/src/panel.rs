@@ -31,7 +31,9 @@ fn style(ui: &mut Ui) {
     style.spacing.interact_size = vec2(40., 24.);
     style.wrap_mode = Some(TextWrapMode::Extend);
     let w = &mut style.visuals.widgets;
-    for (w, fill) in [(&mut w.inactive, look.panel), (&mut w.hovered, look.hover), (&mut w.active, look.hover)] {
+    // `ImGuiCol_Button` and its hovered colour
+    let (fill, over) = (look.pick(0xFFFFFF, 0x3E3E45), look.pick(0xEEEEEE, 0x49494E));
+    for (w, fill) in [(&mut w.inactive, fill), (&mut w.hovered, over), (&mut w.active, over)] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
         w.bg_stroke = Stroke::new(1., border());
@@ -272,7 +274,7 @@ pub(crate) fn help(ui: &mut Ui, icon: Option<Image<'static>>, rows: &[(String, S
     help_at(ui, rect, r, icon, rows);
 }
 fn help_at(ui: &Ui, rect: Rect, r: Response, icon: Option<Image<'static>>, rows: &[(String, String)]) {
-    ui.painter().circle_filled(rect.center(), 10.5, TEAL);
+    ui.painter().circle_filled(rect.center(), 10.5, Look::of(ui).accent());
     if let Some(icon) = icon {
         icon.paint_at(ui, rect.shrink(3.));
     }
