@@ -415,6 +415,10 @@ fn slice(
         command.env("ORCA_GUI_AMS_SLOTS", path);
     }
     command.env("ORCA_GUI_THUMBNAIL_SIZES", scene.config.string("thumbnails").unwrap_or_default());
+    // Project settings serialize decimal coordinates for 3MF. The slice worker needs the live
+    // positions so that a value close to a G-code rounding boundary keeps its original side.
+    let positions = ["wipe_tower_x", "wipe_tower_y"].map(|key| scene.config.floats(key).unwrap_or_default());
+    command.env("ORCA_GUI_TOWER_POSITIONS", serde_json::to_string(&positions).map_err(|e| e.to_string())?);
     let stderr = {
         let mut state = control.lock().unwrap();
         if state.cancelled {

@@ -353,6 +353,51 @@ mod tests {
     }
 
     #[test]
+    fn startup_tower_uses_the_empty_bed_until_it_is_needed() {
+        // The initial MyKlipper 0.6 nozzle window estimates two generic filaments.
+        let mut e = Editor::default();
+        let mut ctx = orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+        e.scene
+            .config
+            .load_json(
+                br#"{
+                "printer_model":"Generic Klipper Printer",
+                "nozzle_diameter":["0.6"],
+                "layer_height":"0.2",
+                "initial_layer_print_height":"0.2",
+                "enable_prime_tower":"1",
+                "single_extruder_multi_material":"1",
+                "purge_in_prime_tower":"1",
+                "wipe_tower_type":"type2",
+                "wipe_tower_wall_type":"rib",
+                "wipe_tower_rib_width":"8",
+                "prime_tower_brim_width":"3",
+                "filament_minimal_purge_on_wipe_tower":["15"],
+                "flush_volumes_matrix":["0"]
+            }"#,
+                &mut ctx,
+                true,
+            )
+            .unwrap();
+        e.scene.initialize_bed().unwrap();
+        let initial = places(&e)[0];
+        assert_eq!(initial.map(|v| format!("{v:.4}")), ["-30.6693"; 2]);
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        for _ in 0..2 {
+            e.load(path).unwrap();
+        }
+        assert_eq!(places(&e)[0], initial);
+        e.edit(|s| {
+            s.config.insert("filament_colour", Value::Strings(vec!["#26A69A".into(); 2]));
+            s.model.objects[0].config.insert("extruder", Value::Int(2));
+            Ok(())
+        })
+        .unwrap();
+        assert!(e.scene.towers[0].is_some());
+        assert!(places(&e)[0].iter().all(|&v| v > 0.));
+    }
+
+    #[test]
     fn a_sliced_tower_replaces_its_estimate_until_something_changes() {
         let mut e = editor();
         e.edit(|s| {

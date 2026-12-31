@@ -123,7 +123,17 @@ impl Settings {
             b.load_selections(app)?;
             b.limit_purge_mode();
             scene.config = b.full_config_secure()?;
-            scene.refresh_bed()?;
+            crate::nozzles::seed(&mut scene.config);
+            if self.bundle.is_none() && scene.model.objects.is_empty() {
+                scene.initialize_bed()?;
+                for key in ["wipe_tower_x", "wipe_tower_y"] {
+                    if let Some(position) = scene.config.get(key) {
+                        b.project_config.insert(key, position.clone());
+                    }
+                }
+            } else {
+                scene.refresh_bed()?;
+            }
         }
         self.bundle = Some(b);
         self.profiles.user = user;

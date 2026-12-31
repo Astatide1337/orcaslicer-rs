@@ -92,6 +92,9 @@ fn group(out: &mut DynamicConfig, key: &str, values: Vec<String>) {
 impl PresetBundle {
     pub fn select_printer(&mut self, name: &str) -> Result<()> {
         self.printers.select(name, false)?;
+        self.update_compatible_selections(|_| true)
+    }
+    pub(super) fn update_compatible_selections(&mut self, visible: impl Fn(&Preset) -> bool) -> Result<()> {
         let printer = self.printers.selected()?;
         let process = self
             .prints
@@ -100,24 +103,51 @@ impl PresetBundle {
             .name
             .clone();
         self.prints.select(&process, false)?;
-        let preferred =
-            printer.config.strings("default_filament_profile").and_then(|v| v.first()).map_or("", String::as_str);
+        let process = self.prints.selected()?;
+        let preferred: Vec<_> =
+            printer.config.strings("default_filament_profile").unwrap_or_default().iter().map(String::as_str).collect();
         let filament = self
             .filaments
-            .replacement(printer, Some(self.prints.selected()?), preferred)
+            .preferred_replacement(printer, Some(process), &preferred, &visible)
+            // Legacy configurations can have no installed material for this printer.
+            .or_else(|| self.filaments.preferred_replacement(printer, Some(process), &preferred, |_| true))
             .ok_or("no compatible filament")?
             .name
             .clone();
         self.filaments.select(&filament, false)?;
-        let nozzles = printer.config.floats("nozzle_diameter").map_or(1, <[f64]>::len);
-        let count = if printer.config.bool("single_extruder_multi_material") == Some(false) { nozzles } else { 1 };
-        self.filament_names.resize(self.filament_names.len().max(count), filament.clone());
-        for name in &mut self.filament_names {
-            if !self.filaments.find(name).is_some_and(|p| {
-                p.compatible_with(printer) && self.prints.edited.as_ref().is_some_and(|s| p.compatible_with(s))
-            }) {
-                name.clone_from(&filament)
+        if self.filament_names.len() <= 1 {
+            self.filament_names = vec![filament.clone()];
+        } else {
+            for (i, name) in self.filament_names.iter_mut().enumerate() {
+                let old = self.filaments.find(name);
+                let compatible = |p: &Preset| visible(p) && p.compatible_with(printer) && p.compatible_with(process);
+                let preference = preferred.get(i).or(preferred.first()).copied().unwrap_or_default();
+                let next = old.filter(|p| compatible(p)).or_else(|| {
+                    self.filaments
+                        .ordered()
+                        .filter(|p| compatible(p))
+                        .min_by_key(|p| -PresetCollection::match_quality(old, p, &[preference], false))
+                });
+                *name = next.map_or_else(|| filament.clone(), |p| p.name.clone());
             }
+        }
+
+        let nozzles = printer.config.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
+        let minimum = if printer.config.bool("single_extruder_multi_material") == Some(true) { 1 } else { nozzles };
+        let old_slots = self.filament_names.len();
+        let slots = old_slots.max(minimum);
+        let last = self.filament_names.last().cloned().unwrap_or(filament);
+        self.filament_names.resize(slots, last);
+        let c = &mut self.project_config;
+        if c.strings("filament_colour").is_some_and(|colors| !colors.is_empty() && colors.len() < slots) {
+            for key in ["filament_colour", "filament_colour_type"] {
+                if let Some(opt) = c.get_mut(key).filter(|opt| !opt.is_empty()) {
+                    opt.resize(slots, None)?;
+                }
+            }
+            let colors = c.strings("filament_colour").unwrap_or_default().to_vec();
+            c.insert("filament_multi_colour", Value::Strings(colors));
+            c.resize_mixed_filament_metadata(old_slots, slots);
         }
         self.resize_flush(nozzles, None);
         Ok(())
@@ -173,7 +203,7 @@ impl PresetBundle {
     pub fn full_config_secure(&self) -> Result<DynamicConfig> {
         let mut c = self.full_config(false)?;
         Self::remove_host_settings(&mut c);
-        // `UpdateAMSCount`: the sidebar of the original counts none where nothing is known, for two extruders.
+        // Projects loaded without a sidebar snapshot still need its two zero-count entries.
         let mut counts = self.extruder_ams_count.clone();
         counts.resize(counts.len().max(2), String::new());
         counts.iter_mut().filter(|c| c.is_empty()).for_each(|c| *c = "1#0|4#0".into());

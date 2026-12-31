@@ -731,7 +731,14 @@ impl Scene {
 }
 
 impl Scene {
-    pub fn refresh_bed(&mut self) -> Result<(), String> {
+    /// The first plate initializes its tower before the printer applies its bed.
+    pub fn initialize_bed(&mut self) -> Result<(), String> {
+        self.plates = PartPlateList::new([0.; 3], Shapes::default());
+        self.default_towers(0, true)?;
+        self.apply_bed().map(|_| ())
+    }
+
+    pub(super) fn apply_bed(&mut self) -> Result<bool, String> {
         let next = bed(&self.config);
         if next.size.iter().any(|x| !x.is_finite() || *x <= 0.) {
             return Err("Invalid bed dimensions".into());
@@ -741,7 +748,11 @@ impl Scene {
             || next.shapes.areas != self.plates.shapes.areas;
         self.plates.set_shapes(next.shapes);
         self.plates.reset_size(&mut self.model, next.size, true)?;
-        if changed { self.default_towers(0, true) } else { Ok(()) }
+        Ok(changed)
+    }
+
+    pub fn refresh_bed(&mut self) -> Result<(), String> {
+        if self.apply_bed()? { self.default_towers(0, false) } else { Ok(()) }
     }
 }
 

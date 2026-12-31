@@ -304,20 +304,6 @@ pub fn is_installed(desktop: &Desktop) -> impl Fn(&Preset) -> bool + use<> {
     let models = installed(&desktop.config);
     move |p| visible(p, &models)
 }
-/// `load_installed_filaments`: the usual filaments of the printers that have none yet.
-fn default_filaments(b: &PresetBundle, models: &Installed, have: &BTreeSet<String>) -> BTreeSet<String> {
-    let mut all = BTreeSet::new();
-    let installed: Vec<_> = have.iter().filter_map(|name| b.filaments.find(name)).collect();
-    for p in b.printers.presets.values().filter(|p| visible(p, models)) {
-        let Some(vendor) = p.vendor.as_ref().and_then(|id| b.vendors.get(id)) else { continue };
-        let Some(model) = p.config.string("printer_model").and_then(|id| vendor.models.get(id)) else { continue };
-        if !installed.iter().any(|f| f.compatible_with(p)) {
-            let usual = model.default_materials.iter().filter_map(|name| b.filaments.find(name));
-            all.extend(usual.filter(|f| f.vendor.is_some()).map(|f| f.name.clone()));
-        }
-    }
-    all
-}
 /// `get_preferred_printer_model`: the first printer that was not there before.
 fn preferred(new: &Installed, old: &Installed, b: Option<&PresetBundle>) -> Option<(String, String, String)> {
     let vendors = new.iter().filter(|(v, _)| *v == CUSTOM).chain(new.iter().filter(|(v, _)| *v != CUSTOM));
@@ -410,7 +396,7 @@ impl App {
     pub fn complete_filaments(&mut self) -> Result<()> {
         let Some(b) = &self.settings.bundle else { return Ok(()) };
         let (models, mut names) = (installed(&self.desktop.config), filaments(&self.desktop.config));
-        let more = default_filaments(b, &models, &names);
+        let more = b.default_filaments(|p| visible(p, &models), &names);
         if !more.is_subset(&names) {
             names.extend(more);
             self.desktop.save_with(|app| {
