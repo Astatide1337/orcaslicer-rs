@@ -172,7 +172,7 @@ impl App {
     }
 
     fn mouse_action(&self, preference: &str) -> String {
-        self.tr(match &*self.desktop.text(preference) {
+        self.tr(match self.desktop.text(preference) {
             "1" => "Pan View",
             "2" => "Rotate View",
             _ => "None",
@@ -269,7 +269,7 @@ impl App {
                 if let Some(icon) = self.icon("settings") {
                     icon.paint_at(ui, button);
                 }
-                if response.tip(&self.tr("Preferences")).clicked() {
+                if response.tip(self.tr("Preferences")).clicked() {
                     self.keys = false;
                     // Control is the second tab.
                     self.action("preferences", ui.ctx());
@@ -280,8 +280,7 @@ impl App {
                 if let Some(icon) = self.icon("printer_status_lock") {
                     icon.paint_at(ui, button);
                 }
-                ui.interact(button, ui.id().with(("fixed", row.text)), Sense::hover())
-                    .tip(&self.tr("Not customizable"));
+                ui.interact(button, ui.id().with(("fixed", row.text)), Sense::hover()).tip(self.tr("Not customizable"));
             }
             Keys::Bound(_) => {}
         }
