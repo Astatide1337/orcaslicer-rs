@@ -1,12 +1,31 @@
 //! `wxSystemAppearance::IsDark`: whether the desktop asks for dark windows. Windows has a preference instead.
 use std::{
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 
 fn output(program: &str, arguments: &[&str]) -> Option<String> {
-    let out = Command::new(program).args(arguments).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    let mut command = Command::new(program);
+    let mut child =
+        command.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // Connecting to a bus that never answers has no time limit in these programs. Their answers fit into the pipe.
+    let end = Instant::now() + Duration::from_secs(1);
+    let done = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(1)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut text = String::new();
+    child.stdout.take()?.read_to_string(&mut text).ok()?;
+    done.then(|| text.trim().to_owned())
 }
 
 /// 1 asks for dark windows, 2 for light ones and 0 for neither.
@@ -71,6 +90,14 @@ pub(crate) fn dark() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_never_answers_does_not_hold_the_start() {
+        assert_eq!(output("echo", &["yes"]).as_deref(), Some("yes"));
+        let start = Instant::now();
+        assert_eq!(output("sleep", &["30"]), None);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
     #[test]
     fn the_answers_of_the_desktop_are_understood() {
         assert_eq!(scheme("(<<uint32 1>>,)"), Some('1'));

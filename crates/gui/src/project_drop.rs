@@ -142,6 +142,7 @@ mod tests {
         app.take_3mf(choice, &ctx);
         assert_eq!(app.editor.scene.model.objects.len(), 1, "{}", app.message);
         assert_eq!(app.files.project, Some(file));
+        assert!(!app.dirty(), "a project that was just opened has no changes");
         assert_eq!(app.fit, Some(crate::camera::Fit::Plates));
         Ok(())
     }

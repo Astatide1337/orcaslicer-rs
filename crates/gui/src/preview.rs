@@ -35,11 +35,11 @@ pub(super) struct Tab {
     listed: u64,
     /// The item for all plates is chosen.
     pub(super) all: bool,
-    plate: usize,
+    pub(crate) plate: usize,
     revision: Option<u64>,
     failed_plate: Option<(u64, usize)>,
     /// The state and plate where only a command at a layer was added, so that the old toolpaths stay.
-    stale: Option<(u64, usize)>,
+    pub(crate) stale: Option<(u64, usize)>,
     /// The state and plate shown without toolpaths.
     blank: Option<(u64, usize)>,
     /// Objects behind the toolpaths, until they are on the graphics card.
@@ -676,7 +676,8 @@ impl App {
         {
             self.message = e;
         }
-        let kept = tab.stale == Some(key);
+        // What is kept belongs to one plate. Another one may be shown since then.
+        let kept = tab.stale == Some(key) && tab.plate == key.1 + 1;
         if !tab.current_for(&self.editor) && (!kept && tab.blank != Some(key) || tab.listed != key.0) {
             let out = self.output.as_ref().filter(|(rev, _)| rev.0 == key.0).map(|(_, out)| out);
             let done = if kept { tab.list_plates(out, &self.editor) } else { tab.show_unsliced(out, &self.editor) };

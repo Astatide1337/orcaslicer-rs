@@ -167,7 +167,8 @@ pub(crate) fn combine_parts(model: &mut Model) {
 
 impl App {
     pub(crate) fn open_archive_geometry(&mut self, path: &Path, model: Model) -> Result<(), String> {
-        let batch = Batch::new(vec![path.to_owned()], false, true).map_err(|error| error.to_string())?;
+        let mut batch = Batch::new(vec![path.to_owned()], false, true).map_err(|error| error.to_string())?;
+        batch.project = true;
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let file = File { name, model, sample: None };
         self.continue_import(Files { batch, files: [file].into() }, Geometry::default())

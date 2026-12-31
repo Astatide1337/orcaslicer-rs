@@ -37,6 +37,8 @@ pub struct Batch {
     multipart: bool,
     ask_multiple: bool,
     auto: bool,
+    /// The file is opened as the project, which starts without changes.
+    project: bool,
     step: StepOptions,
 }
 pub enum Prompt {
@@ -156,7 +158,16 @@ impl Batch {
             }
             folders.push(dir);
         }
-        Ok(Self { sources, files, folders, multipart, auto, ask_multiple: false, step: StepOptions::default() })
+        Ok(Self {
+            sources,
+            files,
+            folders,
+            multipart,
+            auto,
+            project: false,
+            ask_multiple: false,
+            step: StepOptions::default(),
+        })
     }
     #[cfg(test)]
     pub fn decode(self) -> Result<Paint, String> {
@@ -557,6 +568,9 @@ impl App {
         self.preview.leave_file();
         self.message.clear();
         self.desktop.log("Model opened");
+        if paint.batch.project {
+            self.mark_saved();
+        }
         Ok(())
     }
     pub fn import_dialog(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {

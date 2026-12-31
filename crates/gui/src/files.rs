@@ -96,7 +96,7 @@ impl App {
         self.pages.covers.remove(&absolute(path).unwrap_or_else(|_| path.into()));
         self.desktop.remember(&absolute(path).unwrap_or_else(|_| path.into()));
     }
-    fn mark_saved(&mut self) {
+    pub(crate) fn mark_saved(&mut self) {
         self.files.saved = self.editor.saved_state();
         self.files.saved_config = Some(self.editor.scene.config.clone());
     }

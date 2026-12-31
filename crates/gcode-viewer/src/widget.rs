@@ -114,17 +114,21 @@ pub fn usage_table(
     grand
 }
 impl Controls {
+    fn keys_are_free(&self, ctx: &egui::Context) -> bool {
+        self.jump.is_none() && self.custom.is_none() && !ctx.wants_keyboard_input()
+    }
     fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview, rect: Rect, tr: &dyn Fn(&str) -> String) {
+        let ctx = ui.ctx().clone();
+        // The dialogs of the commands keep the keys to themselves, as `BeginPopupModal` does.
+        let free = self.keys_are_free(&ctx);
         let s = &mut self.settings;
         let max = p.layers.len() - 1;
         let old = interval(s.layers, 0, max);
         s.layers = old;
-        let ctx = ui.ctx().clone();
         let key = |k| {
-            !ctx.wants_keyboard_input()
-                && ctx.input(|i| {
-                    i.key_pressed(k) && !i.modifiers.alt && !i.modifiers.command && i.modifiers.shift == (k == Key::G)
-                })
+            free && ctx.input(|i| {
+                i.key_pressed(k) && !i.modifiers.alt && !i.modifiers.command && i.modifiers.shift == (k == Key::G)
+            })
         };
         use egui::Key;
         let lock = Rect::from_center_size(rect.right_bottom() - vec2(28., 28.), vec2(36., 36.));
@@ -155,7 +159,7 @@ impl Controls {
             (i.num_presses(Key::ArrowUp) as isize - i.num_presses(Key::ArrowDown) as isize)
                 * if i.modifiers.command || i.modifiers.shift { 5 } else { 1 }
         });
-        if !ui.ctx().wants_keyboard_input() {
+        if free {
             let k = usize::from(!self.lower || self.one_layer);
             s.layers[k] = s.layers[k].saturating_add_signed(delta).min(max);
             s.layers[0] = s.layers[0].min(s.layers[1]);
@@ -365,7 +369,7 @@ impl Controls {
         }
         start = start.min(end);
         use egui::Key;
-        if !ui.ctx().wants_keyboard_input() {
+        if self.jump.is_none() && self.custom.is_none() && !ui.ctx().wants_keyboard_input() {
             ui.input(|i| {
                 if i.modifiers.alt {
                     return;
@@ -531,6 +535,21 @@ mod tests {
         open(&mut controls);
         click(&mut controls, &mut p, line(1));
         assert!(controls.custom.is_some());
+        // Without the cursor in its field the dialog still keeps the keys.
+        let before = (controls.settings.layers, controls.one_layer);
+        for key in [Key::ArrowDown, Key::ArrowLeft, Key::L, Key::G] {
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+            let modifiers = if key == Key::G { Modifiers::SHIFT } else { Modifiers::NONE };
+            run(
+                &mut controls,
+                &mut p,
+                vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }],
+            );
+        }
+        assert_eq!((controls.settings.layers, controls.one_layer), before);
+        assert!(controls.jump.is_none() && controls.custom.is_some());
         run(&mut controls, &mut p, vec![Event::Text("M117 hi".into())]);
         let escape = |pressed| Event::Key {
             key: Key::Escape,
