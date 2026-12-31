@@ -19,6 +19,8 @@ pub enum Dialog {
     Copies(i32),
     /// A title and a text to read.
     Report(&'static str, String),
+    /// The notice after a modifier is added, and whether it is not to come again.
+    Modifier(bool),
 }
 
 /// `wxCmpNatural`: digits compare as numbers, everything else without regard to case.
@@ -226,6 +228,15 @@ impl Scene {
 }
 
 impl App {
+    /// `ObjectList::load_generic_subobject`: shows the object list and says where the settings are.
+    pub(crate) fn modifier_added(&mut self) {
+        self.show_objects(true);
+        let seen = &self.desktop.config.settings["app"]["do_not_show_modifer_tips"];
+        if seen.as_str().is_none_or(str::is_empty) && seen.as_bool() != Some(true) {
+            self.prepare.list_dialog = Some(Dialog::Modifier(false));
+        }
+    }
+
     /// `replace_all_with_stl`: asks for a folder and reports what was replaced.
     pub(crate) fn replace_all(&mut self) {
         match crate::dialog::folder() {
@@ -273,6 +284,12 @@ impl App {
                         field.request_focus();
                     }
                 }
+                Dialog::Modifier(hide) => {
+                    controls::title(ui, self.tr("Add Modifier"));
+                    ui.label(self.tr("Switch to per-object setting mode to edit modifier settings."));
+                    ui.add_space(10.);
+                    controls::tick(ui, hide, self.tr("Don't show again"));
+                }
                 Dialog::Report(title, text) => {
                     controls::title(ui, self.tr(title));
                     ui.label(text.as_str());
@@ -286,6 +303,11 @@ impl App {
                 }
             });
         });
+        if let Dialog::Modifier(true) = dialog
+            && (ok || response.should_close())
+        {
+            self.desktop.config.settings["app"]["do_not_show_modifer_tips"] = "1".into();
+        }
         if let Dialog::Copies(count) = dialog
             && ok
         {
@@ -362,5 +384,16 @@ mod tests {
         let Some(Dialog::Report(_, status)) = &app.prepare.list_dialog else { panic!() };
         assert!(status.contains("✔ Replaced"), "{status}");
         assert!(status.contains("file does not exist"), "{status}");
+    }
+
+    #[test]
+    fn a_modifier_is_followed_by_its_notice_until_it_is_turned_off() {
+        let (_root, mut app) = two_cubes();
+        app.modifier_added();
+        assert!(matches!(app.prepare.list_dialog.take(), Some(Dialog::Modifier(false))));
+        assert!(app.prepare.object_settings);
+        app.desktop.config.settings["app"]["do_not_show_modifer_tips"] = "1".into();
+        app.modifier_added();
+        assert!(app.prepare.list_dialog.is_none());
     }
 }

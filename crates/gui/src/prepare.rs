@@ -232,6 +232,15 @@ impl App {
                                 }
                             }
                             choices.drag_row(ui, &response, tree::rows::Row::Object(id), scene);
+                            let row = tree::rows::Row::Object(id);
+                            if !self.prepare.tree.edit_name(ui, &response, 39., row, &mut choices)
+                                && response.clicked()
+                                && chosen
+                                && scene.selected.len() == 1
+                                && !ui.input(|i| i.modifiers.any())
+                            {
+                                self.prepare.tree.start_name(ui, row, &o.name);
+                            }
                             if response.clicked() || response.secondary_clicked() {
                                 scene.focus = None;
                                 self.prepare.object_focus = true;
@@ -251,8 +260,8 @@ impl App {
                                 self.view = None;
                             }
                             rows_with_menus.push((response.clone(), Target::Objects));
-                            let scope = &mut self.settings.scope;
-                            if below && let Some(focus) = choices.children(ui, &self.cat, plate, i, scene, scope) {
+                            let other = (&mut self.settings.scope, &mut self.prepare.tree);
+                            if below && let Some(focus) = choices.children(ui, &self.cat, plate, i, scene, other) {
                                 match focus {
                                     Some(id) => scene.choose(i, id, ui.input(|i| i.modifiers.command)),
                                     None => (scene.selected, scene.focus) = ([i].into(), None),

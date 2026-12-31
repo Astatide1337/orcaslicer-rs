@@ -759,7 +759,7 @@ fn check_mark(ui: &Ui, at: Pos2, on: bool) {
 }
 
 /// A filament's number on its colour.
-fn number_mark(ui: &Ui, at: Pos2, colour: &str, n: usize) {
+pub(crate) fn number_mark(ui: &Ui, at: Pos2, colour: &str, n: usize) {
     let [r, g, b, _] = orca_config::flush::parse_color4(colour);
     let light = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 128_000;
     let square = Rect::from_center_size(at, Vec2::splat(16.));
