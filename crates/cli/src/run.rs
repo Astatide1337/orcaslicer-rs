@@ -533,7 +533,7 @@ fn missing_project_vendors_report_preserved_settings() {
     project.refresh(&mut run, &mut config, Kind::Machine, 2, true).unwrap();
     assert_eq!(config.float("printable_height"), Some(247.5));
     assert_eq!(
-        std::fs::read_to_string(log).unwrap_or_default(),
+        std::fs::read_to_string(log).unwrap_or_default().replace("\r\n", "\n"),
         concat!(
             "find_preset_vendor Could not find vendor for preset Unlisted PLA\n",
             "CLI: system filament preset 'Unlisted PLA' not resolved (No vendor lists the preset); filament 1 keeps its values\n",

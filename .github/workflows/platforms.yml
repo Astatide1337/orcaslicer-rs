@@ -79,9 +79,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &build
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -99,6 +99,15 @@ jobs:
             target/release/orca-slicer
             target/release/orca-slicer.exe
 
+  # On its own, since machines with macOS can take long to get.
+  build-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps: *build
+
   # The official release for the system and ours slice the same random cases.
   compare:
     needs: build
@@ -107,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15-intel, ubuntu-24.04]
+        os: [windows-2025, ubuntu-24.04]
         shard: [0, 1]
         include:
           - { shard: 0, options: "5" }
@@ -159,6 +168,23 @@ jobs:
           name: differences-${{ matrix.os }}-${{ matrix.shard }}
           path: out
 
+  compare-mac:
+    needs: build-mac
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        shard: [0, 1]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+    runs-on: ${{ matrix.os }}
+    env:
+      ORCA_ROOT: ${{ github.workspace }}
+      ORCA_KEEP: kept
+    steps: *steps
+
   # The packaged program with its window: open a model, slice and export it.
   window:
     needs: build
@@ -166,9 +192,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &window
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -199,10 +225,19 @@ jobs:
           name: package-${{ matrix.os }}
           path: package
 
+  window-mac:
+    needs: build-mac
+    if: ${{ !cancelled() }}
+    strategy:
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    steps: *window
+
   # Compilers for ARM fuse multiplications with additions, so the official releases for ARM and for x86-64 disagree.
   # Ours has to give the same as the one for x86-64.
   compare-arm:
-    needs: compare
+    needs: [compare, compare-mac]
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
