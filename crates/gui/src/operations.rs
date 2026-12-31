@@ -162,7 +162,7 @@ pub(super) enum Operation {
     Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
     Text(Box<TextTool>),
     Window(Box<gizmo::Gizmo>),
-    Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2] },
+    Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2], selected: Vec<usize> },
     Svg(Box<SvgTool>),
 }
 
@@ -224,6 +224,7 @@ impl Operation {
                     detection: 1.,
                     angle: 125.,
                     xy: obj.bounding_box_exact().center()[..2].try_into().unwrap(),
+                    selected: vec![],
                 }
             }
             _ => return Err("Unknown tool".into()),
@@ -286,7 +287,7 @@ impl Operation {
             Self::Text(_) | Self::Svg(_) => unreachable!(),
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Window(g) => return g.apply(s),
-            Self::Ears { radius, detection, angle, xy } => {
+            Self::Ears { radius, detection, angle, xy, .. } => {
                 if choice == 2 {
                     let pos =
                         obj.instances[0].transform.inverse().transform_point([xy[0], xy[1], 0.]).map(|x| x as f32);
@@ -436,9 +437,9 @@ impl App {
         let mut selected = None;
         let mut closed = false;
         let ears = matches!(op, Operation::Ears { .. });
-        if let Operation::Ears { radius, detection, angle, .. } = &mut op {
+        if let Operation::Ears { radius, detection, angle, selected: ears, .. } = &mut op {
             let anchor = self.tool_anchor(ctx.available_rect());
-            (selected, closed) = self.ears_panel(ctx, anchor, i, [radius, angle, detection]);
+            (selected, closed) = self.ears_panel(ctx, anchor, i, [radius, angle, detection], ears.len());
         }
         let tr = |label| self.cat.tr(label).to_owned();
         let controls = |ui: &mut Ui| {
@@ -497,7 +498,11 @@ impl App {
         } else {
             Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
         };
-        if let Some(choice) = selected {
+        if selected == Some(ears::REMOVE_SELECTED) {
+            // The tool stays open.
+            self.prepare.operation = Some((i, revision, op));
+            self.delete_selected_ears();
+        } else if let Some(choice) = selected {
             if matches!(op, Operation::Boolean) || (ears && choice == 1) {
                 self.run_edit(ctx, move |s| op.apply(s, i, choice));
             } else if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {

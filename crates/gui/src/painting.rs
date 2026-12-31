@@ -16,6 +16,8 @@ pub(super) struct Brush {
     height: f32,
     gap: f32,
     state: u8,
+    /// The first digit of a filament above 9, and when it was typed.
+    tens: Option<(u8, f64)>,
     pub vertical: bool,
     pub horizontal: bool,
     edge_detection: bool,
@@ -119,6 +121,7 @@ impl Brush {
             height: 0.2,
             gap: 0.,
             state: 1,
+            tens: None,
             vertical: false,
             horizontal: false,
             edge_detection: true,
