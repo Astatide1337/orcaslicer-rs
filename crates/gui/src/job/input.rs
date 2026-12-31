@@ -18,14 +18,20 @@ pub struct Input {
 /// Settings of all plates by their index.
 const BY_PLATE: [&str; 2] = ["wipe_tower_x", "wipe_tower_y"];
 
+/// The settings without what belongs to other plates.
+pub(super) fn config_of(scene: &Scene, index: usize) -> DynamicConfig {
+    let mut config = scene.config.clone();
+    for key in BY_PLATE {
+        let own = config.floats(key).and_then(|all| all.get(index)).copied();
+        config.insert(key, Value::Floats(own.into_iter().collect()));
+    }
+    config
+}
+
 impl Input {
     pub fn new(scene: &Scene, index: usize) -> Option<Self> {
         let plate = scene.plates.plates.get(index).filter(|_| scene.calibration.is_none())?;
-        let mut config = scene.config.clone();
-        for key in BY_PLATE {
-            let own = config.floats(key).and_then(|all| all.get(index)).copied();
-            config.insert(key, Value::Floats(own.into_iter().collect()));
-        }
+        let config = config_of(scene, index);
         let mut objects: Vec<(usize, ModelObject)> = vec![];
         for (o, i) in plate.instances() {
             let object = &scene.model.objects[o];
@@ -114,6 +120,7 @@ pub fn complete(scene: &Scene, out: &super::Output) -> bool {
 impl crate::App {
     /// After an edit, the plates that it doesn't touch keep their results and a running job goes on.
     pub fn keep_results(&mut self) {
+        self.history.note(&self.editor);
         let revision = self.editor.revision;
         let scene = &self.editor.scene;
         let now = |plate: usize| Input::new(scene, plate - 1);

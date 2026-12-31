@@ -230,6 +230,7 @@ struct App {
     editor: Editor,
     job: Option<job::Job>,
     output: Option<((u64, usize), job::Output)>,
+    history: job::History,
     settings: settings::Settings,
     camera: camera::Camera,
     benchmark: benchmark::Benchmark,
@@ -301,6 +302,7 @@ impl App {
             editor: Editor::default(),
             job: None,
             output: None,
+            history: Default::default(),
             settings: settings::Settings::new(root),
             camera: Default::default(),
             benchmark: Default::default(),
@@ -583,15 +585,14 @@ impl App {
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
                 }
-                let mut job = job::Job::with_inventory(
-                    snapshot,
-                    self.editor.revision,
-                    exe,
-                    id == "slice_all",
-                    self.grouping_inventory(),
-                    self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
-                    self.desktop.flag("enable_high_low_temp_mixed_printing"),
-                );
+                let name = self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str());
+                let options = job::Options {
+                    inventory: self.grouping_inventory(),
+                    filename_base: name.unwrap_or_default().to_owned(),
+                    allow_mixed_temperatures: self.desktop.flag("enable_high_low_temp_mixed_printing"),
+                    before: self.history.before(),
+                };
+                let mut job = job::Job::with_options(snapshot, self.editor.revision, exe, id == "slice_all", options);
                 let scene = &self.editor.scene;
                 let plates =
                     if id == "slice_all" { 0..scene.plates.plates.len() } else { scene.current..scene.current + 1 };

@@ -7,7 +7,7 @@ use crate::settings::Project;
 use orca_config::enums::{ConfigEnum, FilamentMapMode, NozzleVolumeType, PrintSequence};
 use orca_config::mixer::{check_mixed_filament_type_consistency, has_any_mixed_filament};
 use orca_config::variants::get_extruder_nozzle_stats;
-use orca_config::{DynamicConfig, Value};
+use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
 use orca_export::plate::StageTimer;
 use orca_export::{check, plate};
 use orca_gcode::statistics::statistics_path;
@@ -18,7 +18,7 @@ use orca_project::Sliced;
 use orca_slicer::print::validate::Kind;
 use orca_slicer::print::{Error, Print};
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -217,6 +217,27 @@ fn plate_config(run: &Run, project: &Project, plate: &PartPlate) -> Result<Dynam
         config.set("nozzle_volume_type", Value::Enums(standard)).map_err(internal)?;
     }
     Ok(config)
+}
+
+/// The model and the settings that the window had on this plate before the last edit. The original compares both
+/// when it fills in the values for custom G-code.
+fn before(index: usize, model: &Model, now: &DynamicConfig) -> Result<Option<(Model, DynamicConfig)>> {
+    #[derive(serde::Deserialize)]
+    struct Before {
+        empty: bool,
+        settings: BTreeMap<String, String>,
+    }
+    let Some(path) = std::env::var_os("ORCA_GUI_BEFORE") else { return Ok(None) };
+    let file = std::fs::File::open(path).map_err(internal)?;
+    let mut all: BTreeMap<usize, Before> = serde_json::from_reader(file).map_err(internal)?;
+    let Some(before) = all.remove(&index) else { return Ok(None) };
+    let mut config = now.clone();
+    let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
+    for (key, value) in before.settings {
+        config.set_deserialize(&key, &value, &mut context).map_err(internal)?;
+    }
+    let objects = if before.empty { vec![] } else { model.objects.clone() };
+    Ok(Some((Model { objects, ..model.clone() }, config)))
 }
 
 fn is_bambu(config: &DynamicConfig, project: &Project) -> bool {
@@ -622,7 +643,9 @@ pub fn slice(
             print.settings.plate_index = index;
             print.settings.plate_name.clone_from(&plate.name);
             print.settings.origin = plate.origin;
-            let before = config.clone();
+            if let Some((objects, older)) = before(index, model, &config)? {
+                print.apply(objects, older).map_err(|e| slicing_error(e, number))?;
+            }
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
             if let Some(path) = std::env::var_os("ORCA_GUI_AMS_SLOTS") {
@@ -630,14 +653,6 @@ pub fn slice(
                 print.settings.ams_slots = Some(serde_json::from_reader(file).map_err(internal)?);
             }
             print.settings.no_check = limits.no_check;
-            // The window of the original first applies these settings to an empty plate. If the objects then change
-            // them, it fills in the values for custom G-code again and leaves out those of the filaments.
-            let changed = |key| before.bool(key) != print.settings.full_config.bool(key);
-            if std::env::var_os("ORCA_GUI_PROGRESS").is_some()
-                && (changed("enable_prime_tower") || changed("independent_support_layer_height"))
-            {
-                print.settings.filament_overrides = Default::default();
-            }
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 run.log_error(&format!(

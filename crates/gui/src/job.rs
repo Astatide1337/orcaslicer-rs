@@ -1,8 +1,10 @@
 //! Plater background processing. Pass a private project snapshot to our own
 //! CLI so validation, warnings, preset loading and export use one code path.
 mod archive;
+mod history;
 mod input;
 use crate::{preview::plates::Card, scene::Scene};
+pub use history::{Before, History};
 pub use input::{Input, complete, labels};
 use orca_gcode_viewer::Preview;
 use orca_project::{Project, SaveStrategy, store_bbs_3mf};
@@ -352,6 +354,14 @@ pub enum Event {
     Progress(usize, u32, String),
     Done(Box<Result<Output, String>>),
 }
+/// What a job knows besides the scene.
+#[derive(Default)]
+pub struct Options {
+    pub inventory: Option<orca_slicer::print::grouping::AmsSlots>,
+    pub filename_base: String,
+    pub allow_mixed_temperatures: bool,
+    pub before: BTreeMap<usize, Before>,
+}
 pub struct Job {
     pub revision: (u64, usize),
     /// The plates it slices, by number.
@@ -379,10 +389,10 @@ fn slice(
     mut command: Command,
     tx: &mpsc::Sender<Event>,
     all: bool,
-    inventory: Option<orca_slicer::print::grouping::AmsSlots>,
-    filename_base: &str,
+    options: Options,
     control: &Mutex<Control>,
 ) -> Result<Output, String> {
+    let Options { inventory, filename_base, before, .. } = options;
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
     if scene.calibration.is_some() {
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
@@ -409,7 +419,7 @@ fn slice(
                 continue;
             }
             let plate = current + 1;
-            let got = crate::calibration::slice(&scene, current, filename_base, inventory.clone(), |p, text| {
+            let got = crate::calibration::slice(&scene, current, &filename_base, inventory.clone(), |p, text| {
                 check()?;
                 tx.send(Event::Progress(plate, p, text.into())).map_err(|e| e.to_string())
             })?;
@@ -464,6 +474,9 @@ fn slice(
         save_new(&path, &serde_json::to_vec(&inventory).map_err(|e| e.to_string())?)?;
         command.env("ORCA_GUI_AMS_SLOTS", path);
     }
+    let older = dir.path().join("before.json");
+    save_new(&older, &serde_json::to_vec(&before).map_err(|e| e.to_string())?)?;
+    command.env("ORCA_GUI_BEFORE", older);
     command.env("ORCA_GUI_THUMBNAIL_SIZES", scene.config.string("thumbnails").unwrap_or_default());
     // Project settings serialize decimal coordinates for 3MF. The slice worker needs the live
     // positions so that a value close to a G-code rounding boundary keeps its original side.
@@ -594,28 +607,20 @@ impl Job {
     }
     #[cfg(test)]
     pub fn start(scene: Scene, revision: u64, exe: PathBuf, all: bool) -> Self {
-        Self::with_inventory(scene, revision, exe, all, None, String::new(), false)
+        Self::with_options(scene, revision, exe, all, Options::default())
     }
 
-    pub fn with_inventory(
-        scene: Scene,
-        revision: u64,
-        exe: PathBuf,
-        all: bool,
-        inventory: Option<orca_slicer::print::grouping::AmsSlots>,
-        filename_base: String,
-        allow_mixed_temperatures: bool,
-    ) -> Self {
+    pub fn with_options(scene: Scene, revision: u64, exe: PathBuf, all: bool, options: Options) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
         let control = Arc::new(Mutex::new(Control::default()));
         let handle = control.clone();
         let worker = std::thread::spawn(move || {
             let mut command = Command::new(exe);
-            if allow_mixed_temperatures {
+            if options.allow_mixed_temperatures {
                 command.arg("--allow-mix-temp");
             }
-            let result = slice(scene, command, &tx, all, inventory, &filename_base, &handle);
+            let result = slice(scene, command, &tx, all, options, &handle);
             let _ = tx.send(Event::Done(Box::new(result)));
         });
         Self {
