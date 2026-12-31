@@ -126,12 +126,40 @@ impl PartPlate {
         self.config.ints("first_layer_print_sequence").unwrap_or_default()
     }
     pub fn get_other_layers_print_sequence(&self) -> Vec<&[i32]> {
-        let nums = self.config.int("other_layers_print_sequence_nums").unwrap_or(0).max(0) as usize;
-        let v = self.config.ints("other_layers_print_sequence").unwrap_or_default();
-        if nums == 0 || !v.len().is_multiple_of(nums) || v.len() / nums < 3 {
-            return vec![];
+        other_layers_print_sequence(&self.config)
+    }
+    /// `PartPlate::update_first_layer_print_sequence`: the custom orders after the filaments became `count`.
+    pub fn update_first_layer_print_sequence(&mut self, count: usize) {
+        let resize = |order: &mut Vec<i32>| {
+            order.retain(|&id| id <= count as i32);
+            order.extend(order.len() as i32 + 1..=count as i32);
+        };
+        self.change_print_sequences(resize);
+    }
+    /// `update_first_layer_print_sequence_when_delete_filament`, for the slot from 0.
+    pub fn update_first_layer_print_sequence_when_delete_filament(&mut self, slot: usize) {
+        self.change_print_sequences(|order| {
+            order.retain(|&id| id != slot as i32 + 1);
+            order.iter_mut().filter(|id| **id > slot as i32).for_each(|id| *id -= 1);
+        });
+    }
+    fn change_print_sequences(&mut self, change: impl Fn(&mut Vec<i32>)) {
+        let ranges: Vec<Vec<i32>> = other_layers_print_sequence(&self.config)
+            .iter()
+            .map(|range| {
+                let mut order = range[2..].to_vec();
+                change(&mut order);
+                [&range[..2], &order].concat()
+            })
+            .collect();
+        if !ranges.is_empty() {
+            self.config.insert("other_layers_print_sequence", Value::Ints(ranges.concat()));
         }
-        v.chunks(v.len() / nums).collect()
+        let mut first = self.get_first_layer_print_sequence().to_vec();
+        if first.first().is_some_and(|&id| id != 0) {
+            change(&mut first);
+            self.config.insert("first_layer_print_sequence", Value::Ints(first));
+        }
     }
     pub fn check_tpu_printable_status(&self, _: &Config, _: &[i32]) -> bool {
         true
@@ -232,4 +260,14 @@ impl PartPlate {
             },
         )
     }
+}
+
+/// `get_other_layers_print_sequence`: each range as its first layer, its last and the filament order.
+pub fn other_layers_print_sequence(c: &Config) -> Vec<&[i32]> {
+    let nums = c.int("other_layers_print_sequence_nums").unwrap_or(0).max(0) as usize;
+    let v = c.ints("other_layers_print_sequence").unwrap_or_default();
+    if nums == 0 || !v.len().is_multiple_of(nums) || v.len() / nums < 3 {
+        return vec![];
+    }
+    v.chunks(v.len() / nums).collect()
 }

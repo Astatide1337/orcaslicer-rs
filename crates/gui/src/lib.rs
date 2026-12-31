@@ -20,6 +20,7 @@ mod ears;
 mod edit_worker;
 mod fields;
 mod filament_grouping;
+mod filament_order;
 mod filaments;
 mod files;
 mod fit;

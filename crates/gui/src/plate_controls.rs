@@ -50,6 +50,7 @@ struct Plate {
     locked: bool,
     config: DynamicConfig,
     input: Option<(Id, String)>,
+    orders: filament_order::Orders,
 }
 impl Plate {
     fn apply(self, e: &mut Editor) -> Result<(), String> {
@@ -77,6 +78,10 @@ impl App {
                 locked: p.locked,
                 config: p.config.clone(),
                 input: None,
+                orders: filament_order::Orders::new(
+                    &p.config,
+                    self.editor.scene.config.strings("filament_colour").map_or(1, <[String]>::len),
+                ),
             });
         }
         let Some(mut p) = panels.draft.take() else { return };
@@ -179,6 +184,12 @@ impl App {
                     }
                 }
             }
+            ScrollArea::vertical().max_height(ui.ctx().content_rect().height() * 0.4).show(ui, |ui| {
+                let c = &self.editor.scene.config;
+                let colors = c.strings("filament_colour").unwrap_or_default();
+                let mixed = c.bools("filament_is_mixed").is_some_and(orca_config::mixer::has_any_mixed_filament);
+                p.orders.draw(ui, cat, colors, mixed);
+            });
             ui.horizontal(|ui| {
                 save = ui.button(cat.tr("OK")).clicked();
                 if ui.button(cat.tr("Cancel")).clicked() {
@@ -186,7 +197,10 @@ impl App {
                 }
             });
         });
-        if save {
+        if save && let Err(e) = p.orders.store(&mut p.config) {
+            self.message = cat.tr(e).to_owned();
+            panels.draft = Some(p);
+        } else if save {
             if let Err(e) = p.apply(&mut self.editor) {
                 self.message = e;
             }
@@ -354,7 +368,8 @@ mod tests {
         e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
         let mut config = DynamicConfig::default();
         config.insert("spiral_mode", orca_config::Value::Bool(true));
-        Plate { index: 0, revision: e.revision, name: "Upper".to_owned(), locked: true, config, input: None }
+        let orders = filament_order::Orders::new(&config, 1);
+        Plate { index: 0, revision: e.revision, name: "Upper".to_owned(), locked: true, config, input: None, orders }
             .apply(&mut e)?;
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("plates.3mf");

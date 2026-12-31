@@ -908,8 +908,8 @@ src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui	oracle/app_config,cargo tes
 src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/DownloaderFileGet.cpp	454	todo		
 src/slic3r/GUI/DownloaderFileGet.hpp	45	todo		
-src/slic3r/GUI/DragCanvas.cpp	265	todo		
-src/slic3r/GUI/DragCanvas.hpp	80	todo		
+src/slic3r/GUI/DragCanvas.cpp	265	partial	crates/gui/src/filament_order.rs	oracle/gui/flow.py ORCA_GUI_ORDER; a horizontal row in place of the zigzag
+src/slic3r/GUI/DragCanvas.hpp	80	partial	crates/gui/src/filament_order.rs	oracle/gui/flow.py ORCA_GUI_ORDER; a horizontal row in place of the zigzag
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/DragDropPanel.hpp	124	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/EditGCodeDialog.cpp	929	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py

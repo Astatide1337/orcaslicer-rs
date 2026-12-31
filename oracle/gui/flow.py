@@ -133,6 +133,8 @@ def drive():
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
+        if os.environ.get('ORCA_GUI_ORDER'):
+            os.environ['ORCA_GUI_TOWER'] = '1'  # The same two cubes with a filament each.
         if os.environ.get('ORCA_GUI_TOWER'):
             # Two cubes with a filament each make the plate need a prime tower.
             profiles = cube.parents[2] / 'resources/profiles/BBL'
@@ -630,7 +632,8 @@ def drive():
                 if installed():
                     break
             if os.environ.get('ORCA_GUI_TOWER') or os.environ.get('ORCA_GUI_PARTS'):
-                click(322, 263)  # Discard
+                flush(1)
+                click(*find('Discard'))
             until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
             if imex:
@@ -1367,6 +1370,58 @@ def drive():
                 for i in range(int(os.environ['ORCA_GUI_BENCHMARK'])):
                     time.sleep(10)
                     capture(f'run{i:02}')
+                return
+            if os.environ.get('ORCA_GUI_ORDER'):
+                click(61, 287)  # Add the second filament
+                flush(1.5)
+                click(747, 90)
+                flush(.7)
+                click(775, 116)  # Plate Settings, in the menu
+                flush(1)
+                click(738, 479)  # First layer filament sequence: Auto
+                flush(.5)
+                click(729, 525)  # Customize
+                flush(.7)
+                drag((512, 491), (465, 491))  # Filament 2 onto filament 1
+                click(738, 518)  # Other layer filament sequence: Auto
+                flush(.5)
+                click(729, 564)  # Customize
+                flush(.7)
+                drag((512, 530), (465, 530))  # The same for the other layers
+                flush(.5)
+                capture('orders')
+                click(463, 577)  # OK
+                flush(.7)
+                ctrl('s')
+                saved = root / 'two.3mf'
+
+                def plate_settings():
+                    with zipfile.ZipFile(saved) as archive:
+                        return archive.read('Metadata/model_settings.config').decode()
+
+                until(lambda: 'first_layer_print_sequence' in plate_settings())
+                time.sleep(1)
+                capture('saved')
+                kept = dict(re.findall(r'key="((?:first|other)_layer[^"]*)" value="([^"]*)"', plate_settings()))
+                assert kept == {'first_layer_print_sequence': '2 1', 'other_layers_print_sequence': '2 2147483646 2 1',
+                                'other_layers_print_sequence_nums': '1'}, kept
+                (output / 'order.3mf').write_bytes(saved.read_bytes())
+                print('Saved the filament orders', kept)
+                return
+                click(*find_button('OK'))
+                flush(.7)
+                ctrl('s')
+                saved = root / 'two.3mf'
+
+                def plate_settings():
+                    with zipfile.ZipFile(saved) as archive:
+                        return archive.read('Metadata/model_settings.config').decode()
+
+                until(lambda: 'first_layer_print_sequence' in plate_settings())
+                kept = re.findall(r'key="((?:first|other)_layer[^"]*)" value="([^"]*)"', plate_settings())
+                print('Saved', kept)
+                assert dict(kept)['first_layer_print_sequence'] == '2 1', kept
+                (output / 'order.3mf').write_bytes(saved.read_bytes())
                 return
             if os.environ.get('ORCA_GUI_TOWER'):
                 click(63, 299)  # The second filament

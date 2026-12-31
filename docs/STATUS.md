@@ -644,3 +644,8 @@ has no templates in the original either. Open: the original's second page also l
 the chosen printer with check boxes under "Create Based on Current Printer", and offers to overwrite
 presets of the same name. Run `ORCA_GUI_TEMPLATE=1 python3 oracle/gui/flow.py OUTPUT` with the
 release resources.
+
+Plate Settings sets the filament print sequence of the first layer and of ranges of other layers, by
+dragging one filament onto another, and the 3MF keeps them as the original does. A project saved by
+`ORCA_GUI_ORDER=1 python3 oracle/gui/flow.py OUTPUT` (with the release resources) sliced to the
+same G-code with the official command line and with ours.

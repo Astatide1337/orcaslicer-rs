@@ -7,6 +7,7 @@ mod imex;
 mod list;
 mod plate;
 mod settings;
+pub use settings::other_layers_print_sequence;
 mod tower;
 mod volume;
 mod window;
