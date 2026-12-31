@@ -288,7 +288,7 @@ src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	partial	crates/export/
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics; oracle/cli/slicedata.py
+src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics; oracle/cli/slicedata.py; pressure_advance_is_local_to_the_processed_job
 src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
@@ -696,9 +696,9 @@ src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo te
 src/slic3r/GUI/AboutDialog.hpp	90	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/ActionRegistry.cpp	1070	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/ActionRegistry.hpp	261	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
-src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/AmsMappingPopup.hpp	583	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
-src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	todo		
+src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/mapping/rack.rs	ORCA_GUI_RACK=1 and ORCA_GUI_EXTERNAL_ASSIST=1; native popup layout open
 src/slic3r/GUI/AmsWidgets.cpp	204	todo		
 src/slic3r/GUI/AmsWidgets.hpp	105	todo		
 src/slic3r/GUI/AnimatedTexture.cpp	240	todo		
@@ -858,9 +858,9 @@ src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP 
 src/slic3r/GUI/DeviceCore/DevManager.h	186	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	partial	Codex	crates/device; decoded AMS tray mapping replay
-src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397
+src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	partial	orca-device	Rust rack request, reply and position types; remaining methods open
-src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
+src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
@@ -904,10 +904,10 @@ src/slic3r/GUI/DockPanel.cpp	107	na		Toolkit code with no behaviour of its own: 
 src/slic3r/GUI/DockPanel.hpp	57	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/DownloadProgressDialog.cpp	230	todo		
 src/slic3r/GUI/DownloadProgressDialog.hpp	66	todo		
-src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/DownloaderFileGet.cpp	454	todo		
-src/slic3r/GUI/DownloaderFileGet.hpp	45	todo		
+src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/DownloaderFileGet.cpp	454	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/DownloaderFileGet.hpp	45	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/DragCanvas.cpp	265	todo		
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
@@ -935,11 +935,11 @@ src/slic3r/GUI/FilamentMapPanel.cpp	773	partial	crates/gui/src/filament_grouping
 src/slic3r/GUI/FilamentMapPanel.hpp	131	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; manual and auto modes, nozzle-count setup link and live match replay open
 src/slic3r/GUI/FilamentPickerDialog.cpp	856	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FilamentPickerDialog.hpp	126	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/FileArchiveDialog.cpp	425	todo		
-src/slic3r/GUI/FileArchiveDialog.hpp	137	todo		
+src/slic3r/GUI/FileArchiveDialog.cpp	425	partial	crates/gui/src/import.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/FileArchiveDialog.hpp	137	partial	crates/gui/src/import.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/FrameProfiler.cpp	157	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/FrameProfiler.hpp	66	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py; ORCA_GUI_RELOAD_GCODE=1 covers the belt marker and raw/designed views
 src/slic3r/GUI/GCodeViewer.hpp	565	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/GLCanvas3D.cpp	13255	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GLCanvas3D.hpp	1698	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -969,16 +969,16 @@ src/slic3r/GUI/GUI_Geometry.cpp	8	todo
 src/slic3r/GUI/GUI_Geometry.hpp	78	todo		
 src/slic3r/GUI/GUI_Init.cpp	91	todo		
 src/slic3r/GUI/GUI_Init.hpp	45	todo		
-src/slic3r/GUI/GUI_ObjectLayers.cpp	483	todo		
-src/slic3r/GUI/GUI_ObjectLayers.hpp	116	todo		
+src/slic3r/GUI/GUI_ObjectLayers.cpp	483	partial	crates/gui/src/tree.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
+src/slic3r/GUI/GUI_ObjectLayers.hpp	116	partial	crates/gui/src/tree.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.hpp	556	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
-src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		
+src/slic3r/GUI/GUI_ObjectSettings.cpp	460	partial	crates/gui/src/parameters.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
+src/slic3r/GUI/GUI_ObjectSettings.hpp	79	partial	crates/gui/src/parameters.rs,crates/gui/src/update.rs	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
 src/slic3r/GUI/GUI_ObjectTable.cpp	3603	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectTable.hpp	658	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	todo		
-src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	todo		
+src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	partial	crates/gui/src/parameters.rs,crates/gui/src/object_table.tsv	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
+src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	partial	crates/gui/src/parameters.rs,crates/gui/src/object_table.tsv	oracle/gui/flow.py,oracle/gui/tables.py,cargo test --release -p orca-gui
 src/slic3r/GUI/GUI_Preview.cpp	861	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
 src/slic3r/GUI/GUI_Preview.hpp	213	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
 src/slic3r/GUI/GUI_Utils.cpp	747	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
@@ -1092,7 +1092,7 @@ src/slic3r/GUI/Jobs/OAuthJob.hpp	72	partial	Codex	crates/hosts; loopback OAuth c
 src/slic3r/GUI/Jobs/OrientJob.cpp	332	todo		
 src/slic3r/GUI/Jobs/OrientJob.hpp	68	todo		
 src/slic3r/GUI/Jobs/PlaterWorker.hpp	171	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/Jobs/PrintJob.cpp	796	todo		
+src/slic3r/GUI/Jobs/PrintJob.cpp	796	todo		; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
 src/slic3r/GUI/Jobs/PrintJob.hpp	151	todo		
 src/slic3r/GUI/Jobs/ProgressIndicator.hpp	32	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/RotoptimizeJob.cpp	130	todo		
@@ -1128,7 +1128,7 @@ src/slic3r/GUI/LinuxDisplayBackend.cpp	53	na		Toolkit code with no behaviour of 
 src/slic3r/GUI/LinuxDisplayBackend.hpp	19	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MacIME.hpp	26	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MacIME.mm	194	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui; ORCA_GUI_RELOAD_GCODE=1 exercises F5 and Reload from disk; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job
 src/slic3r/GUI/MainFrame.hpp	604	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/MarkdownTip.cpp	360	todo		
 src/slic3r/GUI/MarkdownTip.hpp	77	todo		
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; ORCA_GUI_PRINT_ALL=1 sends two plates in one loopback LAN job; ORCA_GUI_RACK=1 checks static mapping request and manual hotend selection
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.

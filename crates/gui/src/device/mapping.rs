@@ -1,5 +1,6 @@
 //! SelectMachineDialog::get_ams_mapping_result using the reconciled station inventory.
 use super::*;
+mod rack;
 use orca_config::{
     enums::{ConfigEnum, NozzleVolumeType as Volume},
     variants::effective_physical_extruder_map,
@@ -71,6 +72,9 @@ pub(super) fn trays(s: &MachineStatus) -> Vec<Tray> {
 /// The slots of the stations and the spools beside the printer.
 fn sources(s: &MachineStatus) -> Vec<Tray> {
     let mut list = trays(s);
+    if s.has_filament_track_switch {
+        return list;
+    }
     let sides = if s.readiness.extruder_count == 2 { &[255, 254][..] } else { &[255] };
     for &ams in sides {
         let text = |key: &str| s.external_tray(ams).and_then(|t| t[key].as_str()).unwrap_or_default().to_string();
@@ -134,12 +138,14 @@ const AUTOMATIC: &[Choice] = &[Choice::Auto, Choice::On, Choice::Off];
 
 pub(super) enum Action {
     Print,
+    RackPosition(i32, i32),
     Command(Command),
     /// Shows the files on the printer.
     Files,
 }
 pub(super) struct Dialog {
     revision: (u64, usize),
+    all_project: Option<String>,
     /// The printer's model and its settings, then those that the plate was sliced for.
     printer: (String, Value),
     sliced_for: (String, Value),
@@ -165,6 +171,8 @@ pub(super) struct Dialog {
     times: [f64; 2],
     advice_open: bool,
     confirming: bool,
+    external_change_assist: bool,
+    rack: rack::Rack,
 }
 
 /// The first value of a filament setting.
@@ -187,11 +195,11 @@ impl Dialog {
         let needs = orca_project::read_plate_needs(&file, plate + 1).unwrap_or_default();
         let diameters = c.floats("nozzle_diameter").unwrap_or_default().to_vec();
         let physical = effective_physical_extruder_map(c.ints("physical_extruder_map"), diameters.len() as i32);
-        let nozzle = |id: &usize| {
+        let logical_nozzle = |id: &usize| {
             let nozzle = needs.nozzles.iter().find(|n| n.id == *id)?;
             Some(LogicalNozzle {
                 group: *id as i32,
-                extruder: *physical.get(nozzle.extruder)?,
+                extruder: nozzle.extruder as i32,
                 diameter: nozzle.diameter.to_string(),
                 flow: match nozzle.volume {
                     Volume::HighFlow => NozzleFlow::HighFlow,
@@ -200,6 +208,11 @@ impl Dialog {
                     _ => NozzleFlow::Standard,
                 },
             })
+        };
+        let nozzle = |id: &usize| {
+            let mut nozzle = logical_nozzle(id)?;
+            nozzle.extruder = *physical.get(nozzle.extruder as usize)?;
+            Some(nozzle)
         };
         let presets = || bundle.into_iter().flat_map(|b| b.filaments.presets.values());
         let (mut hardness, mut softens_at) = (BTreeMap::new(), BTreeMap::new());
@@ -248,6 +261,7 @@ impl Dialog {
         let sliced_for = sliced_for.unwrap_or_default();
         let mut dialog = Self {
             revision: (e.revision, plate),
+            all_project: None,
             printer: (
                 printer.into(),
                 PrinterConfig::read(root, printer).map_or(Value::Null, |c| {
@@ -279,6 +293,8 @@ impl Dialog {
             times: ["machine_load_filament_time", "machine_unload_filament_time"].map(|key| c.float(key).unwrap_or(0.)),
             advice_open: false,
             confirming: false,
+            external_change_assist: false,
+            rack: rack::Rack::new(needs.nozzles.iter().filter_map(|n| logical_nozzle(&n.id)), c, count),
         };
         dialog.assign(s);
         dialog
@@ -302,7 +318,7 @@ impl Dialog {
             let any = !s.ams_inventory.stations.is_empty();
             let at = |on: bool| std::array::from_fn(|i| on && i == side);
             // A single extruder takes its own spool only on a printer without any station.
-            let external = !any || sides.len() == 2 && !stations;
+            let external = !s.has_filament_track_switch && (!any || sides.len() == 2 && !stations);
             let options = MappingOptions { ams: at(any), external: at(external), prefer_ams: true };
             for (i, found) in own.iter().zip(ams_filament_mapping(&wanted, &self.trays, options).1) {
                 self.selected[*i] = found.tray_id;
@@ -453,6 +469,18 @@ impl Dialog {
         self.advice_open = !response.should_close();
     }
 
+    pub(super) fn select_all(&mut self, project: String) {
+        self.all_project = Some(project.replace(['<', '>', '[', ']', ':', '/', '\\', '|', '?', '*', '"'], ""));
+    }
+
+    pub(super) fn all_plates(&self) -> bool {
+        self.all_project.is_some()
+    }
+
+    fn supports_scope(&self) -> bool {
+        !self.all_plates() || self.printer.1["print"]["support_print_all"] == true
+    }
+
     pub(super) fn current(&self, e: &Editor, s: &MachineStatus) -> bool {
         self.revision == (e.revision, e.scene.current)
             && (self.advice_open || self.trays.iter().map(identity).eq(sources(s).iter().map(identity)))
@@ -475,6 +503,16 @@ impl Dialog {
                 && (t.station == Station::External || t.filament.material == self.filaments[i].material)
         })
     }
+    fn external_change_available(&self, s: &MachineStatus) -> bool {
+        s.supports_external_change_assist()
+            && shares_external_spool(
+                (0..self.filaments.len())
+                    .filter_map(|i| self.mapped(i))
+                    .filter(|t| t.station == Station::External)
+                    .map(|t| t.ams),
+            )
+    }
+
     fn valid(&self) -> bool {
         !self.filaments.is_empty() && (0..self.filaments.len()).all(|i| self.mapped(i).is_some())
     }
@@ -485,6 +523,13 @@ impl Dialog {
         blacklist: &orca_device::FilamentBlacklist,
         settings: &Value,
     ) -> Vec<Notice> {
+        if !self.supports_scope() {
+            return vec![Notice {
+                status: PrintStatus::NotSupportedPrintAll,
+                sentences: vec![("This printer does not support printing all plates.".into(), vec![])],
+                wiki: String::new(),
+            }];
+        }
         let filaments: Vec<_> = (0..self.filaments.len())
             .map(|i| {
                 let source = self.mapped(i).map(|t| {
@@ -542,7 +587,8 @@ impl Dialog {
             ))
         });
         let mut messages = vec![];
-        if let Some(text) = spool_warning(external) {
+        let assist = self.external_change_assist && self.external_change_available(s);
+        if let Some(text) = spool_warning(external, assist) {
             messages.push(cat.tr(text).to_owned());
         }
         let (source, target) = (self.sliced_for.0.as_str(), self.printer.0.as_str());
@@ -685,21 +731,48 @@ impl Dialog {
         let notices = self.check(s, blacklist, settings);
         Window::new(cat.tr("Send print job")).open(&mut open).collapsible(false).show(ctx, |ui| {
             ui.set_width(460.);
+            if let Some(project) = &self.all_project {
+                ui.strong(project);
+            }
             action = self.notices(ui, cat, &notices, false);
             ui.heading(cat.tr("Filament"));
+            let two_sided = self.two_sided(s);
             for i in 0..self.filaments.len() {
-                let selected = self.mapped(i).map(label).unwrap_or_else(|| cat.tr("Select").to_owned());
+                let tray_label = |tray: &Tray| {
+                    if two_sided && tray.station == Station::External {
+                        let side = cat.tr(if tray.ams == 255 { "Ext-R" } else { "Ext-L" });
+                        format!("{side}  {}  {}", tray.filament.material, tray.color)
+                    } else {
+                        label(tray)
+                    }
+                };
+                let selected = self.mapped(i).map(tray_label).unwrap_or_else(|| cat.tr("Select").to_owned());
                 ui.horizontal(|ui| {
                     let [r, g, b, a] = self.colors[i];
                     ui.label(RichText::new("■").color(Color32::from_rgba_unmultiplied(r, g, b, a)));
                     ui.label(format!("{} · {}", self.filaments[i].id + 1, self.filaments[i].shown));
                     ComboBox::from_id_salt(i).width(220.).selected_text(selected).show_ui(ui, |ui| {
                         let list = self.trays.iter().filter(|t| self.fits(i, s, t));
-                        let list: Vec<_> = list.map(|t| (t.filament.id, label(t))).collect();
+                        let list: Vec<_> = list.map(|t| (t.filament.id, tray_label(t))).collect();
                         for (id, text) in list {
                             ui.selectable_value(&mut self.selected[i], id, text);
                         }
                     });
+                    if s.supports_nozzle_rack {
+                        if let Some(position) = self.rack.choose(ui, cat, s, &self.filaments[i], self.switch.0) {
+                            action = Some(Action::RackPosition(self.filaments[i].id as i32, position));
+                        }
+                    } else if two_sided {
+                        let sides = &self.filaments[i].nozzles;
+                        let mut heads = Vec::new();
+                        if sides.iter().any(|n| n.extruder == 1) {
+                            heads.push("L");
+                        }
+                        if sides.iter().any(|n| n.extruder == 0) {
+                            heads.push("R");
+                        }
+                        ui.label(heads.join(" "));
+                    }
                 });
             }
             let from_filaments = self.notices(ui, cat, &notices, true);
@@ -726,8 +799,19 @@ impl Dialog {
             }
             ui.separator();
             self.steps(ui, cat, s, settings);
+            if s.supports_external_change_assist() {
+                let enabled = self.external_change_available(s);
+                if !enabled {
+                    self.external_change_assist = false;
+                }
+                ui.add_enabled(
+                    enabled,
+                    Checkbox::new(&mut self.external_change_assist, cat.tr("Multi-color with external")),
+                )
+                .on_hover_text(cat.tr("Manually change external spool during printing for multi-color printing"));
+            }
             ui.separator();
-            let allowed = self.allowed(&notices);
+            let allowed = self.allowed(&notices) && self.rack_ready(s);
             ui.horizontal(|ui| {
                 if ui.add_enabled(allowed, Button::new(cat.tr("Print"))).clicked() {
                     if self.confirmations(cat, s, &notices).is_empty() {
@@ -741,7 +825,7 @@ impl Dialog {
         });
         if self.confirming {
             let messages = self.confirmations(cat, s, &notices);
-            if messages.is_empty() || !self.allowed(&notices) {
+            if messages.is_empty() || !self.allowed(&notices) || !self.rack_ready(s) {
                 self.confirming = false;
             } else {
                 let response = Modal::new(Id::new("confirm before send")).show(ctx, |ui| {
@@ -776,10 +860,19 @@ impl Dialog {
         s: &MachineStatus,
     ) -> Result<PrintParams, String> {
         let path = out.path(e.scene.current).with_file_name("sliced.gcode.3mf");
-        if !path.is_file() || !self.valid() || self.revision != (e.revision, e.scene.current) {
+        if !path.is_file()
+            || !self.valid()
+            || !self.supports_scope()
+            || !self.rack_ready(s)
+            || (self.all_plates() && !out.all)
+            || self.revision != (e.revision, e.scene.current)
+        {
             return Err("Slice again before printing".into());
         }
-        let name = e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default();
+        let name = self
+            .all_project
+            .clone()
+            .unwrap_or_else(|| e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default());
         let step = |step: Step| self.steps[step as usize];
         let external = |t: &Tray| t.station == Station::External;
         let has_ams = !s.ams_inventory.stations.is_empty();
@@ -836,6 +929,14 @@ impl Dialog {
             ams_mapping2: json!(new).to_string(),
             ams_mapping_info: json!(info).to_string(),
             nozzles_info: json!(nozzles).to_string(),
+            nozzle_mapping: s
+                .rack_mapping
+                .raw_positions
+                .as_ref()
+                .filter(|positions| self.needs_rack(s) && !positions.is_empty())
+                .map(|positions| json!(positions).to_string())
+                .unwrap_or_default(),
+            task_ext_change_assist: self.external_change_assist && self.external_change_available(s),
             task_use_ams: has_ams && from_ams,
             task_bed_type: "auto".into(),
             task_layer_inspect: true,
@@ -858,12 +959,17 @@ impl Dialog {
     }
 }
 
-fn spool_warning<'a>(external: impl Iterator<Item = (i32, &'a str, bool)>) -> Option<&'static str> {
+fn shares_external_spool(spools: impl Iterator<Item = i32>) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    spools.into_iter().any(|slot| !seen.insert(slot))
+}
+
+fn spool_warning<'a>(external: impl Iterator<Item = (i32, &'a str, bool)>, assist: bool) -> Option<&'static str> {
     let mut ids = BTreeMap::new();
     let mut mismatch = false;
     for (slot, id, different) in external {
         if ids.insert(slot, id).is_some_and(|previous| previous != id) {
-            return Some(
+            return (!assist).then_some(
                 "More than one filament types have been mapped to the same external spool, which may cause printing issues. The printer won't pause during printing.",
             );
         }
@@ -875,7 +981,7 @@ fn spool_warning<'a>(external: impl Iterator<Item = (i32, &'a str, bool)>) -> Op
 
 #[test]
 fn spool_confirmation_uses_distinct_ids_per_external_slot() {
-    let warning = |rows: &[(i32, &str, bool)]| spool_warning(rows.iter().copied());
+    let warning = |rows: &[(i32, &str, bool)]| spool_warning(rows.iter().copied(), false);
     let pla = (255, "GFA00", false);
     let petg = (254, "GFG00", false);
     assert_eq!(warning(&[pla, pla, petg]), None);
@@ -883,6 +989,9 @@ fn spool_confirmation_uses_distinct_ids_per_external_slot() {
     assert!(warning(&[mismatch]).unwrap().starts_with("The filament type"));
     assert!(warning(&[mismatch, petg, pla]).unwrap().starts_with("More than one"));
     assert!(warning(&[petg, (254, "GFA00", false)]).unwrap().starts_with("More than one"));
+    assert!(shares_external_spool([255, 254, 255].into_iter()));
+    assert!(!shares_external_spool([255, 254].into_iter()));
+    assert_eq!(spool_warning([mismatch, petg, pla].into_iter(), true), None);
 }
 
 /// Plater::get_slice_warning_string, filtered as in SelectMachineDialog::on_ok_btn.

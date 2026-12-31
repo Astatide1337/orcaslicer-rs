@@ -90,8 +90,33 @@ def drive():
     def capture(name):
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
+    def click_label(name, label, crop):
+        capture(name)
+        picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
+                                           crop, '-resize', '200%', 'png:-'])
+        words = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
+                                        input=picture).decode().splitlines()[1:]
+        lines = {}
+        for word in (w.split('\t') for w in words):
+            if len(word) == 12 and word[0] == '5':
+                lines.setdefault(tuple(word[1:5]), []).append(word)
+        for line in lines.values():
+            if ' '.join(w[11] for w in line).lower() == label.lower():
+                _, left, top = crop.split('+')
+                x, y, width, height = map(int, line[0][6:10])
+                click(int(left) + x // 2 + width // 4, int(top) + y // 2 + height // 4)
+                return
+        raise RuntimeError(f'{name} is missing the control {label!r}')
+
     output = Path(sys.argv[1]).resolve()
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
+    reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
+    print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
+    rack_flow = bool(os.environ.get("ORCA_GUI_RACK"))
+    assist_flow = bool(os.environ.get("ORCA_GUI_EXTERNAL_ASSIST"))
+    object_details = bool(os.environ.get("ORCA_GUI_OBJECT_DETAILS"))
+    archive_import = bool(os.environ.get("ORCA_GUI_FILE_ARCHIVE"))
+    download_flow = os.environ.get("ORCA_GUI_MODEL_DOWNLOAD")
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -103,7 +128,7 @@ def drive():
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
-        if os.environ.get('ORCA_GUI_TOWER'):
+        if os.environ.get('ORCA_GUI_TOWER') or assist_flow:
             # Two cubes with a filament each make the plate need a prime tower.
             profiles = cube.parents[2] / 'resources/profiles/BBL'
             settings = [profiles / 'machine/Bambu Lab A1 0.4 nozzle.json', profiles / 'process/0.20mm Standard @BBL A1.json']
@@ -127,7 +152,7 @@ def drive():
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         safety = os.environ.get('ORCA_GUI_SAFETY')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS') or safety
-        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs
+        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs or print_all or rack_flow or assist_flow
         controls = device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS')
         if controls:
             env['ORCA_GUI_FLEET'] = '1'
@@ -171,7 +196,8 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge:
+        if (grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow
+                or assist_flow or object_details or archive_import or download_flow):
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -185,13 +211,34 @@ def drive():
                             'filament': 'Bambu PLA Basic @BBL H2D'},
             } if grouping or migrate else {
                 'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab H2C 0.4 nozzle', 'process': '0.20mm Standard @BBL H2C',
+                            'filament': 'Bambu PLA Basic @BBL H2C'},
+            } if rack_flow else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
+                            'filament': 'Bambu PLA Basic @BBL A1'},
+            } if assist_flow else {
+                'app': {'version': '2.5.5'},
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
             } if bundles else {
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
-                            'filament': 'Bambu PLA Basic @BBL A2L'},
+                            'filament': 'Bambu PLA Basic @BBL A2L 0.4 nozzle'},
             }))
+        if object_details or archive_import or download_flow:
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD/details.3mf"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        if print_all:
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$ORCA_TEST_MODEL"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+            env['ORCA_TEST_MODEL'] = str(cube)
         if migrate:
             # The parent listed the P1P with a 0.6 mm nozzle in an older release.
             old = data / 'user/default/filament/Old ABS.json'
@@ -267,7 +314,48 @@ def drive():
             chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
             chooser.chmod(0o755)
             env["PATH"] = f"{tools}:{env['PATH']}"
-        app = subprocess.Popen([program, cube], env=env, cwd=root)
+        download_server = None
+        opened = cube
+        if archive_import:
+            opened = root / 'models.zip'
+            with zipfile.ZipFile(opened, 'w') as archive:
+                archive.write(cube, 'alpha.obj')
+                archive.write(cube, 'sub/bravo.obj')
+        if download_flow:
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from threading import Event, Thread
+
+            download_started, finish_download = Event(), Event()
+            model_bytes = cube.read_bytes()
+
+            class ModelDownload(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    if self.path != '/fixture.obj':
+                        self.send_error(404)
+                        return
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(model_bytes)))
+                    self.end_headers()
+                    self.wfile.write(model_bytes[:64])
+                    self.wfile.flush()
+                    download_started.set()
+                    if finish_download.wait(30):
+                        self.wfile.write(model_bytes[64:])
+
+                def log_message(self, *args):
+                    pass
+
+            download_server = ThreadingHTTPServer(('127.0.0.1', 0), ModelDownload)
+            Thread(target=download_server.serve_forever, daemon=True).start()
+            opened = f'orcaslicer://open/?file=http://127.0.0.1:{download_server.server_port}/fixture.obj'
+            env['NO_PROXY'] = env['no_proxy'] = '127.0.0.1'
+        if reload_flow:
+            opened = root / 'belt.gcode'
+            fixture = Path('crates/gcode-viewer/tests/offset.gcode').read_text()
+            fixture = fixture.replace('; belt_printer = 0', '; belt_printer = 1').replace(
+                '; CONFIG_BLOCK_END', '; CONFIG_BLOCK_END\n; belt_slice_rotation_angle = 45')
+            opened.write_text(fixture)
+        app = subprocess.Popen([program, opened], env=env, cwd=root)
         try:
             if device:
                 client, _ = listener.accept()
@@ -275,7 +363,8 @@ def drive():
                 printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
                                if case.get('discovery', {}).get('connect_type', 'cloud') != 'cloud')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
-                printer.update(dev_id='093-loopback', dev_type='N6' if safety else 'N2S')
+                model = 'O1C2' if rack_flow else 'N9' if print_all else 'N6' if safety else 'N2S'
+                printer.update(dev_id='093-loopback', dev_type=model)
                 client.sendall((json.dumps(printer) + '\n').encode())
                 def report(state, **overrides):
                     data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
@@ -345,6 +434,247 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if archive_import:
+                capture('archive-preview')
+                checkboxes = '14x34+460+393'
+                unchecked = pixels(checkboxes)
+                click(471, 442)  # All
+                assert pixels(checkboxes) != unchecked
+                capture('archive-all-selected')
+                click(509, 442)  # None
+                assert pixels(checkboxes) == unchecked
+                click(466, 420)  # sub/bravo.obj
+                capture('archive-member-selected')
+                click(477, 463)  # Open
+                flush(2)
+                ctrl('s')
+                saved = root / 'details.3mf'
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    settings = archive.read('Metadata/model_settings.config').decode()
+                assert 'bravo' in settings and 'alpha' not in settings, settings
+                print('Archive preview imported just the selected OBJ member')
+                return
+            if download_flow:
+                flush(1)
+                capture('download-confirm')
+                click(55, 149)  # Download
+                until(download_started.is_set)
+                flush(1)
+                capture('download-progress')
+                folder = root / 'OrcaSlicer/downloads'
+                file = folder / 'fixture.obj'
+                if download_flow == 'cancel':
+                    until(lambda: folder.exists() and any(folder.iterdir()))
+                    click(48, 292)  # Cancel
+                    finish_download.set()
+                    until(lambda: not any(folder.iterdir()))
+                    assert not file.exists()
+                    print('Cancel removed the partial model download')
+                    return
+                finish_download.set()
+                until(file.exists)
+                assert file.read_bytes() == cube.read_bytes()
+                flush(2)
+                ctrl('s')
+                saved = root / 'details.3mf'
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    settings = archive.read('Metadata/model_settings.config').decode()
+                assert 'fixture' in settings, settings
+                print('orcaslicer:// downloaded an OBJ over loopback and opened the model')
+                return
+            if object_details:
+                click(85, 146, 3)
+                flush(.8)
+                capture('height-range-menu')
+                click(159, 268)  # Height Range Modifier
+                flush(.6)
+                click_label('height-range-add', 'OK', '300x220+475+330')
+                flush(1)
+                capture('height-range-fields')
+                click(111, 168)
+                ctrl('a')
+                key('q')
+                key('Return')
+                flush(.6)
+                capture('height-range-invalid')
+                click(111, 168)
+                ctrl('a')
+                for symbol in ('1', 'comma', '5', 'Return'):
+                    key(symbol)
+                flush(.5)
+                ctrl('s')
+                saved = root / 'details.3mf'
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    ranges = archive.read('Metadata/layer_config_ranges.xml').decode()
+                assert 'min_z="1.5"' in ranges, ranges
+                click(123, 312)  # Object/Part Settings
+                flush(.8)
+                capture('object-details-table')
+                click(139, 132)  # Strength
+                flush(.8)
+                capture('object-details-strength')
+                text = subprocess.check_output(['tesseract', str(output / 'object-details-strength.png'),
+                                                'stdout', '--psm', '11'], text=True)
+                assert 'Top solid layers' in text, text
+                click(372, 132)
+                for symbol in ('w', 'a', 'l', 'l', 'space', 'l', 'o', 'o', 'p', 's'):
+                    key(symbol)
+                flush(.5)
+                for row, value in [(177, '4'), (201, '5')]:
+                    click(389, row)
+                    ctrl('a')
+                    key(value)
+                    key('Return')
+                    flush(.5)
+                capture('object-details-overrides')
+                previous = saved.stat().st_mtime_ns
+                ctrl('s')
+                until(lambda: saved.stat().st_mtime_ns > previous)
+                with zipfile.ZipFile(saved) as archive:
+                    model = archive.read('Metadata/model_settings.config').decode()
+                assert 'key="wall_loops" value="4"' in model and 'key="wall_loops" value="5"' in model, model
+                print('The window saved the edited layer range and both object and part wall overrides')
+                return
+            if assist_flow:
+                inactive_preview = pixels('6x6+324+31')
+                report('IDLE', home_flag=1 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel',
+                       flag3=1 << 16, ams={'ams_exist_bits': '0', 'tray_exist_bits': '0', 'ams': []})
+                click(1109, 44)
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                until(lambda: pixels('6x6+324+31') != inactive_preview)
+                flush(1)
+                click(415, 45)
+                flush(1)
+                click(34, 428)
+                flush(1)
+                capture('external-assist')
+                click(30, 318)
+                flush(1)
+                capture('external-assist-enabled')
+                click(41, 348)
+                with client.makefile('rb') as stream:
+                    reply = json.loads(stream.readline())
+                assert reply['params']['task_ext_change_assist'], reply
+                assert json.loads(reply['params']['ams_mapping2']) == [{'ams_id': 255, 'slot_id': 0}] * 2, reply
+                print('Two filaments share one external spool and the LAN job requests manual changes')
+                return
+            if rack_flow:
+                inactive_preview = pixels('6x6+324+31')
+                client.settimeout(30)
+                report('IDLE', cfg='0', fun=f'{1 << 60:x}', aux='1000', stat='0',
+                       flag3=1 << 16,
+                       device={'type': 1, 'extruder': {'state': 2, 'info': [
+                           {'id': i, 'hnow': i} for i in range(2)]},
+                           'nozzle': {'state': 0, 'info': [
+                               {'id': i, 'diameter': 0.4, 'type': 'hardened_steel', 'stat': 0}
+                               for i in (0, 1, 16)]}})
+                click(1109, 44)
+                flush(1)
+                click(445, 358)  # Custom grouping
+                drag((436, 436), (700, 436))
+                capture('rack-grouping')
+                click(388, 495)
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                until(lambda: pixels('6x6+324+31') != inactive_preview)
+                flush(1)
+                click(415, 45)  # Device
+                flush(1)
+                click(34, 428)  # Print
+                flush(1)
+                capture('rack-waiting')
+                with client.makefile('rb') as stream:
+                    query = json.loads(stream.readline())['print']
+                    assert query['command'] == 'get_auto_nozzle_mapping', query
+                    assert query['fila_info'][0]['direction'] == 2, query
+                    assert query['ams_mapping'][1] == 1, query
+                    assert {entry['pos'] for entry in query['nozzle_info']} == {0, 1, 16}, query
+                    client.sendall((json.dumps({'print': {
+                        'command': query['command'], 'sequence_id': query['sequence_id'],
+                        'result': 'success', 'mapping': [16]}}) + '\n').encode())
+                    flush(1)
+                    capture('rack-mapped')
+                    click(364, 155)
+                    capture('rack-picker')
+                    click(334, 179)  # Override R1 with the mounted right nozzle.
+                    flush(1)
+                    capture('rack-manual')
+                    click(41, 279)
+                    reply = json.loads(stream.readline())
+                assert reply['params']['nozzle_mapping'] == '[0]', reply
+                assert reply['params']['ams_mapping'] == '[1]', reply
+                print('H2C rack calculated R1, selected the mounted right nozzle, and sent the revised mapping')
+                return
+            if print_all:
+                click(65, 79)  # Add plate
+                ctrl('i')
+                flush(1)
+                click(1000, 45)  # Slice all
+                until(lambda: len(list(root.glob('orca-gui-*/plate_*.gcode'))) == 2)
+                flush(3)
+                expected = {p.stem.removeprefix('plate_'): p.stat().st_size
+                            for p in root.glob('orca-gui-*/plate_*.gcode')}
+                report('IDLE', home_flag=3 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel')
+                click(800, 336)  # Close Statistics of All Plates
+                flush(1)
+                click(16, 11)
+                flush(1)
+                click_label('print-all-menu', 'Print all', '215x570+0+19')
+                flush(1)
+                capture('print-all-read-only')
+                click(41, 293)  # Print is disabled for read-only storage.
+                assert not select.select([client], [], [], 1)[0]
+                report('IDLE', home_flag=1 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel')
+                flush(1)
+                click(227, 224)  # Auto Bed Leveling → Off
+                capture('print-all-dialog')
+                click(41, 276)
+                with client.makefile('rb') as stream:
+                    reply = json.loads(stream.readline())
+                assert reply['plates'] == expected, reply
+                assert reply['params']['plate_index'] == 2, reply
+                assert reply['params']['dev_id'] == '093-loopback', reply
+                assert reply['params']['auto_bed_leveling'] == 0, reply
+                assert reply['params']['ams_mapping'] == '[1]', reply
+                print('Two sliced plates sent in one LAN job starting on plate 2')
+                return
+            if reload_flow:
+                click(922, 333)  # Tool position
+                click(600, 791)  # Scrub the move slider
+                flush(1)
+                capture('belt-designed')
+                key('b')
+                flush(1)
+                capture('belt-raw')
+                key('b')
+                opened.unlink()
+                key('F5')
+                flush(1)
+                capture('gcode-reload-missing')
+                opened.write_text(Path('crates/gcode-viewer/tests/small.gcode').read_text())
+                key('F5')
+                flush(1)
+                capture('gcode-reloaded')
+                opened.write_text(fixture)
+                click(1218, 44)  # Reload from disk
+                flush(1)
+                capture('gcode-reload-button')
+                for before, after in (('belt-designed', 'belt-raw'), ('gcode-reload-missing', 'gcode-reloaded'),
+                                      ('gcode-reloaded', 'gcode-reload-button')):
+                    frames = [subprocess.check_output(['convert', str(output / (name + '.png')),
+                              '-crop', '720x580+100+160', 'rgb:-']) for name in (before, after)]
+                    if frames[0] == frames[1]:
+                        raise RuntimeError(f'Preview did not change between {before} and {after}')
+                for name, expected in (('gcode-reloaded', 'Unretract'), ('gcode-reload-button', 'Show as designed')):
+                    crop = subprocess.check_output(['convert', str(output / (name + '.png')),
+                                                   '-crop', '320x300+900+75', '-resize', '200%', 'png:-'])
+                    labels = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=crop).decode()
+                    if expected not in labels:
+                        raise RuntimeError(f'{name} is missing {expected!r}: {labels}')
+                print('Belt preview changes frames. F5 and Reload from disk open the replacement G-code.')
+                return
             if migrate:
                 def seen(name):
                     capture(name)
@@ -2113,6 +2443,10 @@ def drive():
             if app.poll() is None:
                 app.terminate()
             app.wait()
+            if download_server:
+                finish_download.set()
+                download_server.shutdown()
+                download_server.server_close()
             if help_server:
                 help_server.shutdown()
                 help_server.server_close()

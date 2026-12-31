@@ -161,6 +161,17 @@ impl Output {
         process(&tmp)?;
         fs::File::open(&tmp).map_err(|e| e.to_string())
     }
+    pub fn all_printer_archive(&self, current: usize) -> Result<NamedTempFile, String> {
+        if !self.all || !self.contains(current) {
+            return Err("Slice again before printing".into());
+        }
+        let package = self.path(current).with_file_name("sliced.gcode.3mf");
+        let mut file =
+            tempfile::Builder::new().suffix(".gcode.3mf").tempfile_in(self.dir.path()).map_err(|e| e.to_string())?;
+        archive::selected(&package, file.as_file_mut(), current + 1, archive::Scope::PrinterAll, None)?;
+        Ok(file)
+    }
+
     pub fn export(
         &self,
         path: &Path,

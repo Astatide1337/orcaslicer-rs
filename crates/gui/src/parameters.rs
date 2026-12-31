@@ -17,6 +17,28 @@ const SUMMARY: [&str; 10] = [
     "brim_type",
     "outer_wall_speed",
 ];
+#[derive(Clone, Copy)]
+struct Column {
+    part: bool,
+    group: &'static str,
+    key: &'static str,
+    priority: u8,
+    label: &'static str,
+}
+
+fn columns() -> impl Iterator<Item = Column> {
+    include_str!("object_table.tsv").lines().map(|line| {
+        let mut data = line.split('\t');
+        Column {
+            part: data.next() == Some("PART"),
+            group: data.next().unwrap(),
+            key: data.next().unwrap(),
+            priority: data.next().unwrap().parse().unwrap(),
+            label: data.next().unwrap_or_default(),
+        }
+    })
+}
+
 #[derive(Default)]
 pub(super) struct Parameters {
     table: bool,
@@ -163,34 +185,36 @@ impl App {
             |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.selectable_value(&mut params.group, "All", cat.tr("All"));
-                    let mut last = "";
-                    for (page, _, _) in settings::fields("Process") {
-                        if page != last {
-                            ui.selectable_value(&mut params.group, page, cat.tr(page));
-                            last = page;
-                        }
+                    for group in ["Quality", "Strength", "Speed", "Support"] {
+                        ui.selectable_value(&mut params.group, group, cat.tr(group));
                     }
                     ui.add(TextEdit::singleline(&mut params.filter).hint_text(cat.tr("Search")));
                 });
-                let mut keys = vec![];
-                for (page, g, k) in settings::fields("Process") {
-                    if (page == params.group || params.group == "All" && SUMMARY[4..].contains(&k))
-                        && !keys.contains(&k)
-                        && matches_query(cat, &params.filter, page, g, k)
-                    {
-                        keys.push(k);
-                    }
-                }
+                let mut fields: Vec<_> = columns()
+                    .filter(|c| {
+                        (c.group == params.group || params.group == "All" && SUMMARY[4..].contains(&c.key))
+                            && (matches_query(cat, &params.filter, c.group, c.group, c.key)
+                                || (!c.label.is_empty()
+                                    && cat.tr(c.label).to_lowercase().contains(&params.filter.to_lowercase())))
+                    })
+                    .collect();
                 if params.group == "All" {
-                    keys.sort_by_key(|k| SUMMARY.iter().position(|v| v == k));
+                    fields.sort_by_key(|c| SUMMARY.iter().position(|v| *v == c.key));
+                } else {
+                    fields.sort_by_key(|c| c.priority);
                 }
                 ScrollArea::both().show(ui, |ui| {
                     Grid::new(("parameter-grid", params.group)).striped(true).show(ui, |ui| {
                         for name in ["Printable", "Plate", "Name", "Filament"] {
                             ui.strong(cat.tr(name));
                         }
-                        for key in &keys {
-                            ui.strong(cat.tr(PRINT_CONFIG.get(key).unwrap().label));
+                        for field in &fields {
+                            let label = if field.label.is_empty() {
+                                PRINT_CONFIG.get(field.key).unwrap().label
+                            } else {
+                                field.label
+                            };
+                            ui.strong(cat.tr(label));
                         }
                         ui.end_row();
                         for (index, o) in s.model.objects.iter().enumerate() {
@@ -263,14 +287,15 @@ impl App {
                                         (before != filament).then_some(filament),
                                     ));
                                 }
-                                for &key in &keys {
+                                for column in &fields {
+                                    let key = column.key;
                                     let (Some(def), Some(option), Some(base)) =
                                         (PRINT_CONFIG.get(key), c.get(key), parent.get(key))
                                     else {
                                         ui.label("—");
                                         continue;
                                     };
-                                    if !scope.allows(key) || !rules.visible(key) {
+                                    if is_part && !column.part || !scope.allows(key) || !rules.visible(key) {
                                         ui.label("—");
                                         continue;
                                     }
@@ -349,6 +374,18 @@ impl App {
         }
     }
 }
+#[test]
+fn object_table_fields_match_supported_config_and_scope() {
+    for column in columns() {
+        assert!(PRINT_CONFIG.get(column.key).is_some(), "{}", column.key);
+    }
+    let see = |key| columns().find(|c| c.key == key).unwrap();
+    assert!(!see("layer_height").part);
+    assert!(see("wall_loops").part);
+    assert_eq!(see("top_shell_layers").label, "Top solid layers");
+    assert_eq!(see("brim_width").group, "Support");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
