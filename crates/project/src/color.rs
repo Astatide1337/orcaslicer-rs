@@ -144,7 +144,7 @@ pub fn cluster(input: &[Rgb], count: usize) -> Option<(Vec<Rgb>, Vec<usize>)> {
 }
 
 pub fn cluster_while(input: &[Rgb], count: usize, running: &dyn Fn() -> bool) -> Option<(Vec<Rgb>, Vec<usize>)> {
-    if !running() || input.is_empty() || input.len() > 8_000_000 || count > 32 {
+    if !running() || input.is_empty() || input.len() > super::MANY || count > 32 {
         return None;
     }
     let mut colors = input.to_vec();

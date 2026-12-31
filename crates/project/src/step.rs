@@ -284,7 +284,7 @@ fn transfer_products(data: &[u8], options: StepOptions) -> Result<Vec<(String, I
     let x = p21::parse(data)?;
     let mut scale = None;
     let mut volumes = vec![];
-    let mut budget = 2_000_000usize;
+    let mut budget = MANY;
     for e in x.entities.values().filter(|e| e.records.iter().any(|r| r.name == "LENGTH_UNIT")) {
         let r = e.records.iter().find(|r| r.name == "SI_UNIT").ok_or_else(bad)?;
         let [prefix, Param::Enum(unit)] = r.params.as_slice() else { return Err(bad()) };
@@ -339,7 +339,7 @@ fn transfer_products(data: &[u8], options: StepOptions) -> Result<Vec<(String, I
         }
     }
     roots.reverse();
-    let mut remaining = 100000usize;
+    let mut remaining = MANY;
     let mut visited = std::collections::BTreeSet::new();
     while let Some((k, location, depth)) = roots.pop() {
         remaining = remaining.checked_sub(1).ok_or_else(bad)?;
@@ -446,11 +446,11 @@ pub fn load_step_exact(path: &Path) -> Result<Model> {
 }
 fn read_step(path: &Path, native: Option<StepOptions>) -> Result<Model> {
     let mut data = Vec::new();
-    std::fs::File::open(path)?.take((16 << 20) + 1).read_to_end(&mut data)?;
-    if data.len() > 16 << 20 {
+    std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > LIMIT {
         return Err(bad());
     }
-    let options = stepmesh::Options { max_triangles: Some(2_000_000), ..Default::default() };
+    let options = stepmesh::Options { max_triangles: Some(MANY), ..Default::default() };
     let mut model = Model::default();
     let obj = model.add_object();
     obj.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();

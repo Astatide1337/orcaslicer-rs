@@ -58,9 +58,6 @@ impl<'a> Reader<'a> {
                 };
                 let size = n.checked_mul(width).ok_or_else(bad)?;
                 self.remaining = self.remaining.checked_sub(size).ok_or_else(bad)?;
-                if n > 6_000_000 {
-                    return Err(bad());
-                }
                 let raw = match encoding {
                     0 => data.to_vec(),
                     1 => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, size).map_err(|_| bad())?,
@@ -147,7 +144,7 @@ impl<'a> Reader<'a> {
     }
 }
 pub(super) fn parse(data: &[u8]) -> Result<Vec<Node>> {
-    let mut r = Reader { data, at: MAGIC.len(), wide: false, remaining: 96 << 20, nodes: 300_000 };
+    let mut r = Reader { data, at: MAGIC.len(), wide: false, remaining: LIMIT as usize, nodes: MANY };
     let version = r.u32()?;
     if !(7000..8000).contains(&version) {
         return Err(bad());
