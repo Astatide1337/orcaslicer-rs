@@ -114,6 +114,7 @@ def drive():
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
     rack_flow = bool(os.environ.get("ORCA_GUI_RACK"))
     assist_flow = bool(os.environ.get("ORCA_GUI_EXTERNAL_ASSIST"))
+    object_details = bool(os.environ.get("ORCA_GUI_OBJECT_DETAILS"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -193,7 +194,7 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow or assist_flow:
+        if grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow or assist_flow or object_details:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -222,6 +223,12 @@ def drive():
                 'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
                             'filament': 'Bambu PLA Basic @BBL A2L 0.4 nozzle'},
             }))
+        if object_details:
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD/details.3mf"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
         if print_all:
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
@@ -390,6 +397,60 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if object_details:
+                click(85, 146, 3)
+                flush(.8)
+                capture('height-range-menu')
+                click(159, 268)  # Height Range Modifier
+                flush(.6)
+                click_label('height-range-add', 'OK', '300x220+475+330')
+                flush(1)
+                capture('height-range-fields')
+                click(111, 168)
+                ctrl('a')
+                key('q')
+                key('Return')
+                flush(.6)
+                capture('height-range-invalid')
+                click(111, 168)
+                ctrl('a')
+                for symbol in ('1', 'comma', '5', 'Return'):
+                    key(symbol)
+                flush(.5)
+                ctrl('s')
+                saved = root / 'details.3mf'
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    ranges = archive.read('Metadata/layer_config_ranges.xml').decode()
+                assert 'min_z="1.5"' in ranges, ranges
+                click(123, 312)  # Object/Part Settings
+                flush(.8)
+                capture('object-details-table')
+                click(139, 132)  # Strength
+                flush(.8)
+                capture('object-details-strength')
+                text = subprocess.check_output(['tesseract', str(output / 'object-details-strength.png'),
+                                                'stdout', '--psm', '11'], text=True)
+                assert 'Top solid layers' in text, text
+                click(372, 132)
+                for symbol in ('w', 'a', 'l', 'l', 'space', 'l', 'o', 'o', 'p', 's'):
+                    key(symbol)
+                flush(.5)
+                for row, value in [(177, '4'), (201, '5')]:
+                    click(389, row)
+                    ctrl('a')
+                    key(value)
+                    key('Return')
+                    flush(.5)
+                capture('object-details-overrides')
+                previous = saved.stat().st_mtime_ns
+                ctrl('s')
+                until(lambda: saved.stat().st_mtime_ns > previous)
+                with zipfile.ZipFile(saved) as archive:
+                    model = archive.read('Metadata/model_settings.config').decode()
+                assert 'key="wall_loops" value="4"' in model and 'key="wall_loops" value="5"' in model, model
+                print('The window saved the edited layer range and both object and part wall overrides')
+                return
             if assist_flow:
                 inactive_preview = pixels('6x6+324+31')
                 report('IDLE', home_flag=1 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel',

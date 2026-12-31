@@ -281,17 +281,28 @@ impl App {
                 ui.heading(self.tr("Warning"));
                 let mut message = self.tr(prompt.text);
                 if !prompt.note.is_empty() {
+                    if prompt.limit.is_some() {
+                        message.push_str("\n\n");
+                    }
                     message.push_str(&self.tr(prompt.note));
                 }
-                ui.label(message);
-                if !prompt.choice.is_empty() {
-                    ui.label(self.tr(prompt.choice));
+                if let Some(limit) = prompt.limit {
+                    message = message.replace("%g", &limit.to_string());
                 }
+                ui.label(message);
+                let (yes, no) = match prompt.choice {
+                    "" => ("OK", None),
+                    "Adjust" => ("Adjust", Some("Ignore")),
+                    choice => {
+                        ui.label(self.tr(choice));
+                        ("Yes", Some("No"))
+                    }
+                };
                 ui.horizontal(|ui| {
-                    if ui.button(self.tr(if prompt.choice.is_empty() { "OK" } else { "Yes" })).clicked() {
+                    if ui.button(self.tr(yes)).clicked() {
                         answer = Some(true);
                     }
-                    if !prompt.choice.is_empty() && ui.button(self.tr("No")).clicked() {
+                    if no.is_some_and(|label| ui.button(self.tr(label)).clicked()) {
                         answer = Some(false);
                     }
                 });
