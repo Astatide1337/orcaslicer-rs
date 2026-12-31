@@ -53,19 +53,20 @@ enum Action {
 
 impl App {
     pub fn help_menu(&mut self, ui: &mut Ui) {
-        if ui.button(self.tr("Migrate Filament Presets")).clicked() {
+        if self.menu_item(ui, "Migrate Filament Presets", "", "", true) {
             self.check_filament_migration(true);
             ui.close();
         }
-        if ui.button(self.tr(TITLE)).clicked() {
+        frame::menu_separator(ui);
+        if self.menu_item(ui, TITLE, "", "", true) {
             self.open_troubleshoot(ui.ctx());
             ui.close();
         }
-        if ui.button(self.tr("Open Network Test")).clicked() {
+        if self.menu_item(ui, "Open Network Test", "", "", true) {
             self.open_network_test();
             ui.close();
         }
-        if ui.button(self.tr("Benchmark 3D Scene")).clicked() {
+        if self.menu_item(ui, "Benchmark 3D Scene", "", "", true) {
             self.start_benchmark();
             ui.close();
         }

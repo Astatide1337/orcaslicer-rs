@@ -383,6 +383,17 @@ pub struct View {
     pub plate: usize,
     pub ghosts: Vec<(i32, orca_geometry::BoundingBoxf3)>,
 }
+#[derive(Default)]
+pub(super) struct PrepareView {
+    pub wireframe: bool,
+    pub axes: bool,
+    pub focus: bool,
+}
+
+pub(super) fn focused_instance(scene: &Scene, object: usize, instance: usize) -> bool {
+    scene.selected.contains(&object) || scene.plates.find_instance((object, instance)) == Some(scene.current)
+}
+
 impl View {
     pub fn build(
         rs: &egui_wgpu::RenderState,
@@ -392,6 +403,23 @@ impl View {
         wireframe: bool,
         brush: Option<&crate::painting::Brush>,
         show_axes: bool,
+    ) -> Self {
+        Self::build_scene(
+            rs,
+            scene,
+            revision,
+            bed_only,
+            brush,
+            PrepareView { wireframe, axes: show_axes, focus: false },
+        )
+    }
+    pub(super) fn build_scene(
+        rs: &egui_wgpu::RenderState,
+        scene: &Scene,
+        revision: u64,
+        bed_only: bool,
+        brush: Option<&crate::painting::Brush>,
+        options: PrepareView,
     ) -> Self {
         let device = &rs.device;
         let resources = &mut rs.renderer.write().callback_resources;
@@ -415,12 +443,12 @@ impl View {
         let mut data = Vec::<[f32; 9]>::new();
         let bed = &scene.plates.shapes.bed;
         for (i, plate) in scene.plates.plates.iter().enumerate() {
-            if bed_only && i != scene.current {
+            if (bed_only || options.focus) && i != scene.current {
                 continue;
             }
             plate_vertices(&mut data, plate, bed, scene.artwork.as_deref(), i == scene.current);
         }
-        if show_axes {
+        if options.axes {
             axes(&mut data, [scene.plates.size[0], scene.plates.size[1]]);
         }
         let plates = data.len() as u32;
@@ -429,7 +457,10 @@ impl View {
         shared.turn += u64::from(!bed_only);
         let colors = Filaments::new(scene);
         for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
-            for inst in &o.instances {
+            for (instance, inst) in o.instances.iter().enumerate() {
+                if options.focus && !focused_instance(scene, i, instance) {
+                    continue;
+                }
                 for vol in &o.volumes {
                     let selected = scene.selected.contains(&i)
                         && (scene.focus().is_none() || scene.picks(vol.id) || scene.picks(inst.id));
@@ -456,7 +487,7 @@ impl View {
                     let place = place.transpose();
                     let turn = Mat3::from_mat4(place).inverse().transpose();
                     let mut draw = |shape, (color, alpha): (Vec3, f32)| {
-                        let mode = if alpha < 1. { 4. + alpha } else { -f32::from(wireframe) };
+                        let mode = if alpha < 1. { 4. + alpha } else { -f32::from(options.wireframe) };
                         let turn = [turn.x_axis, turn.y_axis, turn.z_axis].map(|c| c.extend(0.));
                         let list = if alpha < 1. { &mut clear } else { &mut solid };
                         list.push((shape, Part { place, turn, color: color.extend(mode) }));

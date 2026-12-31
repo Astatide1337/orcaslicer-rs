@@ -349,6 +349,14 @@ impl App {
                 }
                 self.preview.export_obj(path)?;
             }
+            "export_generic_3mf" => {
+                let bytes = self.editor.scene.project_snapshot_with_strategy(
+                    true,
+                    self.settings.bundle.as_ref(),
+                    orca_project::SaveStrategy::SILENCE,
+                )?;
+                replace(path, &bytes)?;
+            }
             "export_project" => {
                 replace(path, &self.editor.scene.project_snapshot(true, self.settings.bundle.as_ref())?)?
             }
@@ -381,32 +389,31 @@ impl App {
         Ok(())
     }
     pub fn import_items(&mut self, ui: &mut Ui) {
-        for (id, label) in [("import_model", "Import 3MF/STL/STEP/SVG/OBJ/AMF"), ("import_zip", "Import ZIP Archive")] {
-            if ui.add_enabled(self.enabled(id), Button::new(format!("{}…", self.tr(label)))).clicked() {
-                ui.close();
-                self.action(id, ui.ctx());
-            }
+        self.menu_action(ui, "import_model", "Import 3MF/STL/STEP/SVG/OBJ/AMF", "menu_import", true);
+        if self.menu_item(ui, "Import ZIP Archive...", "", "menu_import", self.enabled("import_zip")) {
+            self.action("import_zip", ui.ctx());
         }
-        if self.settings.bundle.is_some() && ui.button(format!("{}…", self.tr("Import Configs"))).clicked() {
-            ui.close();
+        if self.menu_item(ui, "Import Configs...", "", "menu_import", self.settings.bundle.is_some()) {
             self.import_configs();
         }
     }
     pub fn export_items(&mut self, ui: &mut Ui) {
-        for (id, label) in [
-            ("export_stl", "Export all objects as one STL"),
-            ("stl", "Export all objects as STLs"),
-            ("export_drc", "Export all objects as one DRC"),
-            ("drc", "Export all objects as DRCs"),
-            ("export_sliced_file", "Export plate sliced file"),
-            ("export_all_archive", "Export all plate sliced file"),
-            ("export_gcode", "Export G-code"),
-            ("export_toolpaths", "Export toolpaths as OBJ"),
-            ("export_config", "Export Config"),
+        for (id, label, icon) in [
+            ("export_stl", "Export all objects as one STL", "menu_export_stl"),
+            ("stl", "Export all objects as STLs", "menu_export_stl"),
+            ("export_drc", "Export all objects as one DRC", "menu_export_stl"),
+            ("drc", "Export all objects as DRCs", "menu_export_stl"),
+            ("export_generic_3mf", "Export Generic 3MF", "menu_export_sliced_file"),
+            ("export_sliced_file", "Export plate sliced file", "menu_export_sliced_file"),
+            ("export_all_archive", "Export all plate sliced file", "menu_export_sliced_file"),
+            ("export_gcode", "Export G-code", "menu_export_gcode"),
+            ("export_toolpaths", "Export toolpaths as OBJ", "menu_export_toolpaths"),
         ] {
             let each = matches!(id, "stl" | "drc");
             let enabled = self.enabled(if each { "export_stl" } else { id });
-            if ui.add_enabled(enabled, Button::new(self.tr(label))).clicked() {
+            let chord = if id == "export_sliced_file" { frame::menu_shortcut(id) } else { String::new() };
+            let label = format!("{}...", self.tr(label));
+            if self.menu_row(ui, &label, &chord, icon, enabled).clicked() {
                 ui.close();
                 if each {
                     self.export_each(id);
@@ -415,9 +422,13 @@ impl App {
                 }
             }
         }
-        if self.settings.bundle.is_some() && ui.button(self.tr("Export Preset Bundle")).clicked() {
-            ui.close();
+        if self.menu_item(ui, "Export Preset Bundle...", "", "menu_export_config", self.settings.bundle.is_some()) {
             self.export_bundle();
+        }
+        if self.menu_item(ui, "Export Config", "", "menu_export_config", self.enabled("export_config"))
+            && let Err(e) = self.save_file("export_config")
+        {
+            self.message = e;
         }
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {

@@ -322,14 +322,19 @@ impl App {
             ("show_canvas_zoom_button", "Zoom button", true),
             ("", "", true),
             ("show_overhang", "Overhangs", !preview),
+            ("show_outline", "Outline", !preview),
             ("wireframe", "Wireframe", !preview),
+            ("show_xray", "X-Ray", !preview),
+            ("opengl_realistic_mode", "Realistic View", true),
             ("", "", true),
             ("perspective", "Perspective", true),
             ("", "", true),
             ("show_axes", "Axes", true),
             ("show_plate_gridlines", "Gridlines", true),
+            ("focus_mode", "Focus mode", !preview),
             ("", "", true),
             ("show_labels", "Labels", !preview),
+            ("show_center_of_mass", "Center of mass", true),
         ] {
             if key.is_empty() {
                 ui.separator();
@@ -339,7 +344,12 @@ impl App {
                 "wireframe" => self.prepare.wireframe,
                 "perspective" => self.camera.perspective,
                 "show_labels" => self.prepare.labels,
-                "show_overhang" => self.desktop.flag(key),
+                "show_overhang"
+                | "show_outline"
+                | "show_xray"
+                | "opengl_realistic_mode"
+                | "focus_mode"
+                | "show_center_of_mass" => self.desktop.flag(key),
                 _ => self.shown(key),
             };
             let look = Look::of(ui);
@@ -369,9 +379,19 @@ impl App {
                     }
                     "perspective" => self.camera.set_type(!self.camera.perspective, &mut self.desktop),
                     "show_labels" => self.action("show_labels", ui.ctx()),
-                    "show_overhang" => {
+                    "show_overhang"
+                    | "show_outline"
+                    | "show_xray"
+                    | "opengl_realistic_mode"
+                    | "focus_mode"
+                    | "show_center_of_mass" => {
                         self.desktop.config.settings["app"][key] = (!shown).into();
                         self.desktop.dirty = true;
+                        self.view = None;
+                        if key == "focus_mode" && !shown {
+                            self.camera.select_view("view_plate", &mut self.desktop);
+                            self.fit = true;
+                        }
                     }
                     "show_axes" | "show_plate_gridlines" => {
                         self.toggle(key);
@@ -481,6 +501,9 @@ impl App {
             .collect();
         let bold = look::bold(ui, 40.);
         for (index, (low, high, name, locked, changed)) in data.into_iter().enumerate() {
+            if self.desktop.flag("focus_mode") && index != self.editor.scene.current {
+                continue;
+            }
             let (wide, deep) = (high[0] - low[0], high[1] - low[1]);
             // `icon_scale_factor`: LOGICAL_PART_PLATE_GAP is a fifth.
             let factor = (deep / 200.).min(wide * 0.2 / 22.);

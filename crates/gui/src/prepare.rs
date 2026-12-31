@@ -39,6 +39,7 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
         "PAGEUP" => Key::PageUp,
         "HOME" => Key::Home,
         "END" => Key::End,
+        "ESC" => Key::Escape,
         "?" => Key::Questionmark,
         "PAGEDOWN" => Key::PageDown,
         _ => match chord.rsplit('+').next()? {

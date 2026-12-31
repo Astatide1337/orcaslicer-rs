@@ -42,6 +42,9 @@ impl Look {
     pub fn pick(self, light: u32, dark: u32) -> Color32 {
         choose(self.dark, light, dark)
     }
+    pub fn menu_disabled(self) -> Color32 {
+        self.pick(0x919596, 0x818183)
+    }
     pub fn of(ui: &Ui) -> Self {
         Self::new(ui.visuals().dark_mode)
     }
