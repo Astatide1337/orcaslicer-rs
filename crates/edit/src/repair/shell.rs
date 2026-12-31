@@ -76,6 +76,7 @@ pub(super) fn inward(
     stats: &mut super::RepairStats,
     points: &mut Vec<Point>,
     tolerance: f64,
+    patch_ids: &[usize],
     mut progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<Option<bool>, &'static str> {
     let mut bounds = Vec::with_capacity(faces.len());
@@ -117,9 +118,15 @@ pub(super) fn inward(
         if i % 64 == 0 && !progress(i, faces.len()) {
             return Err("repair cancelled");
         }
+        let patch = patch_ids.get(f).copied().unwrap_or(0);
         for &(min, max, g) in &bounds[i + 1..] {
             if min[0] > hi[0] {
                 break;
+            }
+            // The cap triangulation already proves that two triangles from
+            // the same patch have disjoint interiors in their projection.
+            if patch != 0 && patch_ids[g] == patch {
+                continue;
             }
             if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(faces[f], faces[g], points) {
                 involved.extend([f, g]);
