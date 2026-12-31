@@ -37,7 +37,7 @@ impl Gizmo {
         self.parts = None;
     }
     pub(crate) fn plane_input(&mut self, scene: &Scene, m: Mat4, r: &Response) -> bool {
-        if self.id != "gizmo_cut" || matches!(self.joinery.mode, Joint::Connector(_)) {
+        if self.id != "gizmo_cut" || self.joinery.editing {
             return false;
         }
         let clicked = r.clicked_by(PointerButton::Primary);

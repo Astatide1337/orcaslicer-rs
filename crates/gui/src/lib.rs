@@ -82,6 +82,7 @@ mod object_rules;
 mod operations;
 mod overrides;
 mod painting;
+mod panel;
 mod parameters;
 mod plugin_permissions;
 mod plugins;

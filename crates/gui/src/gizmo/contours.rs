@@ -58,7 +58,7 @@ impl Parts {
         }
     }
     pub(super) fn valid(&self, g: &Gizmo) -> bool {
-        self.plane == g.cut_plane() && g.joinery.mode == Joint::Plane && !g.cut.as_parts
+        self.plane == g.cut_plane() && g.joinery.mode == Joint::Plane && !g.cut.as_parts && g.joinery.placed.is_empty()
     }
 
     pub(super) fn both_sides(&self) -> bool {

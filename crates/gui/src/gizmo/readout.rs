@@ -46,18 +46,24 @@ impl Units {
 impl Gizmo {
     pub(super) fn selection_rows(&mut self, ui: &mut Ui, assembly: bool) {
         let mut reset = None;
-        for (i, p) in self.picks.iter().enumerate() {
+        const COLOURS: [Color32; 2] = [Color32::from_rgb(64, 196, 196), Color32::from_rgb(196, 64, 196)];
+        let names = if assembly { ["Face 1 (Fixed)", "Face 2 (Moving)"] } else { ["Selection 1", "Selection 2"] };
+        for (i, (name, colour)) in names.into_iter().zip(COLOURS).enumerate() {
             ui.horizontal(|ui| {
-                let label =
-                    if assembly { ["Face 1 (Fixed)", "Face 2 (Moving)"][i] } else { ["Selection 1", "Selection 2"][i] };
-                ui.label(format!("{label}   {}", self.units.feature(&p.feature)));
-                if ui.button("Reset").clicked() {
+                ui.colored_label(colour, name);
+                let feature = self.picks.get(i).map_or_else(|| "None".into(), |p| self.units.feature(&p.feature));
+                ui.colored_label(colour, feature);
+                if i < self.picks.len() && ui.button("Reset").clicked() {
                     reset = Some(i);
                 }
             });
         }
         if let Some(i) = reset {
             self.picks.remove(i);
+        }
+        if !assembly {
+            crate::panel::separator(ui);
+            ui.label("Measure");
         }
     }
     pub(super) fn results(&self, ui: &mut Ui, result: &measure::Measurement) {
