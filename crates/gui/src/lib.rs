@@ -686,6 +686,10 @@ impl App {
             if self.prepare.brush.is_some() && self.close_brush().is_none() {
                 return;
             }
+            // The tool's own icon closes the Text panel, and another tool does too.
+            if self.close_text() && id == "gizmo_emboss" {
+                return;
+            }
             if self.prepare.window().is_none_or(|g| g.id != id) {
                 self.prepare.operation = None;
             }
@@ -1167,7 +1171,10 @@ impl App {
                 if id == "toggle_auto_drop" && !self.prepare.object_focus {
                     continue;
                 }
-                if !self.enabled(id) {
+                // The key of the text tool also makes a text on the bare bed, unlike its icon.
+                let bare_text =
+                    id == "gizmo_emboss" && !self.home && !self.preview.active && self.editor.scene.selected.is_empty();
+                if !bare_text && !self.enabled(id) {
                     continue;
                 }
                 let Some(key) = prepare::shortcut(chord) else { continue };

@@ -546,7 +546,7 @@ impl Picker {
             self.filter.clear();
         }
         egui::ComboBox::from_id_salt("emboss font")
-            .width(290.)
+            .width(336.)
             .selected_text(selected)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {

@@ -1,0 +1,417 @@
+//! What `EmbossJob.cpp` and the drag helpers of `SurfaceDrag.cpp` do to a text volume.
+use super::scene::Scene;
+use glam::{DMat3, DVec3};
+use orca_geometry::Transformation;
+use orca_mesh::IndexedTriangleSet;
+use orca_model::{EmbossShape, ModelVolumeType, ObjectId, TextConfiguration};
+use std::path::Path;
+use std::sync::Arc;
+
+/// The text of a new volume, `default_text` of GLGizmoEmboss.cpp.
+pub(super) const DEFAULT_TEXT: &str = "Embossed text";
+
+/// Everything that shapes a text volume.
+#[derive(Clone)]
+pub(super) struct Settings {
+    pub config: TextConfiguration,
+    pub font: std::path::PathBuf,
+    pub depth: f64,
+    pub surface: bool,
+}
+
+pub(super) fn find(scene: &Scene, id: ObjectId) -> Option<(usize, usize)> {
+    scene.model.objects.iter().enumerate().find_map(|(i, o)| Some((i, o.volumes.iter().position(|v| v.id == id)?)))
+}
+
+/// The volume with the text, around the origin of its alignment, and what is stored with it.
+fn shape(
+    settings: &Settings,
+    base: &IndexedTriangleSet,
+    negative: bool,
+) -> Result<(IndexedTriangleSet, EmbossShape), String> {
+    let bytes = std::fs::read(&settings.font).map_err(|e| e.to_string())?;
+    let config = &settings.config;
+    let glyphs = orca_edit::emboss::layout_text(
+        &bytes,
+        &config.text,
+        config.size_in_mm,
+        &config.properties,
+        crate::edit_worker::progress,
+    )?;
+    let paths = glyphs.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
+    if paths.is_empty() {
+        return Err("No printable characters".into());
+    }
+    let index = config.properties.collection_number.unwrap_or(0);
+    let scale = orca_edit::emboss::text_scale_at(&bytes, config.size_in_mm, index)?;
+    let mesh = if settings.surface {
+        if base.indices().is_empty() {
+            return Err("No base mesh".into());
+        }
+        orca_edit::emboss::surface::cut_surface(&paths, scale, [0., 0.], base, crate::edit_worker::progress)?
+            .model(settings.depth as f32, negative)?
+    } else {
+        let mut t = Transformation::default();
+        t.set_scaling_factor([scale, scale, 1.]);
+        t.set_offset([0., 0., if negative { -settings.depth } else { 0. }]);
+        orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., settings.depth], crate::edit_worker::progress)?
+    };
+    let stored = EmbossShape {
+        scale,
+        depth: settings.depth,
+        use_surface: settings.surface,
+        final_shape: paths,
+        ..Default::default()
+    };
+    Ok((mesh, stored))
+}
+
+/// The other parts of the object, seen from the volume.
+fn base(scene: &Scene, i: usize, skip: Option<usize>, volume: Transformation) -> IndexedTriangleSet {
+    let mut object = scene.model.objects[i].clone();
+    if let Some(j) = skip {
+        object.volumes.remove(j);
+    }
+    let mut base = object.raw_mesh();
+    base.transform(volume.inverse(), true);
+    base
+}
+
+/// A frame at `origin` whose Z looks out of the surface and whose Y is up, `calc_up`.
+pub(super) fn frame(origin: DVec3, normal: DVec3) -> Transformation {
+    let z = normal.try_normalize().unwrap_or(DVec3::Z);
+    let up = suggested_up(z);
+    let y = (up - z * up.dot(z)).normalize();
+    let x = y.cross(z);
+    let m = DMat3::from_cols(x, y, z).transpose().to_cols_array_2d();
+    let mut t = Transformation::from_linear(m);
+    t.set_offset(origin.to_array());
+    t
+}
+
+fn suggested_up(normal: DVec3) -> DVec3 {
+    if normal.z.abs() > 0.9 { DVec3::Y } else { DVec3::Z }
+}
+
+fn axis(t: Transformation, k: usize) -> DVec3 {
+    let m = t.linear();
+    DVec3::new(m[0][k], m[1][k], m[2][k])
+}
+
+/// The clockwise turn of the text about its normal, in degrees.
+pub(super) fn angle(world: Transformation) -> f32 {
+    let z = axis(world, 2).normalize_or_zero();
+    let up = suggested_up(z);
+    let up = (up - z * up.dot(z)).normalize_or_zero();
+    let y = axis(world, 1).normalize_or_zero();
+    let ccw = up.cross(y).dot(z).atan2(up.dot(y));
+    let degrees = -ccw.to_degrees() as f32;
+    if degrees.abs() < 1e-4 { 0. } else { degrees }
+}
+
+/// Turns the volume clockwise about its own Z.
+pub(super) fn turn(volume: &mut Transformation, degrees: f32) {
+    let (s, c) = (-f64::from(degrees)).to_radians().sin_cos();
+    *volume = volume.compose(Transformation::from_linear([[c, -s, 0.], [s, c, 0.], [0., 0., 1.]]));
+}
+
+/// Moves the volume along its own Z.
+pub(super) fn lift(volume: &mut Transformation, by: f64) {
+    let mut t = Transformation::default();
+    t.set_offset([0., 0., by]);
+    *volume = volume.compose(t);
+}
+
+/// How far the origin of the text is above the surface under it, `calc_distance`.
+pub(super) fn distance(scene: &Scene, i: usize, j: usize) -> Option<f32> {
+    let mesh = base(scene, i, Some(j), scene.model.objects[i].volumes[j].transform);
+    let mut nearest: Option<f64> = None;
+    for f in mesh.indices() {
+        let [a, b, c] = f.map(|k| glam::Vec3::from(mesh.vertices()[k]).as_dvec3());
+        let (u, v) = ((b - a).truncate(), (c - a).truncate());
+        let d = u.perp_dot(v);
+        if d.abs() < 1e-12 {
+            continue;
+        }
+        let w = -a.truncate();
+        let (s, t) = (w.perp_dot(v) / d, u.perp_dot(w) / d);
+        if s < -1e-9 || t < -1e-9 || s + t > 1. + 1e-9 {
+            continue;
+        }
+        let z = a.z + s * (b.z - a.z) + t * (c.z - a.z);
+        if nearest.is_none_or(|n| z.abs() < n.abs()) {
+            nearest = Some(z);
+        }
+    }
+    nearest.map(|z| -z as f32).filter(|d| d.abs() > 1e-4)
+}
+
+/// Where a new text goes on an object when nothing was clicked: the middle of its top.
+pub(super) fn top(scene: &Scene, i: usize) -> (DVec3, DVec3) {
+    let o = &scene.model.objects[i];
+    let b = o.instance_bounding_box(&o.instances[0], false);
+    let [x, y, _] = b.center();
+    (DVec3::new(x, y, b.max[2]), DVec3::Z)
+}
+
+fn name(settings: &Settings) -> String {
+    settings.config.text.clone()
+}
+
+fn set(v: &mut orca_model::ModelVolume, settings: &Settings, stored: EmbossShape) {
+    v.name = name(settings);
+    v.text_configuration = Some(settings.config.clone());
+    v.emboss_shape = Some(stored);
+}
+
+/// Adds a part to object `i` at a point and normal of the world.
+pub(super) fn add_part(
+    scene: &mut Scene,
+    i: usize,
+    kind: ModelVolumeType,
+    at: (DVec3, DVec3),
+    settings: &Settings,
+) -> Result<ObjectId, String> {
+    let instance = scene.model.objects[i].instances[0].transform;
+    let volume = instance.inverse().compose(frame(at.0, at.1));
+    let base = base(scene, i, None, volume);
+    let (mesh, stored) = shape(settings, &base, kind == ModelVolumeType::NegativeVolume)?;
+    let v = scene.model.objects[i].add_shared_volume(Arc::new(mesh), kind);
+    v.transform = volume;
+    set(v, settings, stored);
+    Ok(v.id)
+}
+
+/// A new object that is only the text, at a point of the bed.
+pub(super) fn add_object(scene: &mut Scene, position: [f64; 3], settings: &Settings) -> Result<ObjectId, String> {
+    let flat = Settings { surface: false, ..settings.clone() };
+    let (mesh, stored) = shape(&flat, &IndexedTriangleSet::default(), false)?;
+    let object = scene.model.add_object();
+    object.add_instance(Default::default());
+    let v = object.add_shared_volume(Arc::new(mesh), ModelVolumeType::ModelPart);
+    set(v, settings, stored);
+    let id = v.id;
+    object.name = name(settings);
+    object.center_around_origin(false);
+    object.instances[0].transform.set_offset(position);
+    object.ensure_on_bed(false);
+    scene.start_assembly();
+    scene.selected = [scene.model.objects.len() - 1].into();
+    scene.focus = None;
+    Ok(id)
+}
+
+/// Makes the volume again with new settings or a new type, where it is.
+pub(super) fn update(
+    scene: &mut Scene,
+    id: ObjectId,
+    kind: ModelVolumeType,
+    settings: &Settings,
+) -> Result<(), String> {
+    let (i, j) = find(scene, id).ok_or("No editable volume")?;
+    let only = !scene.model.objects[i].volumes.iter().enumerate().any(|(k, v)| k != j && v.is_model_part());
+    if only && (kind != ModelVolumeType::ModelPart || settings.surface) {
+        return Err("No base mesh".into());
+    }
+    let volume = scene.model.objects[i].volumes[j].transform;
+    let base = base(scene, i, Some(j), volume);
+    let (mesh, stored) = shape(settings, &base, kind == ModelVolumeType::NegativeVolume)?;
+    let object = &mut scene.model.objects[i];
+    let old = object.volumes.remove(j);
+    let v = object.add_shared_volume(Arc::new(mesh), kind);
+    v.id = old.id;
+    v.config = old.config;
+    v.material_id = old.material_id;
+    v.transform = old.transform;
+    set(v, settings, stored);
+    let v = object.volumes.pop().expect("just added");
+    object.volumes.insert(j, v);
+    if only {
+        object.name = name(settings);
+        object.ensure_on_bed(false);
+    }
+    Ok(())
+}
+
+/// Removes a text whose letters were all taken out, `GLGizmoEmboss::close`.
+pub(super) fn remove(scene: &mut Scene, id: ObjectId) -> Result<(), String> {
+    let (i, j) = find(scene, id).ok_or("No editable volume")?;
+    if scene.model.objects[i].volumes.len() == 1 {
+        scene.model.objects.remove(i);
+        scene.selected.clear();
+    } else {
+        scene.model.objects[i].volumes.remove(j);
+    }
+    scene.focus = None;
+    Ok(())
+}
+
+pub(super) fn settings_of(v: &orca_model::ModelVolume, font: &Path) -> Option<Settings> {
+    let config = v.text_configuration.clone()?;
+    let shape = v.emboss_shape.as_ref();
+    Some(Settings {
+        config,
+        font: font.to_owned(),
+        depth: shape.map_or(1., |s| s.depth),
+        surface: shape.is_some_and(|s| s.use_surface),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Editor;
+    use eframe::egui::{FontDefinitions, FontFamily};
+
+    fn font() -> tempfile::NamedTempFile {
+        let fonts = FontDefinitions::default();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), fonts.font_data[&fonts.families[&FontFamily::Monospace][0]].font.as_ref()).unwrap();
+        file
+    }
+
+    fn settings(font: &Path, text: &str, depth: f64, surface: bool) -> Settings {
+        let config = TextConfiguration { text: text.into(), size_in_mm: 5., ..Default::default() };
+        Settings { config, font: font.into(), depth, surface }
+    }
+
+    fn cube() -> Result<Editor, String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        Ok(e)
+    }
+
+    fn part(e: &mut Editor, kind: ModelVolumeType, settings: &Settings) -> Result<ObjectId, String> {
+        let mut id = None;
+        e.edit(|s| {
+            let at = top(s, 0);
+            id = Some(add_part(s, 0, kind, at, settings)?);
+            Ok(())
+        })?;
+        Ok(id.unwrap())
+    }
+
+    #[test]
+    fn raised_and_engraved_text_sit_on_the_top() -> Result<(), String> {
+        let font = font();
+        for (kind, below) in [(ModelVolumeType::ModelPart, 0.), (ModelVolumeType::NegativeVolume, 1.)] {
+            let mut e = cube()?;
+            let before = e.scene.model.bounding_box_exact();
+            let id = part(&mut e, kind, &settings(font.path(), "Hi", 1., false))?;
+            let v = &e.scene.model.objects[0].volumes[1];
+            assert_eq!((v.id, v.kind, v.name.as_str()), (id, kind, "Hi"));
+            let top = e.scene.model.objects[0].volumes[0].mesh.bounds().1[2];
+            let low = v.transform.offset()[2] + f64::from(v.mesh.bounds().0[2]);
+            assert!((low - (f64::from(top) - below)).abs() < 1e-4, "{kind:?} {low}");
+            let high = e.scene.model.bounding_box_exact().max[2];
+            assert!((high - before.max[2] - (1. - below)).abs() < 1e-4);
+            e.command("undo")?;
+            assert_eq!(e.scene.model.bounding_box_exact(), before);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn edited_surface_text_keeps_its_place_and_reopens() -> Result<(), String> {
+        let mut e = cube()?;
+        e.scene.model.objects[0].volumes[0].mesh = Arc::new(orca_mesh::its_make_sphere(15., 0.1));
+        let font = font();
+        let styled = |text: &str| {
+            let mut s = settings(font.path(), text, 1., true);
+            s.config.properties.char_gap = Some(31);
+            s.config.properties.line_gap = Some(-81);
+            s
+        };
+        let id = part(&mut e, ModelVolumeType::ModelPart, &styled("Hi"))?;
+        let place = e.scene.model.objects[0].volumes[1].transform;
+        e.edit(|s| update(s, id, ModelVolumeType::ModelPart, &styled("Hi\nII")))?;
+        let v = &e.scene.model.objects[0].volumes[1];
+        assert_eq!((v.id, v.transform), (id, place));
+        let (lo, hi) = v.mesh.bounds();
+        assert!(hi[2] - lo[2] > 1.05);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("text.3mf");
+        crate::job::save_new(&path, &e.scene.project()?)?;
+        let mut copy = Editor::default();
+        copy.load(&path)?;
+        let v = &copy.scene.model.objects[0].volumes[1];
+        assert_eq!(v.text_configuration.as_ref().unwrap().text, "Hi\nII");
+        assert_eq!(v.text_configuration.as_ref().unwrap().properties.char_gap, Some(31));
+        assert!(v.emboss_shape.as_ref().unwrap().use_surface);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].text_configuration.as_ref().unwrap().text, "Hi");
+        Ok(())
+    }
+
+    #[test]
+    fn surface_text_is_cut_along_the_normal_of_every_side() -> Result<(), String> {
+        let font = font();
+        for normal in [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y, DVec3::Z, -DVec3::Z] {
+            for kind in [ModelVolumeType::ModelPart, ModelVolumeType::NegativeVolume] {
+                let mut e = cube()?;
+                let o = &e.scene.model.objects[0];
+                let center = DVec3::from(o.instance_bounding_box(&o.instances[0], false).center());
+                e.edit(|s| {
+                    add_part(s, 0, kind, (center + normal * 10., normal), &settings(font.path(), "O", 1., true))
+                        .map(|_| ())
+                })?;
+                let v = &e.scene.model.objects[0].volumes[1];
+                let (lo, hi) = v.mesh.bounds();
+                let (back, front) = if kind == ModelVolumeType::ModelPart { (-0.015, 1.) } else { (-1., 0.015) };
+                assert!((lo[2] - back).abs() < 1e-4 && (hi[2] - front).abs() < 1e-4, "{normal} {lo:?} {hi:?}");
+                let mut edges = std::collections::HashSet::new();
+                for &[a, b, c] in v.mesh.indices() {
+                    for (i, j) in [(a, b), (b, c), (c, a)] {
+                        assert!(edges.remove(&(j, i)) || edges.insert((i, j)));
+                    }
+                }
+                assert!(edges.is_empty());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_text_alone_is_an_object_on_the_bed() -> Result<(), String> {
+        let font = font();
+        let mut e = Editor::default();
+        let mut id = None;
+        e.edit(|s| {
+            id = Some(add_object(s, [88., 100., 0.], &settings(font.path(), "AB", 1., false))?);
+            Ok(())
+        })?;
+        let id = id.unwrap();
+        assert_eq!(e.scene.selected, [0].into());
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+        let b = e.scene.model.objects[0].bounding_box_exact();
+        assert_eq!((b.min[2], b.max[2], b.center()), (0., 1., [88., 100., 0.5]));
+        for (kind, surface) in [(ModelVolumeType::NegativeVolume, false), (ModelVolumeType::ModelPart, true)] {
+            let edit = settings(font.path(), "A", 2., surface);
+            assert_eq!(e.edit(|s| update(s, id, kind, &edit)).unwrap_err(), "No base mesh");
+        }
+        e.edit(|s| update(s, id, ModelVolumeType::ModelPart, &settings(font.path(), "A", 2., false)))?;
+        let b = e.scene.model.objects[0].bounding_box_exact();
+        assert_eq!((b.min[2], b.max[2]), (0., 2.));
+        e.edit(|s| remove(s, id))?;
+        assert!(e.scene.model.objects.is_empty());
+        e.command("undo")?;
+        e.command("undo")?;
+        e.command("undo")?;
+        assert!(e.scene.model.objects.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rotation_and_height_above_the_surface_are_read_back() -> Result<(), String> {
+        let font = font();
+        let mut e = cube()?;
+        part(&mut e, ModelVolumeType::ModelPart, &settings(font.path(), "A", 1., false))?;
+        assert_eq!(distance(&e.scene, 0, 1), None);
+        let volume = &mut e.scene.model.objects[0].volumes[1].transform;
+        turn(volume, 30.);
+        lift(volume, 0.5);
+        assert!((angle(*volume) - 30.).abs() < 1e-3);
+        assert!((distance(&e.scene, 0, 1).unwrap() - 0.5).abs() < 1e-4);
+        Ok(())
+    }
+}

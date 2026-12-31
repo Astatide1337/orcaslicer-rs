@@ -1,4 +1,47 @@
 //! GLGizmoSVG placement. Keep the original SVG for editing after 3MF reload.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Side {
+    Top,
+    Bottom,
+    Front,
+    Back,
+    Left,
+    Right,
+}
+impl Side {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Top => "Top",
+            Self::Bottom => "Bottom",
+            Self::Front => "Front",
+            Self::Back => "Back",
+            Self::Left => "Left",
+            Self::Right => "Right",
+        }
+    }
+    const ALL: [Self; 6] = [Self::Top, Self::Bottom, Self::Front, Self::Back, Self::Left, Self::Right];
+    fn frame(self) -> orca_geometry::Transformation {
+        orca_geometry::Transformation::from_linear(match self {
+            Self::Top => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            Self::Bottom => [[1., 0., 0.], [0., -1., 0.], [0., 0., -1.]],
+            Self::Front => [[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]],
+            Self::Back => [[-1., 0., 0.], [0., 0., 1.], [0., 1., 0.]],
+            Self::Left => [[0., 0., -1.], [-1., 0., 0.], [0., 1., 0.]],
+            Self::Right => [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]],
+        })
+    }
+    fn from_frame(t: orca_geometry::Transformation) -> Self {
+        let m = t.linear();
+        Self::ALL
+            .into_iter()
+            .max_by(|a, b| {
+                let score = |s: Self| s.frame().linear().iter().zip(m).map(|(row, r)| row[2] * r[2]).sum::<f64>();
+                score(*a).total_cmp(&score(*b))
+            })
+            .unwrap()
+    }
+}
+
 use super::*;
 use orca_geometry::{Transformation, assemble_transform};
 use orca_model::{EmbossShape, ModelObject, ModelVolumeType, SvgFile};
@@ -8,7 +51,7 @@ pub(crate) struct Svg {
     pub depth: f64,
     pub negative: bool,
     pub scale: f64,
-    pub side: Side,
+    pub(in crate::operations) side: Side,
     pub surface: bool,
     pub mirror: [bool; 2],
     pub angle: f64,
