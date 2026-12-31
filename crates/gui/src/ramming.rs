@@ -1,5 +1,6 @@
 //! The editor of `filament_ramming_parameters`: RammingDialog in WipeTowerDialog.cpp.
 mod chart;
+use crate::controls::Modal;
 use crate::{App, fields::Change, release_dialogs::confirmation_buttons, widgets::Edit};
 use chart::{BOTTOM, Chart, HEIGHT, LEFT, SIDE, WIDTH};
 use eframe::egui::*;
@@ -21,7 +22,7 @@ impl App {
         let Some(mut e) = self.settings.ramming.take() else { return };
         let mut answer = None;
         let modal = Modal::new(Id::new("ramming")).show(ctx, |ui| {
-            ui.heading(self.tr("Ramming customization"));
+            crate::controls::title(ui, self.tr("Ramming customization"));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     self.ramming_chart(ui, &mut e.chart);
@@ -67,12 +68,15 @@ impl App {
             answer = confirmation_buttons(ui, &self.tr("OK"), &self.tr("Cancel"));
         });
         if !e.warned {
-            Modal::new(Id::new("ramming warning")).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("ramming warning")).show(ctx, |ui| {
                 ui.set_width(440.);
-                ui.heading(self.tr("Warning"));
+                crate::controls::title(ui, self.tr("Warning"));
                 ui.label(self.tr(WARNING));
                 e.warned = ui.button(self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
             });
+            if modal.should_close() {
+                e.warned = true;
+            }
         } else if answer == Some(true) {
             return self.apply_field(e.change, Edit::Text(e.chart.text()));
         } else if answer.is_some() || modal.should_close() {

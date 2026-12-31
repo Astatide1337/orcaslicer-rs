@@ -127,14 +127,19 @@ impl App {
     pub fn modes_question(&mut self, ctx: &Context) {
         let Some(mut question) = self.settings.question.take() else { return };
         let mut answer = None;
-        Modal::new(Id::new("imex question")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("imex question")).show(ctx, |ui| {
             ui.set_max_width(460.);
-            ui.heading(self.tr("IDEX/IQEX Parallel Mode Warning"));
+            crate::controls::title(ui, self.tr("IDEX/IQEX Parallel Mode Warning"));
             ui.label(&question.text);
-            ui.checkbox(&mut question.silent, self.tr("Don't show these warnings again"));
-            ui.horizontal(|ui| {
+            crate::controls::tick(ui, &mut question.silent, self.tr("Don't show these warnings again"));
+            crate::controls::answers(ui, |ui| {
                 for (label, yes) in [("Yes", true), ("No", false)] {
-                    if ui.button(self.tr(label)).clicked() {
+                    let r = if yes {
+                        crate::controls::main(ui, true, self.tr(label))
+                    } else {
+                        crate::controls::other(ui, true, self.tr(label))
+                    };
+                    if r.clicked() {
                         answer = Some(yes);
                     }
                 }
@@ -143,6 +148,9 @@ impl App {
                 answer = Some(false);
             }
         });
+        if modal.should_close() {
+            answer = Some(false);
+        }
         let Some(yes) = answer else {
             self.settings.question = Some(question);
             return;

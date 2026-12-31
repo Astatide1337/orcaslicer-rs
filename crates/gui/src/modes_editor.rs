@@ -210,14 +210,14 @@ pub fn draw(
         if ui.button(cat.tr("Add Mode")).clicked() {
             action = Some(Action::Add);
         }
-        ui.label("?").on_hover_text(cat.tr("Each mode names the tool heads that take part and the role each one plays. Click a tool button to cycle its role — hover a color below for what each role does."));
+        ui.label("?").tip(cat.tr("Each mode names the tool heads that take part and the role each one plays. Click a tool button to cycle its role — hover a color below for what each role does."));
     });
     ui.horizontal_wrapped(|ui| {
         for role in Role::ALL.into_iter().filter(|r| grid.offers(*r)) {
             let (color, name, hint) = style(Some(role));
             let (rect, swatch) = ui.allocate_exact_size(Vec2::splat(12.), Sense::hover());
             ui.painter().rect_filled(rect, 0., color);
-            swatch.union(ui.label(cat.context("IDEX/IQEX role", name))).on_hover_text(cat.tr(hint));
+            swatch.union(ui.label(cat.context("IDEX/IQEX role", name))).tip(cat.tr(hint));
         }
     });
     for (i, row) in rows.iter().enumerate() {
@@ -230,7 +230,7 @@ pub fn draw(
                     let id = ui.id().with("name");
                     let mut text = draft.as_ref().filter(|d| d.0 == id).map_or(&row.name, |d| &d.1).clone();
                     let edit = TextEdit::singleline(&mut text).id(id).desired_width(120.);
-                    let edit = ui.add(edit.hint_text(cat.tr("Mode name (required)"))).on_hover_text(cat.tr("Name of this parallel mode, as it appears in the plate's IDEX/IQEX mode selector. Stored in the project by name, so renaming a mode that plates already use makes them fall back to Primary. Cannot be empty — a blank name is replaced with a generated one."));
+                    let edit = ui.add(edit.hint_text(cat.tr("Mode name (required)"))).tip(cat.tr("Name of this parallel mode, as it appears in the plate's IDEX/IQEX mode selector. Stored in the project by name, so renaming a mode that plates already use makes them fall back to Primary. Cannot be empty — a blank name is replaced with a generated one."));
                     if edit.changed() {
                         *draft = Some((id, text));
                     }
@@ -251,13 +251,13 @@ pub fn draw(
                             }
                         });
                     });
-                    if ui.button("🗑").on_hover_text(cat.tr("Remove mode")).clicked() {
+                    if ui.button("🗑").tip(cat.tr("Remove mode")).clicked() {
                         action = Some(Action::Remove(i));
                     }
                 }
                 if let Some(changed) = saved.and_then(|saved| differs(&rows, saved, i)) {
                     let tip = cat.tr("Discard in-session edits to this mode (snap back to saved value)");
-                    if ui.add_enabled(changed, Button::new("↺")).on_hover_text(tip).clicked() {
+                    if ui.add_enabled(changed, Button::new("↺")).tip(tip).clicked() {
                         *draft = None;
                         action = Some(Action::Reset(i));
                     }
@@ -276,7 +276,7 @@ pub fn draw(
                                 let fixed = is_primary(i) || role == Some(Role::Primary);
                                 // A fixed head keeps its color: a disabled button would fade.
                                 let button = button.sense(if fixed { Sense::hover() } else { Sense::click() });
-                                let button = ui.add(button).on_hover_text(cat.context("IDEX/IQEX role", name));
+                                let button = ui.add(button).tip(cat.context("IDEX/IQEX role", name));
                                 if button.clicked() {
                                     action = Some(Action::Turn(i, head));
                                 }
@@ -288,13 +288,13 @@ pub fn draw(
                 let width = (ui.available_width() - 32.).clamp(70., 220.);
                 let field = ui.add_sized([width, 54.], TextEdit::multiline(&mut text).font(TextStyle::Monospace).desired_rows(3));
                 let hint = "G-code emitted once at the start of a print that uses this mode, before the machine start G-code. This is where the printer is put into the matching firmware mode — for example a Klipper SET_PRINT_MODE call or a RepRapFirmware M567 — since the slicer only emits the Primary tool's paths and the firmware drives the Copy / Mirror tools.\n\nPlaceholders are supported; use the edit button to browse them. Leave empty if the mode needs no firmware setup.";
-                if field.on_hover_text(cat.tr(hint)).changed() {
+                if field.tip(cat.tr(hint)).changed() {
                     action = Some(Action::Template(i, text));
                 }
                 let edit = edit_icon.clone().map_or_else(|| Button::new(cat.tr("Edit")), |icon| {
                     Button::image(icon.fit_to_exact_size(Vec2::splat(20.))).frame(false)
                 });
-                if ui.add(edit).on_hover_text(cat.tr("Edit G-code / browse placeholders")).clicked() {
+                if ui.add(edit).tip(cat.tr("Edit G-code / browse placeholders")).clicked() {
                     action = Some(Action::Code(i));
                 }
             });

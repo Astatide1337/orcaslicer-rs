@@ -484,7 +484,7 @@ impl App {
                 message_text(ui, &title, &message, logo);
                 dialog_footer(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0, |ui| {
                     ui.add_space(MESSAGE_TEXT_INSET);
-                    ui.checkbox(&mut self.files.remember_choice, remember);
+                    crate::controls::tick(ui, &mut self.files.remember_choice, remember);
                 })
             });
             let choice = response.inner;

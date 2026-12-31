@@ -5,6 +5,7 @@ use std::{
     sync::mpsc::{self, Receiver},
 };
 
+use crate::controls::Modal;
 use eframe::egui::*;
 use orca_cloud::{StagedVendor, VendorOffer, VendorUpdater};
 use orca_config::{SubstitutionContext, SubstitutionRule};
@@ -185,7 +186,7 @@ impl App {
     pub(super) fn vendor_update_dialog(&mut self, ctx: &Context) {
         if self.vendor_updates.incompatible {
             let result = Modal::new(Id::new("incompatible vendor configuration")).show(ctx, |ui| {
-                ui.heading(self.tr("Configuration incompatible"));
+                crate::controls::title(ui, self.tr("Configuration incompatible"));
                 ui.label(self.tr("the configuration package is incompatible with the current application."));
                 ui.button(self.tr("OK")).clicked()
             });
@@ -194,7 +195,7 @@ impl App {
             let dirty = self.edited_presets();
             let response = Modal::new(Id::new("vendor configuration update")).show(ctx, |ui| {
                 ui.set_width(560.);
-                ui.heading(self.tr("Configuration update"));
+                crate::controls::title(ui, self.tr("Configuration update"));
                 ui.label(self.tr("A new configuration package is available. Do you want to install it?"));
                 ScrollArea::vertical().max_height(430.).show(ui, |ui| {
                     ui.set_min_height(160.);
@@ -209,13 +210,12 @@ impl App {
                 if dirty {
                     ui.label(self.tr("Please check any unsaved changes before updating the configuration."));
                 }
-                ui.horizontal(|ui| {
+                crate::controls::answers(ui, |ui| {
                     let ok = ui
                         .add_enabled(!dirty && self.vendor_updates.installing.is_none(), Button::new(self.tr("OK")))
                         .clicked();
-                    (ok, ui.button(self.tr("Cancel")).clicked())
+                    (ok, crate::controls::main(ui, true, self.tr("Cancel")).clicked())
                 })
-                .inner
             });
             if response.inner.0
                 && let Some(data) = &self.settings.profiles.data

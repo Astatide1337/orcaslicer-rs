@@ -1,4 +1,5 @@
 //! The mixed filament section of the Prepare sidebar (Plater.cpp).
+use crate::controls::Tip;
 use crate::look::{self, Look};
 use crate::mixed_dialog::{MAX_SLOTS, Mixed, materials, text};
 use crate::publish::{choices, ramp, rgb};
@@ -339,7 +340,7 @@ impl App {
         ui.painter().rect(content, 0., look.panel, Stroke::new(1., look.line), StrokeKind::Inside);
         recipe.paint(ui, content, color);
         if target.on_hover_cursor(CursorIcon::PointingHand).clicked()
-            || recipe_target.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(recipe.tooltip()).clicked()
+            || recipe_target.on_hover_cursor(CursorIcon::PointingHand).tip(recipe.tooltip()).clicked()
         {
             *action = Some(Action::Edit(slot));
         }

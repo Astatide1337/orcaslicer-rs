@@ -132,11 +132,11 @@ fn compare_transfer_and_discard() -> Result<()> {
         .apply(&mut app)?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
     app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
-    let Some(Dialog::Unsaved(s, k, keys)) = app.settings.profiles.modal.take() else {
+    let Some(Dialog::Unsaved(s, k, table)) = app.settings.profiles.modal.take() else {
         panic!("missing unsaved changes")
     };
-    assert_eq!(keys, BTreeSet::from([key.into()]));
-    app.answer_profile(Dialog::Unsaved(s, k, keys), "Transfer")?;
+    assert_eq!(table.keys(true), BTreeSet::from([key.into()]));
+    app.answer_profile(Dialog::Unsaved(s, k, table), "Transfer")?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
     app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
     let dialog = app.settings.profiles.modal.take().unwrap();
@@ -154,8 +154,8 @@ fn selected_changes_only_are_saved() -> Result<()> {
     c.set("top_shell_layers", Value::Int(old + 1))?;
     app.choose(Switch { kind: Kind::Process, name: "High strength".into(), physical: None, slot: 0 }, false)?;
     let mut dialog = app.settings.profiles.modal.take().unwrap();
-    let Dialog::Unsaved(_, _, keys) = &mut dialog else { panic!("missing unsaved changes") };
-    assert!(keys.remove("top_shell_layers"));
+    let Dialog::Unsaved(_, _, table) = &mut dialog else { panic!("missing unsaved changes") };
+    assert!(table.untick("top_shell_layers"));
     app.answer_profile(dialog, "Save")?;
     // The user's own preset takes the changes without asking for a name.
     assert!(app.settings.profiles.modal.is_none());

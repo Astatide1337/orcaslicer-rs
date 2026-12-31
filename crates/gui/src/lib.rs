@@ -12,6 +12,7 @@ mod canvas_controls;
 mod cards;
 mod cloud_account;
 mod colour;
+mod controls;
 mod device;
 mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
@@ -49,6 +50,7 @@ mod mode;
 mod modes_editor;
 mod navigator;
 mod notifications;
+mod nozzle_cards;
 mod nozzle_warning;
 mod nozzles;
 mod pages;
@@ -58,6 +60,7 @@ mod ramming;
 mod texture_import;
 mod texture_library;
 pub use links::is_link;
+mod changes;
 mod chooser;
 mod clearance;
 mod clone;
@@ -86,12 +89,14 @@ mod section;
 mod send;
 mod settings;
 mod sidebar;
+mod tool_switch;
 mod tree;
 mod update;
 mod vendor_updates;
 mod viewport;
 mod widgets;
 
+use controls::{Checkbox, ComboBox, Modal, RadioButton, Tip};
 use eframe::{
     egui::{self, *},
     egui_wgpu::RenderState,
@@ -141,6 +146,7 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             egui_extras::install_image_loaders(&cc.egui_ctx);
             let fonts = look::fonts(root);
             cc.egui_ctx.set_fonts(fonts);
+            controls::text_sizes(&cc.egui_ctx);
             let mut app = App::new(root);
             app.attach(sessions, root);
             app.desktop = desktop;
@@ -1238,6 +1244,7 @@ impl App {
         self.poll_edit(ctx);
         self.speed_dial(ctx);
         self.bed_shape(ctx);
+        self.nozzle_count_dialog(ctx);
         self.ramming_dialog(ctx);
         self.purge_mode_dialog(ctx);
         self.check_plate(ctx);

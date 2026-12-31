@@ -41,7 +41,7 @@ impl Templates {
                 Grid::new(title).num_columns(3).show(ui, |ui| {
                     for (i, preset) in collection.ordered().enumerate() {
                         let mut on = chosen.contains(&preset.name);
-                        if ui.checkbox(&mut on, &preset.name).changed() {
+                        if crate::controls::tick(ui, &mut on, &preset.name).changed() {
                             if on {
                                 chosen.insert(preset.name.clone());
                             } else {

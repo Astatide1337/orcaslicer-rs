@@ -1,6 +1,7 @@
 //! The Move, Rotate and Scale tools: GLGizmoMove.cpp, GLGizmoRotate.cpp, GLGizmoScale.cpp and
 //! GizmoObjectManipulation.cpp.
 use super::{Edit, Frame, LARGEST, Picked, Places, Space, Values, extent};
+use crate::controls::{ComboBox, Tip};
 use crate::{
     App,
     prime_tower::ray,
@@ -620,7 +621,7 @@ impl App {
                 });
                 if tool == Tool::Scale {
                     let mut uniform = self.prepare.tools.uniform;
-                    ui.checkbox(&mut uniform, self.tr("Uniform scale"));
+                    crate::controls::tick(ui, &mut uniform, self.tr("Uniform scale"));
                     self.prepare.tools.uniform = uniform;
                 }
                 if tool == Tool::Move {
@@ -636,7 +637,7 @@ impl App {
                         let hint = self.tr(hint);
                         let drop = Button::new(self.tr("Drop"));
                         let drop = ui.add_enabled(self.editor.scene.can_drop(), drop);
-                        if drop.on_hover_text(hint.clone()).on_disabled_hover_text(hint).clicked() {
+                        if drop.tip(hint.clone()).tip_disabled(hint).clicked() {
                             out = Some(Edit::Drop);
                         }
                     }
@@ -668,7 +669,7 @@ impl App {
         let Some(image) = self.icon(icon) else { return false };
         let button = Button::image(image.fit_to_exact_size(Vec2::splat(16.))).frame(false);
         let r = ui.add_visible(shown, button);
-        let r = if hint.is_empty() { r } else { r.on_hover_text(self.tr(hint)) };
+        let r = if hint.is_empty() { r } else { r.tip(self.tr(hint)) };
         shown && r.clicked()
     }
     /// The axes that values and handles follow.
@@ -684,7 +685,7 @@ impl App {
             }
         }
         if tool == Tool::Rotate {
-            ui.label(self.tr("World")).on_hover_text(hint);
+            ui.label(self.tr("World")).tip(hint);
             return;
         }
         let mut space = self.prepare.tools.space;
@@ -695,10 +696,10 @@ impl App {
         let combo = ComboBox::from_id_salt("tool_space").width(70.).selected_text(self.tr(name(space)));
         let r = combo.show_ui(ui, |ui| {
             for (value, name) in &choices {
-                ui.selectable_value(&mut space, *value, self.tr(name));
+                crate::controls::row_value(ui, &mut space, *value, self.tr(name));
             }
         });
-        r.response.on_hover_text(hint);
+        r.response.tip(hint);
         self.prepare.tools.space = space;
     }
     /// The buttons that align and distribute. Says which one the pointer is on.
@@ -722,11 +723,11 @@ impl App {
             let combo = ComboBox::from_id_salt("tool_align").width(70.).selected_text(shown);
             let r = combo.show_ui(ui, |ui| {
                 if within {
-                    ui.selectable_value(&mut to_parent, false, &selection);
+                    crate::controls::row_value(ui, &mut to_parent, false, &selection);
                 }
-                ui.selectable_value(&mut to_parent, true, &parent);
+                crate::controls::row_value(ui, &mut to_parent, true, &parent);
             });
-            r.response.on_hover_text(self.tr("Reference for alignment"));
+            r.response.tip(self.tr("Reference for alignment"));
             self.prepare.tools.to_parent = to_parent;
             const NAMES: [[(&str, &str); 3]; 3] = [
                 [("Align left", "-X"), ("Align left-right center", "X"), ("Align right", "+X")],
@@ -787,7 +788,7 @@ impl App {
         if r.hovered() && on {
             *hover = Some((axis, how));
         }
-        if r.on_hover_text(&text).on_disabled_hover_text(&text).clicked() {
+        if r.tip(&text).tip_disabled(&text).clicked() {
             self.prepare.tools.pressed = Some(Edit::Align(axis, how));
         }
     }

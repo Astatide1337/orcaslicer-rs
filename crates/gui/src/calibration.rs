@@ -107,32 +107,39 @@ impl Dialog {
             (Pass::Yolo, "YOLO (Recommended)"),
             (Pass::Perfectionist, "YOLO (Perfectionist)"),
         ] {
-            if ui.radio(std::mem::discriminant(&self.pass) == std::mem::discriminant(&pass), cat.tr(label)).clicked() {
+            if crate::controls::radio(
+                ui,
+                std::mem::discriminant(&self.pass) == std::mem::discriminant(&pass),
+                cat.tr(label),
+            )
+            .clicked()
+            {
                 self.pass = pass;
             }
         }
         ui.separator();
         ui.label(cat.tr("Top Surface Pattern"));
-        if ui.radio(matches!(self.pattern, Pattern::ArchimedeanChords), cat.tr("Archimedean Chords")).clicked() {
+        if crate::controls::radio(ui, matches!(self.pattern, Pattern::ArchimedeanChords), cat.tr("Archimedean Chords"))
+            .clicked()
+        {
             self.pattern = Pattern::ArchimedeanChords;
         }
-        if ui.radio(matches!(self.pattern, Pattern::Monotonic), cat.tr("Monotonic")).clicked() {
+        if crate::controls::radio(ui, matches!(self.pattern, Pattern::Monotonic), cat.tr("Monotonic")).clicked() {
             self.pattern = Pattern::Monotonic;
         }
     }
     fn pa(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
         let old = (self.mode, self.bowden);
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.bowden, false, cat.tr("DDE"));
-            ui.radio_value(&mut self.bowden, true, cat.tr("Bowden"));
+            crate::controls::radio_value(ui, &mut self.bowden, false, cat.tr("DDE"));
+            crate::controls::radio_value(ui, &mut self.bowden, true, cat.tr("Bowden"));
         });
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.mode, Some(PressureTower), cat.tr("PA Tower"));
+            crate::controls::radio_value(ui, &mut self.mode, Some(PressureTower), cat.tr("PA Tower"));
             ui.add_enabled_ui(c.bool("belt_printer") != Some(true), |ui| {
                 for (method, label) in [(PressureLine, "PA Line"), (PressurePattern, "PA Pattern")] {
-                    ui.radio_value(&mut self.mode, Some(method), cat.tr(label)).on_disabled_hover_text(
-                        cat.tr("Not enabled yet on belt printers — use the PA Tower method instead."),
-                    );
+                    crate::controls::radio_value(ui, &mut self.mode, Some(method), cat.tr(label))
+                        .tip_disabled(cat.tr("Not enabled yet on belt printers — use the PA Tower method instead."));
                 }
             });
         });
@@ -141,7 +148,7 @@ impl Dialog {
         }
         range(ui, cat, &mut self.p, ["Start PA: ", "End PA: ", "PA step: "], "");
         ui.add_enabled_ui(self.mode == Some(PressureLine), |ui| {
-            ui.checkbox(&mut self.p.print_numbers, cat.tr("Print numbers"));
+            crate::controls::tick(ui, &mut self.p.print_numbers, cat.tr("Print numbers"));
         });
         ui.add_enabled_ui(self.mode == Some(PressurePattern), |ui| {
             for (label, value, tip) in [
@@ -150,7 +157,7 @@ impl Dialog {
             ] {
                 ui.horizontal(|ui| {
                     ui.label(cat.tr(label));
-                    if ui.add(TextEdit::singleline(value).desired_width(120.)).on_hover_text(cat.tr(tip)).changed() {
+                    if ui.add(TextEdit::singleline(value).desired_width(120.)).tip(cat.tr(tip)).changed() {
                         value.retain(|c| c.is_ascii_digit() || c == ',');
                     }
                 });
@@ -167,7 +174,7 @@ impl Dialog {
             Temperature => {
                 ui.horizontal_wrapped(|ui| {
                     for (i, &(name, a, b)) in dialog::TEMPERATURE_RANGES.iter().enumerate() {
-                        if ui.radio_value(&mut self.material, i, cat.tr(name)).changed() {
+                        if crate::controls::radio_value(ui, &mut self.material, i, cat.tr(name)).changed() {
                             p.start = a.into();
                             p.end = b.into();
                         }
@@ -176,7 +183,7 @@ impl Dialog {
                 if c.bool("belt_printer") == Some(true) {
                     ui.label(cat.tr("Test model"));
                     for (index, name) in ["Standard", "Overhang"].into_iter().enumerate() {
-                        ui.radio_value(&mut p.test_model, index, cat.context("Test model", name));
+                        crate::controls::radio_value(ui, &mut p.test_model, index, cat.context("Test model", name));
                     }
                 }
                 let unit = cat.tr("℃");
@@ -199,14 +206,14 @@ impl Dialog {
             Vfa => {
                 range(ui, cat, p, ["Start speed: ", "End speed: ", "Step"], " mm/s");
                 scale_checkbox(ui, cat, p);
-                ui.checkbox(&mut self.auto, cat.tr("Auto-adjust to max volumetric speed"));
+                crate::controls::tick(ui, &mut self.auto, cat.tr("Auto-adjust to max volumetric speed"));
             }
             Cornering | Frequency | Damping => {
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut p.test_model, 0, cat.tr("Ringing Tower"));
-                    ui.radio_value(&mut p.test_model, 1, cat.tr("Fast Tower"));
+                    crate::controls::radio_value(ui, &mut p.test_model, 0, cat.tr("Ringing Tower"));
+                    crate::controls::radio_value(ui, &mut p.test_model, 1, cat.tr("Fast Tower"));
                     if mode == Cornering {
-                        ui.radio_value(&mut p.test_model, 2, cat.tr("SCV-V2"));
+                        crate::controls::radio_value(ui, &mut p.test_model, 2, cat.tr("SCV-V2"));
                     }
                 });
                 if mode == Cornering {
@@ -236,7 +243,7 @@ impl Dialog {
                 let shared = flavor == Some(GCodeFlavor::RepRapFirmware);
                 ComboBox::from_label(cat.tr("Input shaper type")).selected_text(&p.shaper_type).show_ui(ui, |ui| {
                     for &label in dialog::shapers(c) {
-                        ui.selectable_value(&mut p.shaper_type, label.to_owned(), label);
+                        crate::controls::row_value(ui, &mut p.shaper_type, label.to_owned(), label);
                     }
                 });
                 ui.weak(cat.tr(match flavor {
@@ -374,7 +381,7 @@ fn pattern_values(input: &str) -> Vec<f64> {
 }
 
 fn scale_checkbox(ui: &mut Ui, cat: &Language, p: &mut Params) {
-    ui.checkbox(&mut p.nozzle_based_resize, cat.tr("Auto-scale for nozzle")).on_hover_text(cat.tr(concat!(
+    crate::controls::tick(ui, &mut p.nozzle_based_resize, cat.tr("Auto-scale for nozzle")).tip(cat.tr(concat!(
         "This model is designed around a 0.4 mm nozzle with a 0.2 mm layer height.\n",
         "When the scaling option is enabled (recommended), it dynamically resizes to match your current nozzle diameter",
         " and an appropriate layer height, making the test both accurate and easy to read.\n",
@@ -482,20 +489,20 @@ impl App {
                 }
                 ok.clicked()
             });
-            if warning.inner || (!warning.backdrop_response.clicked() && warning.should_close()) {
+            if warning.inner || warning.should_close() {
                 d.error.clear();
             }
         } else if let Some(notice) = &d.confirm {
             let modal = Modal::new(Id::new("Calibration notice")).show(ctx, |ui| {
                 ui.set_width(430.);
-                ui.heading(self.tr(d.title()));
+                crate::controls::title(ui, self.tr(d.title()));
                 ui.label(&notice.text);
-                ui.horizontal(|ui| {
+                crate::controls::answers(ui, |ui| {
                     let label = if notice.question { "Yes" } else { "OK" };
-                    let accept = ui.add_enabled(self.job.is_none(), Button::new(self.tr(label)));
+                    let accept = crate::controls::main(ui, self.job.is_none(), self.tr(label));
                     submit = accept.clicked();
                     if notice.question {
-                        let no = ui.button(self.tr("No"));
+                        let no = crate::controls::other(ui, true, self.tr("No"));
                         if ui.memory(|m| m.focused().is_none()) {
                             no.request_focus();
                         }
@@ -506,8 +513,7 @@ impl App {
                 });
             });
             // The original ignores the return value of the informational OK dialog.
-            // A backdrop click is not a dismissal in the native dialog.
-            if !modal.backdrop_response.clicked() && modal.should_close() {
+            if modal.should_close() {
                 if notice.question {
                     cancel = true;
                 } else {

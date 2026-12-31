@@ -339,7 +339,7 @@ impl App {
                 }
             }
             let label = self.tr("Construction");
-            ui.checkbox(&mut self.design.tools.construction, label);
+            crate::controls::tick(ui, &mut self.design.tools.construction, label);
             if ui.button(self.tr("Fit")).clicked() {
                 self.design.tools.fit = true
             }

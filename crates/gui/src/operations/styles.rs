@@ -226,7 +226,7 @@ impl StylePicker {
             ui.label(cat.tr("Style"));
             ComboBox::from_id_salt("emboss style").selected_text(&current.config.name).show_ui(ui, |ui| {
                 for (i, style) in styles.items.iter().enumerate() {
-                    if ui.selectable_label(active == Some(i), &style.config.name).clicked() {
+                    if crate::controls::row(ui, active == Some(i), &style.config.name).clicked() {
                         if modified && active != Some(i) {
                             self.prompt = Some(Prompt::Load(i));
                         } else {

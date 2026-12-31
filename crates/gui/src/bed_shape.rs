@@ -211,7 +211,7 @@ impl App {
             let color = if missing { ui.visuals().error_fg_color } else { ui.visuals().text_color() };
             let label = ui.add_sized([150., 20.], Label::new(RichText::new(name).color(color)).truncate());
             if !path.is_empty() {
-                label.on_hover_text(if missing { format!("{} {path}", self.tr("Not found:")) } else { path.into() });
+                label.tip(if missing { format!("{} {path}", self.tr("Not found:")) } else { path.into() });
             }
             let load = ui.button(self.tr("Load...")).clicked();
             (load, ui.add_enabled(!path.is_empty(), Button::new(self.tr("Remove"))).clicked())
@@ -222,7 +222,7 @@ impl App {
         let Some(mut d) = self.settings.bed.take() else { return };
         let mut answer = None;
         let modal = Modal::new(Id::new("bed shape")).show(ctx, |ui| {
-            ui.heading(self.tr("Bed Shape"));
+            crate::controls::title(ui, self.tr("Bed Shape"));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(270.);
@@ -231,14 +231,14 @@ impl App {
                     let name = PAGES.iter().find(|p| p.0 == d.page).unwrap().1;
                     ComboBox::from_id_salt("shape").width(200.).selected_text(self.tr(name)).show_ui(ui, |ui| {
                         for (page, name) in PAGES {
-                            ui.selectable_value(&mut d.page, page, self.tr(name));
+                            crate::controls::row_value(ui, &mut d.page, page, self.tr(name));
                         }
                     });
                     let mut changed = d.page != before;
                     let mut pair = |ui: &mut Ui, label: &str, tip: &str, values: &mut [f64], range| {
                         let two = values.len() == 2;
                         ui.horizontal(|ui| {
-                            ui.add_sized([70., 20.], Label::new(self.tr(label))).on_hover_text(self.tr(tip));
+                            ui.add_sized([70., 20.], Label::new(self.tr(label))).tip(self.tr(tip));
                             for (i, v) in values.iter_mut().enumerate() {
                                 if two {
                                     ui.label(["x", "y"][i]);
@@ -297,9 +297,14 @@ impl App {
                 });
                 d.draw(ui, &self.tr("1x1 Grid: %d mm"));
             });
-            ui.horizontal(|ui| {
+            crate::controls::answers(ui, |ui| {
                 for (label, yes) in [("OK", true), ("Cancel", false)] {
-                    if ui.button(self.tr(label)).clicked() {
+                    let r = if yes {
+                        crate::controls::main(ui, true, self.tr(label))
+                    } else {
+                        crate::controls::other(ui, true, self.tr(label))
+                    };
+                    if r.clicked() {
                         answer = Some(yes);
                     }
                 }

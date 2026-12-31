@@ -1,5 +1,6 @@
 //! SavePresetDialog.cpp and Tab::save_preset: name checks, project presets, detaching and the
 //! physical printer that follows a renamed printer preset.
+use crate::controls::Tip;
 use crate::{
     App,
     profiles::{AfterChanges, Dialog, kind_name},
@@ -16,7 +17,7 @@ const MODIFIED: &str = " (modified)";
 /// First layer and other layer bed temperatures in the order of BedType.
 const BEDS: [&str; 6] = ["cool", "eng", "hot", "textured", "textured_cool", "supertack"];
 
-/// The preset change that waits for the save, with the options to keep.
+/// The preset change that waits for the save, with the options that are not saved.
 pub type Next = Option<(AfterChanges, BTreeSet<String>)>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,7 +29,15 @@ pub enum Physical {
 impl Form {
     /// Save into the user folder under this name.
     pub fn named(kind: Kind, name: &str) -> Self {
-        Self { kind, name: name.into(), project: false, detach: false, physical: Physical::Change, next: None }
+        Self {
+            kind,
+            name: name.into(),
+            project: false,
+            detach: false,
+            physical: Physical::Change,
+            next: None,
+            fresh: false,
+        }
     }
 }
 pub struct Form {
@@ -38,6 +47,8 @@ pub struct Form {
     pub detach: bool,
     pub physical: Physical,
     pub next: Next,
+    /// The name is to be selected.
+    pub fresh: bool,
 }
 /// "Temperature Safety Check", shown before a filament is saved.
 pub struct Warning {
@@ -197,7 +208,7 @@ impl App {
         let warning = (kind == Kind::Filament && !silenced && coll.current_is_dirty())
             .then(|| temperature_pairs(b, &self.cat))
             .flatten();
-        let form = Form { kind, name, project, detach: false, physical: Physical::Change, next };
+        let form = Form { kind, name, project, detach: false, physical: Physical::Change, next, fresh: true };
         if let Some(text) = warning {
             self.settings.profiles.modal = Some(Dialog::Temperatures(Warning { text, silence: false, form, direct }));
             Ok(())
@@ -232,8 +243,9 @@ impl App {
         let coll = b.collection_mut(form.kind);
         let original = coll.selected()?.clone();
         if let Some((_, keys)) = &form.next {
-            let mut filtered = coll.find(&original.name).ok_or("Unknown preset")?.config.clone();
-            filtered.apply_only(&original.config, keys.iter().map(String::as_str), true)?;
+            let mut filtered = original.config.clone();
+            let saved = &coll.find(&original.name).ok_or("Unknown preset")?.config;
+            filtered.apply_only(saved, keys.iter().map(String::as_str), true)?;
             coll.edited.as_mut().unwrap().config = filtered;
         }
         if let Err(e) = self.settings.save_preset(&form) {
@@ -258,9 +270,14 @@ impl App {
     pub fn save_form(&self, ui: &mut Ui, form: &mut Form) -> Option<&'static str> {
         let b = self.settings.bundle.as_ref()?;
         let coll = b.collection(form.kind);
-        ui.heading(self.tr("Save preset"));
+        crate::controls::title(ui, self.tr("Save preset"));
+        ui.set_width(360.);
+        ui.spacing_mut().item_spacing.y = 5.;
         ui.label(self.tr("Save %s as").replace("%s", self.cat.tr(kind_name(form.kind))));
-        let edit = ui.add(TextEdit::singleline(&mut form.name).desired_width(f32::INFINITY));
+        let edit = crate::controls::field(ui, &mut form.name, 360.);
+        if std::mem::take(&mut form.fresh) {
+            crate::controls::select_all(ui, &edit, &form.name);
+        }
         let status = check_name(b, form.kind, &form.name, &self.cat);
         if let Status::Warning(text) | Status::Invalid(text) = &status {
             ui.colored_label(Color32::from_rgb(255, 111, 0), text);
@@ -287,7 +304,7 @@ impl App {
                     (Physical::Switch, self.tr("Simply switch to \"%1%\"").replace("%1%", &form.name)),
                 ];
                 for (value, text) in choices {
-                    ui.radio_value(&mut form.physical, value, text);
+                    crate::controls::radio_value(ui, &mut form.physical, value, text);
                 }
             });
         }
@@ -297,49 +314,50 @@ impl App {
         if existing {
             project = coll.is_embedded(&form.name);
         }
+        ui.add_space(14.);
         ui.add_enabled_ui(!existing, |ui| {
-            ui.radio_value(&mut project, false, self.tr("User Preset"));
-            ui.radio_value(&mut project, true, self.tr("Preset Inside Project"));
+            ui.spacing_mut().item_spacing.y = 12.;
+            crate::controls::radio_value(ui, &mut project, false, self.tr("User Preset"));
+            crate::controls::radio_value(ui, &mut project, true, self.tr("Preset Inside Project"));
         });
         form.project = project;
+        ui.add_space(8.);
         if self.desktop.effective_mode() == Mode::Develop
             && let Ok(p) = coll.selected()
         {
             let parent = if p.vendor.is_some() { &p.name } else { p.inherits() };
             let text = if parent.is_empty() { "Save without parent" } else { "Detach from parent" };
-            ui.checkbox(&mut form.detach, self.tr(text)).on_hover_text(self.tr("Copies all inherited values from the parent into this preset and removes the parent relationship. Presets compatible only with the parent may become unsupported."));
+            crate::controls::tick(ui, &mut form.detach, self.tr(text)).tip(self.tr("Copies all inherited values from the parent into this preset and removes the parent relationship. Presets compatible only with the parent may become unsupported."));
             if parent.is_empty() {
-                ui.weak(self.tr("Unique preset"))
-                    .on_hover_text(self.tr("This preset does not inherit from another preset."));
+                ui.weak(self.tr("Unique preset")).tip(self.tr("This preset does not inherit from another preset."));
             } else {
-                ui.weak(parent).on_hover_text(self.tr("Parent preset"));
+                ui.weak(parent).tip(self.tr("Parent preset"));
             }
         }
         let valid = !matches!(status, Status::Invalid(_));
         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let mut answer = (valid && enter).then_some("OK");
-        ui.horizontal(|ui| {
-            if ui.add_enabled(valid, Button::new(self.tr("OK"))).clicked() {
+        crate::controls::answers(ui, |ui| {
+            if crate::controls::main(ui, valid, self.tr("OK")).clicked() {
                 answer = Some("OK");
             }
-            if ui.button(self.tr("Cancel")).clicked() {
+            if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
                 answer = Some("Cancel");
             }
         });
         answer
     }
     pub fn temperature_form(&self, ui: &mut Ui, w: &mut Warning) -> Option<&'static str> {
-        ui.heading(self.tr("Temperature Safety Check"));
+        crate::controls::title(ui, self.tr("Temperature Safety Check"));
         ui.label(&w.text);
-        ui.checkbox(&mut w.silence, self.tr("Don't warn again for this preset"));
-        ui.horizontal(|ui| {
-            if ui.button(self.tr("Continue")).clicked() {
+        crate::controls::tick(ui, &mut w.silence, self.tr("Don't warn again for this preset"));
+        crate::controls::answers(ui, |ui| {
+            if crate::controls::main(ui, true, self.tr("Continue")).clicked() {
                 Some("Continue")
             } else {
-                ui.button(self.cat.context("Navigation", "Back")).clicked().then_some("Cancel")
+                crate::controls::other(ui, true, self.cat.context("Navigation", "Back")).clicked().then_some("Cancel")
             }
         })
-        .inner
     }
 }
 

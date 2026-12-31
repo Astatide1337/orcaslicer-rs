@@ -108,10 +108,10 @@ impl App {
         o.distance = o.distance.max(0.);
         ui.label(cat.tr("0 means auto spacing."));
         ui.separator();
-        ui.checkbox(&mut o.rotations, cat.tr("Auto rotate for arrangement"));
-        ui.checkbox(&mut o.multi_material, cat.tr("Allow multiple materials on same plate"));
+        crate::controls::tick(ui, &mut o.rotations, cat.tr("Auto rotate for arrangement"));
+        crate::controls::tick(ui, &mut o.multi_material, cat.tr("Allow multiple materials on same plate"));
         if o.bambu && scans {
-            ui.checkbox(&mut o.avoid_calibration, cat.tr("Avoid extrusion calibration region"));
+            crate::controls::tick(ui, &mut o.avoid_calibration, cat.tr("Avoid extrusion calibration region"));
         }
         ui.add_enabled(!o.rotations, Checkbox::new(&mut o.align_to_y, cat.tr("Align to Y axis")));
         ui.separator();

@@ -75,7 +75,7 @@ impl Panel {
                         ui.end_row();
                     }
                 });
-                if ui.button("🏠").on_hover_text(cat.tr("Go Home")).clicked() {
+                if ui.button("🏠").tip(cat.tr("Go Home")).clicked() {
                     out = Some(Motion::Home);
                 }
                 // Z moves first and then asks to home, as upstream does.

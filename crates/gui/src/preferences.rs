@@ -34,26 +34,28 @@ impl App {
     pub fn preferences(&mut self, ctx: &Context) {
         #[cfg(target_os = "linux")]
         if self.desktop.integration {
-            Modal::new(Id::new("desktop integration")).show(ctx, |ui| {
-                ui.heading(self.tr("Desktop Integration"));
-                ui.label(
-                    self.tr(
+            let modal =
+                Modal::new(Id::new("desktop integration")).show(ctx, |ui| {
+                    crate::controls::title(ui, self.tr("Desktop Integration"));
+                    ui.label(self.tr(
                         "Install a desktop entry and set OrcaSlicer as the default for 3D models and slicer links?",
-                    ),
-                );
-                ui.horizontal(|ui| {
-                    if ui.button(self.tr("Install")).clicked() {
-                        self.message = match associations::install(&self.root) {
-                            Ok(()) => self.tr("Desktop integration completed successfully.").to_string(),
-                            Err(e) => e.to_string(),
-                        };
-                        self.desktop.integration = false;
-                    }
-                    if ui.button(self.tr("Cancel")).clicked() {
-                        self.desktop.integration = false;
-                    }
+                    ));
+                    crate::controls::answers(ui, |ui| {
+                        if crate::controls::main(ui, true, self.tr("Install")).clicked() {
+                            self.message = match associations::install(&self.root) {
+                                Ok(()) => self.tr("Desktop integration completed successfully.").to_string(),
+                                Err(e) => e.to_string(),
+                            };
+                            self.desktop.integration = false;
+                        }
+                        if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
+                            self.desktop.integration = false;
+                        }
+                    });
                 });
-            });
+            if modal.should_close() {
+                self.desktop.integration = false;
+            }
         }
         if self.desktop.about {
             let logo = self.icon("OrcaSlicer");
@@ -128,8 +130,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.allocate_ui_with_layout(vec2(310., 24.), Layout::top_down(Align::Min), |ui| {
                                     ui.set_width(310.);
-                                    ui.add(Label::new(self.tr(title)).wrap())
-                                        .on_hover_text(self.tr(&tip.replace("\\n", "\n")));
+                                    ui.add(Label::new(self.tr(title)).wrap()).tip(self.tr(&tip.replace("\\n", "\n")));
                                 });
                                 self.preference(ui, kind, key, title);
                             })
@@ -154,7 +155,7 @@ impl App {
                 let selected = names.clone().find(|v| v.0 == d.text(key)).map_or("Automatic", |v| v.1);
                 ComboBox::from_id_salt(key).selected_text(self.cat.tr(selected)).show_ui(ui, |ui| {
                     for (k, name) in names {
-                        if ui.selectable_label(k == d.text(key), self.cat.tr(name)).clicked() {
+                        if crate::controls::row(ui, k == d.text(key), self.cat.tr(name)).clicked() {
                             next = json!(k)
                         }
                     }
@@ -165,7 +166,7 @@ impl App {
                     .selected_text(self.languages.iter().find(|v| v.0 == self.cat.code).map_or("English", |v| v.1))
                     .show_ui(ui, |ui| {
                         for &(code, name) in &self.languages {
-                            if ui.selectable_label(code == self.cat.code, name).clicked() {
+                            if crate::controls::row(ui, code == self.cat.code, name).clicked() {
                                 match Language::load(&self.root, code) {
                                     Ok(lang) => {
                                         self.cat = lang;
@@ -208,7 +209,7 @@ impl App {
             "checkbox" | "darkmode" | "backup" | "auto_reslice" | "bambu_cloud" => {
                 let mut checked =
                     if kind == "bambu_cloud" { d.text(key).split(';').any(|v| v == "bbl") } else { d.flag(key) };
-                if ui.checkbox(&mut checked, "").changed() {
+                if crate::controls::tick(ui, &mut checked, "").changed() {
                     next = if kind == "bambu_cloud" {
                         json!(if checked { "orca;bbl" } else { "orca" })
                     } else if kind == "darkmode" || key == "recent_models" {
@@ -256,7 +257,7 @@ impl App {
                     .selected_text(self.cat.tr(list.get(index).copied().unwrap_or_default()))
                     .show_ui(ui, |ui| {
                         for (i, &text) in list.iter().enumerate() {
-                            if ui.selectable_label(i == index, self.cat.tr(text)).clicked() {
+                            if crate::controls::row(ui, i == index, self.cat.tr(text)).clicked() {
                                 next = json!(stored[i]);
                             }
                         }

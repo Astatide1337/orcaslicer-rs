@@ -8,7 +8,6 @@ use orca_config::{
 
 #[derive(Clone, Copy)]
 pub(super) enum Scope {
-    Global,
     Plate(usize),
     All,
 }
@@ -28,6 +27,10 @@ fn mode(c: &DynamicConfig, fallback: Mode) -> Mode {
     c.enumeration("filament_map_mode").unwrap_or(fallback)
 }
 
+fn mode_of(project: &DynamicConfig) -> Mode {
+    mode(project, Mode::AutoForFlush)
+}
+
 fn concrete(value: Volume) -> Volume {
     if value == Volume::Hybrid { Volume::Standard } else { value }
 }
@@ -44,29 +47,22 @@ impl Grouping {
             Scope::Plate(i) => i,
             _ => s.current,
         }];
-        let global = matches!(scope, Scope::Global);
-        let mut selected = if global {
-            mode(c, Mode::AutoForFlush)
-        } else if resume.is_some() {
-            p.get_real_filament_map_mode(c).0
-        } else {
-            mode(&p.config, Mode::Default)
-        };
+        let mut selected =
+            if resume.is_some() { p.get_real_filament_map_mode(c).0 } else { mode(&p.config, Mode::Default) };
         if selected == Mode::NozzleManual {
             selected = Mode::Manual;
         }
         let count = c.strings("filament_colour").map_or(0, |v| v.len());
-        let maps = |key, plate: &[i32]| if global { c.ints(key).unwrap_or_default().to_vec() } else { plate.to_vec() };
-        let mut slots = maps("filament_map", p.get_real_filament_maps(c).0);
+        let mut slots = p.get_real_filament_maps(c).0.to_vec();
         slots.resize(count, 1);
         slots.iter_mut().for_each(|slot| *slot = (*slot).clamp(1, 2));
-        let mut volumes = maps("filament_volume_map", p.get_real_filament_volume_maps(c).0);
+        let mut volumes = p.get_real_filament_volume_maps(c).0.to_vec();
         volumes.resize(count, Volume::Standard as i32);
         let used = p.get_extruders_under_cli(&s.model, c, true, true).unwrap_or_default();
         let visible: Vec<_> = (0..count)
             .filter(|&i| {
                 let mixed = c.bools("filament_is_mixed").and_then(|v| v.get(i)).is_some_and(|v| *v != 0);
-                !mixed && (global || matches!(scope, Scope::All) || used.contains(&(i as i32 + 1)))
+                !mixed && (matches!(scope, Scope::All) || used.contains(&(i as i32 + 1)))
             })
             .collect();
         for &i in &visible {
@@ -89,13 +85,12 @@ impl Grouping {
         if self.revision != e.revision {
             return Err("Project changed while editing settings".into());
         }
-        let global = matches!(self.scope, Scope::Global);
         let apply = |s: &mut crate::scene::Scene| {
             if let Some(enabled) = self.smart {
                 s.config.insert("has_filament_switcher", Value::Bool(true));
                 s.config.insert("enable_filament_dynamic_map", Value::Bool(enabled));
             }
-            let global = mode(&s.config, Mode::AutoForFlush);
+            let global = mode_of(&s.config);
             let apply = |c: &mut DynamicConfig| -> Result<(), String> {
                 if self.mode == Mode::Default {
                     c.remove("filament_map_mode");
@@ -103,7 +98,7 @@ impl Grouping {
                     c.remove("filament_volume_map");
                     return Ok(());
                 }
-                if !matches!(self.scope, Scope::Global) && mode(c, global) != self.mode {
+                if mode(c, global) != self.mode {
                     c.remove("filament_map");
                 }
                 c.set("filament_map_mode", Value::Enum(self.mode as i32)).map_err(|e| e.to_string())?;
@@ -114,12 +109,11 @@ impl Grouping {
                 Ok(())
             };
             match self.scope {
-                Scope::Global => apply(&mut s.config),
                 Scope::Plate(i) => apply(&mut s.plates.plates[i].config),
                 Scope::All => s.plates.plates.iter_mut().try_for_each(|p| apply(&mut p.config)),
             }
         };
-        if global { e.configure_fields(apply) } else { e.edit(apply) }
+        e.edit(apply)
     }
 
     fn manual(&mut self, ui: &mut Ui, cat: &Language, c: &DynamicConfig) -> bool {
@@ -221,7 +215,120 @@ impl Grouping {
     }
 }
 
+/// The three choices of `FilamentGroupPopup`.
+const CHOICES: [(Mode, &str, &str); 3] = [
+    (
+        Mode::AutoForFlush,
+        "Filament-Saving Mode",
+        "Generates filament grouping for the left and right nozzles based on the most filament-saving principles to minimize waste.",
+    ),
+    (
+        Mode::AutoForMatch,
+        "Convenience Mode",
+        "Generates filament grouping for the left and right nozzles based on the printer's actual filament status, reducing the need for manual filament adjustment.",
+    ),
+    (Mode::Manual, "Custom Mode", "Manually assign filament to the left or right nozzle"),
+];
+
 impl App {
+    /// `FilamentGroupPopup`: below the slice button while the pointer is on one of the two. Linux asks before slicing
+    /// instead, because the popup would take the clicks on the button there.
+    pub(super) fn grouping_popup(&mut self, ctx: &Context, button: &Response) {
+        let id = Id::new("filament group popup");
+        let now = ctx.input(|i| i.time);
+        // When the pointer was last on one of them, and where the popup was.
+        let shown: Option<(f64, Rect)> = ctx.data(|d| d.get_temp(id));
+        let on = |rect: Rect| ctx.pointer_hover_pos().is_some_and(|at| rect.contains(at));
+        let over = on(button.rect) || shown.is_some_and(|s| on(s.1));
+        if !(over || shown.is_some_and(|s| now - s.0 < 0.3)) || !self.groups_filaments() || self.grouping.is_some() {
+            ctx.data_mut(|d| d.remove::<(f64, Rect)>(id));
+            return;
+        }
+        let (synced, switch) = self.grouping_printer();
+        let all = self.buttons.slice_all;
+        let scene = &self.editor.scene;
+        let mode = scene.plates.plates[scene.current].get_real_filament_map_mode(&scene.config).0;
+        // The printer that told its filaments is gone.
+        let mut chosen = (shown.is_none() && mode == Mode::AutoForMatch && !synced).then_some(Mode::AutoForFlush);
+        let mut smart = scene.config.bool("enable_filament_dynamic_map").unwrap_or(false);
+        let before = smart;
+        let look = look::Look::new(self.dark);
+        let at = pos2(button.rect.left() - 24. - 228., button.rect.top() + button.rect.height() * 1.25);
+        let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., look.line)).corner_radius(8);
+        let area = Area::new(id).order(Order::Foreground).fixed_pos(at).show(ctx, |ui| {
+            frame.inner_margin(Margin::symmetric(16, 15)).show(ui, |ui| {
+                ui.set_width(344.);
+                ui.spacing_mut().item_spacing = vec2(4., 0.);
+                for (choice, name, detail) in CHOICES {
+                    let on = choice != Mode::AutoForMatch || synced;
+                    let checked = choice == mode || choice == Mode::Manual && mode == Mode::NozzleManual;
+                    let r = ui.add_enabled_ui(on, |ui| {
+                        let ink = if on { look.text } else { look.pick(0xACACAC, 0x65656A) };
+                        let mut name = self.tr(name);
+                        if !on {
+                            name += &self.tr("(Sync with printer)");
+                        }
+                        let text = RichText::new(name).size(look::TEXT).color(ink);
+                        let r = crate::controls::radio(ui, checked, if checked { text.strong() } else { text });
+                        ui.horizontal(|ui| {
+                            ui.add_space(20.);
+                            let grey = if on { look.pick(0x6B6B6B, 0x818183) } else { ink };
+                            let text = RichText::new(self.tr(detail)).size(look::TEXT * 12. / 14.).color(grey);
+                            ui.add(Label::new(text).wrap());
+                        });
+                        r
+                    });
+                    if r.inner.clicked() && !checked {
+                        chosen = Some(choice);
+                    }
+                    ui.add_space(12.);
+                }
+                if switch {
+                    let text =
+                        "Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings";
+                    crate::controls::tick(ui, &mut smart, self.tr(text));
+                    ui.add_space(12.);
+                }
+                ui.horizontal(|ui| {
+                    ui.add_space(19.);
+                    ui.spacing_mut().item_spacing.x = 10.;
+                    for (icon, tip, url) in [
+                        ("toolbar_wiki", "Wiki Guide", "https://e.bambulab.com/t?c=mOkvsXkJ9pldGYp9"),
+                        ("toolbar_video_guide", "Video Guide", "https://e.bambulab.com/t?c=HDB24RlwSmt77YFH"),
+                    ] {
+                        if self.picture(ui, icon, 15., tip).clicked() {
+                            ctx.open_url(OpenUrl::new_tab(url));
+                        }
+                    }
+                });
+            });
+        });
+        let last = shown.filter(|_| !over).map_or(now, |s| s.0);
+        ctx.data_mut(|d| d.insert_temp(id, (last, area.response.rect)));
+        ctx.request_repaint_after_secs(0.1);
+        if chosen.is_none() && smart == before {
+            return;
+        }
+        let done = self.editor.edit(|s| {
+            if smart != before {
+                s.config.insert("has_filament_switcher", Value::Bool(true));
+                s.config.insert("enable_filament_dynamic_map", Value::Bool(smart));
+            }
+            let Some(choice) = chosen else { return Ok(()) };
+            let global = mode_of(&s.config);
+            let current = s.current;
+            for (_, plate) in s.plates.plates.iter_mut().enumerate().filter(|(i, _)| all || *i == current) {
+                if plate.config.enumeration("filament_map_mode").unwrap_or(global) != choice {
+                    plate.config.remove("filament_map");
+                }
+                plate.config.set("filament_map_mode", Value::Enum(choice as i32)).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        });
+        if let Err(e) = done {
+            self.message = e;
+        }
+    }
     pub(super) fn open_grouping(&mut self, scope: Scope) {
         self.grouping = Some(Grouping::new(&self.editor, scope, None));
     }
@@ -260,7 +367,7 @@ impl App {
         let mut save = false;
         let response = Modal::new(Id::new("filament-map")).show(ctx, |ui| {
             ui.set_width(530.);
-            ui.heading(cat.tr("Filament grouping"));
+            crate::controls::title(ui, cat.tr("Filament grouping"));
             ui.horizontal(|ui| {
                 let auto = matches!(g.mode, Mode::AutoForFlush | Mode::AutoForMatch);
                 if ui.selectable_label(auto, cat.tr(if switch { "File Saving" } else { "Auto" })).clicked() && !auto {
@@ -278,11 +385,11 @@ impl App {
                     true
                 }
                 _ => {
-                    ui.radio_value(&mut g.mode, Mode::AutoForFlush, cat.tr("Filament-Saving Mode"));
+                    crate::controls::radio_value(ui, &mut g.mode, Mode::AutoForFlush, cat.tr("Filament-Saving Mode"));
                     ui.label(cat.tr("Generates filament grouping for the left and right nozzles based on the most filament-saving principles to minimize waste."));
                     if !switch {
                         if ui.add_enabled(synced, RadioButton::new(g.mode == Mode::AutoForMatch, cat.tr("Convenience Mode")))
-                            .on_disabled_hover_text(cat.tr("(Sync with printer)")).clicked() {
+                            .tip_disabled(cat.tr("(Sync with printer)")).clicked() {
                             g.mode = Mode::AutoForMatch;
                         }
                         ui.label(cat.tr("Generates filament grouping for the left and right nozzles based on the printer's actual filament status, reducing the need for manual filament adjustment."));
@@ -292,11 +399,11 @@ impl App {
             };
             if switch && g.mode == Mode::AutoForFlush {
                 let default = c.bool("enable_filament_dynamic_map").unwrap_or(false);
-                ui.checkbox(g.smart.get_or_insert(default), cat.tr("Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings"));
+                crate::controls::tick(ui, g.smart.get_or_insert(default), cat.tr("Enable smart filament assign: Assign one filament to multiple nozzles to maximize savings"));
             }
-            ui.horizontal(|ui| {
-                save = ui.add_enabled(valid, Button::new(cat.tr("OK"))).clicked();
-                if ui.button(cat.tr("Cancel")).clicked() { ui.close(); }
+            crate::controls::answers(ui, |ui| {
+                save = crate::controls::main(ui, valid, cat.tr("OK")).clicked();
+                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() { ui.close(); }
             });
         });
         if save {
@@ -322,12 +429,9 @@ impl App {
 fn map_scopes_and_undo() -> Result<(), String> {
     let mut e = Editor::default();
     e.scene.config.insert("filament_colour", Value::Strings(vec!["#000000".into(), "#ffffff".into()]));
-    let mut g = Grouping::new(&e, Scope::Global, None);
-    g.mode = Mode::Manual;
-    g.assign(0, 1, Volume::HighFlow);
-    g.apply(&mut e)?;
-    assert_eq!(e.scene.config.ints("filament_map"), Some(&[2, 1][..]));
-    assert_eq!(e.scene.config.ints("filament_volume_map"), Some(&[Volume::HighFlow as i32, 0][..]));
+    e.scene.config.set("filament_map_mode", Value::Enum(Mode::Manual as i32)).map_err(|e| e.to_string())?;
+    e.scene.config.insert("filament_map", Value::Ints(vec![2, 1]));
+    e.scene.config.insert("filament_volume_map", Value::Ints(vec![Volume::HighFlow as i32, 0]));
     let mut g = Grouping::new(&e, Scope::Plate(0), None);
     assert_eq!(g.mode, Mode::AutoForFlush);
     g.mode = Mode::Manual;
@@ -353,4 +457,50 @@ fn map_scopes_and_undo() -> Result<(), String> {
     e.command("undo")?;
     assert_eq!(e.scene.plates.plates[0].get_real_filament_map_mode(&e.scene.config), (Mode::Manual, true));
     Ok(())
+}
+
+#[test]
+fn the_popup_of_the_slice_button_groups_the_plate() {
+    let mut app = App::new(std::path::Path::new("../.."));
+    app.editor.scene.config.insert("nozzle_diameter", Value::Floats(vec![0.4; 2]));
+    app.editor.scene.config.insert("printer_model", Value::String("Bambu Lab H2D".into()));
+    let mut bundle = orca_presets::PresetBundle::default();
+    let mut vendor = orca_presets::VendorProfile::default();
+    vendor.models.insert("Bambu Lab H2D".into(), Default::default());
+    bundle.vendors.insert("BBL".into(), vendor);
+    app.settings.bundle = Some(bundle);
+    let ctx = Context::default();
+    let place = Rect::from_min_size(pos2(600., 10.), vec2(100., 24.));
+    let frame = |app: &mut App, time: f64, at: Pos2, press: bool| {
+        let mut events = vec![Event::PointerMoved(at)];
+        for pressed in [true, false].into_iter().filter(|_| press) {
+            let modifiers = Modifiers::NONE;
+            events.push(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers });
+        }
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 800.)));
+        let input = RawInput { time: Some(time), events, screen_rect, ..Default::default() };
+        let output = ctx.run(input, |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                let button = ui.interact(place, Id::new("slice"), Sense::click());
+                app.grouping_popup(ctx, &button);
+            });
+        });
+        let texts = output.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos)),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    assert!(frame(&mut app, 0., pos2(100., 500.), false).is_empty());
+    for i in 1..4 {
+        frame(&mut app, i as f64 / 20., place.center(), false);
+    }
+    let texts = frame(&mut app, 0.2, place.center(), false);
+    let custom = texts.iter().find(|t| t.0 == "Custom Mode").expect("the popup").1 + vec2(10., 8.);
+    frame(&mut app, 0.3, custom, false);
+    assert!(!frame(&mut app, 2., custom, true).is_empty(), "it stays under the pointer");
+    let mode = |app: &App| app.editor.scene.plates.plates[0].get_real_filament_map_mode(&app.editor.scene.config).0;
+    assert_eq!(mode(&app), Mode::Manual);
+    frame(&mut app, 2.1, pos2(100., 500.), false);
+    assert!(frame(&mut app, 2.5, pos2(100., 500.), false).is_empty(), "it closes after a moment");
 }

@@ -1,9 +1,10 @@
 //! egui equivalents of Tab, OptionsGroup and Field.
+use crate::controls::Tip;
 use crate::{
     App,
     fields::{Change, Scope},
     look::{self, Look},
-    rules, settings, widgets,
+    rules, settings, tool_switch, widgets,
 };
 use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
@@ -13,23 +14,6 @@ impl App {
     pub fn groups_filaments(&self) -> bool {
         let c = &self.editor.scene.config;
         c.floats("nozzle_diameter").is_some_and(|v| v.len() == 2) && self.printer_kind(c).0
-    }
-    pub fn grouping_menu(&mut self, ui: &mut Ui) {
-        if !self.groups_filaments() {
-            return;
-        }
-        let plate = self.editor.scene.current;
-        ui.menu_button(self.tr("Filament grouping"), |ui| {
-            for (label, scope) in [
-                ("Global settings", crate::filament_grouping::Scope::Global),
-                ("Plate Settings", crate::filament_grouping::Scope::Plate(plate)),
-            ] {
-                if ui.button(self.tr(label)).clicked() {
-                    self.open_grouping(scope);
-                    ui.close();
-                }
-            }
-        });
     }
     /// Whether the printer is one of Bambu Lab, and whether it can detect wrapped nozzles.
     pub fn printer_kind(&self, c: &orca_config::DynamicConfig) -> (bool, bool) {
@@ -47,6 +31,13 @@ impl App {
         });
         (bambu, wrapping)
     }
+    /// `get_toolhead_display_name`: what the two nozzles of a printer of Bambu Lab are called, the left one first.
+    pub fn tool_heads(&self, c: &orca_config::DynamicConfig) -> Option<[String; 2]> {
+        let model = c.string("printer_model").unwrap_or_default();
+        let id = &self.settings.bundle.as_ref()?.vendors.get("BBL")?.models.get(model)?.model_id;
+        let named = self.settings.tool_heads.get(id).cloned();
+        Some(named.unwrap_or_else(|| ["Left Nozzle", "Right Nozzle"].map(String::from)))
+    }
     /// `Sidebar::should_show_SEMM_buttons`
     pub fn changes_filaments(&self) -> bool {
         let c = &self.editor.scene.config;
@@ -55,6 +46,7 @@ impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
         let edit_icon = self.icon("edit");
+        let signs = [self.icon("multi_extruder"), self.icon("extruder_sync")];
         let mut pictures = std::collections::HashMap::new();
         for (_, group, _) in settings::fields(self.settings.tab) {
             if !pictures.contains_key(group)
@@ -99,13 +91,13 @@ impl App {
             if parts || !obj.layer_config_ranges.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(14.);
-                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).on_hover_text(&obj.name);
+                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).tip(&obj.name);
                     for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
                         ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
                     }
                     for (i, part) in obj.volumes.iter().enumerate().filter(|_| parts) {
                         let name = format!("{} {}", self.cat.tr("Part"), i + 1);
-                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).on_hover_text(&part.name);
+                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).tip(&part.name);
                     }
                 });
             }
@@ -125,33 +117,19 @@ impl App {
             Kind::Process => orca_config::variants::PROCESS,
             Kind::Filament => orca_config::variants::FILAMENT,
         };
-        let variants = c.strings(columns.variant).unwrap_or_default();
+        let count = c.strings(columns.variant).map_or(0, <[String]>::len);
         let ids = c.ints(columns.id).unwrap_or_default();
-        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(variants.len());
+        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(count);
         let selected_slot = self.settings.profiles.filament;
         if kind == Kind::Filament && ids.get(self.settings.variant).copied() != Some(selected_slot as i32 + 1) {
             self.settings.variant = ids.iter().position(|&id| id == selected_slot as i32 + 1).unwrap_or(selected_slot);
         }
         self.settings.variant = self.settings.variant.min(count - 1);
-        // `Tab::update_extruder_variants`
-        let (different, nozzles) = c.support_different_extruders();
-        let switch = match kind {
-            Kind::Process => nozzles > 1 && different,
-            Kind::Machine => nozzles > 1,
-            Kind::Filament => ids.iter().filter(|&&id| id == selected_slot as i32 + 1).count() > 1,
-        };
-        if switch {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(self.cat.tr("Extruder"));
-                for i in 0..count {
-                    let id = ids.get(i).copied().unwrap_or(i as i32 + 1);
-                    if kind == Kind::Filament && id != selected_slot as i32 + 1 {
-                        continue;
-                    }
-                    let name = variants.get(i).map_or("", String::as_str);
-                    ui.selectable_value(&mut self.settings.variant, i, format!("{id} {name}"));
-                }
-            });
+        let heads = self.tool_heads(c);
+        let tags = tool_switch::tags(&self.cat, c, kind, selected_slot, heads.as_ref());
+        let chosen = tool_switch::selected(&tags, c, kind, self.settings.variant);
+        if let Some(tag) = chosen {
+            self.settings.variant = tags[tag].column;
         }
         let variant = self.settings.variant;
         let (bambu, wrapping) = self.printer_kind(c);
@@ -181,7 +159,16 @@ impl App {
         if !pages.contains(&self.settings.page) {
             self.settings.page = pages.first().copied().unwrap_or_default();
         }
-        ui.add_space(7.);
+        ui.add_space(6.);
+        let labels = crate::mode::Labels::new(&self.desktop, self.dark);
+        let dirty = match (&self.settings.bundle, scope) {
+            (Some(b), Scope::Global) => b.collection(kind).dirty_options(),
+            _ => Vec::new(),
+        };
+        let marked = |page: &str| {
+            let mut own = settings::fields(tab).filter(|f| f.0 == page);
+            own.any(|f| dirty.iter().any(|key| key.split('#').next() == Some(f.2)))
+        };
         let tabs = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.;
             let bold = look::bold(ui, 14.);
@@ -193,17 +180,18 @@ impl App {
             let gap = ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., 28.);
             ui.add_space(14. - gap / 2.);
             for (page, text) in pages.iter().zip(texts) {
-                let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 27.), Sense::click());
+                let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 26.), Sense::click());
                 let place = rect.center() - text.size() / 2. - vec2(0., 2.);
+                let marked = marked(page).then_some(labels.modified());
                 if *page == self.settings.page {
-                    ui.painter().galley(place, text, look.text);
+                    ui.painter().galley_with_override_text_color(place, text, marked.unwrap_or(look.text));
                     let line = Rect::from_min_max(
                         pos2(place.x - 4., rect.bottom() - 3.),
                         pos2(rect.right() - gap / 2. + 4., rect.bottom()),
                     );
                     ui.painter().rect_filled(line, 1., look::TEAL);
                 } else {
-                    let colour = if r.hovered() { look::TEAL } else { look.soft };
+                    let colour = if r.hovered() { look::TEAL } else { marked.unwrap_or(look.soft) };
                     let font = FontId::proportional(14.);
                     ui.painter().text(
                         rect.center() - vec2(0., 2.),
@@ -228,6 +216,40 @@ impl App {
         if show.is_some() {
             ui.ctx().request_repaint();
         }
+        let mut copy = false;
+        if let Some(chosen) = chosen {
+            // `update_extruder_switch_colors`
+            const MARKED: [&str; 6] =
+                ["Speed", "Motion ability", "Filament", "Setting Overrides", "Multimaterial", "Extruder"];
+            let saved = self.settings.bundle.as_ref().and_then(|b| {
+                let collection = b.collection(kind);
+                Some(&collection.find(&collection.edited.as_ref()?.name)?.config)
+            });
+            let base = crate::changes::first_column(c, kind, selected_slot);
+            let differs = |key: &str, column: usize| {
+                let (Some(now), Some(before)) = (c.get(key), saved.and_then(|c| c.get(key))) else { return false };
+                let same = |i| crate::fields::text(now, i) == crate::fields::text(before, i - base);
+                match columns.pairs.contains(&key) {
+                    true => !(same(2 * column) && same(2 * column + 1)),
+                    false => columns.keys.contains(&key) && !same(column),
+                }
+            };
+            let page = self.settings.page;
+            let own = || settings::fields(tab).filter(|f| f.0 == page && MARKED.contains(&page));
+            let changed: Vec<_> = tags.iter().map(|tag| own().any(|f| differs(f.2, tag.column))).collect();
+            let copies = tool_switch::copies(c, kind, page, &tags[chosen]);
+            let hint = self.cat.tr(if copies {
+                "Synchronize the modification of parameters to the corresponding parameters of another extruder."
+            } else {
+                "Synchronization of different extruder drives or nozzle volume types is not supported."
+            });
+            match tool_switch::show(ui, &tags, chosen, &changed, signs, (hint, copies)) {
+                Some(tool_switch::Click::Tag(tag)) => self.settings.variant = tags[tag].column,
+                Some(tool_switch::Click::Copy) => copy = true,
+                None => {}
+            }
+        }
+        let first = crate::changes::first_column(c, kind, selected_slot);
         let mut action = None;
         let mut modes = None;
         let mut warnings = None;
@@ -242,7 +264,6 @@ impl App {
                 self.settings.bundle.as_ref()?.collection(kind).find_parent(p.inherits())
             }
         });
-        let labels = crate::mode::Labels::new(&self.desktop, self.dark);
         let cat = &self.cat;
         ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
             ui,
@@ -303,8 +324,8 @@ impl App {
                             if self.settings.mode >= Mode::Advanced {
                                 let mut warn = self.desktop.text("imex_pre_slice_warnings") != "false";
                                 let tip = "Show a warning dialog before slicing if IDEX/IQEX parallel mode concerns are detected (bed temperature conflicts, filament type mismatches, multi-material conflicts). Can be suppressed from the dialog itself. Re-enable here if suppressed accidentally.";
-                                let field = ui.checkbox(&mut warn, cat.tr("Pre-slice warnings"));
-                                warnings = field.on_hover_text(cat.tr(tip)).changed().then_some(warn);
+                                let field = crate::controls::tick(ui, &mut warn, cat.tr("Pre-slice warnings"));
+                                warnings = field.tip(cat.tr(tip)).changed().then_some(warn);
                             }
                             let saved = saved.map(|p| &p.config);
                             modes = crate::modes_editor::draw(ui, c, saved, &mut self.settings.draft, cat, edit_icon.clone());
@@ -352,6 +373,7 @@ impl App {
                             option,
                             base,
                             slot,
+                            own: if columns.keys.contains(&key) { slot.saturating_sub(first) } else { slot },
                             enabled: rules.enabled(key),
                             single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
                         };
@@ -392,6 +414,9 @@ impl App {
         }
         if let Some(action) = modes {
             self.change_modes(action);
+        }
+        if copy && let Some(chosen) = chosen {
+            self.copy_values(kind, &tags, chosen);
         }
     }
 }

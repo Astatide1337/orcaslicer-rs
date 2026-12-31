@@ -319,13 +319,14 @@ impl App {
             return;
         }
         let mut answer = None;
-        Modal::new(Id::new("string hell suggestion")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("string hell suggestion")).show(ctx, |ui| {
             ui.set_max_width(460.);
-            ui.heading(self.tr("Suggestion"));
+            crate::controls::title(ui, self.tr("Suggestion"));
             ui.label(self.tr("This model features text embossment on the top surface. For optimal results, it is advisable to set the 'One Wall Threshold (min_width_top_surface)' to 0 for the 'Only One Wall on Top Surfaces' to work best.\nYes - Change these settings automatically\nNo  - Do not change these settings for me"));
-            ui.horizontal(|ui| {
+            crate::controls::answers(ui, |ui| {
                 for (label, yes) in [("Yes", true), ("No", false)] {
-                    if ui.button(self.tr(label)).clicked() {
+                    let r = if yes { crate::controls::main(ui, true, self.tr(label)) } else { crate::controls::other(ui, true, self.tr(label)) };
+ if r.clicked() {
                         answer = Some(yes);
                     }
                 }
@@ -334,6 +335,9 @@ impl App {
                 answer = Some(false);
             }
         });
+        if modal.should_close() {
+            answer = Some(false);
+        }
         if let Some(yes) = answer {
             self.answer_string_hell(yes);
         }

@@ -1,4 +1,5 @@
 //! Local CreatePresetsDialog, ExportPresetBundleDialog and preset comparison.
+use crate::controls::{ComboBox, Modal, Tip};
 use crate::{
     App, dialog,
     profiles::{Switch, kind_name},
@@ -185,7 +186,7 @@ fn selector(ui: &mut Ui, b: &PresetBundle, kind: Kind, id: &str, value: &mut Str
     ComboBox::from_id_salt(id).width(250.).selected_text(value.as_str()).show_ui(ui, |ui| {
         for p in b.collection(kind).ordered() {
             if !compatible || b.printers.edited.as_ref().is_some_and(|m| p.compatible_with(m)) {
-                ui.selectable_value(value, p.name.clone(), &p.name);
+                crate::controls::row_value(ui, value, p.name.clone(), &p.name);
             }
         }
     });
@@ -357,11 +358,10 @@ impl App {
     pub(super) fn open_ams_sync(&mut self, trays: Vec<orca_device::Tray>) {
         if let Some(b) = &self.settings.bundle {
             if b.filaments.current_is_dirty() {
-                let dirty = b.filaments.dirty_options();
                 self.settings.profiles.modal = Some(crate::profiles::Dialog::Unsaved(
                     crate::profiles::AfterChanges::SyncAms(trays),
                     Kind::Filament,
-                    dirty.into_iter().collect(),
+                    crate::changes::Table::unsaved(b, &[Kind::Filament], &self.cat),
                 ));
                 return;
             }
@@ -410,8 +410,15 @@ impl Page {
                 }
                 if machine {
                     ui.horizontal(|ui| {
-                        ui.radio_value(&mut f.existing, false, tr("Create Printer"));
-                        if ui.radio_value(&mut f.existing, true, tr("Create Nozzle for Existing Printer")).changed() {
+                        crate::controls::radio_value(ui, &mut f.existing, false, tr("Create Printer"));
+                        if crate::controls::radio_value(
+                            ui,
+                            &mut f.existing,
+                            true,
+                            tr("Create Nozzle for Existing Printer"),
+                        )
+                        .changed()
+                        {
                             f.model = b
                                 .printers
                                 .find(&f.base)
@@ -436,7 +443,7 @@ impl Page {
                         ui.end_row();
                         if !f.existing {
                             let mut custom = f.bed.is_some();
-                            if ui.checkbox(&mut custom, tr("Printable Space")).changed() {
+                            if crate::controls::tick(ui, &mut custom, tr("Printable Space")).changed() {
                                 let c = &b.printers.find(&f.base).unwrap().config;
                                 let mut size = [0., 0., c.float("printable_height").unwrap_or(0.)];
                                 for p in c.points("printable_area") {
@@ -464,8 +471,13 @@ impl Page {
                 if let Some(templates) = &mut f.templates {
                     ui.horizontal(|ui| {
                         ui.label(tr("Presets"));
-                        ui.radio_value(&mut f.from_template, true, tr("Create from Template"));
-                        ui.radio_value(&mut f.from_template, false, tr("Create Based on Current Printer"));
+                        crate::controls::radio_value(ui, &mut f.from_template, true, tr("Create from Template"));
+                        crate::controls::radio_value(
+                            ui,
+                            &mut f.from_template,
+                            false,
+                            tr("Create Based on Current Printer"),
+                        );
                     });
                     if f.from_template {
                         templates.draw(ui, cat);
@@ -533,7 +545,7 @@ impl Page {
                     Grid::new("preset diff").striped(true).max_col_width(180.).show(ui, |ui| {
                         for k in differences {
                             let mut checked = keys.contains(&k);
-                            if ui.checkbox(&mut checked, &k).changed() {
+                            if crate::controls::tick(ui, &mut checked, &k).changed() {
                                 if checked {
                                     keys.insert(k.clone());
                                 } else {
@@ -542,7 +554,7 @@ impl Page {
                             }
                             for c in [a, z] {
                                 let value = option_text(c, &k);
-                                ui.add(Label::new(&value).truncate()).on_hover_text(value);
+                                ui.add(Label::new(&value).truncate()).tip(value);
                             }
                             ui.end_row();
                         }
@@ -572,11 +584,7 @@ impl Page {
                         .filter(|s| Color32::from_hex(s).is_ok())
                     {
                         let [r, g, b, _] = orca_config::flush::parse_color4(hex);
-                        if ui
-                            .colored_label(Color32::from_rgb(r, g, b), "●")
-                            .on_hover_text(hex)
-                            .interact(Sense::click())
-                            .clicked()
+                        if ui.colored_label(Color32::from_rgb(r, g, b), "●").tip(hex).interact(Sense::click()).clicked()
                         {
                             *color = [r, g, b];
                         }
@@ -629,7 +637,7 @@ impl Page {
                 ScrollArea::vertical().max_height(340.).show(ui, |ui| {
                     for s in slots.iter_mut() {
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut s.enabled, &s.label);
+                            crate::controls::tick(ui, &mut s.enabled, &s.label);
                             ui.colored_label(Color32::from_hex(&s.color).unwrap_or(Color32::GRAY), "●");
                             ui.label(&s.material);
                             selector(ui, b, Kind::Filament, &s.label, &mut s.preset, true);
@@ -638,7 +646,7 @@ impl Page {
                                     .selected_text((s.target + 1).to_string())
                                     .show_ui(ui, |ui| {
                                         for (i, n) in b.filament_names.iter().enumerate() {
-                                            ui.selectable_value(&mut s.target, i, format!("{} {n}", i + 1));
+                                            crate::controls::row_value(ui, &mut s.target, i, format!("{} {n}", i + 1));
                                         }
                                     });
                             }
@@ -705,18 +713,22 @@ impl App {
     pub fn preset_tools(&mut self, ctx: &Context) {
         if let Some((title, message)) = self.settings.profiles.tools.sync_warning.take() {
             let mut close = false;
-            Modal::new(Id::new("AMS sync warning")).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("AMS sync warning")).show(ctx, |ui| {
                 ui.set_max_width(460.);
-                ui.heading(self.tr(title));
+                crate::controls::title(ui, self.tr(title));
                 ui.label(&message);
-                ui.horizontal(|ui| {
-                    if ui.button(self.tr("Device Page")).clicked() {
+                crate::controls::answers(ui, |ui| {
+                    if crate::controls::main(ui, true, self.tr("Device Page")).clicked() {
                         self.device(ctx);
                         close = true;
                     }
-                    close |= ui.button(self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+                    close |= crate::controls::other(ui, true, self.tr("OK")).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape));
                 });
             });
+            if modal.should_close() {
+                close = true;
+            }
             if !close {
                 self.settings.profiles.tools.sync_warning = Some((title, message));
             }
@@ -726,9 +738,9 @@ impl App {
         let Some(mut page) = self.settings.profiles.tools.page.take() else { return };
         let mut close = false;
         let mut apply = false;
-        Modal::new(Id::new("Preset tools")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("Preset tools")).show(ctx, |ui| {
             ui.set_width(580.);
-            ui.heading(self.tr(page.title()));
+            crate::controls::title(ui, self.tr(page.title()));
             ui.separator();
             let Some(b) = &self.settings.bundle else {
                 close = true;
@@ -743,13 +755,17 @@ impl App {
                 ui.colored_label(ui.visuals().error_fg_color, self.tr(error));
             }
             ui.separator();
-            ui.horizontal(|ui| {
+            crate::controls::answers(ui, |ui| {
                 if let Ok((label, enabled)) = result {
-                    apply = ui.add_enabled(enabled, Button::new(self.tr(label))).clicked();
+                    apply = crate::controls::main(ui, enabled, self.tr(label)).clicked();
                 }
-                close = ui.button(self.tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+                close = crate::controls::other(ui, true, self.tr("Cancel")).clicked()
+                    || ui.input(|i| i.key_pressed(Key::Escape));
             });
         });
+        if modal.should_close() {
+            close = true;
+        }
         if apply {
             match page.apply(self) {
                 Ok(done) => close = done,

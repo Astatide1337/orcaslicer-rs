@@ -138,8 +138,8 @@ impl Canvas {
                 if ui.button("Fit").clicked() {
                     self.fit = true
                 }
-                ui.checkbox(&mut self.snap, "Snap");
-                ui.checkbox(&mut self.checker, "Checker");
+                crate::controls::tick(ui, &mut self.snap, "Snap");
+                crate::controls::tick(ui, &mut self.checker, "Checker");
                 if ui.button("Undo").clicked()
                     && let Some(e) = self.undo.pop()
                 {

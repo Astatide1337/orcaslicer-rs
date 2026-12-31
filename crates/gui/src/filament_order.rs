@@ -106,7 +106,7 @@ impl Orders {
                     let name = |custom| cat.tr(if custom { "Customize" } else { "Auto" });
                     ComboBox::from_id_salt(label).selected_text(name(*custom)).show_ui(ui, |ui| {
                         for value in [false, true] {
-                            ui.selectable_value(custom, value, name(value));
+                            crate::controls::row_value(ui, custom, value, name(value));
                         }
                     });
                 });
@@ -146,10 +146,10 @@ impl Orders {
                         }
                         if last {
                             ComboBox::from_id_salt(("layer end", i)).selected_text("").width(20.).show_ui(ui, |ui| {
-                                if ui.selectable_label(end, cat.context("Layer range", "End")).clicked() {
+                                if crate::controls::row(ui, end, cat.context("Layer range", "End")).clicked() {
                                     range.end = Some(MAX_LAYER);
                                 }
-                                if ui.selectable_label(!end, cat.tr("Customize")).clicked() && end {
+                                if crate::controls::row(ui, !end, cat.tr("Customize")).clicked() && end {
                                     range.end = None;
                                 }
                             });
@@ -194,12 +194,8 @@ fn swatches(ui: &mut Ui, id: Id, order: &mut [i32], colors: &[String]) {
             let dragged = response.dnd_hover_payload::<(Id, usize)>().is_some_and(|p| p.0 == id && p.1 != at);
             let edge = if dragged { ui.visuals().selection.stroke.color } else { Color32::GRAY };
             ui.painter().rect(rect, 4., fill, Stroke::new(if dragged { 3. } else { 1. }, edge), StrokeKind::Inside);
-            let ink = if u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 > 128_000 {
-                Color32::BLACK
-            } else {
-                Color32::WHITE
-            };
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, filament, FontId::proportional(14.), ink);
+            let ink = crate::colour::ink([r, g, b]);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, filament, FontId::proportional(19.), ink);
             response.dnd_set_drag_payload((id, at));
             if let Some(from) = response.dnd_release_payload::<(Id, usize)>()
                 && from.0 == id

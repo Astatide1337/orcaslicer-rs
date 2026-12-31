@@ -14,10 +14,44 @@ use orca_model::{FacetsAnnotation, TriangleSelector};
 use std::sync::Arc;
 use wgpu::{util::DeviceExt, *};
 
+/// `PartPlate::generate_exclude_polygon`: the part of a bed that nothing may cover. A rectangle has round corners.
+fn excluded_area(area: &[[f64; 2]], plate: &orca_plates::PartPlate) -> Polygon {
+    use std::f64::consts::FRAC_PI_2;
+    let mut points = area.to_vec();
+    if let [a, b, c, d] = *area {
+        let corners = [(a, [1., 1.], 2.), (b, [-1., 1.], 3.), (c, [-1., -1.], 0.), (d, [1., -1.], 1.)];
+        points.clear();
+        for (corner, inward, quarter) in corners {
+            points.extend((0..8).map(|i| {
+                let (y, x) = (FRAC_PI_2 * (quarter + f64::from(i) / 7.)).sin_cos();
+                [corner[0] + inward[0] + x, corner[1] + inward[1] + y]
+            }));
+        }
+    }
+    let place = |p: [f64; 2]| Point::new_scale(plate.scale, p[0] + plate.origin[0], p[1] + plate.origin[1]);
+    let mut contour = Polygon { points: points.into_iter().map(place).collect() };
+    if contour.area() < 0. {
+        contour.points.reverse();
+    }
+    contour
+}
+
+#[test]
+fn an_excluded_corner_has_round_corners() {
+    let plate = orca_plates::PartPlate::new(1, [300., 0., 0.], [256., 256., 250.], &Default::default());
+    let area = excluded_area(&[[0., 0.], [18., 0.], [18., 28.], [0., 28.]], &plate);
+    assert_eq!(area.points.len(), 32);
+    let covered = area.area() * plate.scale.unscaled(1).powi(2);
+    assert!((covered - (18. * 28. - 4. + 3.12)).abs() < 0.02, "{covered}");
+    let x = area.points.iter().map(|p| p.x);
+    assert_eq!((x.clone().min(), x.max()), (Some(plate.scale.scaled(300.)), Some(plate.scale.scaled(318.))));
+    assert!(excluded_area(&[], &plate).points.is_empty());
+}
+
 fn plate_vertices(
     data: &mut Vec<[f32; 9]>,
     plate: &orca_plates::PartPlate,
-    bed: &[[f64; 2]],
+    shapes: &orca_plates::Shapes,
     artwork: Option<&crate::bed::Artwork>,
     current: bool,
 ) {
@@ -31,7 +65,7 @@ fn plate_vertices(
         let [x, y, _] = plate.volume.bbox.center();
         let mut offset = Vec3::new(x as f32, y as f32, -0.45);
         if art.bbl
-            && let Some([a, b]) = bed.get(2)
+            && let Some([a, b]) = shapes.bed.get(2)
         {
             offset -= Vec3::new(*a as f32 / 2., *b as f32 / 2., 0.);
         }
@@ -78,6 +112,15 @@ fn plate_vertices(
         let mode = if artwork.is_some_and(|a| a.area.is_none() && a.texture.is_some()) { 1. } else { 1.1 };
         data.push([x, y, -0.04, dx, dy, f32::from(current), mode, u, v]);
     }
+    let contour = excluded_area(&shapes.excluded, plate);
+    if contour.points.len() >= 3 {
+        for [x, y] in
+            orca_geometry::triangulate_expolygons_2f(&[ExPolygon { contour, holes: vec![] }], false, plate.scale)
+        {
+            let [dx, dy] = [x - plate.origin[0] as f32, y - plate.origin[1] as f32].map(|v| v / step);
+            data.push([x, y, -0.03, dx, dy, f32::from(current), 1.28, 0.5, 0.5]);
+        }
+    }
     if let Some([left, low, right, high]) = artwork.filter(|a| a.texture.is_some()).and_then(|a| a.area) {
         let [x, y] = [plate.origin[0] as f32, plate.origin[1] as f32];
         for (u, v) in [(0., 0.), (1., 1.), (1., 0.), (0., 0.), (0., 1.), (1., 1.)] {
@@ -106,7 +149,7 @@ fn artwork_follows_the_printable_bounds_on_offset_plates() {
         let plate = PartPlate::new(1, [350., -310., 0.], [260., 260., 200.], &shape);
         art.bbl = bbl;
         let mut data = vec![];
-        plate_vertices(&mut data, &plate, &shape.bed, Some(&art), true);
+        plate_vertices(&mut data, &plate, &shape, Some(&art), true);
         assert_eq!(data[0][..2], center);
         assert_eq!(data[3][7..], [0., 1.]);
         assert_eq!(data[5][7..], [1., 0.]);
@@ -454,12 +497,12 @@ impl View {
             ],
         });
         let mut data = Vec::<[f32; 9]>::new();
-        let bed = &scene.plates.shapes.bed;
+        let shapes = &scene.plates.shapes;
         for (i, plate) in scene.plates.plates.iter().enumerate() {
             if (bed_only || options.focus) && i != scene.current {
                 continue;
             }
-            plate_vertices(&mut data, plate, bed, scene.artwork.as_deref(), i == scene.current);
+            plate_vertices(&mut data, plate, shapes, scene.artwork.as_deref(), i == scene.current);
         }
         if options.axes {
             axes(&mut data, [scene.plates.size[0], scene.plates.size[1]]);
@@ -803,7 +846,7 @@ fn bed_triangles_leave_the_notch_empty() {
     };
     let plate = PartPlate::new(0, [0.; 3], [100., 100., 200.], &shape);
     let mut data = vec![];
-    plate_vertices(&mut data, &plate, &shape.bed, None, true);
+    plate_vertices(&mut data, &plate, &shape, None, true);
     let area: f32 = data
         .chunks_exact(3)
         .map(|t| {

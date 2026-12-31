@@ -30,6 +30,7 @@ pub struct Settings {
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
     pub bed: Option<crate::bed_shape::Dialog>,
+    pub nozzle_count: Option<crate::nozzle_cards::CountDialog>,
     pub ramming: Option<crate::ramming::Editor>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
     /// Former and new names of print modes since the program started.
@@ -39,9 +40,31 @@ pub struct Settings {
     pub preset_load: Option<(crate::update::PresetLoad, crate::update::Prompt)>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
+    /// `tool_head_display_names` of the models that have them: the left nozzle and the right one.
+    pub tool_heads: std::collections::BTreeMap<String, [String; 2]>,
 }
 impl Settings {
     pub fn new(root: &Path) -> Self {
+        let mut wrapping_models = std::collections::BTreeSet::new();
+        let mut tool_heads = std::collections::BTreeMap::new();
+        for entry in std::fs::read_dir(root.join("printers")).into_iter().flatten().flatten() {
+            let Some(json) = std::fs::read(entry.path())
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            else {
+                continue;
+            };
+            let base = &json["00.00.00.00"];
+            let model = base["model_id"].as_str().unwrap_or_default().to_owned();
+            // The left one is the deputy.
+            let head = |id: &str| base["tool_head_display_names"][id]["nozzle"][0].as_str().map(str::to_owned);
+            if let (Some(left), Some(right)) = (head("1"), head("0")) {
+                tool_heads.insert(model.clone(), [left, right]);
+            }
+            if base["support_wrapping_detection"] == true {
+                wrapping_models.insert(model);
+            }
+        }
         Self {
             variant: 0,
             // Profile-free editors expose the full tool set. Native startup applies Desktop::effective_mode.
@@ -60,23 +83,14 @@ impl Settings {
             question: None,
             scope: Default::default(),
             bed: None,
+            nozzle_count: None,
             ramming: None,
             code: None,
             string_hell: None,
             preset_load: None,
             pending: None,
-            wrapping_models: std::fs::read_dir(root.join("printers"))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter_map(|entry| {
-                    let bytes = std::fs::read(entry.path()).ok()?;
-                    let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-                    let base = &json["00.00.00.00"];
-                    (base["support_wrapping_detection"] == true)
-                        .then(|| base["model_id"].as_str().unwrap_or_default().to_owned())
-                })
-                .collect(),
+            wrapping_models,
+            tool_heads,
         }
     }
     pub fn load(&mut self, root: &Path, name: String) -> Result<(), String> {

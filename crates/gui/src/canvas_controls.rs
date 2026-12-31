@@ -1,5 +1,6 @@
 //! What lies over the 3D views: the toolbar, the view cube, the round buttons and the icons of the plates.
 //! GLCanvas3D::_render_main_toolbar, _render_canvas_toolbar, _render_3d_navigator and PartPlate::render_icons.
+use crate::controls::Tip;
 use crate::look::{self, Look, TEAL};
 use crate::section::Section;
 use crate::*;
@@ -191,7 +192,7 @@ impl App {
         }
         let tip = self.tr(tip);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, &tip));
-        r.on_hover_text(tip)
+        r.tip(tip)
     }
     /// The button that hides the sidebar, at the corner of the canvas.
     pub fn collapse_button(&mut self, ui: &mut Ui, rect: Rect) {
@@ -206,7 +207,7 @@ impl App {
             image.tint(tint).paint_at(ui, place.shrink(4.));
         }
         let tip = self.tr(if self.prepare.collapsed { "Expand sidebar" } else { "Collapse sidebar" });
-        if r.on_hover_text(tip).clicked() {
+        if r.tip(tip).clicked() {
             self.prepare.collapsed = !self.prepare.collapsed;
         }
     }
@@ -254,7 +255,7 @@ impl App {
             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, id));
             match id {
                 "canvas_zoom" => {
-                    if r.on_hover_text(self.tr("Fit camera to scene or selected object.")).clicked() {
+                    if r.tip(self.tr("Fit camera to scene or selected object.")).clicked() {
                         self.zoom_button(V2::new(rect.width(), rect.height()));
                     }
                 }
@@ -296,7 +297,7 @@ impl App {
         if r.middle_clicked() {
             self.align_section();
         }
-        r.clone().on_hover_text(self.tr("Section view"));
+        r.clone().tip(self.tr("Section view"));
         if !self.prepare.menu.open {
             return;
         }
@@ -314,7 +315,7 @@ impl App {
                     if ui.button(self.tr("Set viewing angle")).clicked() {
                         self.align_section();
                     }
-                    if ui.add_enabled(ratio > 0., Button::new("⟲")).on_hover_text(self.tr("Reset")).clicked() {
+                    if ui.add_enabled(ratio > 0., Button::new("⟲")).tip(self.tr("Reset")).clicked() {
                         self.set_section(0.);
                     }
                 });

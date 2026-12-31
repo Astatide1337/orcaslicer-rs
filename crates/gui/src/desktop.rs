@@ -346,16 +346,18 @@ impl App {
     pub(super) fn recovery_pending(&mut self, ctx: &Context) -> bool {
         if let Some(path) = self.desktop.recovery.clone() {
             CentralPanel::default().show(ctx, |_| {});
-            Modal::new(Id::new("recover project")).show(ctx, |ui| {
-                ui.heading(self.tr("Unsaved projects"));
+            Modal::new(Id::new("recover project")).fixed().show(ctx, |ui| {
+                crate::controls::title(ui, format!("OrcaSlicer - {}", self.tr("Restore")));
                 if !self.message.is_empty() {
                     ui.colored_label(ui.visuals().error_fg_color, &self.message);
                 }
                 ui.label(self.tr("Previously unsaved items have been detected. Do you want to restore them?"));
-                if ui.button(self.tr("Restore")).clicked() {
+                let answer =
+                    crate::release_dialogs::dialog_buttons(ui, &[(&self.tr("Yes"), true), (&self.tr("No"), true)], 0);
+                if answer == Some(0) {
                     self.restore_backup();
                 }
-                if ui.button(self.tr("Discard")).clicked() {
+                if answer == Some(1) {
                     match fs::remove_file(&path) {
                         Ok(()) => self.desktop.recovery = None,
                         Err(e) => self.message = e.to_string(),

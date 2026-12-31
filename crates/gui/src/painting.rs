@@ -235,7 +235,7 @@ impl Texture {
             };
             ComboBox::from_label(label).selected_text(current).show_ui(ui, |ui| {
                 for (i, name) in choices.into_iter().enumerate() {
-                    ui.selectable_value(index, i, name);
+                    crate::controls::row_value(ui, index, i, name);
                 }
             });
         }
@@ -252,7 +252,7 @@ impl Texture {
             ui.add(DragValue::new(v).speed(0.01).prefix(prefix));
         }
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.invert, "Invert");
+            crate::controls::tick(ui, &mut self.invert, "Invert");
             ui.add_enabled(self.has_color, Checkbox::new(&mut self.colors, "Colors"));
         });
         let a = &mut self.adjustments;
@@ -270,7 +270,7 @@ impl Texture {
             ui.label("UV edits use the original mesh");
             return;
         }
-        ui.checkbox(&mut self.refine, "Refine mesh");
+        crate::controls::tick(ui, &mut self.refine, "Refine mesh");
         if self.refine {
             ui.add(
                 DragValue::new(&mut self.edge)
@@ -283,7 +283,7 @@ impl Texture {
             return;
         }
         ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).clamping(SliderClamping::Edits).text("Edge smoothing"));
-        ui.checkbox(&mut options.displace_border, "Displace border");
+        crate::controls::tick(ui, &mut options.displace_border, "Displace border");
         ui.add(
             DragValue::new(&mut options.smooth_iterations)
                 .range(0..=100)
@@ -427,7 +427,7 @@ impl App {
                 }
             }
             if matches!(brush.kind, "paint_tool_circle" | "paint_tool_sphere" | "paint_tool_height_range") {
-                ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
+                crate::controls::tick(ui, &mut brush.split, self.cat.tr("Split triangles"));
             }
             if matches!(brush.channel, Some(PaintChannel::Support | PaintChannel::Seam)) {
                 let (enforce, block) = if matches!(brush.channel, Some(PaintChannel::Seam)) {
@@ -435,8 +435,8 @@ impl App {
                 } else {
                     ("Enforce supports", "Block supports")
                 };
-                ui.radio_value(&mut brush.state, 1, self.cat.tr(enforce));
-                ui.radio_value(&mut brush.state, 2, self.cat.tr(block));
+                crate::controls::radio_value(ui, &mut brush.state, 1, self.cat.tr(enforce));
+                crate::controls::radio_value(ui, &mut brush.state, 2, self.cat.tr(block));
             }
             if matches!(brush.channel, Some(PaintChannel::Support)) {
                 ui.add(
@@ -477,7 +477,7 @@ impl App {
                     }
                 }
                 let t = &mut brush.textures[brush.slot];
-                ui.checkbox(&mut t.unwrap, "Unwrap");
+                crate::controls::tick(ui, &mut t.unwrap, "Unwrap");
                 if t.unwrap {
                     if ui
                         .add(
@@ -528,7 +528,7 @@ impl App {
                     let names = ["Add", "Subtract", "Multiply", "Divide", "Override"];
                     ComboBox::from_label("Blend").selected_text(names[t.blend]).show_ui(ui, |ui| {
                         for (i, name) in names.into_iter().enumerate() {
-                            ui.selectable_value(&mut t.blend, i, name);
+                            crate::controls::row_value(ui, &mut t.blend, i, name);
                         }
                     });
                 });

@@ -172,7 +172,7 @@ impl Layout {
             let bold = face.weight >= 600 || self.properties.boldness.is_some();
             let italic_help = if italic { cat.tr("Unset italic") } else { cat.tr("Set italic") };
             let bold_help = if bold { cat.tr("Unset bold") } else { cat.tr("Set bold") };
-            if ui.add(Button::selectable(italic, RichText::new("I").italics())).on_hover_text(italic_help).clicked() {
+            if ui.add(Button::selectable(italic, RichText::new("I").italics())).tip(italic_help).clicked() {
                 if italic {
                     self.properties.skew = None;
                     if face.italic()
@@ -188,7 +188,7 @@ impl Layout {
                     self.properties.skew = Some(0.2);
                 }
             }
-            if ui.add(Button::selectable(bold, RichText::new("B").strong())).on_hover_text(bold_help).clicked() {
+            if ui.add(Button::selectable(bold, RichText::new("B").strong())).tip(bold_help).clicked() {
                 if bold {
                     self.properties.boldness = None;
                     if face.weight >= 600
@@ -216,7 +216,7 @@ impl Layout {
                 ComboBox::from_id_salt("font collection").selected_text(index.to_string()).show_ui(ui, |ui| {
                     ScrollArea::vertical().max_height(180.).show(ui, |ui| {
                         for i in 0..self.collection_count {
-                            if ui.selectable_value(&mut index, i, i.to_string()).clicked() {
+                            if crate::controls::row_value(ui, &mut index, i, i.to_string()).clicked() {
                                 ui.close();
                             }
                         }
@@ -621,7 +621,7 @@ impl App {
         let controls = |ui: &mut Ui| {
             match &mut op {
                 Operation::Assemble { planes, selected: indices } => {
-                    ui.heading(tr("Assemble"));
+                    crate::controls::title(ui, tr("Assemble"));
                     for (side, faces) in planes.iter().enumerate() {
                         ui.label(
                             &self.editor.scene.model.objects
@@ -644,7 +644,7 @@ impl App {
                     }
                 }
                 Operation::Boolean => {
-                    ui.heading(tr("Mesh boolean"));
+                    crate::controls::title(ui, tr("Mesh boolean"));
                     for (index, label) in ["Union", "Difference", "Intersection"].iter().enumerate() {
                         if ui.button(tr(label)).clicked() {
                             selected = Some(index);
@@ -652,7 +652,7 @@ impl App {
                     }
                 }
                 Operation::Text { target, layout, side, surface, value, font, size, depth, negative } => {
-                    ui.heading(tr("Text"));
+                    crate::controls::title(ui, tr("Text"));
                     let objects = &self.editor.scene.model.objects;
                     let mut load_target = layout.metadata.is_none();
                     if let Some(o) = objects.get(i)
@@ -662,11 +662,11 @@ impl App {
                         ComboBox::from_id_salt("text target")
                             .selected_text(target.map_or_else(|| tr("None"), |j| o.volumes[j].name.clone()))
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(target, None, tr("None"));
+                                crate::controls::row_value(ui, target, None, tr("None"));
                                 for (j, v) in
                                     o.volumes.iter().enumerate().filter(|(_, v)| v.text_configuration.is_some())
                                 {
-                                    ui.selectable_value(target, Some(j), &v.name);
+                                    crate::controls::row_value(ui, target, Some(j), &v.name);
                                 }
                             });
                         load_target |= old != *target;
@@ -772,7 +772,7 @@ impl App {
                                     ui,
                                     |ui| {
                                         for s in Side::ALL {
-                                            ui.selectable_value(side, s, tr(s.label()));
+                                            crate::controls::row_value(ui, side, s, tr(s.label()));
                                         }
                                     },
                                 );
@@ -782,8 +782,13 @@ impl App {
                         if has_base {
                             ui.horizontal(|ui| {
                                 ui.label(tr("Operation"));
-                                ui.radio_value(negative, false, tr("Join"));
-                                ui.radio_value(negative, true, self.cat.context("EmbossOperation", "Cut"));
+                                crate::controls::radio_value(ui, negative, false, tr("Join"));
+                                crate::controls::radio_value(
+                                    ui,
+                                    negative,
+                                    true,
+                                    self.cat.context("EmbossOperation", "Cut"),
+                                );
                             });
                         }
                     });
@@ -801,7 +806,7 @@ impl App {
                     }
                 }
                 Operation::Face(planes) => {
-                    ui.heading(tr("Lay on Face"));
+                    crate::controls::title(ui, tr("Lay on Face"));
                     ScrollArea::vertical().max_height(340.).show(ui, |ui| {
                         for (j, p) in planes.iter().enumerate() {
                             let [x, y, z] = p.normal;
@@ -818,7 +823,7 @@ impl App {
                     }
                 }
                 Operation::Ears { radius, detection, angle, xy } => {
-                    ui.heading(tr("Brim ears"));
+                    crate::controls::title(ui, tr("Brim ears"));
                     ui.add(Slider::new(radius, 0.1..=100.).text(tr("Radius")).suffix(" mm"));
                     ui.add(Slider::new(detection, 0.0..=100.).text(tr("Detection radius")).suffix(" mm"));
                     ui.add(Slider::new(angle, 0.0..=180.).text(tr("Max angle")).suffix("°"));

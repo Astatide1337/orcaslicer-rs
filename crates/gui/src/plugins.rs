@@ -690,11 +690,11 @@ impl Plugins {
         };
         let mut accepted = false;
         let modal = Modal::new(Id::new("plugin confirmation")).show(ctx, |ui| {
-            ui.heading(button);
+            crate::controls::title(ui, button);
             ui.label(question);
-            ui.horizontal(|ui| {
-                accepted = ui.button(button).clicked();
-                if ui.button("Cancel").clicked() {
+            crate::controls::answers(ui, |ui| {
+                accepted = crate::controls::main(ui, true, button).clicked();
+                if crate::controls::other(ui, true, "Cancel").clicked() {
                     ui.close();
                 }
             });
@@ -757,11 +757,11 @@ impl Plugins {
         let Some(mut settings) = self.settings.take() else { return };
         let mut close = false;
         let modal = Modal::new(Id::new("capability settings")).show(ctx, |ui| {
-            ui.heading(format!("{} settings", settings.capability));
+            crate::controls::title(ui, format!("{} settings", settings.capability));
             ui.add(TextEdit::multiline(&mut settings.input).desired_width(420.).code_editor());
-            ui.horizontal(|ui| {
-                let save = ui.button("Save").clicked();
-                let restore = ui.button("Restore defaults").clicked();
+            crate::controls::answers(ui, |ui| {
+                let save = crate::controls::main(ui, true, "Save").clicked();
+                let restore = crate::controls::other(ui, true, "Restore defaults").clicked();
                 if save || restore {
                     let result = (|| {
                         let package = self.packages.get_mut(&settings.path).ok_or("Plug-in is inactive")?;
@@ -781,7 +781,7 @@ impl Plugins {
                         Err(e) => self.message = e,
                     }
                 }
-                if ui.button("Cancel").clicked() {
+                if crate::controls::other(ui, true, "Cancel").clicked() {
                     close = true;
                 }
             });
@@ -1015,7 +1015,7 @@ impl App {
                             ui.push_id(&name, |ui| {
                                 ui.horizontal(|ui| {
                                     let mut enabled = !p.disabled.contains(&name);
-                                    if ui.checkbox(&mut enabled, &name).changed()
+                                    if crate::controls::tick(ui, &mut enabled, &name).changed()
                                         && let Err(e) = p.set_capability(&path, &name, enabled)
                                     {
                                         plugins.message = e;

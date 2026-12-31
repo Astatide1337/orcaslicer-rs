@@ -124,7 +124,7 @@ fn input(ui: &mut Ui, c: &mut DynamicConfig, key: &str, label: &str) {
                 let map = option.enum_map.unwrap();
                 ComboBox::from_id_salt(key).selected_text(map.name(*n).unwrap_or_default()).show_ui(ui, |ui| {
                     for &(name, i) in map.entries {
-                        ui.selectable_value(n, i, name);
+                        crate::controls::row_value(ui, n, i, name);
                     }
                 });
             }

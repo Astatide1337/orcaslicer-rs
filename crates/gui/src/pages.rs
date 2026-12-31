@@ -345,7 +345,7 @@ impl App {
             }
             actions.add_space((card.width() - button.rect.width() - 24.).max(0.));
             let remove_label = self.tr("Remove");
-            let r = home_button(&mut actions, "×", true, HomeButton::Alert, 24.).on_hover_text(&remove_label);
+            let r = home_button(&mut actions, "×", true, HomeButton::Alert, 24.).tip(&remove_label);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &remove_label));
             remove = r.clicked();
         } else {

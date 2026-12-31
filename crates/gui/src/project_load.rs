@@ -78,13 +78,13 @@ impl Notice {
             dialog_footer(ui, &[(&ok, true)], 0, |ui| {
                 if let Some((_, label)) = self.preference {
                     ui.add_space(MESSAGE_TEXT_INSET);
-                    ui.checkbox(&mut self.checked, app.tr(label));
+                    crate::controls::tick(ui, &mut self.checked, app.tr(label));
                 }
             })
             .is_some()
                 || ui.input(|i| i.key_pressed(Key::Enter))
         });
-        if !response.inner && !ctx.input(|i| i.key_pressed(Key::Escape)) {
+        if !response.inner && !response.should_close() {
             return false;
         }
         if let Some((key, _)) = self.preference

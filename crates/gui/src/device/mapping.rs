@@ -423,7 +423,7 @@ impl Dialog {
     fn advice_panel(&mut self, ctx: &Context, cat: &Language, s: &MachineStatus, advice: ams_position::Advice) {
         let response = Modal::new(Id::new("suggested AMS position")).show(ctx, |ui| {
             ui.set_width(560.);
-            ui.heading(cat.tr("Suggested rearrangement"));
+            crate::controls::title(ui, cat.tr("Suggested rearrangement"));
             let time = ams_position::format_time(advice.seconds);
             ui.label(cat.tr("Based on the diagram below, rearrange the filaments on the printer for optimal results to save approximately %s.").replace("%s", &time));
             ui.label(cat.tr("Filament Status:"));
@@ -460,11 +460,11 @@ impl Dialog {
                 }
                 ui.label(cat.tr("*Tips: If you have moved the spool position on the machine, please close this page and re‑match the filament."));
             }
-            ui.horizontal(|ui| {
-                if ui.button(cat.tr("Refresh")).clicked() {
+            crate::controls::answers(ui, |ui| {
+                if crate::controls::main(ui, true, cat.tr("Refresh")).clicked() {
                     self.trays = sources(s);
                 }
-                if ui.button(cat.tr("Close")).clicked() { ui.close(); }
+                if crate::controls::other(ui, true, cat.tr("Close")).clicked() { ui.close(); }
             });
         });
         self.advice_open = !response.should_close();
@@ -644,7 +644,7 @@ impl Dialog {
             if notice.status == PrintStatus::NozzleDiameterMismatch {
                 let mut accepted = self.accepted.as_ref() == Some(notice);
                 let text = cat.tr("I have checked the installed nozzle and want to print anyway.");
-                if ui.checkbox(&mut accepted, RichText::new(text).color(color)).changed() {
+                if crate::controls::tick(ui, &mut accepted, RichText::new(text).color(color)).changed() {
                     self.accepted = accepted.then(|| notice.clone());
                 }
             }
@@ -668,22 +668,22 @@ impl Dialog {
                 let label = ui.label(cat.tr(label));
                 match (step, choices.len()) {
                     (Step::SharedValue, _) => {
-                        label.on_hover_text(cat.tr("Nozzles and filaments of the same type share the same PA profile."));
+                        label.tip(cat.tr("Nozzles and filaments of the same type share the same PA profile."));
                     }
                     (Step::Leveling, 3) => {
-                        label.on_hover_text(cat.tr("This checks the flatness of heatbed. Leveling makes extruded height uniform.\n*Automatic mode: Run a leveling check(about 10 seconds). Skip if surface is fine."));
+                        label.tip(cat.tr("This checks the flatness of heatbed. Leveling makes extruded height uniform.\n*Automatic mode: Run a leveling check(about 10 seconds). Skip if surface is fine."));
                     }
                     (Step::Leveling, _) => {
-                        label.on_hover_text(cat.tr("This checks the flatness of heatbed. Leveling makes extruded height uniform."));
+                        label.tip(cat.tr("This checks the flatness of heatbed. Leveling makes extruded height uniform."));
                     }
                     (Step::Flow, 3) => {
-                        label.on_hover_text(cat.tr("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."));
+                        label.tip(cat.tr("This process determines the dynamic flow values to improve overall print quality.\n*Automatic mode: Skip if the filament was calibrated recently."));
                     }
                     (Step::Flow, _) => {
-                        label.on_hover_text(cat.tr("This process determines the dynamic flow values to improve overall print quality."));
+                        label.tip(cat.tr("This process determines the dynamic flow values to improve overall print quality."));
                     }
                     (Step::Offset, _) => {
-                        label.on_hover_text(cat.tr("Calibrate nozzle offsets to enhance print quality.\n*Automatic mode: Check for calibration before printing. Skip if unnecessary."));
+                        label.tip(cat.tr("Calibrate nozzle offsets to enhance print quality.\n*Automatic mode: Check for calibration before printing. Skip if unnecessary."));
                     }
                     (Step::Timelapse, _) => {}
                 }
@@ -694,11 +694,11 @@ impl Dialog {
                     }
                 });
                 if let Some(text) = block {
-                    row.response.on_disabled_hover_text(cat.tr(text));
+                    row.response.tip_disabled(cat.tr(text));
                 }
                 if step == Step::Timelapse && s.readiness.internal_timelapse {
                     for (value, name) in [(true, "Internal"), (false, "External")] {
-                        ui.radio_value(&mut self.internal, value, cat.tr(name));
+                        crate::controls::radio_value(ui, &mut self.internal, value, cat.tr(name));
                     }
                 }
             });
@@ -757,7 +757,7 @@ impl Dialog {
                         let list = self.trays.iter().filter(|t| self.fits(i, s, t));
                         let list: Vec<_> = list.map(|t| (t.filament.id, tray_label(t))).collect();
                         for (id, text) in list {
-                            ui.selectable_value(&mut self.selected[i], id, text);
+                            crate::controls::row_value(ui, &mut self.selected[i], id, text);
                         }
                     });
                     if s.supports_nozzle_rack {
@@ -810,7 +810,7 @@ impl Dialog {
                     enabled,
                     Checkbox::new(&mut self.external_change_assist, cat.tr("Multi-color with external")),
                 )
-                .on_hover_text(cat.tr("Manually change external spool during printing for multi-color printing"));
+                .tip(cat.tr("Manually change external spool during printing for multi-color printing"));
             }
             ui.separator();
             let allowed = self.allowed(&notices) && self.rack_ready(s);
@@ -835,16 +835,16 @@ impl Dialog {
             } else {
                 let response = Modal::new(Id::new("confirm before send")).show(ctx, |ui| {
                     ui.set_width(420.);
-                    ui.heading(cat.tr("Warning"));
+                    crate::controls::title(ui, cat.tr("Warning"));
                     for message in messages {
                         ui.label(message);
                     }
-                    ui.horizontal(|ui| {
-                        if ui.button(cat.tr("Confirm")).clicked() {
+                    crate::controls::answers(ui, |ui| {
+                        if crate::controls::main(ui, true, cat.tr("Confirm")).clicked() {
                             action = Some(Action::Print);
                             self.confirming = false;
                         }
-                        if ui.button(cat.tr("Cancel")).clicked() {
+                        if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
                             self.confirming = false;
                         }
                     });

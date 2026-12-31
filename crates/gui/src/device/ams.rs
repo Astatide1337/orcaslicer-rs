@@ -17,7 +17,7 @@ pub(crate) fn palette(ui: &mut Ui, color: &mut [u8; 3]) {
             for hex in row {
                 let [r, g, b, _] = orca_config::flush::parse_color4(hex);
                 let button = Button::new("").fill(Color32::from_rgb(r, g, b)).selected(*color == [r, g, b]);
-                if ui.add_sized([22., 22.], button).on_hover_text(*hex).clicked() {
+                if ui.add_sized([22., 22.], button).tip(*hex).clicked() {
                     *color = [r, g, b];
                 }
             }
@@ -115,7 +115,7 @@ impl Edit {
                 for p in b.filaments.ordered().filter(|p| {
                     !p.filament_id.is_empty() && b.printers.edited.as_ref().is_some_and(|m| p.compatible_with(m))
                 }) {
-                    if ui.selectable_label(self.preset == p.name, &p.name).clicked() {
+                    if crate::controls::row(ui, self.preset == p.name, &p.name).clicked() {
                         self.preset.clone_from(&p.name);
                         v.filament_id.clone_from(&p.filament_id);
                         v.setting_id.clone_from(&p.setting_id);
@@ -230,7 +230,7 @@ impl Panel {
                 if response.double_clicked() && t.loaded {
                     self.edit = Some(Edit::new(t, data));
                 }
-                response.on_hover_text(mapping::label(t));
+                response.tip(mapping::label(t));
             }
         });
         if let Some(t) = trays.iter().find(|t| self.selected == Some((t.ams, t.slot)))

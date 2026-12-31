@@ -200,7 +200,7 @@ pub struct PresetCollection {
     /// Files whose presets got something added while loading: name, path and version.
     completed: Vec<(String, std::path::PathBuf, String)>,
 }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct VendorProfile {
     pub name: String,
     pub version: String,
@@ -209,7 +209,7 @@ pub struct VendorProfile {
     /// The names of the models in the order of the vendor index.
     pub order: Vec<String>,
 }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct PrinterModel {
     pub name: String,
     pub model_id: String,

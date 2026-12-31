@@ -172,7 +172,7 @@ impl Joinery {
                 }
                 ui.horizontal(|ui| {
                     if kind == ConnectorKind::Plug {
-                        ui.checkbox(&mut self.tapered, "Frustum");
+                        crate::controls::tick(ui, &mut self.tapered, "Frustum");
                     }
                     ui.add(
                         DragValue::new(&mut self.radial)
@@ -464,10 +464,10 @@ impl Gizmo {
                         ui.label(name);
                         ui.add_enabled(!connected && !self.cut.as_parts, Checkbox::new(&mut side.keep, "Keep"));
                         ui.add_enabled_ui(side.keep && !self.cut.as_parts, |ui| {
-                            if ui.checkbox(&mut side.place, "Place on cut").changed() {
+                            if crate::controls::tick(ui, &mut side.place, "Place on cut").changed() {
                                 side.flip = false
                             }
-                            if ui.checkbox(&mut side.flip, "Flip").changed() {
+                            if crate::controls::tick(ui, &mut side.flip, "Flip").changed() {
                                 side.place = false
                             }
                         });
@@ -487,7 +487,7 @@ impl Gizmo {
                     self.cut.upper = CutSide { keep: true, place: false, flip: false };
                     self.cut.lower = self.cut.upper;
                 }
-                ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
+                crate::controls::tick(ui, &mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui
                     .add_enabled(
                         self.parts.as_ref().is_none_or(|p| p.both_sides())
@@ -516,14 +516,14 @@ impl Gizmo {
                 }
                 let count = o.volumes[self.volume].mesh.indices().len();
                 ui.label(format!("Triangles   {count}"));
-                ui.radio_value(&mut self.by_count, false, "Detail level");
+                crate::controls::radio_value(ui, &mut self.by_count, false, "Detail level");
                 ui.add_enabled_ui(!self.by_count, |ui| {
                     let text = ["Extra high", "High", "Medium", "Low", "Extra low"][self.detail];
                     if ui.add(Slider::new(&mut self.detail, 0..=4).show_value(false).text(text)).changed() {
                         self.max_error = ERRORS[self.detail];
                     }
                 });
-                ui.radio_value(&mut self.by_count, true, "Decimate ratio");
+                crate::controls::radio_value(ui, &mut self.by_count, true, "Decimate ratio");
                 if ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%")).changed() {
                     self.count_by_ratio(count);
                 }
@@ -533,17 +533,17 @@ impl Gizmo {
                 {
                     self.ratio = 100. * (1. - self.target as f32 / count.max(1) as f32);
                 }
-                ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
+                crate::controls::tick(ui, &mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui.add_enabled(!self.by_count || self.target < count, Button::new("Apply")).clicked());
             }
             "gizmo_mesh_boolean" => return Ok(self.boolean.controls(ui, o)),
             "gizmo_measure" | "gizmo_assembly" => {
                 let assembly = self.id == "gizmo_assembly";
                 if !assembly {
-                    if ui.checkbox(&mut self.points, "Pick points").changed() {
+                    if crate::controls::tick(ui, &mut self.points, "Pick points").changed() {
                         self.picks.clear()
                     }
-                    ui.checkbox(&mut self.centers, "Use centers");
+                    crate::controls::tick(ui, &mut self.centers, "Use centers");
                 }
                 ui.label(if assembly { "Pick two faces on separate parts" } else { "Pick two features" });
                 self.selection_rows(ui, assembly);

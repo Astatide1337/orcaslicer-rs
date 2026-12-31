@@ -95,14 +95,14 @@ impl Extrusion {
                     .ordered()
                     .filter(|p| bundle.printers.edited.as_ref().is_some_and(|printer| p.compatible_with(printer)))
                 {
-                    ui.selectable_value(&mut self.preset, p.name.clone(), &p.name);
+                    crate::controls::row_value(ui, &mut self.preset, p.name.clone(), &p.name);
                 }
             });
             ComboBox::from_label(cat.tr("Plate Type")).selected_text(cat.tr(super::wizard::BEDS[self.bed].0)).show_ui(
                 ui,
                 |ui| {
                     for (i, (label, _)) in super::wizard::BEDS.iter().enumerate() {
-                        ui.selectable_value(&mut self.bed, i, cat.tr(label));
+                        crate::controls::row_value(ui, &mut self.bed, i, cat.tr(label));
                     }
                 },
             );

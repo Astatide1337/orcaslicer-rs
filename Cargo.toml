@@ -35,3 +35,8 @@ debug = 1
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
+
+# The window compiles much longer than its tests run.
+[profile.dev.package.orca-gui]
+opt-level = 0

@@ -59,7 +59,7 @@ impl Rack {
             || result.version != 0
             || !result.positions.contains_key(&(filament.id as i32))
         {
-            ui.label(names).on_hover_text(cat.tr("Nozzle"));
+            ui.label(names).tip(cat.tr("Nozzle"));
             return None;
         }
         let right = right?;
@@ -78,7 +78,7 @@ impl Rack {
                 }
             })
             .response
-            .on_hover_text(cat.tr("Nozzle"));
+            .tip(cat.tr("Nozzle"));
         selected
     }
 }

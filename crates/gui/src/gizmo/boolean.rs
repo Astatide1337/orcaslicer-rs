@@ -28,14 +28,14 @@ impl Boolean {
         let names = if self.operation == 1 { ["Subtract from", "Subtract with"] } else { ["Part 1", "Part 2"] };
         for (i, name) in names.into_iter().enumerate() {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.active, i, name);
+                crate::controls::radio_value(ui, &mut self.active, i, name);
                 let label = |j: usize| format!("{}   {}", j + 1, o.volumes[j].name);
                 ComboBox::from_id_salt(i)
                     .selected_text(self.operands[i].map_or_else(|| "Select".into(), label))
                     .show_ui(ui, |ui| {
                         for j in 0..o.volumes.len() {
                             if self.operands[1 - i] != Some(j)
-                                && ui.selectable_label(self.operands[i] == Some(j), label(j)).clicked()
+                                && crate::controls::row(ui, self.operands[i] == Some(j), label(j)).clicked()
                             {
                                 self.active = i;
                                 self.pick(j);
@@ -45,7 +45,7 @@ impl Boolean {
             });
         }
         if self.operation != 0 {
-            ui.checkbox(&mut self.delete[self.operation], "Delete input");
+            crate::controls::tick(ui, &mut self.delete[self.operation], "Delete input");
         }
         ui.add_enabled(self.operands.iter().all(Option::is_some), Button::new(LABELS[self.operation])).clicked()
     }

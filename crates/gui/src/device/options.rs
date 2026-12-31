@@ -217,7 +217,7 @@ impl Options {
             PrintOption::IdleHeating => old != 0 && old != 2,
             _ => old != 0,
         };
-        if ui.checkbox(&mut on, cat.tr(name)).changed() {
+        if crate::controls::tick(ui, &mut on, cat.tr(name)).changed() {
             value = u8::from(on);
             if option == PrintOption::Snapshot && on {
                 self.confirm = Some((option, 1));
@@ -243,7 +243,7 @@ impl Options {
                     };
                     ComboBox::from_id_salt("sensitivity").selected_text(label(*level)).show_ui(ui, |ui| {
                         for candidate in [Sensitivity::Low, Sensitivity::Medium, Sensitivity::High] {
-                            ui.selectable_value(level, candidate, label(candidate));
+                            crate::controls::row_value(ui, level, candidate, label(candidate));
                         }
                     });
                 });
@@ -281,20 +281,23 @@ impl Options {
                  may degrade print quality. Are you sure you want to enable it?",
             )
         };
-        Modal::new(Id::new("confirm print option")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("confirm print option")).show(ctx, |ui| {
             ui.set_max_width(400.);
-            ui.heading(cat.tr(title));
+            crate::controls::title(ui, cat.tr(title));
             ui.label(cat.tr(text));
-            ui.horizontal(|ui| {
-                if ui.button(cat.tr("Confirm")).clicked() {
+            crate::controls::answers(ui, |ui| {
+                if crate::controls::main(ui, true, cat.tr("Confirm")).clicked() {
                     *command = Some(Command::SetPrintOption(option, value, None));
                     self.confirm = None;
                 }
-                if ui.button(cat.tr("Cancel")).clicked() {
+                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
                     self.confirm = None;
                 }
             });
         });
+        if modal.should_close() {
+            self.confirm = None;
+        }
     }
 }
 

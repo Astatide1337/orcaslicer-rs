@@ -879,11 +879,11 @@ def drive():
                 flush(1)
                 # A forced restart may offer to recover the disposable test cube.
                 try:
-                    locate('Unsaved projects')
+                    locate('OrcaSlicer - Restore')
                 except RuntimeError:
                     pass
                 else:
-                    press('Discard')
+                    press('No')
                     flush(1)
                 open_text()
                 locate('renamed style')

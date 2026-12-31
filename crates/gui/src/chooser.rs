@@ -1,6 +1,6 @@
 //! PlaterPresetComboBox::update. Labels can collide. Always select using the
 //! original preset name, including its printer suffix.
-use crate::desktop::Desktop;
+use crate::{controls, desktop::Desktop};
 use orca_presets::{Kind, Preset, PresetBundle};
 
 const PRIORITY: &[&str] = &[
@@ -63,7 +63,7 @@ struct Row<'a> {
     sort: String,
 }
 
-fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &str) -> Vec<Row<'a>> {
+fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &str, full: bool) -> Vec<Row<'a>> {
     let collection = bundle.collection(kind);
     let mut rows = Vec::new();
     let models = desktop.config.settings["models"].as_array();
@@ -92,7 +92,7 @@ fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &
             && bundle.printers.edited.as_ref().is_some_and(|m| !p.compatible_with(m))
             || kind == Kind::Filament && bundle.prints.edited.as_ref().is_some_and(|m| !p.compatible_with(m));
         let section = if unsupported {
-            if !desktop.flag("show_unsupported_presets") || p.name.ends_with(" template") {
+            if full || !desktop.flag("show_unsupported_presets") || p.name.ends_with(" template") {
                 continue;
             }
             Section::Unsupported
@@ -110,6 +110,7 @@ fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &
         };
         let material = first("filament_type");
         let group = match (kind, section) {
+            _ if full => "",
             (Kind::Filament, Section::User) => match desktop.text("group_filament_presets") {
                 "0" => "Custom",
                 "2" if material.is_empty() => "Unspecified",
@@ -122,12 +123,13 @@ fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &
             (Kind::Machine, Section::System) => label(p),
             _ => "",
         };
-        let priority = if kind == Kind::Filament && matches!(section, Section::System | Section::Unsupported) {
+        let priority = if !full && kind == Kind::Filament && matches!(section, Section::System | Section::Unsupported) {
             priority(&p.name, vendor, material)
         } else {
             (0, 0, 0)
         };
         let sort = match (kind, section) {
+            _ if full => p.name.clone(),
             (Kind::Machine, Section::System) => group.to_owned(),
             (Kind::Machine | Kind::Filament, Section::User) if group.is_empty() => label(p).to_ascii_lowercase(),
             (Kind::Filament, Section::User) => group.to_ascii_lowercase(),
@@ -148,6 +150,7 @@ fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &
     rows
 }
 
+/// `full` is the flat list of whole names of `TabPresetComboBox`.
 pub fn picker(
     ui: &mut eframe::egui::Ui,
     bundle: &PresetBundle,
@@ -155,18 +158,16 @@ pub fn picker(
     kind: Kind,
     selected: &str,
     cat: &orca_i18n::Language,
+    full: bool,
 ) -> Option<String> {
     let mut picked = None;
-    let entries = rows(bundle, desktop, kind, selected);
+    let entries = rows(bundle, desktop, kind, selected, full);
     let mut visible = entries.as_slice();
     let mut last = None;
     while let Some(first) = visible.first() {
         let section = first.section;
         if last != Some(section) {
-            if last.is_some() {
-                ui.separator();
-            }
-            ui.strong(cat.tr(section.title()));
+            controls::split(ui, cat.tr(section.title()));
             last = Some(section);
         }
         let n = visible.iter().take_while(|r| r.section == section && r.group == first.group).count();
@@ -174,10 +175,11 @@ pub fn picker(
         visible = rest;
         let sub = !first.group.is_empty() && (kind != Kind::Machine || n > 1);
         let mut show = |ui: &mut eframe::egui::Ui| {
+            controls::rows(ui);
             for row in group {
                 let p = row.preset;
-                let text = if sub && kind == Kind::Machine { &p.name } else { label(p) };
-                let response = ui.selectable_label(p.name == selected, text);
+                let text = if full || sub && kind == Kind::Machine { &p.name } else { label(p) };
+                let response = controls::row(ui, p.name == selected, text);
                 if response.clicked() {
                     picked = Some(p.name.clone());
                     ui.close_kind(eframe::egui::UiKind::Popup);
@@ -230,11 +232,11 @@ mod tests {
             coll.presets.insert(name.into(), p);
         }
         b.prints.select("Fine", true)?;
-        let visible = rows(&b, &d, Kind::Filament, "PLA @One");
+        let visible = rows(&b, &d, Kind::Filament, "PLA @One", false);
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].preset.name, "PLA @One");
         d.config.settings["app"]["show_unsupported_presets"] = true.into();
-        let all = rows(&b, &d, Kind::Filament, "PLA @One");
+        let all = rows(&b, &d, Kind::Filament, "PLA @One", false);
         assert_eq!(all.len(), 2);
         assert_eq!(all[1].preset.name, "PLA @Two");
         assert!(all[1].section == Section::Unsupported);

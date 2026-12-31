@@ -139,7 +139,8 @@ def window(program, folder, case, options, model, number, edit, count):
                 return None
             # The window may still be loading, and a click on a plate that is being sliced does nothing.
             if edit and step == 15:
-                click(display, *HEIGHT, edit)
+                # The rows of further filaments and the button for mixed ones push the field down.
+                click(display, HEIGHT[0], HEIGHT[1] + 40 * ((count > 1) + (count - 1) // 2), edit)
             if step > (20 if edit else 5) and step % 4 == 0 and not now:
                 click(display, *SLICE)
     finally:

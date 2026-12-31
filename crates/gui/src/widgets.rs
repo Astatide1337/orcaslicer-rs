@@ -1,4 +1,5 @@
 //! Widgets draw one option at a time. Edits are validated and committed after drawing.
+use crate::controls::{Checkbox, Modal, Tip};
 use crate::{
     App,
     fields::{self, Change},
@@ -26,6 +27,8 @@ pub struct Field<'a> {
     pub option: &'a ConfigOption,
     pub base: &'a ConfigOption,
     pub slot: usize,
+    /// The element of the saved preset, which has only the values of one filament.
+    pub own: usize,
     pub enabled: bool,
     pub single_gantry: bool,
 }
@@ -65,8 +68,8 @@ impl Field<'_> {
             let available = next.is_ok() && self.enabled && !def.readonly;
             let response = ui
                 .add_enabled(available, Checkbox::without_text(&mut checked))
-                .on_disabled_hover_text(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
-                .on_hover_text(self.cat.tr(if checked { "Reset" } else { "N/A" }));
+                .tip_disabled(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
+                .tip(self.cat.tr(if checked { "Reset" } else { "N/A" }));
             if response.changed() {
                 if state.checked {
                     ui.data_mut(|d| d.insert_temp(id, original.clone()));
@@ -74,17 +77,12 @@ impl Field<'_> {
                 commit = next.ok().map(Edit::Reset);
             }
         }
-        let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
-        let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
+        let changed = fields::text(self.base, self.own).as_ref() != Some(&original);
+        let system = self.system.and_then(|v| fields::text(v, self.own)).as_ref() == Some(&original);
         let colour = self.labels.field(system, changed);
         if changed && !def.readonly {
-            let reset = ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.tr("Reset"));
-            let center = reset.rect.center();
-            let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
-            ui.painter().add(Shape::line(
-                points.map(|(x, y)| center + vec2(x, y)).to_vec(),
-                Stroke::new(1.5, ui.visuals().text_color()),
-            ));
+            let place = Rect::from_center_size(pos2(row.left() + 290. * wide - 9., row.center().y), Vec2::splat(16.));
+            let reset = look::undo(ui, place, ui.id().with("reset")).tip(self.cat.tr("Reset"));
             if reset.clicked() {
                 let mut reset = self.base.clone();
                 if self.option.is_vector()
@@ -92,7 +90,7 @@ impl Field<'_> {
                     && self.base.len().is_some_and(|n| n > 0)
                 {
                     reset = self.option.clone();
-                    if reset.set_at(self.base, self.slot, self.slot.min(self.base.len().unwrap() - 1)).is_err() {
+                    if reset.set_at(self.base, self.slot, self.own.min(self.base.len().unwrap() - 1)).is_err() {
                         return None;
                     }
                 }
@@ -111,10 +109,13 @@ impl Field<'_> {
         };
         ui.add_enabled_ui(!def.readonly && self.enabled && enabled, |ui| {
             let start = row.left() + 290. * wide;
-            let room = Rect::from_min_max(pos2(ui.cursor().left(), row.top()), pos2(start - 6., row.bottom()));
+            let room = Rect::from_min_max(
+                pos2(ui.cursor().left(), row.top()),
+                pos2(start - if changed { 19. } else { 6. }, row.bottom()),
+            );
             let text = Label::new(RichText::new(label).color(colour).size(look::TEXT)).truncate();
             ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)), |ui| {
-                ui.add(text).on_hover_text(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
+                ui.add(text).tip(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
             });
             ui.advance_cursor_after_rect(Rect::from_min_max(row.min, pos2(start - 4., row.max.y)));
             let size = vec2(144., 33.);
@@ -133,26 +134,26 @@ impl Field<'_> {
                 };
                 let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
                 let box_ = look::choice(ui, size, 0, name, None);
-                look::list(&box_, |ui| {
+                crate::controls::list(&box_, |ui| {
                     for (i, &v) in def.enum_values.iter().enumerate() {
                         if self.single_gantry && i >= 2 {
                             break;
                         }
-                        if ui.selectable_label(v == original, label(i)).clicked() {
+                        if crate::controls::row(ui, v == original, label(i)).clicked() {
                             commit = Some(Edit::Text(v.into()));
                         }
                     }
                 });
             } else if def.key == "printable_area" {
-                if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                if ui.button(format!("{} …", self.cat.tr("Set"))).tip(&original).clicked() {
                     commit = Some(Edit::Bed);
                 }
             } else if def.key == "filament_ramming_parameters" {
-                if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                if ui.button(format!("{} …", self.cat.tr("Set"))).tip(&original).clicked() {
                     commit = Some(Edit::Ramming(original));
                 }
             } else if def.is_code || def.multiline {
-                if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
+                if ui.button(self.cat.tr("Edit")).tip(&original).clicked() {
                     commit = Some(Edit::Code(original));
                 }
             } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
@@ -190,22 +191,11 @@ impl Field<'_> {
                     }));
                 }
                 let mut left = 4.;
-                // `SpinInput`: two arrows with a line between them
                 if let (Value::Int(_) | Value::Ints(_), Ok(number)) = (&self.option.value, original.parse::<i32>()) {
                     left = 25.;
-                    let middle = field.left_center() + vec2(12., 0.);
-                    ui.painter().hline(middle.x - 7.0..=middle.x + 7., middle.y, Stroke::new(1., look.line));
-                    for (step, name) in [(1, "up"), (-1, "down")] {
-                        let center = middle - vec2(0., 8. * step as f32);
-                        let r =
-                            ui.interact(Rect::from_center_size(center, vec2(20., 15.)), id.with(name), Sense::click());
-                        let ink = if r.hovered() { look::TEAL } else { look.soft };
-                        let points = [vec2(-4., 1.), vec2(0., -1.5), vec2(4., 1.)].map(|v| center + v * step as f32);
-                        ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1.2, ink)));
-                        let next = number.saturating_add(step);
-                        if r.clicked() && (def.min..=def.max).contains(&(next as f32)) {
-                            commit = Some(Edit::Text(next.to_string()));
-                        }
+                    let next = number.saturating_add(look::arrows(ui, field, id));
+                    if next != number && (def.min..=def.max).contains(&(next as f32)) {
+                        commit = Some(Edit::Text(next.to_string()));
                     }
                 }
                 let entry = Rect::from_min_max(field.min + vec2(left, 0.), pos2(place.left() - 2., field.max.y));
@@ -281,28 +271,28 @@ impl App {
             for name in crate::gcode_dialog::icon_names() {
                 self.icon(name);
             }
-            Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
                 if let Some(key) = editor.placeholder_key {
-                    ui.heading(self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
+                    crate::controls::title(ui, self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
                 } else {
-                    ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
+                    crate::controls::title(ui, self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
                     ScrollArea::vertical().max_height(400.).show(ui, |ui| {
                         ui.add(
                             TextEdit::multiline(&mut editor.text).code_editor().desired_width(560.).desired_rows(16),
                         );
                     });
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(self.tr("OK")).clicked() {
+                crate::controls::answers(ui, |ui| {
+                    if crate::controls::main(ui, true, self.tr("OK")).clicked() {
                         result = Some(true);
                     }
-                    if ui.button(self.tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
                         result = Some(false);
                     }
                 });
             });
-            match result {
+            match result.or(modal.should_close().then_some(false)) {
                 Some(true) => self.apply_field(change, Edit::Text(editor.text)),
                 Some(false) => {}
                 None => self.settings.code = Some((change, editor)),

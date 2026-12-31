@@ -85,22 +85,22 @@ impl Preferences {
             let mut changed = settings.insertion.is_some()
                 && !new_lite
                 && !(firmware["current_firmware_id"] == 0 || firmware["firmware"].is_null() && self.lite)
-                && ui.checkbox(&mut insertion, cat.tr("Insertion update")).changed();
-            changed |= ui.checkbox(&mut startup, cat.tr("Update on startup")).changed();
+                && crate::controls::tick(ui, &mut insertion, cat.tr("Insertion update")).changed();
+            changed |= crate::controls::tick(ui, &mut startup, cat.tr("Update on startup")).changed();
             if settings.supports_remaining.unwrap_or(self.remaining) {
-                changed |= ui.checkbox(&mut remaining, cat.tr("Update remaining capacity")).changed();
+                changed |= crate::controls::tick(ui, &mut remaining, cat.tr("Update remaining capacity")).changed();
             }
             if changed {
                 *cmd = Some(Command::LanControl(LanControl::AmsRead { startup, insertion, remaining }));
             }
             if settings.supports_refill.unwrap_or(self.refill) {
                 let mut refill = settings.refill.unwrap_or_default();
-                if ui.checkbox(&mut refill, cat.tr("AMS filament backup")).changed() {
+                if crate::controls::tick(ui, &mut refill, cat.tr("AMS filament backup")).changed() {
                     *cmd = Some(Command::LanControl(LanControl::AmsRefill(refill)));
                 }
             }
             if let Some(mut detect) = settings.air_print
-                && ui.checkbox(&mut detect, cat.tr("Air Printing Detection")).changed()
+                && crate::controls::tick(ui, &mut detect, cat.tr("Air Printing Detection")).changed()
             {
                 *cmd = Some(Command::LanControl(LanControl::AmsAirPrint(detect)));
             }

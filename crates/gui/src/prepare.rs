@@ -315,7 +315,7 @@ impl App {
                                     ),
                                 ] {
                                     let button = ui.add_enabled(fillable, Button::new(self.cat.tr(name)));
-                                    if button.on_hover_text(self.cat.tr(about)).clicked() {
+                                    if button.tip(self.cat.tr(about)).clicked() {
                                         command = Some(id);
                                         ui.close();
                                     }
@@ -323,7 +323,7 @@ impl App {
                                 let fit = Button::new(self.cat.tr("Scale to build volume"));
                                 if ui
                                     .add_enabled(scene.can_fit(), fit)
-                                    .on_hover_text(self.cat.tr("Scale an object to fit the build volume"))
+                                    .tip(self.cat.tr("Scale an object to fit the build volume"))
                                     .clicked()
                                 {
                                     command = Some("fit_print_volume");

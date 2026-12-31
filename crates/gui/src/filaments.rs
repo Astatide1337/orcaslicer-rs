@@ -1,6 +1,7 @@
 //! Multi-material rows and flushing volumes. The matrix is nozzle-major,
 //! then source and destination material, as in PresetBundle::resize_flush.
 use crate::App;
+use crate::controls::{Modal, Tip};
 use crate::mixed_dialog::{self, MAX_SLOTS, SLOT_KEYS};
 use eframe::egui::*;
 use orca_config::Value;
@@ -109,7 +110,7 @@ impl App {
             return;
         }
         let swatch = crate::colour::numbered(ui, &b.project_config, i);
-        if swatch.on_hover_text(format!("{} {}", self.cat.tr("Filament"), i + 1)).clicked() {
+        if swatch.tip(format!("{} {}", self.cat.tr("Filament"), i + 1)).clicked() {
             let revision = self.editor.revision;
             match crate::colour::Picker::open(&self.root, &mut self.desktop, &b.project_config, i, revision) {
                 Ok(picker) => self.settings.profiles.picker = Some(picker),
@@ -164,6 +165,21 @@ impl App {
             self.message = e.to_string();
         }
     }
+    /// `is_flush_config_modified`
+    pub fn flush_changed(&mut self) -> bool {
+        let revision = self.editor.revision;
+        if let Some((_, changed)) = self.settings.profiles.flush_changed.filter(|known| known.0 == revision) {
+            return changed;
+        }
+        let c = &self.editor.scene.config;
+        let multiplied = c.floats("flush_multiplier").is_some_and(|v| v.iter().any(|m| *m != 1.));
+        let given = c.floats("flush_volumes_matrix").unwrap_or_default();
+        let mut usual = given.to_vec();
+        recalculate(&self.root, c, c.strings("filament_colour").unwrap_or_default(), &mut usual);
+        let changed = multiplied || usual != given;
+        self.settings.profiles.flush_changed = Some((revision, changed));
+        changed
+    }
     pub fn flush_dialog(&mut self, ctx: &Context) {
         if !self.settings.profiles.flush {
             return;
@@ -186,7 +202,7 @@ impl App {
         multipliers.resize(values.len() / (n * n), 1.);
         let mut answer = None;
         let modal = Modal::new(Id::new("flush")).show(ctx, |ui| {
-            ui.heading(self.cat.tr("Flushing volumes"));
+            crate::controls::title(ui, self.cat.tr("Flushing volumes"));
             if ui.add_enabled(colors.len() == n, Button::new(self.cat.tr("Re-calculate"))).clicked() {
                 recalculate(&self.root, &self.editor.scene.config, colors, &mut values);
             }
@@ -213,11 +229,11 @@ impl App {
                     });
                 }
             });
-            ui.horizontal(|ui| {
-                if ui.button(self.cat.tr("OK")).clicked() {
+            crate::controls::answers(ui, |ui| {
+                if crate::controls::main(ui, true, self.cat.tr("OK")).clicked() {
                     answer = Some(true);
                 }
-                if ui.button(self.cat.tr("Cancel")).clicked() {
+                if crate::controls::other(ui, true, self.cat.tr("Cancel")).clicked() {
                     answer = Some(false);
                 }
             });
@@ -495,17 +511,9 @@ impl App {
             } else {
                 area
             };
-            let modal = Modal::new(id)
-                .area(area)
-                .frame(frame)
-                .backdrop_color(Color32::TRANSPARENT)
-                .show(ctx, |ui| mix.show(ui, b, &self.cat));
-            let action = modal.inner.or_else(|| {
-                (modal.is_top_modal
-                    && !modal.any_popup_open
-                    && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
-                .then_some(mixed_dialog::Action::Cancel)
-            });
+            let modal = Modal::new(id).area(area).frame(frame).show(ctx, |ui| mix.show(ui, b, &self.cat));
+            let closed = modal.should_close().then_some(mixed_dialog::Action::Cancel);
+            let action = modal.inner.or(closed);
             match action {
                 None => self.settings.profiles.mix = Some(mix),
                 Some(mixed_dialog::Action::Save) => {
@@ -516,7 +524,8 @@ impl App {
                 Some(mixed_dialog::Action::Cancel) => {}
             }
         } else if let Some(mut dialog) = self.settings.profiles.decompose.take() {
-            let result = Modal::new(Id::new("decompose color")).show(ctx, |ui| dialog.show(ui, b)).inner;
+            let modal = Modal::new(Id::new("decompose color")).show(ctx, |ui| dialog.show(ui, b));
+            let result = modal.inner.or(modal.should_close().then_some(false));
             match result {
                 None => self.settings.profiles.decompose = Some(dialog),
                 Some(true) => {

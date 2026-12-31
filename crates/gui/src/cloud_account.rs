@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+use crate::controls::Modal;
 use eframe::egui::*;
 use orca_cloud::{
     Cloud, CloudError, OAuth, Session, SessionStore, TokenFile,
@@ -446,7 +447,7 @@ impl App {
         let Some(config) = self.cloud_config() else { return };
         if self.cloud_account.login || self.cloud_account.cancel.is_some() || self.cloud_account.failure {
             let response = Modal::new(Id::new("Orca Cloud login")).show(ctx, |ui| {
-                ui.heading(self.tr("Login"));
+                crate::controls::title(ui, self.tr("Login"));
                 if self.cloud_account.failure {
                     ui.label(self.tr("Login failed. Please try again."));
                 }
@@ -497,7 +498,7 @@ impl App {
         } else if let Some(name) = &self.cloud_account.too_large {
             let response = Modal::new(Id::new("cloud preset size")).show(ctx, |ui| {
                 ui.set_width(460.);
-                ui.heading(self.tr("Sync user presets"));
+                crate::controls::title(ui, self.tr("Sync user presets"));
                 ui.label(self.tr("The preset \"%s\" is too large to sync to the cloud (exceeds 1MB). Please reduce the preset size by removing custom configurations or use it locally only.").replace("%s", name));
                 ui.button(self.tr("OK")).clicked()
             });
@@ -520,7 +521,7 @@ impl App {
         };
         let response = Modal::new(Id::new("cloud preset migration")).show(ctx, |ui| {
             ui.set_width(460.);
-            ui.heading(self.tr("Migrate User Presets"));
+            crate::controls::title(ui, self.tr("Migrate User Presets"));
             ui.label(self.tr("Existing user presets were found in %s.\nDo you want to migrate them to your OrcaCloud profile?\nThis will copy your presets so they are available under your new account.").replace("%s", &place));
             crate::release_dialogs::confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No"))
         });
@@ -540,28 +541,28 @@ impl App {
         let response = Modal::new(Id::new("cloud profile conflict")).show(ctx, |ui| {
             ui.set_width(460.);
             if self.cloud_account.confirm_force {
-                ui.heading(self.tr("Resolve cloud sync conflict"));
+                crate::controls::title(ui, self.tr("Resolve cloud sync conflict"));
                 ui.label(self.tr("Force push will overwrite the cloud copy of preset \"%s\" with your local changes.\nDo you want to continue?").replace("%s", name));
                 return crate::release_dialogs::caution_buttons(ui, &self.tr("Yes"), &self.tr("No")).map(|yes| if yes { 3 } else { 4 });
             }
-            ui.heading(self.tr("Cloud sync conflict for preset \"%s\":").replace("%s", name));
+            crate::controls::title(ui, self.tr("Cloud sync conflict for preset \"%s\":").replace("%s", name));
             ui.label(match conflict.code {
                 -1 => self.tr("This preset has a newer version in OrcaCloud.\nPull downloads the cloud copy. Force push overwrites it with your local preset."),
                 -2 => self.tr("A preset with this name already exists in OrcaCloud.\nPull downloads the cloud copy. Force push overwrites it with your local preset."),
                 -3 => self.tr("A preset with the same name was previously deleted from the cloud.\nDelete will delete your local preset. Force push overwrites it with your local preset."),
                 _ => self.tr("There was an unexpected or unidentified preset conflict.\nPull downloads the cloud copy. Force push overwrites it with your local preset."),
             });
-            ui.horizontal(|ui| {
-                if ui.add_enabled(!self.edited_presets(), Button::new(self.tr(if conflict.code == -3 { "Delete" } else { "Pull" }))).clicked() {
+            crate::controls::answers(ui, |ui| {
+                if crate::controls::main(ui, !self.edited_presets(), self.tr(if conflict.code == -3 { "Delete" } else { "Pull" })).clicked() {
                     Some(1)
-                } else if ui.button(self.tr("Force push")).clicked() {
+                } else if crate::controls::other(ui, true, self.tr("Force push")).clicked() {
                     Some(2)
-                } else if ui.button(self.tr("Cancel")).clicked() {
+                } else if crate::controls::other(ui, true, self.tr("Cancel")).clicked() {
                     Some(0)
                 } else {
                     None
                 }
-            }).inner
+            })
         });
         match response.inner.or_else(|| response.should_close().then_some(0)) {
             Some(2) => self.cloud_account.confirm_force = true,
