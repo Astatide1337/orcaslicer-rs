@@ -117,10 +117,13 @@ impl Settings {
 }
 impl App {
     pub fn start_profiles(&mut self) -> Result<()> {
-        let data = self.desktop.path.as_deref().and_then(Path::parent).ok_or("Missing user data directory")?;
-        self.settings.profiles.data = Some(data.to_owned());
+        let data = self.desktop.path.as_deref().and_then(Path::parent).ok_or("Missing user data directory")?.to_owned();
+        self.settings.profiles.data = Some(data.clone());
         self.pages.multi = self.desktop.flag("enable_multi_machine");
-        self.settings.restore(data, &self.desktop.config, &mut self.editor.scene)?;
+        if let Err(error) = self.settings.renew_vendors(&self.root, &self.desktop.config) {
+            self.desktop.log(&error.to_string());
+        }
+        self.settings.restore(&data, &self.desktop.config, &mut self.editor.scene)?;
         if let Some(b) = &self.settings.bundle {
             self.editor.scene.artwork = settings::artwork(&self.root, b, &self.editor.scene.config);
         }

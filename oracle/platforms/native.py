@@ -93,11 +93,15 @@ def official_run(n, folder, arguments):
         return (kept['code'], kept['seconds'], kept['memory']), {k: v.encode('latin-1') for k, v in kept['files'].items()}
     run = slice_with(official, folder / 'official', arguments)
     files = contents(folder / 'official')
+    store(n, run, files)
+    return run, files
+
+
+def store(n, run, files):
     if keep := os.environ.get('ORCA_KEEP'):
         os.makedirs(keep, exist_ok=True)
         data = {'code': run[0], 'seconds': run[1], 'memory': run[2], 'files': {k: v.decode('latin-1') for k, v in files.items()}}
         Path(keep, f's{seed}_{n}.json.gz').write_bytes(gzip.compress(json.dumps(data).encode(), 6))
-    return run, files
 
 
 def compare(item):
@@ -132,6 +136,8 @@ def compare(item):
             if other[0] == b[0] and contents(folder / 'official') == y:
                 print(f's{seed}_{n} varies: run {again} of the original is the same as ours; its first differed in',
                       *bad, sep='\n  ', flush=True)
+                # Another computer gets this answer, as the first may lack a warning that was lost.
+                store(n, other, y)
                 bad = []
                 break
     if not bad:

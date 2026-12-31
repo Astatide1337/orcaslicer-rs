@@ -1553,8 +1553,8 @@ src/slic3r/Utils/OrcaPrinterAgent.cpp	190	na		"every method is a stub that retur
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	na		"every method is a stub that returns success (OrcaPrinterAgent.cpp, ""All Stubs"")"
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/slic3r/Utils/PresetUpdater.cpp	1927	partial	crates/cloud/src/updater.rs,crates/gui/src/vendor_updates.rs	Startup and first-selected vendor checks, staged OPC and JSON installation and rollback. New vendor and other resource update discovery open.
-src/slic3r/Utils/PresetUpdater.hpp	87	partial	crates/cloud/src/updater.rs,crates/gui/src/vendor_updates.rs	Startup and first-selected vendor checks, staged OPC and JSON installation and rollback. New vendor and other resource update discovery open.
+src/slic3r/Utils/PresetUpdater.cpp	1927	partial	crates/cloud/src/updater.rs,crates/gui/src/vendor_updates.rs	Startup and first-selected vendor checks, staged OPC and JSON installation and rollback. Missing, damaged and older vendors in use are reinstalled at start and unused ones removed (crates/gui/src/guide.rs). New vendor and other resource update discovery open.
+src/slic3r/Utils/PresetUpdater.hpp	87	partial	crates/cloud/src/updater.rs,crates/gui/src/vendor_updates.rs	Startup and first-selected vendor checks, staged OPC and JSON installation and rollback. Missing, damaged and older vendors in use are reinstalled at start and unused ones removed (crates/gui/src/guide.rs). New vendor and other resource update discovery open.
 src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	verified	orca-device	Camera report replay verifies liveview and file protocol numeric modes
