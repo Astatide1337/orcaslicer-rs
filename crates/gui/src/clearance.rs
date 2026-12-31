@@ -8,7 +8,7 @@ use orca_slicer::print::Print;
 #[derive(Clone, Default)]
 pub(crate) struct Shown {
     /// The plate and the revision this was made for, and whether something was held then.
-    key: (u64, usize, bool),
+    key: (u64, usize, bool, bool),
     scale: Option<Scale>,
     outlines: Vec<Polygon>,
     /// Filled after an edit that leaves the plate unprintable, only lines while moving.
@@ -17,6 +17,13 @@ pub(crate) struct Shown {
     heights: Vec<(Polygon, f32)>,
     /// From the start of a drag: each copy with its outline, height and place.
     held: Vec<(usize, usize, Polygon, f64, [f64; 2])>,
+}
+
+/// Clearance geometry from the settled validation snapshot.
+pub(super) struct Settled {
+    pub scale: Scale,
+    pub outlines: Vec<Polygon>,
+    pub heights: Vec<(Polygon, f32)>,
 }
 
 /// The current plate as a print, when its objects print one by one.
@@ -66,8 +73,8 @@ fn too_tall(copies: &[(Polygon, f64)], [top, lid, rod]: [f64; 3]) -> Vec<(Polygo
 }
 
 /// Brings `scene.clearance` up to date and says whether the view has to be drawn again.
-pub(crate) fn update(scene: &mut scene::Scene, revision: u64, held: bool) -> bool {
-    let key = (revision, scene.current, held);
+pub(crate) fn update(scene: &mut scene::Scene, revision: u64, held: bool, settled: Option<&Settled>) -> bool {
+    let key = (revision, scene.current, held, !held && settled.is_some());
     if scene.clearance.key == key {
         return false;
     }
@@ -100,12 +107,11 @@ pub(crate) fn update(scene: &mut scene::Scene, revision: u64, held: bool) -> boo
             new.heights = too_tall(&copies, limits);
             new.outlines = copies.into_iter().map(|c| c.0).collect();
         }
-    } else if let Some(print) = plate_print(scene) {
-        let report = print.validate();
-        if report.error.is_some() {
-            new.scale = Some(print.settings.scale);
-            (new.outlines, new.fill, new.heights) = (report.collisions, true, report.heights);
-        }
+    } else if let Some(settled) = settled {
+        new.scale = Some(settled.scale);
+        new.outlines.clone_from(&settled.outlines);
+        new.heights.clone_from(&settled.heights);
+        new.fill = true;
     }
     let changed = !old.outlines.is_empty() || !old.heights.is_empty() || !new.outlines.is_empty();
     scene.clearance = new;
@@ -187,21 +193,33 @@ mod tests {
         };
         x(scene, 0, 80.);
         x(scene, 1, 110.);
-        assert!(!update(scene, 1, false), "nothing is drawn while layers print together");
+        let checked = |scene: &scene::Scene| {
+            let print = plate_print(scene)?;
+            let report = print.validate();
+            report.error.map(|_| Settled {
+                scale: print.settings.scale,
+                outlines: report.collisions,
+                heights: report.heights,
+            })
+        };
+        let settled = checked(scene);
+        assert!(!update(scene, 1, false, settled.as_ref()), "nothing is drawn while layers print together");
         scene.config.set("print_sequence", orca_config::Value::Enum(PrintSequence::ByObject as i32)).unwrap();
-        assert!(update(scene, 2, false));
+        let settled = checked(scene);
+        assert!(update(scene, 2, false, settled.as_ref()));
         assert_eq!((scene.clearance.outlines.len(), scene.clearance.fill), (2, true));
         let mut data = vec![];
         draw(scene, &mut data);
         assert!(!data.is_empty());
         x(scene, 1, 200.);
-        assert!(update(scene, 3, false), "apart they leave the view");
+        let settled = checked(scene);
+        assert!(update(scene, 3, false, settled.as_ref()), "apart they leave the view");
         assert!(scene.clearance.outlines.is_empty());
-        assert!(update(scene, 4, true));
+        assert!(update(scene, 4, true, None));
         assert_eq!((scene.clearance.outlines.len(), scene.clearance.fill), (2, false));
         let before = scene.clearance.outlines[1].points[0];
         x(scene, 1, 190.);
-        update(scene, 5, true);
+        update(scene, 5, true, None);
         let moved = scene.clearance.outlines[1].points[0];
         let s = scene.clearance.scale.unwrap();
         assert!((s.unscaled(moved.x - before.x) + 10.).abs() < 1e-3);

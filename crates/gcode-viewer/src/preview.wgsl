@@ -32,9 +32,6 @@ fn bisector(delta:vec3f,dir:vec3f,valid:f32)->vec3f {
  if i.b.w==3 {
   p=array(i.a.xyz,i.b.xyz,i.hw.xyz)[index];
   n=array(i.cb.xyz,i.prev.xyz,i.next.xyz)[index];
- }else if i.b.w==2 {
-  p=array(i.a.xyz,i.b.xyz,i.hw.xyz)[index];
-  n=normalize(cross(i.b.xyz-i.a.xyz,i.hw.xyz-i.a.xyz));
  }else if i.b.w==1 {
   let k=index%6u;
   let angle=f32(index/6u+select(0u,1u,k==2u||k==4u))*6.283184/16.;
@@ -81,6 +78,20 @@ fn bisector(delta:vec3f,dir:vec3f,valid:f32)->vec3f {
   intensity=0.55+diffuse+0.18*max(dot(normal,front),0.)+0.075*pow(max(dot(-normalize(eye.xyz),reflect(-light,normal)),0.),20.);
  }
  o.color=vec4f(c.rgb*intensity,c.a);
+ o.clip=camera.projection*eye;o.clip.z=(o.clip.z+o.clip.w)*0.5;
+ return o;
+}
+struct Shell { @location(0) a:vec3f, @location(1) b:vec3f, @location(2) c:vec3f, @location(3) color:vec3f }
+// gouraud_light with the emission of GCodeViewer::render_shells. The eye carries the opacity.
+@vertex fn shell(i:Shell,@builtin(vertex_index) index:u32)->Out {
+ var o:Out;
+ let p=array(i.a,i.b,i.c)[index];
+ let eye=camera.view*vec4f(p,1);
+ let normal=(camera.view*vec4f(normalize(cross(i.b-i.a,i.c-i.a)),0)).xyz;
+ let intensity=0.4+max(dot(normal,light),0.)*0.48+max(dot(normal,front),0.)*0.18;
+ let shine=0.075*pow(max(dot(-normalize(eye.xyz),reflect(-light,normal)),0.),20.);
+ o.world=p;
+ o.color=vec4f(i.color*intensity+shine,camera.eye.w);
  o.clip=camera.projection*eye;o.clip.z=(o.clip.z+o.clip.w)*0.5;
  return o;
 }

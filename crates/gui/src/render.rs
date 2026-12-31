@@ -112,7 +112,7 @@ fn artwork_follows_the_printable_bounds_on_offset_plates() {
 }
 
 /// The most filaments that paint can name.
-const MAX_SLOTS: u8 = 32;
+pub const MAX_SLOTS: u8 = 32;
 
 /// Triangles of one buffer. The smallest limit of a device is 256 MB.
 const PIECE: usize = 1_000_000;
@@ -605,16 +605,20 @@ fn face([a, b, c]: [Vec3; 3], color: Vec3, alpha: f32) -> [Corner; 3] {
 }
 
 /// The colors of the filaments, as parts show them.
-struct Filaments(Vec<[f32; 4]>);
+pub struct Filaments(Vec<[f32; 4]>);
 impl Filaments {
-    fn new(scene: &Scene) -> Self {
+    pub fn new(scene: &Scene) -> Self {
         let names = scene.config.strings("filament_colour").unwrap_or_default();
         Self(names.iter().map(|c| orca_config::flush::parse_color4(c).map(|v| f32::from(v) / 255.)).collect())
     }
-    /// The color of a slot, from 1. Black is lifted so that its shading shows.
-    fn of(&self, slot: i32) -> [f32; 4] {
+    /// The color of a slot, from 1.
+    pub fn plain(&self, slot: i32) -> [f32; 4] {
         let index = usize::try_from(slot - 1).ok().filter(|i| *i < self.0.len()).unwrap_or(0);
-        let [r, g, b, a] = self.0.get(index).copied().unwrap_or([0.8, 0.8, 0.8, 1.]);
+        self.0.get(index).copied().unwrap_or([0.8, 0.8, 0.8, 1.])
+    }
+    /// The same with black lifted so that its shading shows.
+    pub fn of(&self, slot: i32) -> [f32; 4] {
+        let [r, g, b, a] = self.plain(slot);
         let a = a.max(0.1);
         if r < 0.2 && g < 0.2 && b < 0.2 {
             let grey = 0.2 + 0.3 * (1. - a);

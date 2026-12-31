@@ -513,7 +513,9 @@ fn slice_plate(
         eprintln!("ORCA_LIFECYCLE GCodeExportFinished");
     }
     let bed = check::bed(print, &export);
-    if bed.error_code != 0 {
+    if interactive && std::env::var_os("ORCA_GUI_CHECKS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        eprintln!("ORCA_SLICE_CHECK {}", json!([number, check::preview(print, &export, &bed)]));
+    } else if bed.error_code != 0 {
         let code = bed.error_code;
         let of = if code & 0b11100 > 0 { "the" } else { "multi extruder" };
         run.log_error(&format!(
@@ -615,6 +617,7 @@ pub fn slice(
             print.settings.plate_index = index;
             print.settings.plate_name.clone_from(&plate.name);
             print.settings.origin = plate.origin;
+            let before = config.clone();
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
             if let Some(path) = std::env::var_os("ORCA_GUI_AMS_SLOTS") {
@@ -622,7 +625,14 @@ pub fn slice(
                 print.settings.ams_slots = Some(serde_json::from_reader(file).map_err(internal)?);
             }
             print.settings.no_check = limits.no_check;
-            print.settings.applied_before = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
+            // The window of the original first applies these settings to an empty plate. If the objects then change
+            // them, it fills in the values for custom G-code again and leaves out those of the filaments.
+            let changed = |key| before.bool(key) != print.settings.full_config.bool(key);
+            if std::env::var_os("ORCA_GUI_PROGRESS").is_some()
+                && (changed("enable_prime_tower") || changed("independent_support_layer_height"))
+            {
+                print.settings.filament_overrides = Default::default();
+            }
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 run.log_error(&format!(

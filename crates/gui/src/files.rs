@@ -295,7 +295,7 @@ impl App {
             "export_drc" => "drc",
             "export_config" => "json",
             "export_toolpaths" => "obj",
-            "export_gcode" => "gcode",
+            "export_gcode" | "export_toolbar_gcode" => "gcode",
             "export_sliced_file" | "export_all_archive" => "gcode.3mf",
             _ => "3mf",
         };
@@ -305,7 +305,10 @@ impl App {
         } else {
             let stem = self.project_stem();
             let suggested = format!("{stem}.{ext}");
-            let suggested = if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive") {
+            let suggested = if matches!(
+                id,
+                "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive"
+            ) {
                 orca_i18n::fold_utf8_to_ascii(&suggested, false)
             } else {
                 suggested
@@ -333,7 +336,7 @@ impl App {
     }
     pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {
         match id {
-            "export_gcode" | "export_sliced_file" | "export_all_archive" => {
+            "export_gcode" | "export_toolbar_gcode" | "export_sliced_file" | "export_all_archive" => {
                 if !self.enabled(id) {
                     return Err("Slice again before export".into());
                 }

@@ -4,9 +4,9 @@ use super::{
     *,
 };
 use crate::look::{Look, TEAL};
-use orca_slicer::print::{Print, validate::Target};
 use std::time::{Duration, Instant};
 pub(super) mod hints;
+mod live;
 mod object_info;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,6 +52,23 @@ enum Action {
     /// About the selection: the errors of its mesh and whether it can be repaired.
     Object(String, bool),
     VendorUpdate,
+    Flush,
+    Regroup,
+    RegroupSlice,
+    PlaPetgWiki,
+    BedFilamentWiki,
+}
+impl Action {
+    fn link(&self, cat: &Language, objects: &[orca_model::ModelObject]) -> Option<String> {
+        Some(match self {
+            Self::Jump(jump) => jump.text(cat, objects),
+            Self::Flush => cat.tr("Flushing Volume").into(),
+            Self::Regroup | Self::RegroupSlice => cat.tr("Click here to regroup").into(),
+            Self::PlaPetgWiki => cat.tr("Click Wiki for help.").into(),
+            Self::BedFilamentWiki => cat.tr("Click for more.").into(),
+            _ => return None,
+        })
+    }
 }
 impl Jump {
     fn text(&self, cat: &Language, objects: &[orca_model::ModelObject]) -> String {
@@ -71,8 +88,17 @@ struct Notice {
     revision: Option<u64>,
     /// Only the first two lines are shown.
     short: bool,
-    /// Found by a check before slicing.
-    check: bool,
+    source: Source,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Source {
+    #[default]
+    Other,
+    /// A check before slicing.
+    Check,
+    Slice,
+    /// A project with wrong values, whose text has a heading of its own.
+    Project,
 }
 /// Between two pictures of something that moves.
 const FRAME: Duration = Duration::from_millis(32);
@@ -97,14 +123,20 @@ pub(super) struct Manager {
     pub tips: hints::Tips,
     standing: Option<(u64, String)>,
     info: object_info::Info,
+    live: live::Check,
+    refusal: Option<live::Key>,
+    slice_plate: Option<(u64, usize)>,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
+        self.push_notice(level, text, action, revision, Source::Other);
+    }
+    fn push_notice(&mut self, level: Level, text: String, action: Action, revision: Option<u64>, source: Source) {
         self.items.retain(|n| {
             !((n.text == text && n.action == action)
                 || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
-        self.items.push(Notice { level, text, action, revision, age: 0., short: false, check: false });
+        self.items.push(Notice { level, text, action, revision, age: 0., short: false, source });
         self.items.sort_by_key(|n| n.level);
     }
     pub fn exported(&mut self, path: &Path) {
@@ -172,6 +204,11 @@ impl Manager {
         for notice in self.items.iter_mut().filter(|n| n.revision == Some(old)) {
             notice.revision = Some(new);
         }
+        if let Some((rev, _)) = &mut self.slice_plate
+            && *rev == old
+        {
+            *rev = new;
+        }
     }
     /// A warning that stays while its cause does. A closed one comes back after the next change.
     pub fn standing(&mut self, revision: u64, text: Option<String>) {
@@ -186,6 +223,17 @@ impl Manager {
             self.warn(text.clone());
         }
         self.standing = next;
+    }
+    /// `bbl_show_3mf_warn_notification`
+    pub fn check_project(&mut self, config: &orca_config::DynamicConfig, cat: &Language) {
+        let wrong = config.validate(false);
+        if wrong.is_empty() {
+            return;
+        }
+        let list: String = wrong.iter().map(|(key, error)| format!("-{key}: {error}\n")).collect();
+        let [head, tail] = ["Invalid values found in the 3MF:", "Please correct them in the Param tabs"];
+        self.error(format!("{}\n{list}\n{}", cat.tr(head), cat.tr(tail)));
+        self.items.iter_mut().filter(|n| n.text.starts_with(cat.tr(head))).for_each(|n| n.source = Source::Project);
     }
     pub fn cancelled(&mut self, revision: u64) {
         self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
@@ -209,11 +257,81 @@ impl Manager {
         } else {
             Action::None
         };
-        self.push(Level::SeriousWarning, text, action, Some(revision));
+        self.push_notice(Level::SeriousWarning, text, action, Some(revision), Source::Slice);
+    }
+    pub fn clear_slice_checks(&mut self) {
+        self.slice_plate = None;
+        self.items.retain(|n| n.source != Source::Slice);
+    }
+    fn slice_checks(
+        &mut self,
+        scene: &scene::Scene,
+        revision: u64,
+        cat: &Language,
+        bambu: bool,
+        out: Option<&job::Output>,
+    ) {
+        let plate = scene.current;
+        let key = out.map(|_| (revision, plate));
+        if self.slice_plate == key {
+            return;
+        }
+        self.clear_slice_checks();
+        self.slice_plate = key;
+        let Some(out) = out else { return };
+        let check = out.check(plate);
+        if check.is_none_or(|c| c.contained)
+            && let Some(conflict) = out.conflicts.iter().find(|c| c.plate == plate + 1)
+        {
+            self.conflict(scene, revision, conflict, cat);
+        }
+        if let Some(check) = check {
+            self.slice_errors(check, revision, cat, bambu);
+        }
+    }
+
+    fn slice_errors(&mut self, check: &orca_export::check::PreviewCheck, revision: u64, cat: &Language, bambu: bool) {
+        let mut error =
+            |text: String, action| self.push_notice(Level::Error, text, action, Some(revision), Source::Slice);
+        if check.tool_height {
+            error(cat.tr("A G-code path goes beyond the max print height.").into(), Action::None);
+        }
+        if check.toolpath_outside {
+            error(cat.tr("A G-code path goes beyond plate boundaries.").into(), Action::None);
+        }
+        if check.error_code & 1 != 0 {
+            let text = nozzle_errors(&check.area, cat, bambu, false);
+            error(text, if bambu { Action::RegroupSlice } else { Action::None });
+        }
+        if check.error_code & 2 != 0 {
+            let text = nozzle_errors(&check.height, cat, true, true);
+            error(format!("{text}\n{}", cat.tr("Open wiki for more information.")), Action::None);
+        }
+        let ids = &check.first_layer_incompatible;
+        if !ids.is_empty() {
+            let filaments: String = ids.iter().map(|id| format!("{} ", id + 1)).collect();
+            let text = cat
+                .plural(
+                    "Filament %s cannot be printed directly on the surface of this plate.",
+                    "Filaments %s cannot be printed directly on the surface of this plate.",
+                    ids.len() as u32,
+                )
+                .replacen("%s", &filaments, 1);
+            // GLCanvas3D adds the specialized notification, then falls through to the generic error.
+            error(text.clone(), Action::BedFilamentWiki);
+            error(text, Action::None);
+        }
     }
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
         self.push(Level::ProgressBar, "Slice complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {
+            if self
+                .items
+                .iter()
+                .any(|n| n.source == Source::Check && n.revision == Some(revision) && n.text.trim() == line)
+            {
+                continue;
+            }
             let object = s.model.objects.iter().position(|o| !o.name.is_empty() && line.contains(&o.name));
             let lower = line.to_ascii_lowercase();
             let layer = lower.split_once("layer ").and_then(|(_, v)| {
@@ -239,44 +357,68 @@ impl Manager {
         }
     }
     /// What the checks before slicing say about a plate.
-    pub fn issue(&mut self, revision: u64, text: String, jump: Jump, warning: bool) {
-        let action = if jump == Jump::default() { Action::None } else { Action::Jump(jump) };
-        self.push(if warning { Level::Warning } else { Level::Error }, text.clone(), action, Some(revision));
-        self.items.iter_mut().filter(|n| n.text == text).for_each(|n| n.check = true);
+    fn issue(&mut self, revision: u64, text: String, action: Action, level: Level) {
+        self.push(level, text.clone(), action.clone(), Some(revision));
+        if let Some(n) = self.items.iter_mut().find(|n| n.text == text && n.action == action) {
+            n.source = Source::Check;
+            n.short = n.level == Level::Error && !matches!(n.action, Action::Jump(_));
+        }
     }
-    /// A check found an error in this state of the project.
-    pub fn refused(&self, revision: u64) -> bool {
-        self.items.iter().any(|n| n.check && n.level == Level::Error && n.revision == Some(revision))
+    /// Closing a notice does not make its plate printable.
+    pub fn refused(&self, revision: u64, plate: usize) -> bool {
+        self.refusal.is_some_and(|key| (key.revision, key.plate) == (revision, plate))
+    }
+    pub fn clearance(&self, revision: u64, plate: usize) -> Option<&clearance::Settled> {
+        self.live.for_plate(revision, plate)?.clearance.as_ref()
+    }
+    pub fn mixed_broken(&self, revision: u64, plate: usize) -> bool {
+        self.live.mixed_broken(revision, plate)
+    }
+    pub fn postprocess(&mut self, text: String, revision: u64) {
+        self.push(Level::Warning, text, Action::None, Some(revision));
     }
     pub fn failed(&mut self, text: String, revision: u64) {
         self.push(Level::Error, text, Action::None, Some(revision));
     }
 }
-pub(super) fn validate(s: &scene::Scene) -> Result<Vec<(String, Jump)>, (String, Jump)> {
-    if let Some((setting, message)) = s.config.validate(false).into_iter().next() {
-        return Err((message, Jump { setting, ..Default::default() }));
-    }
-    // Multi-plate CLI jobs transform each plate to local coordinates first.
-    if s.plates.plates.len() != 1 {
-        return Ok(vec![]);
-    }
-    let mut print = Print::default();
-    print.apply(s.model.clone(), s.config.clone()).map_err(|e| (e.to_string(), Jump::default()))?;
-    print.settings.is_bbl_printer = s.config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab"));
-    let report = print.validate();
-    let target = |issue: orca_slicer::print::validate::Issue| {
-        let object = match issue.object {
-            Some(Target::Model(i) | Target::Instance(i, _)) => Some(i),
-            Some(Target::Print(i)) => s.model.objects.iter().position(|o| o.id == print.objects[i].model.id),
-            None => None,
-        };
-        (issue.message, Jump { setting: issue.opt_key.into(), object, layer: None })
+
+fn nozzle_errors(
+    errors: &std::collections::BTreeMap<usize, Vec<(usize, i32)>>,
+    cat: &Language,
+    named_nozzles: bool,
+    height: bool,
+) -> String {
+    let [one, many] = if height {
+        [
+            "Filament %1% is placed in the %2%, but the generated G-code path exceeds the printable height of the %2%.",
+            "Filaments %1% are placed in the %2%, but the generated G-code path exceeds the printable height of the %2%.",
+        ]
+    } else {
+        [
+            "Filament %1% is placed in the %2%, but the generated G-code path exceeds the printable range of the %2%.",
+            "Filaments %1% are placed in the %2%, but the generated G-code path exceeds the printable range of the %2%.",
+        ]
     };
-    if let Some(error) = report.error {
-        return Err(target(error));
-    }
-    Ok(report.warnings.into_iter().map(target).collect())
+    errors
+        .iter()
+        .map(|(&tool, paths)| {
+            let mut ids: Vec<_> = paths.iter().map(|&(id, _)| id + 1).collect();
+            if height {
+                ids.sort_unstable();
+                ids.dedup();
+            }
+            let nozzle = match (named_nozzles, tool) {
+                (true, 0) => cat.tr("left nozzle").into(),
+                (true, 1) => cat.tr("right nozzle").into(),
+                _ => cat.tr("Tool %d").replacen("%d", &(tool + 1).to_string(), 1),
+            };
+            let filaments = ids.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+            cat.plural(one, many, ids.len() as u32).replace("%1%", &filaments).replace("%2%", &nozzle)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
+
 impl App {
     fn jump(&mut self, j: Jump) {
         self.home = false;
@@ -305,7 +447,13 @@ impl App {
         }
     }
     pub fn notifications(&mut self, ctx: &Context) {
+        let scene = &self.editor.scene;
+        let bambu = self.printer_kind(&scene.config).0;
+        let output = self.output.as_ref().filter(|((rev, _), out)| {
+            *rev == self.editor.revision && out.contains(scene.current) && !self.preview.external()
+        });
         let manager = &mut self.notices;
+        manager.slice_checks(scene, self.editor.revision, &self.cat, bambu, output.map(|(_, out)| out));
         if !self.message.is_empty() {
             let text = std::mem::take(&mut self.message);
             let level = if text.starts_with("Saved ") {
@@ -371,7 +519,7 @@ impl App {
                                 return;
                             }
                             let (heading, color) = match n.level {
-                                Level::Warning if n.check => ("WARNING:", WARNING),
+                                Level::Warning if n.source == Source::Check => ("WARNING:", WARNING),
                                 Level::Warning => ("Warning:", WARNING),
                                 _ if matches!(n.action, Action::Object(_, true)) => ("", WARNING),
                                 _ => ("", TEAL),
@@ -424,8 +572,16 @@ impl App {
                                                     action = n.action.clone();
                                                 }
                                             }
-                                            Action::Jump(jump) => {
-                                                if ui.link(jump.text(cat, objects)).clicked() {
+                                            Action::Jump(_)
+                                            | Action::Flush
+                                            | Action::Regroup
+                                            | Action::RegroupSlice
+                                            | Action::PlaPetgWiki
+                                            | Action::BedFilamentWiki => {
+                                                if n.action
+                                                    .link(cat, objects)
+                                                    .is_some_and(|label| ui.link(label).clicked())
+                                                {
                                                     action = n.action.clone();
                                                 }
                                             }
@@ -505,6 +661,25 @@ impl App {
         match action {
             Action::Jump(j) => self.jump(j),
             Action::VendorUpdate => self.vendor_updates.dialog = true,
+            Action::Flush => self.settings.profiles.flush = true,
+            Action::Regroup => self.open_plate_grouping(),
+            Action::RegroupSlice => self.regroup_sliced_plate(),
+            Action::BedFilamentWiki => {
+                ctx.open_url(OpenUrl::new_tab("https://wiki.bambulab.com/en/general/filament-guide-material-table"))
+            }
+            Action::PlaPetgWiki => {
+                let region = if self.desktop.config.settings["app"]["language"]
+                    .as_str()
+                    .is_some_and(|lang| lang.starts_with("zh"))
+                {
+                    "zh"
+                } else {
+                    "en"
+                };
+                ctx.open_url(OpenUrl::new_tab(format!(
+                    "https://wiki.bambulab.com/{region}/filament-acc/filament/h2d-pla-and-petg-mutual-support"
+                )));
+            }
             Action::Export(path, _) => {
                 if let Some(dir) = path.parent()
                     && let Err(e) = pages::open_path(dir)
@@ -532,24 +707,38 @@ struct Clicked {
 fn block(
     ui: &mut Ui,
     cat: &Language,
-    n: &Notice,
+    n: &mut Notice,
     [sign, cross, crossed]: &[Option<Image<'static>>; 3],
     objects: &[orca_model::ModelObject],
 ) -> Clicked {
     const LINE: f32 = 18.;
     let serious = n.level == Level::SeriousWarning;
     let fill = if serious { WARNING } else { ERROR };
-    let heading = cat.tr(if serious { "Serious warning:" } else { "Error:" });
-    let words = format!("{heading}\n{}", n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n"));
+    let mut words = n.text.lines().map(|l| cat.tr(l)).collect::<Vec<_>>().join("\n");
+    if n.source != Source::Project {
+        words = format!("{}\n{words}", cat.tr(if serious { "Serious warning:" } else { "Error:" }));
+    }
     let font = FontId::proportional(crate::look::TEXT);
     let mut job = text::LayoutJob::simple(words, font.clone(), Color32::WHITE, 450. - 90.);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
-    let words = ui.fonts_mut(|f| f.layout_job(job));
-    let link = match &n.action {
-        Action::Jump(jump) => Some(jump.text(cat, objects)),
-        _ => None,
+    let words = ui.fonts_mut(|f| f.layout_job(job.clone()));
+    let compact = n.short && words.rows.len() > 2;
+    let more = cat.tr("More");
+    let words = if compact {
+        let width = ui.painter().layout_no_wrap(more.into(), font.clone(), Color32::WHITE).size().x;
+        job.wrap.max_rows = 2;
+        job.wrap.max_width -= width + 8.;
+        ui.fonts_mut(|f| f.layout_job(job))
+    } else {
+        words
     };
-    let rows = words.rows.len() + usize::from(link.is_some());
+    let link = if compact { Some(more.into()) } else { n.action.link(cat, objects) };
+    let link = link.map(|label| ui.painter().layout_no_wrap(label, font, Color32::PLACEHOLDER));
+    let last_right = words.rows.last().map_or(0., |row| row.rect().right()) + 4.;
+    let inline = compact
+        || n.action == Action::BedFilamentWiki
+            && link.as_ref().is_some_and(|line| last_right + line.size().x <= 450. - 90.);
+    let rows = words.rows.len() + usize::from(!inline && link.is_some());
     let height = rows as f32 * LINE;
     let (rect, _) = ui.allocate_exact_size(vec2(450., height.max(2. * LINE) + LINE), Sense::hover());
     ui.painter().rect_filled(rect, 4., fill);
@@ -560,16 +749,25 @@ fn block(
     let top = pos2(rect.left() + 50., rect.center().y - height / 2.);
     ui.painter().galley(top, words.clone(), Color32::WHITE);
     let mut clicked = Clicked::default();
-    if let Some(link) = link {
-        let place = top + vec2(0., words.rows.len() as f32 * LINE);
-        let line = ui.painter().layout_no_wrap(link.clone(), font, Color32::PLACEHOLDER);
+    if let Some(line) = link {
+        let place = if inline {
+            top + vec2(last_right, (words.rows.len() - 1) as f32 * LINE)
+        } else {
+            top + vec2(0., words.rows.len() as f32 * LINE)
+        };
         let r = ui.interact(Rect::from_min_size(place, line.size()).expand(3.), ui.id().with("jump"), Sense::click());
         let green = if r.hovered() { 68 } else { 43 };
         let color = if serious { Color32::from_black_alpha(102) } else { Color32::from_rgb(135, green, 43) };
         ui.painter().hline(place.x..=place.x + line.size().x, place.y + line.size().y - 2., Stroke::new(1., color));
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, line.text()));
         ui.painter().galley(place, line, color);
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, &link));
-        clicked.jump = r.clicked();
+        if r.clicked() {
+            if compact {
+                n.short = false;
+            } else {
+                clicked.jump = true;
+            }
+        }
     }
     let place = Rect::from_center_size(pos2(rect.right() - 18., rect.center().y), Vec2::splat(32.));
     let r = ui.interact(place, ui.id().with("close"), Sense::click());
@@ -595,21 +793,6 @@ fn corner_button(ui: &mut Ui, place: Rect, sign: &str) -> bool {
     }
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, sign));
     r.clicked()
-}
-#[test]
-fn blocking_validation_opens_the_offending_setting() {
-    let mut app = App::new(Path::new("."));
-    app.editor.scene.config.set("layer_height", orca_config::Value::Float(0.)).unwrap();
-    let expected = app.editor.scene.config.validate(false);
-    let job = job::Job::start(app.editor.scene.clone(), 0, PathBuf::new(), false);
-    let job::Event::Issue(text, jump, false) = job.events.recv().unwrap() else {
-        panic!("invalid config reached slicer")
-    };
-    assert_eq!(text, expected["layer_height"]);
-    app.jump(jump);
-    assert_eq!(app.settings.query, "layer_height");
-    assert_eq!(app.settings.page, "Quality");
-    assert!(app.settings.focus_search);
 }
 #[test]
 fn warning_and_export_lifetime() {

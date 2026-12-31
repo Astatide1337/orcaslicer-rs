@@ -2346,6 +2346,7 @@ dependencies = [
  "orca-toolpath",
  "orca-wipetower",
  "rayon",
+ "serde",
 ]
 
 [[package]]

@@ -122,10 +122,8 @@ fn replay(case: &Value, expected: &Value, recorded: bool) {
         app.editor.command("arrange").unwrap();
         let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, cli, false);
         let out = loop {
-            match job.events.recv().unwrap() {
-                job::Event::Done(result) => break (*result).unwrap(),
-                job::Event::Issue(text, _, false) => panic!("{text}"),
-                _ => {}
+            if let job::Event::Done(result) = job.events.recv().unwrap() {
+                break (*result).unwrap();
             }
         };
         let message = json!({"print":{"command":"push_status","gcode_state":"IDLE","sdcard":true,"job_attr":0,"ams":{"ams":[{"id":"0","tray":[{"id":"1","tray_type":"PLA","tray_color":"00FF00FF"}]}]}}});

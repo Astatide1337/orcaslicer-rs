@@ -29,12 +29,13 @@ struct Icon {
     picture: &'static str,
     tip: &'static str,
 }
-const ICONS: [Icon; 6] = [
+const ICONS: [Icon; 7] = [
     Icon { id: "delete_plate", picture: "plate_close", tip: "Remove current plate (if not last one)" },
     Icon { id: "orient_plate", picture: "plate_orient", tip: "Auto orient objects on current plate" },
     Icon { id: "arrange_plate", picture: "plate_arrange", tip: "Arrange objects on current plate" },
     Icon { id: "lock", picture: "plate_unlocked", tip: "Lock current plate" },
     Icon { id: "settings", picture: "plate_settings", tip: "Customize current plate" },
+    Icon { id: "filament_grouping", picture: "plate_set_filament_map", tip: "Filament grouping" },
     Icon { id: "move_plate_front", picture: "plate_move_front", tip: "Move plate to the front" },
 ];
 
@@ -503,16 +504,17 @@ impl App {
                 (b.min, b.max, p.name.clone(), p.locked, CHANGES.iter().any(|k| p.config.get(k).is_some()))
             })
             .collect();
+        let groups = self.groups_filaments();
         let bold = look::bold(ui, 40.);
         for (index, (low, high, name, locked, changed)) in data.into_iter().enumerate() {
             if self.desktop.flag("focus_mode") && index != self.editor.scene.current {
                 continue;
             }
             let (wide, deep) = (high[0] - low[0], high[1] - low[1]);
-            // `icon_scale_factor`: LOGICAL_PART_PLATE_GAP is a fifth.
-            let factor = (deep / 200.).min(wide * 0.2 / 22.);
+            let factor = icon_factor(wide, deep);
             let size = 16. * factor;
-            for (i, icon) in ICONS.iter().enumerate() {
+            let icons = ICONS.iter().filter(|icon| groups || icon.id != "filament_grouping");
+            for (i, icon) in icons.enumerate() {
                 let left = high[0] + 3. * factor;
                 let top = high[1] - (i as f64 * 21. + 3.) * factor;
                 let corners = [(left, top), (left + size, top), (left + size, top - size), (left, top - size)]
@@ -533,16 +535,7 @@ impl App {
                     tip = Some(if icon.id == "lock" && locked { "Unlock current plate" } else { icon.tip });
                 }
             }
-            // The number stands at the lower right corner.
-            let text = ui.painter().layout_no_wrap(format!("{:02}", index + 1), bold.clone(), NAME);
-            let ink = text.mesh_bounds;
-            let tall = size - 2. * factor;
-            let scale = 0.8 * (size - 2. * factor) / f64::from(ink.width());
-            let left = high[0] + 4. * factor;
-            let base = low[1] + factor + (tall - f64::from(ink.height()) * scale) / 2.;
-            plane_text(ui, &text, |v| {
-                project(left + f64::from(v.x - ink.left()) * scale, base + f64::from(ink.bottom() - v.y) * scale)
-            });
+            plate_number(ui, index, low[1], high[0], factor, &project);
             let name = if name.is_empty() { self.tr("Untitled") } else { name };
             let text = ui.painter().layout_no_wrap(name, bold.clone(), NAME);
             let tall = 9. * factor;
@@ -573,6 +566,7 @@ impl App {
             match id {
                 "delete_plate" if count == 1 => {}
                 "settings" => self.prepare.panels.request = Some(index),
+                "filament_grouping" => self.open_plate_grouping(),
                 "lock" => {
                     let result = self.editor.edit(|s| {
                         let plate = &mut s.plates.plates[index];
@@ -656,4 +650,31 @@ fn plane_text(ui: &Ui, text: &Galley, place: impl Fn(Vec2) -> Pos2) {
         }
         ui.painter().add(mesh);
     }
+}
+
+/// `icon_scale_factor`: LOGICAL_PART_PLATE_GAP is a fifth.
+fn icon_factor(wide: f64, deep: f64) -> f64 {
+    (deep / 200.).min(wide * 0.2 / 22.)
+}
+/// The number of a plate stands at its lower right corner.
+fn plate_number(ui: &Ui, index: usize, low: f64, right: f64, factor: f64, project: &dyn Fn(f64, f64) -> Pos2) {
+    let text = ui.painter().layout_no_wrap(format!("{:02}", index + 1), look::bold(ui, 40.), NAME);
+    let ink = text.mesh_bounds;
+    let tall = 14. * factor;
+    let scale = 0.8 * tall / f64::from(ink.width());
+    let left = right + 4. * factor;
+    let base = low + factor + (tall - f64::from(ink.height()) * scale) / 2.;
+    plane_text(ui, &text, |v| {
+        project(left + f64::from(v.x - ink.left()) * scale, base + f64::from(ink.bottom() - v.y) * scale)
+    });
+}
+/// `PartPlate::render_only_numbers` for the plate of the preview.
+pub(crate) fn preview_number(ui: &Ui, scene: &scene::Scene, m: Mat4, rect: Rect) {
+    let b = scene.plates.plates[scene.current].get_build_volume(false);
+    let project = |x: f64, y: f64| {
+        let q = m.project_point3(Vec3::new(x as f32, y as f32, 0.));
+        rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
+    };
+    let factor = icon_factor(b.max[0] - b.min[0], b.max[1] - b.min[1]);
+    plate_number(ui, scene.current, b.min[1], b.max[0], factor, &project);
 }

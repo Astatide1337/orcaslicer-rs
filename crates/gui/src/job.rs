@@ -106,6 +106,7 @@ pub enum Export {
 
 pub struct Output {
     pub conflicts: Vec<Conflict>,
+    checks: BTreeMap<usize, orca_export::check::PreviewCheck>,
     /// Refreshed PA commands by zero-based plate index.
     pub patterns: BTreeMap<usize, orca_model::custom_gcode::Info>,
     pub warnings: String,
@@ -141,6 +142,7 @@ impl Output {
             plates,
             all,
             conflicts: vec![],
+            checks: Default::default(),
             patterns: Default::default(),
             warnings: String::new(),
             retained: Default::default(),
@@ -207,6 +209,16 @@ impl Output {
     pub fn contains(&self, current: usize) -> bool {
         self.plates.contains(&(current + 1)) || self.retained.contains_key(&(current + 1))
     }
+    /// A finished slice usable for printing. Like `contains`, takes a zero-based plate index.
+    pub fn ready(&self, plate: usize) -> bool {
+        self.contains(plate) && self.check(plate).is_none_or(orca_export::check::PreviewCheck::ready)
+    }
+    pub fn check(&self, plate: usize) -> Option<&orca_export::check::PreviewCheck> {
+        self.checks.get(&(plate + 1))
+    }
+    pub fn all_ready(&self) -> bool {
+        self.all && self.finished().into_iter().all(|plate| self.ready(plate - 1))
+    }
     pub fn invalidate_plate(&mut self, current: usize) {
         let plate = current + 1;
         self.all = false;
@@ -218,6 +230,7 @@ impl Output {
         self.cards.remove(&plate);
         self.preview.get_mut().take_if(|p| p.0 == plate);
         self.conflicts.retain(|c| c.plate != plate);
+        self.checks.remove(&plate);
         self.towers.retain(|(p, _)| *p != plate);
     }
     pub fn keep_other_plates(&mut self, old: Self) {
@@ -233,6 +246,7 @@ impl Output {
         self.cards.extend(old.cards.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
+        self.checks.extend(old.checks.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
     }
     /// Writes new names of plates into the archives. The G-code stays as it is.
     pub fn relabel(&mut self, labels: input::Labels) -> Result<(), String> {
@@ -279,7 +293,7 @@ impl Output {
         fs::File::open(&tmp).map_err(|e| e.to_string())
     }
     pub fn all_printer_archive(&self, current: usize) -> Result<NamedTempFile, String> {
-        if !self.all || !self.contains(current) {
+        if !self.all_ready() || !self.contains(current) {
             return Err("Slice again before printing".into());
         }
         let package = self.path(current).with_file_name("sliced.gcode.3mf");
@@ -296,7 +310,12 @@ impl Output {
         current: usize,
         process: Option<&mut Processor<'_>>,
     ) -> Result<(), String> {
-        if !self.contains(current) || matches!(kind, Export::All) && !self.all {
+        let allowed = match kind {
+            Export::Gcode => self.contains(current),
+            Export::Plate => self.ready(current),
+            Export::All => self.contains(current) && self.all_ready(),
+        };
+        if !allowed {
             return Err("Slice again before export".into());
         }
         let mut file =
@@ -325,7 +344,7 @@ impl Output {
     }
 }
 pub enum Event {
-    Issue(String, crate::notifications::Jump, bool),
+    Postprocess(String),
     Lifecycle(String),
     Slicing,
     Progress(usize, u32, String),
@@ -355,7 +374,7 @@ fn progress(line: &str) -> Option<Event> {
 
 fn slice(
     scene: Scene,
-    exe: &Path,
+    mut command: Command,
     tx: &mpsc::Sender<Event>,
     all: bool,
     inventory: Option<orca_slicer::print::grouping::AmsSlots>,
@@ -394,7 +413,7 @@ fn slice(
             })?;
             check()?;
             for warning in got.postprocess {
-                let _ = tx.send(Event::Issue(warning, Default::default(), true));
+                let _ = tx.send(Event::Postprocess(warning));
             }
             if plates.is_empty() {
                 project.config = got.config;
@@ -436,7 +455,6 @@ fn slice(
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
     let stdout = dir.path().join("stdout");
-    let mut command = Command::new(exe);
     command.env_remove("ORCA_GUI_AMS_SLOTS");
     if let Some(inventory) = inventory {
         let path = dir.path().join("ams-slots.json");
@@ -457,6 +475,7 @@ fn slice(
             .env("ORCA_GUI_FILENAME_BASE", filename_base)
             .env("ORCA_GUI_PROGRESS", "1")
             .env("ORCA_GUI_CONFLICTS", "1")
+            .env("ORCA_GUI_CHECKS", "1")
             .env("ORCA_GUI_THUMBNAILS", "1")
             .stdout(fs::File::create(&stdout).map_err(|e| e.to_string())?)
             .stderr(Stdio::piped())
@@ -478,6 +497,7 @@ fn slice(
     let mut towers = vec![];
     let mut seams = BTreeMap::new();
     let mut conflicts = vec![];
+    let mut checks = BTreeMap::new();
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
         if let Some(event @ ("SliceStarted" | "SliceGeometryFinished" | "GCodeExportStarted" | "GCodeExportFinished")) =
             line.strip_prefix("ORCA_LIFECYCLE ")
@@ -487,7 +507,7 @@ fn slice(
             towers.extend(plate.parse().ok().zip(serde_json::from_str(shape).ok()));
         } else if let Some(warning) = line.strip_prefix("ORCA_POSTPROCESS ").and_then(|s| serde_json::from_str(s).ok())
         {
-            let _ = tx.send(Event::Issue(warning, Default::default(), true));
+            let _ = tx.send(Event::Postprocess(warning));
         } else if let Some(details) = line.strip_prefix("ORCA_FILENAME ")
             && let Ok((plate, name)) = serde_json::from_str::<(usize, Result<String, String>)>(details)
         {
@@ -497,6 +517,10 @@ fn slice(
             seams.insert(plate, length);
         } else if let Some(details) = line.strip_prefix("ORCA_CONFLICT ") {
             conflicts.push(serde_json::from_str::<(usize, f32, [String; 2])>(details));
+        } else if let Some((plate, check)) =
+            line.strip_prefix("ORCA_SLICE_CHECK ").and_then(|v| serde_json::from_str(v).ok())
+        {
+            checks.insert(plate, check);
         } else if let Some(event) = progress(&line) {
             let _ = tx.send(event);
         } else {
@@ -539,7 +563,10 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    let mut output = Output { names, warnings, towers, seams, ..Output::new(dir, plates, all) };
+    if plates.iter().any(|plate| !checks.contains_key(plate)) {
+        return Err("Missing checks for finished G-code".into());
+    }
+    let mut output = Output { names, warnings, towers, seams, checks, ..Output::new(dir, plates, all) };
     for details in conflicts {
         let (plate, height, names) = details.map_err(|e| e.to_string())?;
         if !output.plates.contains(&plate) {
@@ -564,7 +591,7 @@ impl Job {
     }
     #[cfg(test)]
     pub fn start(scene: Scene, revision: u64, exe: PathBuf, all: bool) -> Self {
-        Self::with_inventory(scene, revision, exe, all, None, String::new())
+        Self::with_inventory(scene, revision, exe, all, None, String::new(), false)
     }
 
     pub fn with_inventory(
@@ -574,26 +601,18 @@ impl Job {
         all: bool,
         inventory: Option<orca_slicer::print::grouping::AmsSlots>,
         filename_base: String,
+        allow_mixed_temperatures: bool,
     ) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
         let control = Arc::new(Mutex::new(Control::default()));
         let handle = control.clone();
         let worker = std::thread::spawn(move || {
-            if scene.calibration.is_none() {
-                match crate::notifications::validate(&scene) {
-                    Ok(warnings) => {
-                        for (text, jump) in warnings {
-                            let _ = tx.send(Event::Issue(text, jump, true));
-                        }
-                    }
-                    Err((text, jump)) => {
-                        let _ = tx.send(Event::Issue(text, jump, false));
-                        return;
-                    }
-                }
+            let mut command = Command::new(exe);
+            if allow_mixed_temperatures {
+                command.arg("--allow-mix-temp");
             }
-            let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
+            let result = slice(scene, command, &tx, all, inventory, &filename_base, &handle);
             let _ = tx.send(Event::Done(Box::new(result)));
         });
         Self {
@@ -714,6 +733,40 @@ mod tests {
         app.editor.scene.current = 0;
         assert!(!app.enabled("export_sliced_file"));
         assert!(!app.enabled("export_toolpaths"));
+    }
+
+    #[test]
+    fn completed_but_unprintable_plate_keeps_its_raw_export() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        app.editor.command("add_plate").unwrap();
+        let mut out = Output::new(tempfile::tempdir().unwrap(), vec![1, 2], true);
+        out.checks
+            .insert(1, orca_export::check::PreviewCheck { first_layer_incompatible: vec![0], ..Default::default() });
+        fs::copy("../gcode-viewer/tests/small.gcode", out.path(0)).unwrap();
+        app.editor.scene.current = 0;
+        app.output = Some(((app.editor.revision, 0), out));
+        assert!(app.sliced());
+        assert!(!app.enabled("print_plate"));
+        assert!(crate::device::printable(&app.output, &app.editor).is_none());
+        assert!(!app.enabled("export_gcode"));
+        assert!(!app.enabled("export_sliced_file"));
+        assert!(app.enabled("export_toolbar_gcode"));
+        let saved = root.path().join("plate.gcode");
+        app.write_file("export_toolbar_gcode", &saved).unwrap();
+        assert!(saved.is_file());
+        app.editor.scene.current = 1;
+        assert!(crate::device::printable(&app.output, &app.editor).is_some());
+        assert!(app.enabled("export_sliced_file"));
+        assert!(!app.enabled("export_all_archive"));
+
+        let (_, old) = app.output.take().unwrap();
+        let mut next = Output::new(tempfile::tempdir().unwrap(), vec![2], false);
+        next.keep_other_plates(old);
+        assert!(next.contains(0));
+        assert!(!next.ready(0));
+        next.invalidate_plate(0);
+        assert!(next.check(0).is_none());
     }
 
     #[test]
@@ -883,7 +936,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            slice(scene, Path::new("unused"), &tx, false, None, "", &control).err().as_deref(),
+            slice(scene, Command::new("unused"), &tx, false, None, "", &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }
@@ -893,7 +946,7 @@ mod tests {
         let (tx, _) = mpsc::channel();
         let control = Mutex::new(Control { cancelled: true, child: None });
         assert_eq!(
-            slice(Scene::default(), Path::new("unused"), &tx, false, None, "", &control).err().as_deref(),
+            slice(Scene::default(), Command::new("unused"), &tx, false, None, "", &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }

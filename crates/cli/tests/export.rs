@@ -173,6 +173,107 @@ fn desktop_worker_returns_the_conflict_for_preview() {
 }
 
 #[test]
+fn desktop_worker_returns_finished_slice_errors() {
+    use serde_json::json;
+    for (x, z, options, code, outside, high, incompatible) in [
+        (400, 1, &[][..], 4, true, false, json!([])),
+        (80, 400, &[], 8, false, true, json!([])),
+        (80, 1, &["--cool-plate-temp-initial-layer", "0"][..], 0, false, false, json!([0])),
+        (
+            150,
+            1,
+            &[
+                "--nozzle-diameter",
+                "0.4,0.4",
+                "--extruder-printable-height",
+                "100,100",
+                "--extruder-printable-area",
+                "0x0,100x0,100x200,0x200#0x0,200x0,200x200,0x200",
+                "--filament-map-mode",
+                "Manual",
+                "--filament-map",
+                "1",
+            ][..],
+            1,
+            false,
+            false,
+            json!([]),
+        ),
+        (
+            80,
+            40,
+            &[
+                "--nozzle-diameter",
+                "0.4,0.4",
+                "--extruder-printable-height",
+                "30,100",
+                "--filament-map-mode",
+                "Manual",
+                "--filament-map",
+                "1",
+            ][..],
+            2,
+            false,
+            false,
+            json!([]),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        write_box(path, "box.obj", 50);
+        // Custom-role purge paths are intentionally ignored. This script tags a printable path.
+        let end = format!(
+            "G90\nM83\nG1 E6 F100\n;TYPE:Outer wall\n;HEIGHT:0.2\n;WIDTH:0.45\n; Z_HEIGHT: {z}\nG1 X{x} Y50 Z{z} F600\nG1 Y60 E1 F600"
+        );
+        let run = |desktop| {
+            let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"));
+            if desktop {
+                cmd.env("ORCA_GUI_PROGRESS", "1").env("ORCA_GUI_CHECKS", "1");
+            }
+            cmd.current_dir(path)
+                .args([
+                    "--arrange",
+                    "0",
+                    "--printable-area",
+                    "0x0,200x0,200x200,0x200",
+                    "--printable-height",
+                    "100",
+                    "--layer-change-gcode",
+                    "G92 E0",
+                    "--machine-end-gcode",
+                    &end,
+                    "--slice",
+                    "0",
+                    "--outputdir",
+                    ".",
+                ])
+                .args(options)
+                .arg("box.obj")
+                .output()
+                .unwrap()
+        };
+        let cli = run(false);
+        check_code(path, cli.status, if code == 0 { 0 } else { -102 });
+        assert!(!String::from_utf8_lossy(&cli.stderr).contains("ORCA_SLICE_CHECK"));
+        let desktop = run(true);
+        assert!(desktop.status.success(), "{desktop:?}");
+        assert!(path.join("plate_1.gcode").is_file());
+        let stderr = String::from_utf8(desktop.stderr).unwrap();
+        let data = stderr.lines().find_map(|l| l.strip_prefix("ORCA_SLICE_CHECK ")).expect(&stderr);
+        let (plate, check): (usize, serde_json::Value) = serde_json::from_str(data).unwrap();
+        assert_eq!(plate, 1);
+        assert_eq!(check["error_code"], code, "{data}");
+        assert_eq!(check["tool_height"], high, "{data}");
+        assert_eq!(check["toolpath_outside"], outside, "{data}");
+        assert_eq!(check["first_layer_incompatible"], incompatible, "{data}");
+        if matches!(code, 1 | 2) {
+            let field = if code == 1 { "area" } else { "height" };
+            assert_eq!(check[field]["0"], json!([[0, -1]]), "{data}");
+        }
+    }
+}
+
+#[test]
 fn rejected_project_reports_post_process_count() {
     let dir = tempfile::tempdir().unwrap();
     write_box(dir.path(), "a.obj", 50);

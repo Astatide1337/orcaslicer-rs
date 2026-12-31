@@ -401,6 +401,7 @@ impl App {
                         }
                         return true;
                     }
+                    self.notices.check_project(&self.editor.scene.config, &self.cat);
                     self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
                         self.message = error.to_string();
@@ -472,7 +473,7 @@ impl App {
                 && (!self.preview.active || !matches!(id, "collapse_sidebar" | "show_labels" | "show_wireframe"));
         }
         if id == "print_plate" {
-            return self.can_send();
+            return self.can_send() && self.finished_output().is_some_and(|out| out.ready(self.editor.scene.current));
         }
         if id == "reload_gcode" {
             return !self.home && self.preview.external() && self.preview.external_path().is_some_and(files::is_gcode);
@@ -503,7 +504,11 @@ impl App {
             return false;
         }
         if matches!(id, "slice_plate" | "slice_all") {
-            return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
+            let scene = &self.editor.scene;
+            return self.job.is_none()
+                && !self.notices.mixed_broken(self.editor.revision, scene.current)
+                && (id == "slice_all"
+                    || !self.sliced() && scene.plates.plates[scene.current].has_printable_instances(&scene.model));
         }
         if id == "fit_print_volume" {
             return !self.preview.active && !self.home && self.editor.scene.can_fit();
@@ -514,11 +519,11 @@ impl App {
                 && self.preview.current_for(&self.editor)
                 && self.preview.has_toolpaths();
         }
-        if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive") {
-            return self.output.as_ref().is_some_and(|o| {
-                o.0.0 == self.editor.revision
-                    && o.1.contains(self.editor.scene.current)
-                    && (id != "export_all_archive" || o.1.all)
+        if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive" | "export_toolbar_gcode") {
+            return self.finished_output().is_some_and(|out| match id {
+                "export_toolbar_gcode" => true,
+                "export_all_archive" => out.all_ready(),
+                _ => out.ready(self.editor.scene.current),
             });
         }
         if matches!(id, "save_project" | "save_project_as") && self.editor.scene.cad.is_some() {
@@ -552,6 +557,15 @@ impl App {
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
+    fn finished_output(&self) -> Option<&job::Output> {
+        self.output
+            .as_ref()
+            .filter(|((revision, _), out)| {
+                !self.preview.external() && *revision == self.editor.revision && out.contains(self.editor.scene.current)
+            })
+            .map(|(_, out)| out)
+    }
+
     fn start_slicing(&mut self, id: &str) {
         match std::env::current_exe() {
             Ok(exe) => {
@@ -574,6 +588,7 @@ impl App {
                     id == "slice_all",
                     self.grouping_inventory(),
                     self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
+                    self.desktop.flag("enable_high_low_temp_mixed_printing"),
                 );
                 let scene = &self.editor.scene;
                 let plates =
@@ -615,7 +630,8 @@ impl App {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
             }
-            "switch_view" => self.preview.active = !self.preview.active,
+            "switch_view" if self.preview.active => self.preview.active = false,
+            "switch_view" => self.open_preview(ctx),
             "go_to_design" if self.design.enabled => {
                 self.home = true;
                 self.preview.active = false;
@@ -638,7 +654,10 @@ impl App {
                 };
                 self.pages.selected = None;
                 self.home = next == 0;
-                self.preview.active = next == 2;
+                self.preview.active = false;
+                if next == 2 {
+                    self.open_preview(ctx);
+                }
             }
             "show_labels" | "show_collision_volumes" => {
                 let shown = if id == "show_labels" { &mut self.prepare.labels } else { &mut self.prepare.collisions };
@@ -877,18 +896,34 @@ impl App {
         } else {
             self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
             self.pages.selected = self.home.then_some(name);
-            self.preview.active = name == "Preview";
+            self.preview.active = false;
+            if name == "Preview" {
+                self.open_preview(ctx);
+            }
+        }
+    }
+    /// `Plater::priv::set_current_panel`: the preview slices a plate that has no toolpaths yet.
+    fn open_preview(&mut self, ctx: &Context) {
+        self.preview.active = true;
+        if self.preview.external() {
+            return;
+        }
+        if let Some(job) = &self.job {
+            if job.revision.0 == self.editor.revision
+                && let Some((plate, ..)) = job.progress
+            {
+                self.editor.scene.current = plate - 1;
+            }
+        } else if self.enabled("slice_plate") {
+            self.action("slice_plate", ctx);
         }
     }
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Issue(text, jump, warning)) => {
+            Ok(job::Event::Postprocess(text)) => {
                 if job.revision.0 == self.editor.revision {
-                    self.notices.issue(job.revision.0, text, jump, warning);
-                }
-                if !warning {
-                    self.job = None;
+                    self.notices.postprocess(text, job.revision.0);
                 }
             }
             Ok(job::Event::Lifecycle(name)) => self.plugins.event(&name, ""),
@@ -932,9 +967,7 @@ impl App {
                                 output.keep_other_plates(old);
                             }
                             self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
-                            for conflict in &output.conflicts {
-                                self.notices.conflict(&self.editor.scene, job.revision.0, conflict, &self.cat);
-                            }
+                            self.notices.clear_slice_checks();
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
@@ -989,6 +1022,7 @@ impl App {
         self.file_input(ctx);
         #[cfg(unix)]
         self.poll_control(ctx);
+        self.check_plate(ctx);
         if self.settings.profiles.modal.is_none()
             && self.settings.profiles.wizard.is_none()
             && !self.settings.profiles.tools.active()
@@ -1092,6 +1126,7 @@ impl App {
         self.arrange_notices();
         self.tower_notices();
         self.nozzle_notice();
+        self.check_plate(ctx);
         self.vendor_update_tick(ctx);
         self.cloud_tick(ctx);
         self.notifications(ctx);
@@ -1125,6 +1160,7 @@ impl App {
         self.bed_shape(ctx);
         self.ramming_dialog(ctx);
         self.purge_mode_dialog(ctx);
+        self.check_plate(ctx);
     }
 }
 impl eframe::App for App {

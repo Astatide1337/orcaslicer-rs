@@ -1,6 +1,7 @@
 //! GUI_Preview.cpp, Plater.cpp: one active plate and a read-only standalone viewer.
 mod belt;
 pub mod plates;
+mod shells;
 use super::*;
 use glam::Mat4;
 use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
@@ -33,7 +34,11 @@ pub(super) struct Tab {
     plate: usize,
     revision: Option<u64>,
     failed_plate: Option<(u64, usize)>,
-    shells: Vec<[[f32; 3]; 3]>,
+    /// The state and plate shown without toolpaths.
+    blank: Option<(u64, usize)>,
+    /// Objects behind the toolpaths, until they are on the graphics card.
+    shells: Option<Vec<gpu::Shell>>,
+    ghosts: Option<gpu::Shells>,
     target: Option<Target>,
     geometry: Option<Geometry>,
     bed: Option<Arc<render::View>>,
@@ -48,7 +53,7 @@ struct Target {
     id: TextureId,
     renderer: gpu::Renderer,
     surface: gpu::Surface,
-    painted: Option<(Mat4, [f32; 4])>,
+    painted: Option<(Mat4, [f32; 4], f32)>,
 }
 impl Target {
     fn new(rs: &RenderState, size: [u32; 2]) -> Self {
@@ -77,7 +82,6 @@ struct Geometry {
     frame: Arc<orca_gcode_viewer::Frame>,
     dim: Option<f32>,
     marker: bool,
-    shells: bool,
     buffer: Option<gpu::Geometry>,
 }
 
@@ -298,16 +302,7 @@ impl Tab {
             read_only =
                 scene.config.get("print_sequence").and_then(|v| v.serialize().ok()).as_deref() == Some("by object");
             data.set_commands(&scene.model.plates_custom_gcodes.get(&(plate - 1)).cloned().unwrap_or_default());
-            let bed = &scene.plates.plates[plate - 1];
-            let origin = Vec3::from_array(bed.origin.map(|x| x as f32));
-            for (o, i) in bed.instances() {
-                let obj = &scene.model.objects[o];
-                let mut mesh = obj.raw_mesh();
-                obj.instances[i].transform_mesh(&mut mesh, false);
-                shells.extend(
-                    mesh.indices().iter().map(|f| f.map(|j| (Vec3::from(mesh.vertices()[j]) - origin).to_array())),
-                );
-            }
+            shells = shells::build(scene, plate - 1);
         }
         let standalone = editor.is_none().then(|| {
             let mut scene = scene::Scene::default();
@@ -326,7 +321,8 @@ impl Tab {
         self.belt = belt::Belt::new(&data, scene, &shells)?;
         self.belt.select(&mut data, !self.controls.raw_belt);
         self.bed = None;
-        self.shells = shells;
+        self.shells = Some(shells);
+        self.blank = None;
         self.standalone = standalone;
         self.controls.ids = self.standalone.as_ref().map(|scene| preset_names(&scene.config, &data));
         self.controls.has_template = has_template;
@@ -370,6 +366,24 @@ impl Tab {
         let plate = editor.scene.current + 1;
         self.show(out.preview(plate)?, plate, Some(editor))?;
         self.source = None;
+        self.list_plates(Some(out), editor)
+    }
+    /// `Preview::load_print_as_fff` before there are toolpaths: the bed with the objects.
+    fn show_unsliced(&mut self, out: Option<&job::Output>, editor: &Editor) -> Result<(), String> {
+        let plate = editor.scene.current + 1;
+        self.fit |= self.plate != 0 && self.plate != plate;
+        self.plate = plate;
+        self.revision = None;
+        self.source = None;
+        self.data = Preview::default();
+        self.belt = Default::default();
+        self.standalone = None;
+        self.bed = None;
+        self.geometry = None;
+        self.controls.invalidate();
+        self.controls.ids = None;
+        self.shells = Some(shells::build(&editor.scene, plate - 1));
+        self.blank = Some((editor.revision, editor.scene.current));
         self.list_plates(out, editor)
     }
     /// The toolpaths shown stay valid after an edit if their plate kept its result.
@@ -378,7 +392,7 @@ impl Tab {
             self.revision = Some(new);
         }
     }
-    fn list_plates(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
+    fn list_plates(&mut self, out: Option<&job::Output>, editor: &Editor) -> Result<(), String> {
         self.listed = editor.revision;
         self.plates = editor
             .scene
@@ -390,14 +404,12 @@ impl Tab {
             .map(|(id, _)| id + 1)
             .collect();
         self.cards.clear();
-        self.all = out.all;
+        self.all = out.is_some_and(|o| o.all);
         for &id in &self.plates {
-            let card = if id == self.plate {
-                plates::Card::from_preview(&self.data)
-            } else if out.contains(id - 1) {
-                out.card(id)?
-            } else {
-                plates::Card::default()
+            let card = match out.filter(|out| out.contains(id - 1)) {
+                _ if id == self.plate && self.blank.is_none() => plates::Card::from_preview(&self.data),
+                Some(out) if id != self.plate => out.card(id)?,
+                _ => plates::Card::default(),
             };
             self.cards.insert(id, card.with_model(&editor.scene, id));
         }
@@ -428,9 +440,14 @@ impl Tab {
             ))
         });
         bed.paint(rs, ui.painter(), rect, m, None, self.shown);
+        crate::canvas_controls::preview_number(ui, scene, m, rect);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let slot = ui.painter().add(Shape::Noop);
-        let frame = self.controls.show_cached(ui, &mut self.data, &|s| cat.tr(s).to_owned());
+        let frame = if self.data.layers.is_empty() {
+            self.geometry.as_ref().map(|g| g.frame.clone()).unwrap_or_default()
+        } else {
+            self.controls.show_cached(ui, &mut self.data, &|s| cat.tr(s).to_owned())
+        };
         if self.belt.select(&mut self.data, !self.controls.raw_belt) {
             self.controls.invalidate();
             self.geometry = None;
@@ -448,10 +465,12 @@ impl Tab {
             rs.renderer.write().free_texture(&self.target.take().unwrap().id);
         }
         self.target.get_or_insert_with(|| Target::new(rs, size));
-        let (marker, shells) = (self.controls.show_marker, self.controls.show_shells);
-        let changed = self.geometry.as_ref().is_none_or(|g| {
-            !Arc::ptr_eq(&g.frame, &frame) || g.dim != self.dim || g.marker != marker || g.shells != shells
-        });
+        let marker = self.controls.show_marker;
+        let ghosts = self.shells.take().map(|list| self.ghosts = gpu::Shells::new(&rs.device, &list)).is_some();
+        let changed = self
+            .geometry
+            .as_ref()
+            .is_none_or(|g| !Arc::ptr_eq(&g.frame, &frame) || g.dim != self.dim || g.marker != marker);
         if changed {
             let dimmed = self.dimmed_frame(&frame);
             let buffer = gpu::Renderer::geometry(
@@ -460,27 +479,27 @@ impl Tab {
                     preview: &self.data,
                     frame: dimmed.as_ref().unwrap_or(&frame),
                     camera: &cam,
-                    shells: if shells { &self.shells } else { &[] },
                     show_marker: marker,
                     marker_orientation: self.belt.marker_orientation(),
                 },
             );
-            self.geometry = Some(Geometry { frame, dim: self.dim, marker, shells, buffer });
+            self.geometry = Some(Geometry { frame, dim: self.dim, marker, buffer });
         }
         let target = self.target.as_mut().unwrap();
         let clip = section.map_or([0.; 4], |s| s.normal.extend(s.distance - s.normal.dot(origin)).to_array());
-        if changed || target.painted != Some((m, clip)) {
+        let alpha = if self.data.layers.is_empty() { 0.5 } else { 0.2 };
+        if changed || ghosts || target.painted != Some((m, clip, alpha)) {
             let mut encoder = rs.device.create_command_encoder(&Default::default());
             target.renderer.draw_prepared(
                 &rs.device,
                 &mut encoder,
                 &target.view,
                 &target.surface,
-                self.geometry.as_ref().and_then(|g| g.buffer.as_ref()),
+                (self.geometry.as_ref().and_then(|g| g.buffer.as_ref()), self.ghosts.as_ref().map(|g| (g, alpha))),
                 (&cam, clip),
             );
             rs.queue.submit([encoder.finish()]);
-            target.painted = Some((m, clip));
+            target.painted = Some((m, clip, alpha));
         }
         ui.painter()
             .set(slot, Shape::image(target.id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE));
@@ -542,19 +561,15 @@ impl App {
             && tab.listed != self.editor.revision
             && tab.current_for(&self.editor)
             && let Some((_, out)) = &self.output
-            && let Err(e) = tab.list_plates(out, &self.editor)
+            && let Err(e) = tab.list_plates(Some(out), &self.editor)
         {
             self.message = e;
         }
-        if !tab.current_for(&self.editor) {
-            if self.job.is_none()
-                && ui
-                    .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(self.cat.tr("Slice plate")))
-                    .clicked()
-            {
-                self.action("slice_plate", ui.ctx());
+        if !tab.current_for(&self.editor) && (tab.blank != Some(key) || tab.listed != key.0) {
+            let out = self.output.as_ref().filter(|(rev, _)| rev.0 == key.0).map(|(_, out)| out);
+            if let Err(e) = tab.show_unsliced(out, &self.editor) {
+                self.message = e;
             }
-            return;
         }
         let mut plate = tab.plate;
         let before = tab.data.ticks.clone();
@@ -683,6 +698,26 @@ mod tests {
         restored.defaults(false);
         assert_eq!(restored.controls.settings.view, View::Jerk);
         assert!(restored.controls.collapsed);
+        Ok(())
+    }
+    #[test]
+    fn opening_an_unsliced_plate_shows_its_objects_and_slices_it() -> Result<(), String> {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        app.home = false;
+        app.open_tab("Preview", &ctx);
+        assert!(app.job.is_none(), "an empty plate");
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        app.preview.show_unsliced(None, &app.editor)?;
+        assert_eq!(app.preview.shells.as_ref().map(Vec::len), Some(12));
+        assert!(app.preview.data.layers.is_empty() && !app.preview.cards.is_empty());
+        app.open_tab("Prepare", &ctx);
+        app.open_tab("Preview", &ctx);
+        let job = app.job.take().ok_or("Preview did not start slicing")?;
+        job.cancel();
+        app.editor.scene.model.objects[0].instances[0].printable = false;
+        app.open_tab("Preview", &ctx);
+        assert!(app.job.is_none() && app.preview.active);
         Ok(())
     }
     #[test]

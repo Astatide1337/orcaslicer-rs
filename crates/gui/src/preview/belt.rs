@@ -11,7 +11,7 @@ pub(super) struct Belt {
 }
 
 impl Belt {
-    pub fn new(p: &Preview, scene: &scene::Scene, shells: &[[[f32; 3]; 3]]) -> Result<Self, String> {
+    pub fn new(p: &Preview, scene: &scene::Scene, shells: &[gpu::Shell]) -> Result<Self, String> {
         if p.belt_tilt <= 0. {
             return Ok(Self::default());
         }
@@ -33,7 +33,7 @@ impl Belt {
             .collect();
         let mut min = glam::DVec3::splat(f64::INFINITY);
         let mut high = f64::NEG_INFINITY;
-        for a in shells.iter().flatten() {
+        for a in shells.iter().flat_map(|s| &s[..3]) {
             let point = Vec3::from(*a).as_dvec3();
             min = min.min(point);
             high = high.max(point.y);

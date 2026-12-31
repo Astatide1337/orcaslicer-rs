@@ -331,7 +331,7 @@ impl App {
         let (id, word) =
             if self.buttons.slice_all { ("slice_all", "Slice all") } else { ("slice_plate", "Slice plate") };
         let word = self.tr(word);
-        let on = self.enabled(id) && (self.buttons.slice_all || !self.sliced());
+        let on = self.enabled(id);
         let width = pill_width(ui, &word);
         if look::pill(ui, &word, width, on, [false, true]).clicked() {
             self.action(id, &ctx);
@@ -348,9 +348,9 @@ impl App {
         });
     }
     /// The result for the plate is there already, or a check refused it. `MainFrame::get_enable_slice_status`
-    fn sliced(&self) -> bool {
+    pub(super) fn sliced(&self) -> bool {
         let revision = self.editor.revision;
-        self.notices.refused(revision)
+        self.notices.refused(revision, self.editor.scene.current)
             || self
                 .output
                 .as_ref()
@@ -396,8 +396,9 @@ impl App {
     }
     fn print_enabled(&self, id: &str) -> bool {
         match id {
-            "send_gcode" => self.enabled("print_plate"),
+            "send_gcode" => self.can_send(),
             "print_all" => self.can_print_all(),
+            "export_gcode" => self.enabled("export_toolbar_gcode"),
             _ => self.enabled(id),
         }
     }
@@ -405,7 +406,8 @@ impl App {
         match id {
             "send_gcode" => self.action("print_plate", ctx),
             "print_all" => self.print_all(ctx),
-            "export_all_archive" => {
+            "export_all_archive" | "export_gcode" => {
+                let id = if id == "export_gcode" { "export_toolbar_gcode" } else { id };
                 if let Err(e) = self.save_file(id) {
                     self.message = e;
                 }
