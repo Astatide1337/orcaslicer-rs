@@ -166,7 +166,7 @@ pub fn load_obj(path: impl AsRef<Path>) -> Result<(TriangleMesh, ObjInfo), ObjEr
     let path = path.as_ref();
     // Count every mtllib expansion, including repeated references. Special
     // files and streams have no trustworthy length.
-    let mut remaining = 256u64 << 20;
+    let mut remaining = u32::MAX as u64;
     let mut read = |path: &Path| -> io::Result<String> {
         use io::Read;
         let file = std::fs::File::open(path)?;
@@ -201,10 +201,10 @@ pub fn parse_obj(
     let mut exists = false;
     for rec in records(text) {
         let (key, value) = rec?;
-        if vertices.len() > 8_000_000
-            || triangles.len() > 8_000_000
-            || info.usemtls.len() > 1_000_000
-            || coords.len() > 8_000_000
+        if vertices.len() > 100_000_000
+            || triangles.len() > 100_000_000
+            || info.usemtls.len() > 100_000_000
+            || coords.len() > 100_000_000
         {
             return Err(ObjError::TooLarge);
         }

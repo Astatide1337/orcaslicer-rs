@@ -2,6 +2,9 @@
 use super::*;
 /// The original has no limit. This one is the most that the XML reader takes, and stops archives that expand forever.
 pub(crate) const LIMIT: u64 = u32::MAX as u64;
+/// More vertices, faces or entries than any real file holds. The original counts none of them. A small file that names
+/// its parts again and again stops here before the memory runs out.
+pub(crate) const MANY: usize = 100_000_000;
 pub(crate) fn safe(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('/')
