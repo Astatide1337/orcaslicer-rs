@@ -2,7 +2,7 @@
 //! (GuideFrame in WebGuideDialog.cpp and its pages in resources/web/guide).
 use crate::{App, desktop::Desktop, settings, settings::Settings};
 use orca_config::{SubstitutionContext, SubstitutionRule, escape};
-use orca_presets::{AppConfig, Kind, Preset, PresetBundle, Result, vendor_names};
+use orca_presets::{AppConfig, Kind, Preset, PresetBundle, Result, vendor_names, vendor_version};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
@@ -345,6 +345,21 @@ fn preferred(new: &Installed, old: &Installed, b: Option<&PresetBundle>) -> Opti
     None
 }
 
+fn gone(removed: std::io::Result<()>) -> std::io::Result<()> {
+    removed.or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+}
+/// Copies a vendor of the program. What an older version left would be loaded in its place.
+fn install_vendor(shipped: &Path, folder: &Path, id: &str) -> Result<()> {
+    let name = format!("{id}.opc");
+    let bytes = fs::read(shipped.join(&name)).map_err(|e| format!("Missing system preset cache {id}: {e}"))?;
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    std::io::Write::write_all(&mut file, &bytes)?;
+    file.persist(folder.join(name))?;
+    gone(fs::remove_file(folder.join(format!("{id}.json"))))?;
+    gone(fs::remove_dir_all(folder.join(id)))?;
+    Ok(())
+}
+
 impl Settings {
     /// `install_vendor_bundles_from_resources`
     fn install_vendors<'a>(&self, root: &Path, vendors: impl Iterator<Item = &'a String>) -> Result<()> {
@@ -353,12 +368,37 @@ impl Settings {
         for id in std::iter::once(LIBRARY).chain(vendors.map(String::as_str)) {
             let has = |ext: &str| folder.join(format!("{id}.{ext}")).is_file();
             if !has("opc") && !has("json") {
-                let source = root.join("profiles").join(format!("{id}.opc"));
-                let bytes = fs::read(&source).map_err(|e| format!("Missing system preset cache {id}: {e}"))?;
-                crate::job::save_new(&folder.join(format!("{id}.opc")), &bytes)?;
+                install_vendor(&root.join("profiles"), &folder, id)?;
             }
         }
         Ok(())
+    }
+    /// `check_installed_vendor_profiles`: installs the vendors in use that are missing, damaged or older than
+    /// those of the program, and removes the other vendors of the program.
+    pub fn renew_vendors(&self, root: &Path, app: &AppConfig) -> Result<()> {
+        let folder = self.profiles.data.as_ref().ok_or("Missing data directory")?.join("system");
+        let (shipped, models) = (root.join("profiles"), installed(app));
+        fs::create_dir_all(&folder)?;
+        let renew = |id: &str| -> Result<()> {
+            if ![CUSTOM, LIBRARY].contains(&id) && !models.contains_key(id) {
+                for ext in ["json", "opc"] {
+                    gone(fs::remove_file(folder.join(format!("{id}.{ext}"))))?;
+                }
+                gone(fs::remove_dir_all(folder.join(id)))?;
+            } else {
+                let have = vendor_version(&folder, id);
+                if have.is_none() || have < vendor_version(&shipped, id) {
+                    install_vendor(&shipped, &folder, id)?;
+                }
+            }
+            Ok(())
+        };
+        // One vendor that fails does not keep the others from being renewed.
+        let mut result = Ok(());
+        for id in vendor_names(&shipped)? {
+            result = result.and(renew(&id));
+        }
+        result
     }
 }
 impl App {
