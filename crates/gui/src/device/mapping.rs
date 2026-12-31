@@ -138,6 +138,7 @@ const AUTOMATIC: &[Choice] = &[Choice::Auto, Choice::On, Choice::Off];
 
 pub(super) enum Action {
     Print,
+    Upload,
     RackPosition(i32, i32),
     Command(Command),
     /// Shows the files on the printer.
@@ -717,6 +718,7 @@ impl Dialog {
         s: &MachineStatus,
         blacklist: &orca_device::FilamentBlacklist,
         settings: &mut Value,
+        can_upload: bool,
     ) -> (bool, Option<Action>) {
         if self.advice_open {
             if let Some(advice) = self.advice(s) {
@@ -820,6 +822,9 @@ impl Dialog {
                         self.confirming = true;
                     }
                 }
+                if can_upload && ui.button(cat.tr("Send only")).clicked() {
+                    action = Some(Action::Upload);
+                }
                 cancel = ui.button(cat.tr("Cancel")).clicked();
             });
         });
@@ -852,6 +857,29 @@ impl Dialog {
         (open && !cancel, action)
     }
 
+    pub(super) fn archive_params(&self, out: &job::Output, e: &Editor) -> Result<PrintParams, String> {
+        let plate = e.scene.current;
+        let path = out.path(plate).with_file_name("sliced.gcode.3mf");
+        if !path.is_file() || self.revision != (e.revision, plate) || (self.all_plates() && !out.all) {
+            return Err("Slice again before sending".into());
+        }
+        let name = self
+            .all_project
+            .clone()
+            .unwrap_or_else(|| e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default());
+        Ok(PrintParams {
+            filename: path.to_str().ok_or("Invalid filename")?.into(),
+            config_filename: path.with_file_name("project.3mf").to_str().ok_or("Invalid filename")?.into(),
+            print_type: "from_normal".into(),
+            preset_name: format!("{}_plate_{}", name, plate + 1),
+            task_name: name.clone(),
+            project_name: name,
+            plate_index: (plate + 1) as i32,
+            connection_type: "lan".into(),
+            ..Default::default()
+        })
+    }
+
     pub(super) fn params(
         &self,
         printer: &Discovery,
@@ -859,20 +887,10 @@ impl Dialog {
         e: &Editor,
         s: &MachineStatus,
     ) -> Result<PrintParams, String> {
-        let path = out.path(e.scene.current).with_file_name("sliced.gcode.3mf");
-        if !path.is_file()
-            || !self.valid()
-            || !self.supports_scope()
-            || !self.rack_ready(s)
-            || (self.all_plates() && !out.all)
-            || self.revision != (e.revision, e.scene.current)
-        {
+        if !self.valid() || !self.supports_scope() || !self.rack_ready(s) {
             return Err("Slice again before printing".into());
         }
-        let name = self
-            .all_project
-            .clone()
-            .unwrap_or_else(|| e.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default());
+        let params = self.archive_params(out, e)?;
         let step = |step: Step| self.steps[step as usize];
         let external = |t: &Tray| t.station == Station::External;
         let has_ams = !s.ams_inventory.stations.is_empty();
@@ -915,16 +933,8 @@ impl Dialog {
             })
             .collect();
         Ok(PrintParams {
-            config_filename: path.with_file_name("project.3mf").to_str().ok_or("Invalid filename")?.into(),
-            filename: path.to_str().ok_or("Invalid filename")?.into(),
-            print_type: "from_normal".into(),
-            preset_name: format!("{}_plate_{}", name, e.scene.current + 1),
-            task_name: name.clone(),
-            project_name: name,
-            plate_index: (e.scene.current + 1) as i32,
             dev_name: printer.dev_name.clone(),
             dev_ip: printer.dev_ip.clone(),
-            connection_type: "lan".into(),
             ams_mapping: json!(old).to_string(),
             ams_mapping2: json!(new).to_string(),
             ams_mapping_info: json!(info).to_string(),
@@ -954,7 +964,7 @@ impl Dialog {
             } else {
                 -1
             },
-            ..Default::default()
+            ..params
         })
     }
 }

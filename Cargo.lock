@@ -2299,8 +2299,11 @@ dependencies = [
 name = "orca-device"
 version = "2.5.5"
 dependencies = [
+ "rustls",
  "serde",
  "serde_json",
+ "socket2",
+ "tempfile",
 ]
 
 [[package]]
