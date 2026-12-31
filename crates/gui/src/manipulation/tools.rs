@@ -529,115 +529,108 @@ impl App {
         let fields = std::cell::RefCell::new(vec![]);
         let anchor = self.tool_anchor(rect);
         crate::panel::show(ctx, "tool_window", anchor, rect, |ui| {
-                ui.spacing_mut().interact_size.x = 56.;
-                Grid::new("tool_values").num_columns(6).spacing([8., 7.]).show(ui, |ui| {
-                    self.space_choice(ui, tool);
-                    for (name, color) in NAMES.into_iter().zip(COLORS) {
-                        ui.vertical_centered(|ui| ui.colored_label(color, name));
-                    }
-                    ui.end_row();
-                    let row = |ui: &mut Ui, name: String, values: Vec3d, unit: &str| {
-                        ui.label(name);
-                        let mut typed = None;
-                        for (axis, v) in values.into_iter().enumerate() {
-                            let mut next = v;
-                            let field =
-                                DragValue::new(&mut next).speed(0.).fixed_decimals(2).update_while_editing(false);
-                            let r = ui.add_sized([72., 23.], field);
-                            #[cfg(test)]
-                            fields.borrow_mut().push(r.id);
-                            if r.changed() && next != v {
-                                typed = Some((axis, next.clamp(-LARGEST, LARGEST)));
-                            }
-                        }
-                        ui.label(unit);
-                        typed
-                    };
-                    match tool {
-                        Tool::Move => {
-                            let copy =
-                                matches!(self.editor.scene.picked(), Some(Picked::Copies(all)) if all.len() == 1);
-                            let name = if copy && space == Space::Object { "Relative" } else { "Position" };
-                            let shown = now.position.map(|v| v / per_unit);
-                            if let Some((i, v)) = row(ui, self.tr(name), shown, &unit) {
-                                out = Some(Edit::Position(i, v * per_unit));
-                            }
-                            ui.end_row();
-                        }
-                        Tool::Rotate => {
-                            if let Some((i, v)) = row(ui, self.tr("Relative"), [0.; 3], "°") {
-                                out = Some(Edit::Turn(i, v));
-                            }
-                            let body = self.editor.scene.body();
-                            let initial = self.prepare.tools.initial;
-                            let turned = body.zip(initial).is_some_and(|(a, b)| {
-                                let [a, b] = [a, b].map(|t| t.decompose().map_or([0.; 3], |d| d.angles()));
-                                (0..3).any(|i| (a[i] - b[i]).abs() > 1e-9)
-                            });
-                            let hint = "Reset current rotation to the value when open the rotation tool.";
-                            if self.reset_button(ui, "toolbar_reset", turned, hint) {
-                                out = Some(Edit::ResetTurn(initial));
-                            }
-                            ui.end_row();
-                            if let Some((i, v)) = row(ui, self.tr("Absolute"), now.angles, "°") {
-                                out = Some(Edit::Angle(i, v));
-                            }
-                            let angles = body.and_then(|t| t.decompose()).map_or([0.; 3], |d| d.angles());
-                            let turned = angles.iter().any(|v| v.abs() > 1e-9);
-                            let hint = "Reset current rotation to real zeros.";
-                            if self.reset_button(ui, "toolbar_reset_zero", turned, hint) {
-                                out = Some(Edit::ResetTurn(None));
-                            }
-                            ui.end_row();
-                        }
-                        Tool::Scale => {
-                            let name = self.cat.context("Noun", "Scale").to_owned();
-                            if let Some((i, v)) = row(ui, name, now.scale, "%") {
-                                out = Some(Edit::Scale(i, v));
-                            }
-                            let changed = (DVec3::from(now.scale) / 100. - DVec3::ONE).length() > 0.001;
-                            if self.reset_button(
-                                ui,
-                                "toolbar_reset",
-                                changed && self.editor.scene.resizes_by_axis(),
-                                "",
-                            ) {
-                                out = Some(Edit::ResetScale);
-                            }
-                            ui.end_row();
-                            let shown = now.size.map(|v| v / per_unit);
-                            if let Some((i, v)) = row(ui, self.tr("Size"), shown, &unit) {
-                                out = Some(Edit::Size(i, v * per_unit));
-                            }
-                            ui.end_row();
+            ui.spacing_mut().interact_size.x = 56.;
+            Grid::new("tool_values").num_columns(6).spacing([8., 7.]).show(ui, |ui| {
+                self.space_choice(ui, tool);
+                for (name, color) in NAMES.into_iter().zip(COLORS) {
+                    ui.vertical_centered(|ui| ui.colored_label(color, name));
+                }
+                ui.end_row();
+                let row = |ui: &mut Ui, name: String, values: Vec3d, unit: &str| {
+                    ui.label(name);
+                    let mut typed = None;
+                    for (axis, v) in values.into_iter().enumerate() {
+                        let mut next = v;
+                        let field = DragValue::new(&mut next).speed(0.).fixed_decimals(2).update_while_editing(false);
+                        let r = ui.add_sized([72., 23.], field);
+                        #[cfg(test)]
+                        fields.borrow_mut().push(r.id);
+                        if r.changed() && next != v {
+                            typed = Some((axis, next.clamp(-LARGEST, LARGEST)));
                         }
                     }
-                });
-                if tool == Tool::Scale {
-                    let mut uniform = self.prepare.tools.uniform;
-                    crate::controls::tick(ui, &mut uniform, self.tr("Uniform scale"));
-                    self.prepare.tools.uniform = uniform;
+                    ui.label(unit);
+                    typed
+                };
+                match tool {
+                    Tool::Move => {
+                        let copy = matches!(self.editor.scene.picked(), Some(Picked::Copies(all)) if all.len() == 1);
+                        let name = if copy && space == Space::Object { "Relative" } else { "Position" };
+                        let shown = now.position.map(|v| v / per_unit);
+                        if let Some((i, v)) = row(ui, self.tr(name), shown, &unit) {
+                            out = Some(Edit::Position(i, v * per_unit));
+                        }
+                        ui.end_row();
+                    }
+                    Tool::Rotate => {
+                        if let Some((i, v)) = row(ui, self.tr("Relative"), [0.; 3], "°") {
+                            out = Some(Edit::Turn(i, v));
+                        }
+                        let body = self.editor.scene.body();
+                        let initial = self.prepare.tools.initial;
+                        let turned = body.zip(initial).is_some_and(|(a, b)| {
+                            let [a, b] = [a, b].map(|t| t.decompose().map_or([0.; 3], |d| d.angles()));
+                            (0..3).any(|i| (a[i] - b[i]).abs() > 1e-9)
+                        });
+                        let hint = "Reset current rotation to the value when open the rotation tool.";
+                        if self.reset_button(ui, "toolbar_reset", turned, hint) {
+                            out = Some(Edit::ResetTurn(initial));
+                        }
+                        ui.end_row();
+                        if let Some((i, v)) = row(ui, self.tr("Absolute"), now.angles, "°") {
+                            out = Some(Edit::Angle(i, v));
+                        }
+                        let angles = body.and_then(|t| t.decompose()).map_or([0.; 3], |d| d.angles());
+                        let turned = angles.iter().any(|v| v.abs() > 1e-9);
+                        let hint = "Reset current rotation to real zeros.";
+                        if self.reset_button(ui, "toolbar_reset_zero", turned, hint) {
+                            out = Some(Edit::ResetTurn(None));
+                        }
+                        ui.end_row();
+                    }
+                    Tool::Scale => {
+                        let name = self.cat.context("Noun", "Scale").to_owned();
+                        if let Some((i, v)) = row(ui, name, now.scale, "%") {
+                            out = Some(Edit::Scale(i, v));
+                        }
+                        let changed = (DVec3::from(now.scale) / 100. - DVec3::ONE).length() > 0.001;
+                        if self.reset_button(ui, "toolbar_reset", changed && self.editor.scene.resizes_by_axis(), "") {
+                            out = Some(Edit::ResetScale);
+                        }
+                        ui.end_row();
+                        let shown = now.size.map(|v| v / per_unit);
+                        if let Some((i, v)) = row(ui, self.tr("Size"), shown, &unit) {
+                            out = Some(Edit::Size(i, v * per_unit));
+                        }
+                        ui.end_row();
+                    }
                 }
-                if tool == Tool::Move {
-                    crate::panel::separator(ui);
-                    hover = self.align_controls(ui);
-                    out = out.or(self.prepare.tools.pressed.take());
-                }
+            });
+            if tool == Tool::Scale {
+                let mut uniform = self.prepare.tools.uniform;
+                crate::controls::tick(ui, &mut uniform, self.tr("Uniform scale"));
+                self.prepare.tools.uniform = uniform;
+            }
+            if tool == Tool::Move {
                 crate::panel::separator(ui);
-                let width = ui.min_rect().width();
-                ui.horizontal(|ui| {
-                    self.tool_help(ui, tool);
-                    if tool == Tool::Move {
-                        let hint = "Move the selection along Z so that its lowest point touches the bed.";
-                        let hint = self.tr(hint);
-                        let drop = Button::new(self.tr("Drop"));
-                        let drop = ui.add_enabled(self.editor.scene.can_drop(), drop);
-                        if drop.tip(hint.clone()).tip_disabled(hint).clicked() {
-                            out = Some(Edit::Drop);
-                        }
+                hover = self.align_controls(ui);
+                out = out.or(self.prepare.tools.pressed.take());
+            }
+            crate::panel::separator(ui);
+            let width = ui.min_rect().width();
+            ui.horizontal(|ui| {
+                self.tool_help(ui, tool);
+                if tool == Tool::Move {
+                    let hint = "Move the selection along Z so that its lowest point touches the bed.";
+                    let hint = self.tr(hint);
+                    let drop = Button::new(self.tr("Drop"));
+                    let drop = ui.add_enabled(self.editor.scene.can_drop(), drop);
+                    if drop.tip(hint.clone()).tip_disabled(hint).clicked() {
+                        out = Some(Edit::Drop);
                     }
-                    close = crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
-                });
+                }
+                close = crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
+            });
         });
         #[cfg(test)]
         self.prepare.tools.fields.splice(.., fields.into_inner());

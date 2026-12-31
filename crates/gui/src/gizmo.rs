@@ -11,6 +11,7 @@ use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
 mod connectors;
 mod contours;
+mod cut_panel;
 mod plane;
 mod readout;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
@@ -61,11 +62,14 @@ enum Joint {
     #[default]
     Plane,
     Groove,
-    Connector(ConnectorKind),
 }
 
 struct Joinery {
     mode: Joint,
+    /// The connectors are being placed, in a panel of their own.
+    editing: bool,
+    /// The kind of the next connector.
+    kind: ConnectorKind,
     placed: Vec<orca_edit::Connector>,
     groove: Groove,
     xy: [f64; 2],
@@ -80,6 +84,8 @@ impl Joinery {
     fn new(radius: f32) -> Self {
         Self {
             mode: Joint::Plane,
+            editing: false,
+            kind: ConnectorKind::Plug,
             placed: vec![],
             groove: Groove {
                 width: 4.,
@@ -101,115 +107,20 @@ impl Joinery {
             tapered: false,
         }
     }
-    fn controls(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            for (mode, label) in [
-                (Joint::Plane, "Planar"),
-                (Joint::Groove, "Dovetail"),
-                (Joint::Connector(ConnectorKind::Plug), "Plug"),
-                (Joint::Connector(ConnectorKind::Dowel), "Dowel"),
-                (Joint::Connector(ConnectorKind::Snap), "Snap"),
-            ] {
-                ui.selectable_value(&mut self.mode, mode, label);
-            }
-        });
-        let dimension = |ui: &mut Ui, label: &str, x: &mut f32| {
-            ui.add(DragValue::new(x).speed(0.1).range(0.1..=1000.).prefix(label).suffix(" mm"));
-        };
-        match self.mode {
-            Joint::Plane => (),
-            Joint::Groove => {
-                let g = &mut self.groove;
-                ui.horizontal(|ui| {
-                    dimension(ui, "Width ", &mut g.width);
-                    dimension(ui, "Depth ", &mut g.depth);
-                });
-                ui.horizontal(|ui| {
-                    ui.add(DragValue::new(&mut g.count).range(COUNT).prefix("Count "));
-                    dimension(ui, "Gap ", &mut g.gap);
-                });
-                ui.horizontal(|ui| {
-                    let mut angle = g.flap_angle.to_degrees();
-                    if ui.add(DragValue::new(&mut angle).range(FLAP).suffix("°").prefix("Flap Angle ")).changed() {
-                        g.flap_angle = angle.to_radians()
-                    }
-                    let mut angle = g.angle.to_degrees();
-                    if ui.add(DragValue::new(&mut angle).range(ANGLE).suffix("°").prefix("Groove Angle ")).changed() {
-                        g.angle = angle.to_radians()
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.add(
-                        DragValue::new(&mut g.width_tolerance)
-                            .range(0.0..=g.width * 0.5)
-                            .speed(0.01)
-                            .prefix("Clearance ")
-                            .suffix(" mm"),
-                    );
-                    g.depth_tolerance = g.width_tolerance.min(g.depth * 0.5);
-                });
-            }
-            Joint::Connector(kind) => {
-                ui.horizontal(|ui| {
-                    ui.label(format!("Connector {}", self.placed.len() + 1));
-                    if ui.button("Add connector").clicked() {
-                        self.add_pin(kind);
-                    }
-                    if ui.add_enabled(!self.placed.is_empty(), Button::new("Remove previous")).clicked() {
-                        self.placed.pop();
-                    }
-                    if ui.button("Remove all").clicked() {
-                        self.placed.clear();
-                        self.mode = Joint::Plane;
-                    }
-                });
-                if kind != ConnectorKind::Snap {
-                    ui.horizontal(|ui| {
-                        for (i, name) in ["Triangle", "Square", "Hexagon", "Circle"].into_iter().enumerate() {
-                            ui.selectable_value(&mut self.shape, i, name);
-                        }
-                    });
-                }
-                ui.horizontal(|ui| {
-                    if kind == ConnectorKind::Plug {
-                        crate::controls::tick(ui, &mut self.tapered, "Frustum");
-                    }
-                    ui.add(
-                        DragValue::new(&mut self.radial)
-                            .range(0.0..=10.)
-                            .speed(0.01)
-                            .prefix("Radius tolerance ")
-                            .suffix(" mm"),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    for (i, label) in ["Offset X ", "Y "].iter().enumerate() {
-                        ui.add(DragValue::new(&mut self.xy[i]).speed(0.1).prefix(*label).suffix(" mm"));
-                    }
-                });
-                ui.horizontal(|ui| {
-                    dimension(ui, "Radius ", &mut self.radius);
-                    dimension(ui, "Depth ", &mut self.height);
-                    ui.add(
-                        DragValue::new(&mut self.tolerance).range(0.0..=10.).speed(0.01).prefix("Fit ").suffix(" mm"),
-                    );
-                });
-            }
-        }
-    }
     fn perform(&self, mut cut: Cut, o: &mut orca_model::ModelObject) -> Result<Vec<orca_model::ModelObject>, String> {
         let mut dowels = 0;
-        if let Joint::Connector(kind) = self.mode {
+        let connected = self.mode == Joint::Plane && !self.placed.is_empty();
+        if connected {
             cut.as_parts = false;
             cut.upper.keep = true;
             cut.lower.keep = true;
-            let pins = self.prepare(kind, o, cut.plane)?;
+            let pins = self.prepare(o, cut.plane)?;
             dowels = pins.iter().filter(|p| p.kind == ConnectorKind::Dowel).count();
             cut.create_dowels = dowels > 0;
             cut.connector_start =
                 Some(orca_edit::apply_cut_connectors(o, &pins, "Connector", 0.3, 0.15, crate::edit_worker::progress)?);
         }
-        if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane) {
+        if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane || connected) {
             let id = o.cut_id.get_or_insert_with(|| orca_model::CutId {
                 id: orca_model::ObjectId::allocate(1).0,
                 check_sum: 1,
@@ -428,79 +339,6 @@ impl Gizmo {
     pub(super) fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
         let o = &s.model.objects[self.selected];
         match self.id {
-            "gizmo_cut" => {
-                self.joinery.controls(ui);
-                ui.horizontal(|ui| {
-                    if ui.button("Flip cut plane").clicked() {
-                        self.flip_plane();
-                    }
-                    if ui.button("Reset cutting plane").clicked()
-                        && let Some(bounds) = o.raw_bounding_box()
-                    {
-                        self.reset_plane(bounds.center());
-                    }
-                });
-                if self.joinery.mode == Joint::Plane && !self.cut.as_parts {
-                    ui.label("Right-click a part to switch sides");
-                    if self.parts.is_some() && ui.button("Reset parts").clicked() {
-                        self.parts = None;
-                    }
-                }
-                let connected = matches!(self.joinery.mode, Joint::Connector(_));
-                if connected {
-                    self.cut.upper.keep = true;
-                    self.cut.lower.keep = true;
-                    self.cut.as_parts = false;
-                }
-                for i in 0..3 {
-                    ui.horizontal(|ui| {
-                        ui.label(["X", "Y", "Z"][i]);
-                        ui.add(DragValue::new(&mut self.center[i]).speed(0.1).suffix(" mm"));
-                        ui.add(DragValue::new(&mut self.angles[i]).speed(0.5).suffix("°"));
-                    });
-                }
-                for (name, side) in [("Upper part", &mut self.cut.upper), ("Lower part", &mut self.cut.lower)] {
-                    ui.horizontal(|ui| {
-                        ui.label(name);
-                        ui.add_enabled(!connected && !self.cut.as_parts, Checkbox::new(&mut side.keep, "Keep"));
-                        ui.add_enabled_ui(side.keep && !self.cut.as_parts, |ui| {
-                            if crate::controls::tick(ui, &mut side.place, "Place on cut").changed() {
-                                side.flip = false
-                            }
-                            if crate::controls::tick(ui, &mut side.flip, "Flip").changed() {
-                                side.place = false
-                            }
-                        });
-                    });
-                }
-                if self.joinery.mode != Joint::Plane {
-                    self.cut.as_parts = false;
-                }
-                if ui
-                    .add_enabled(
-                        self.joinery.mode == Joint::Plane,
-                        Checkbox::new(&mut self.cut.as_parts, "Cut to parts"),
-                    )
-                    .changed()
-                    && self.cut.as_parts
-                {
-                    self.cut.upper = CutSide { keep: true, place: false, flip: false };
-                    self.cut.lower = self.cut.upper;
-                }
-                crate::controls::tick(ui, &mut self.cut.keep_paint, "Keep painting");
-                return Ok(ui
-                    .add_enabled(
-                        self.parts.as_ref().is_none_or(|p| p.both_sides())
-                            && self.intersects(o)
-                            && if self.cut.as_parts {
-                                self.cut.upper.keep && self.cut.lower.keep
-                            } else {
-                                self.cut.upper.keep || self.cut.lower.keep
-                            },
-                        Button::new("Perform cut"),
-                    )
-                    .clicked());
-            }
             "simplify" => {
                 for (i, v) in o.volumes.iter().enumerate().filter(|(_, v)| v.is_model_part()) {
                     if ui
@@ -598,8 +436,8 @@ impl App {
             "gizmo_flatten" | "gizmo_brim_ears" | "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin"
             | "gizmo_displacement" | "gizmo_emboss" | "svg" => single,
             "gizmo_cut" => {
+                // Simple mode only hides the icon: the key still opens the tool.
                 single
-                    && self.settings.mode != orca_config::defs::Mode::Simple
                     && !(o.cut_id.is_some()
                         && o.volumes.len() == 1
                         && o.volumes[0].cut_info.as_ref().is_some_and(|c| c.connector_type == 1))
@@ -651,6 +489,7 @@ impl App {
         }
         if g.id == "gizmo_cut" {
             if r.secondary_clicked()
+                && !g.joinery.editing
                 && ui.input(|i| i.modifiers.is_none())
                 && let Some(pos) = r.interact_pointer_pos()
             {
@@ -669,22 +508,26 @@ impl App {
             let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
             let corners = [[-size, -size, 0.], [size, -size, 0.], [size, size, 0.], [-size, size, 0.]]
                 .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()));
-            if let Joint::Connector(kind) = g.joinery.mode {
-                if r.clicked()
-                    && let Some(pos) = r.interact_pointer_pos()
-                {
-                    let p = (pos - rect.center()) / rect.size();
-                    if let Some(xy) = connectors::plane_hit(m, V2::new(2. * p.x, -2. * p.y), offset, g.cut_plane()) {
+            if g.joinery.editing
+                && (r.clicked() || r.secondary_clicked())
+                && let Some(pos) = r.interact_pointer_pos()
+            {
+                let p = (pos - rect.center()) / rect.size();
+                if let Some(xy) = connectors::plane_hit(m, V2::new(2. * p.x, -2. * p.y), offset, g.cut_plane()) {
+                    if r.clicked() {
                         g.joinery.xy = xy;
-                        ui.ctx().request_repaint();
+                        g.joinery.add_pin(g.joinery.kind);
+                    } else {
+                        g.joinery.remove_at(xy);
                     }
+                    ui.ctx().request_repaint();
                 }
-                for c in g.joinery.pins(kind) {
-                    let outline = connectors::perimeter(&c)
-                        .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
-                        .collect();
-                    painter.add(Shape::closed_line(outline, Stroke::new(2., Color32::YELLOW)));
-                }
+            }
+            for c in &g.joinery.placed {
+                let outline = connectors::perimeter(c)
+                    .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
+                    .collect();
+                painter.add(Shape::closed_line(outline, Stroke::new(2., Color32::YELLOW)));
             }
             painter.add(Shape::convex_polygon(
                 corners.to_vec(),
@@ -698,17 +541,22 @@ impl App {
         if !open && g.picks.pop().is_some() {
             open = true;
         }
-        let title = tools().find(|t| t.0 == g.id).unwrap().1;
         let mut apply = false;
-        Window::new(self.tr(title))
-            .id(Id::new("model_gizmo"))
-            .open(&mut open)
-            .default_pos(rect.left_top() + vec2(8., 8.))
-            .resizable(false)
-            .show(ui.ctx(), |ui| match g.controls(ui, &self.editor.scene) {
-                Ok(value) => apply = value,
-                Err(e) => self.message = e,
+        if g.id == "gizmo_cut" {
+            let answer = self.cut_panel(ui.ctx(), rect, &mut g);
+            apply = answer == Some(true);
+            open &= answer != Some(false);
+        } else {
+            let anchor = self.tool_anchor(rect);
+            crate::panel::show(ui.ctx(), "model_gizmo", anchor, rect, |ui| {
+                match g.controls(ui, &self.editor.scene) {
+                    Ok(value) => apply = value,
+                    Err(e) => self.message = e,
+                }
+                crate::panel::separator(ui);
+                open &= !ui.button(self.tr("Done")).clicked();
             });
+        }
         if g.parts.as_ref().is_some_and(|p| !p.valid(&g)) {
             g.parts = None;
         }
@@ -717,6 +565,7 @@ impl App {
             let slow = matches!(g.id, "simplify" | "gizmo_mesh_boolean")
                 || (g.id == "gizmo_cut"
                     && (g.joinery.mode != Joint::Plane
+                        || !g.joinery.placed.is_empty()
                         || g.parts.is_some()
                         || self.editor.scene.model.objects[i]
                             .volumes

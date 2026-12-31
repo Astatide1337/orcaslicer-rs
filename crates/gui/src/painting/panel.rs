@@ -116,17 +116,8 @@ impl App {
         }
         let palette = self.filament_palette();
         if channel == PaintChannel::Colour && !ctx.wants_keyboard_input() {
-            const DIGITS: [Key; 9] = [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ];
+            const DIGITS: [Key; 9] =
+                [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
             for (i, key) in DIGITS.into_iter().enumerate().take(palette.len()) {
                 if ctx.input(|input| input.modifiers.is_none() && input.key_pressed(key)) {
                     brush.state = i as u8 + 1;
@@ -340,8 +331,8 @@ impl App {
         let own = &self.editor.scene.model.objects[object].config;
         let all = &self.editor.scene.config;
         let get = |key| own.get(key).or_else(|| all.get(key)).and_then(|v| v.serialize().ok());
-        let auto = get("enable_support").as_deref() == Some("1")
-            && get("support_type").is_some_and(|t| t.ends_with("(auto)"));
+        let auto =
+            get("enable_support").as_deref() == Some("1") && get("support_type").is_some_and(|t| t.ends_with("(auto)"));
         if auto { get("support_threshold_angle").and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 }
     }
 

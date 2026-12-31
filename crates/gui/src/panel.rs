@@ -31,9 +31,7 @@ fn style(ui: &mut Ui) {
     style.spacing.interact_size = vec2(40., 24.);
     style.wrap_mode = Some(TextWrapMode::Extend);
     let w = &mut style.visuals.widgets;
-    for (w, fill) in
-        [(&mut w.inactive, look.panel), (&mut w.hovered, look.hover), (&mut w.active, look.hover)]
-    {
+    for (w, fill) in [(&mut w.inactive, look.panel), (&mut w.hovered, look.hover), (&mut w.active, look.hover)] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
         w.bg_stroke = Stroke::new(1., look.line);
@@ -66,21 +64,33 @@ pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) 
 
 /// `bbl_slider_float_style` with the `BBLDragFloat` behind it.
 pub(crate) fn slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(130., 24.), Sense::click_and_drag());
+    gauge(ui, value, range, decimals, [130., 52.], "")
+}
+
+/// A slider and its field of the given widths, with a unit behind the number.
+pub(crate) fn gauge(
+    ui: &mut Ui,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    decimals: usize,
+    [track, field]: [f32; 2],
+    unit: &str,
+) -> bool {
+    let (rect, r) = ui.allocate_exact_size(vec2(track, 24.), Sense::click_and_drag());
     let (low, high) = (*range.start(), *range.end());
     let before = *value;
     if let Some(at) = r.interact_pointer_pos().filter(|_| r.dragged() || r.clicked()) {
         *value = low + ((at.x - rect.left()) / rect.width()).clamp(0., 1.) * (high - low);
     }
-    let x = rect.left() + ((*value - low) / (high - low)).clamp(0., 1.) * rect.width();
+    let x = rect.left() + ((*value - low) / (high - low).max(f32::EPSILON)).clamp(0., 1.) * rect.width();
     let y = rect.center().y;
     let look = Look::of(ui);
     ui.painter().hline(rect.x_range(), y, Stroke::new(2., look.track));
     ui.painter().hline(rect.left()..=x, y, Stroke::new(2., TEAL));
     let handle = vec![pos2(x, y + 1.), pos2(x + 5., y + 11.), pos2(x - 5., y + 11.)];
     ui.painter().add(Shape::convex_polygon(handle, TEAL, Stroke::NONE));
-    let field = DragValue::new(value).speed(0.).range(range).fixed_decimals(decimals);
-    ui.add_sized([52., 24.], field);
+    let number = DragValue::new(value).speed(0.).range(range).fixed_decimals(decimals).suffix(unit);
+    ui.add_sized([field, 24.], number);
     *value != before
 }
 

@@ -1,6 +1,6 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
-mod settings;
 mod panel;
+mod settings;
 mod uv_editor;
 use super::*;
 use crate::section::Section;

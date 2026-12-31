@@ -151,6 +151,7 @@ impl App {
                 list(&r).show(|ui| self.orient_menu(ui));
             }
         }
+        self.prepare.anchor = None;
         for (id, name, icon, key) in tools {
             let active = self.prepare.window().is_some_and(|g| g.id == id)
                 || self.tool.is_some_and(|t| t.id() == id)
@@ -172,7 +173,8 @@ impl App {
     }
     /// Where the panel of a tool starts: under its icon.
     pub(crate) fn tool_anchor(&self, canvas: Rect) -> Pos2 {
-        self.prepare.anchor.unwrap_or_else(|| canvas.left_top() + vec2(8., 30.))
+        // A tool without an icon is at the right end, where the canvas keeps it.
+        self.prepare.anchor.unwrap_or_else(|| canvas.right_top() + vec2(0., 30.))
     }
     /// Sizes the brush with Ctrl and the wheel, and moves the section of the object with Alt and the wheel.
     pub(crate) fn brush_wheel(&mut self, ui: &Ui) {
