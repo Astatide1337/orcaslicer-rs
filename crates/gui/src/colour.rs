@@ -2,12 +2,11 @@
 mod channels;
 pub(crate) mod decompose;
 pub(crate) mod decompose_dialog;
-use crate::controls::{ComboBox, Modal, Tip};
+mod view;
 use crate::desktop::Desktop;
-use channels::{Rgba, contrast, hex, hsl, parse, rgb};
+use channels::{Rgba, hex, parse};
 use eframe::egui::*;
 use orca_config::{DynamicConfig, Value};
-use orca_i18n::Language;
 use serde_json::{Value as Json, json};
 use std::path::Path;
 
@@ -186,17 +185,12 @@ fn palette(root: &Path) -> Vec<Entry> {
     }
     entries
 }
-fn swatch(ui: &mut Ui, colors: &[Rgba], size: Vec2) -> Response {
-    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-    paint(ui, rect, colors);
-    if size.y > 20. {
-        ui.painter().rect_stroke(rect, 2., ui.style().interact(&r).fg_stroke, StrokeKind::Outside);
-    }
-    r.on_hover_cursor(CursorIcon::PointingHand)
-}
 fn paint(ui: &Ui, rect: Rect, colors: &[Rgba]) {
     let (painter, size) = (ui.painter(), rect.size());
     let parts = (colors.len() - 1).max(1);
+    if colors.iter().any(|c| c[3] < 255) {
+        view::checker(ui, rect);
+    }
     for i in 0..parts {
         let mut mesh = Mesh::default();
         for index in [i, (i + 1).min(colors.len() - 1)] {
@@ -229,7 +223,12 @@ pub(crate) struct Picker {
     sidebar: bool,
     group: usize,
     filter: String,
-    draft: Option<String>,
+    /// The text of the field that is being typed into.
+    draft: Option<(view::Field, String)>,
+    /// Hue, saturation and lightness as last set: greys have no hue of their own.
+    memory: [f64; 3],
+    /// Not yet shown: the hex field takes the focus then.
+    fresh: bool,
 }
 impl Picker {
     pub fn open(
@@ -255,6 +254,8 @@ impl Picker {
             group: PALETTES.iter().position(|id| d.config.settings["color_picker_ui"]["palette"] == *id).unwrap_or(0),
             filter: String::new(),
             draft: None,
+            memory: [0., 0., 50.],
+            fresh: true,
         };
         picker.choose(original);
         Ok(picker)
@@ -294,228 +295,8 @@ impl Picker {
     fn colors(&self) -> &[Rgba] {
         if self.multi { &self.gradient } else { std::slice::from_ref(&self.solid) }
     }
-    fn edit(&mut self, ui: &mut Ui, cat: &Language) -> bool {
-        ui.horizontal(|ui| {
-            if ui.selectable_value(&mut self.multi, false, cat.tr("Solid")).changed() {
-                self.draft = None;
-            }
-            if ui.selectable_value(&mut self.multi, true, cat.tr("Gradient")).changed() {
-                if self.gradient.is_empty() {
-                    self.gradient = vec![self.solid, contrast(self.solid)];
-                }
-                self.draft = None;
-            }
-        });
-        let save = ui
-            .horizontal(|ui| {
-                if swatch(ui, &self.original, vec2(139., 28.)).tip(cat.tr("Original color")).clicked() {
-                    self.choose(self.original.clone());
-                }
-                swatch(ui, self.colors(), vec2(139., 28.)).tip(cat.tr("Save current color")).clicked()
-            })
-            .inner;
-        if self.multi {
-            ui.horizontal(|ui| {
-                for (i, c) in self.gradient.iter().enumerate() {
-                    let r = swatch(ui, &[*c], vec2(23., 23.));
-                    if i == self.active {
-                        ui.painter().rect_stroke(
-                            r.rect.expand(2.),
-                            2.,
-                            Stroke::new(2., ui.visuals().selection.bg_fill),
-                            StrokeKind::Outside,
-                        );
-                    }
-                    if r.clicked() {
-                        self.active = i;
-                        self.draft = None;
-                    }
-                }
-                if ui.add_enabled(self.gradient.len() < 7, Button::new("+")).tip(cat.tr("Add color")).clicked() {
-                    let c = contrast(self.gradient[self.active]);
-                    self.active += 1;
-                    self.gradient.insert(self.active, c);
-                    self.draft = None;
-                }
-                if ui.add_enabled(self.gradient.len() > 2, Button::new("−")).tip(cat.tr("Remove color")).clicked() {
-                    self.gradient.remove(self.active);
-                    self.active = self.active.min(self.gradient.len() - 1);
-                    self.draft = None;
-                }
-            });
-        } else {
-            // The hidden gradient controls still occupy their row in solid mode.
-            ui.allocate_space(vec2(23., 23.));
-        }
-        let color = if self.multi { &mut self.gradient[self.active] } else { &mut self.solid };
-        ui.horizontal(|ui| {
-            ui.label("#");
-            let mut draft = self.draft.take().unwrap_or_else(|| hex(*color, true)[1..].into());
-            let r = ui.add(TextEdit::singleline(&mut draft).desired_width(90.).char_limit(9));
-            if let Some(next) = edit_hex(&draft, color[3]) {
-                if r.changed() {
-                    *color = next;
-                }
-                if r.has_focus() {
-                    self.draft = Some(draft);
-                }
-            } else {
-                r.tip(cat.tr("Enter a complete hexadecimal color"));
-                self.draft = Some(draft);
-            }
-            let mut percent = f64::from(color[3]) * 100. / 255.;
-            if ui
-                .add(DragValue::new(&mut percent).range(0.0..=100.).speed(0.1).suffix("%"))
-                .tip(cat.tr("Opacity percent"))
-                .changed()
-            {
-                color[3] = (percent * 255. / 100.).round() as u8;
-            }
-        });
-        for (c, label) in color.iter_mut().zip(["R", "G", "B"]) {
-            ui.add(Slider::new(c, 0..=255).text(label));
-        }
-        let mut values = hsl(*color);
-        for (i, label) in ["H", "S", "L"].iter().enumerate() {
-            let max = if i == 0 { 360. } else { 100. };
-            if ui.add(Slider::new(&mut values[i], 0.0..=max).text(*label)).changed() {
-                *color = rgb(values, color[3]);
-            }
-        }
-        save
-    }
-    fn valid_hex(&self) -> bool {
-        self.draft.as_deref().is_none_or(|text| edit_hex(text, 255).is_some())
-    }
-    pub fn show(
-        &mut self,
-        ctx: &Context,
-        cat: &Language,
-        d: &mut Desktop,
-        c: &mut DynamicConfig,
-        rev: u64,
-    ) -> orca_presets::Result<Option<bool>> {
-        if rev != self.revision {
-            return Err("Project changed while editing settings".into());
-        }
-        let mut confirm = false;
-        let mut save_current = false;
-        let mut next = None;
-        let mut update = None;
-        let previous = (self.sidebar, self.group);
-        let r = Modal::new(Id::new("filament-picker")).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                crate::controls::title(ui, cat.tr("Color Picker"));
-                ui.toggle_value(&mut self.sidebar, cat.tr("Palettes"));
-            });
-            if !self.sidebar {
-                ui.set_max_width(305.);
-            }
-            if self.fallback {
-                ui.label(cat.tr("The current multi-color selection is kept until you choose a different color."));
-            }
-            ui.horizontal_top(|ui| {
-                if self.sidebar {
-                    ui.vertical(|ui| {
-                        ui.set_width(288.);
-                        let names = ["Basic Colors", "Orca Palette", "RAL Classic", "Gradients"];
-                        ComboBox::from_id_salt("palettes").selected_text(cat.tr(names[self.group])).show_ui(ui, |ui| {
-                            for (i, s) in names.iter().enumerate() {
-                                crate::controls::row_value(ui, &mut self.group, i, cat.tr(s));
-                            }
-                        });
-                        let search = ui.make_persistent_id("palette-search");
-                        if ui.memory(|m| m.had_focus_last_frame(search))
-                            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-                        {
-                            self.filter.clear();
-                            ui.memory_mut(|m| m.surrender_focus(search));
-                        }
-                        ui.add(TextEdit::singleline(&mut self.filter).id(search).hint_text(cat.tr("Search colors")));
-                        let filter = self.filter.to_lowercase();
-                        ScrollArea::vertical().max_height(240.).auto_shrink([false, false]).show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                let mut count = 0;
-                                for entry in self.palette.iter().filter(|e| e.group == self.group) {
-                                    let label = entry.label(|s| cat.tr(s).to_owned());
-                                    if !entry.matches(&label, &filter) {
-                                        continue;
-                                    }
-                                    count += 1;
-                                    if swatch(ui, &entry.colors, vec2(24., 24.)).tip(label).clicked() {
-                                        next = Some(self.palette_selection(entry));
-                                    }
-                                }
-                                if count == 0 {
-                                    ui.label(cat.tr("No matching colors"));
-                                }
-                            });
-                        });
-                    });
-                }
-                ui.vertical(|ui| {
-                    ui.set_width(305.);
-                    save_current = self.edit(ui, cat);
-                });
-            });
-            if let Some(list) = &self.favorites {
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    save_current |=
-                        ui.add_enabled(self.valid_hex(), Button::new(cat.tr("Save current color"))).clicked();
-                    for (i, v) in list.iter().take(FAVORITE_SLOTS).enumerate() {
-                        let r = swatch(ui, v, vec2(22., 22.));
-                        if r.clicked() {
-                            next = Some(v.clone());
-                        }
-                        r.context_menu(|ui| {
-                            if ui.button(cat.tr("Delete")).clicked() {
-                                let mut new = list.clone();
-                                new.remove(i);
-                                update = Some(new);
-                                ui.close();
-                            }
-                        });
-                    }
-                    for _ in list.len()..FAVORITE_SLOTS {
-                        let (rect, _) = ui.allocate_exact_size(vec2(22., 22.), Sense::hover());
-                        ui.painter().rect_stroke(
-                            rect,
-                            2.,
-                            ui.visuals().widgets.noninteractive.bg_stroke,
-                            StrokeKind::Inside,
-                        );
-                    }
-                });
-                if save_current && self.valid_hex() {
-                    update = Some(promote(list, self.colors()));
-                }
-            }
-            crate::controls::answers(ui, |ui| {
-                confirm = crate::controls::main(ui, self.valid_hex(), cat.tr("OK")).clicked();
-                if crate::controls::other(ui, true, cat.tr("Cancel")).clicked() {
-                    ui.close();
-                }
-            });
-        });
-        if previous != (self.sidebar, self.group)
-            && let Err(err) = self.store_palette(d)
-        {
-            (self.sidebar, self.group) = previous;
-            return Err(err);
-        }
-        if let Some(v) = next {
-            self.choose(v);
-        }
-        if let Some(list) = update {
-            save(d, &list)?;
-            self.favorites = Some(list);
-        }
-        if confirm && self.colors() != self.original {
-            apply(c, self.slot, self.colors());
-            return Ok(Some(true));
-        }
-        Ok((confirm || r.should_close()).then_some(false))
+    fn valid(&self) -> bool {
+        self.draft.as_ref().is_none_or(|(field, text)| view::accepts(*field, text))
     }
 }
 #[test]
