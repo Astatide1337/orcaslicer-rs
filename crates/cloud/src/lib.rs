@@ -3,6 +3,7 @@
 
 mod auth;
 pub mod desktop_sync;
+pub mod migration;
 mod profiles;
 mod release;
 pub use profiles::{ApplyReport, ProfileFolder, apply_profiles};

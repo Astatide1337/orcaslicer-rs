@@ -406,6 +406,15 @@ def drive():
                       'content': {'name': 'Cloud draft', 'type': 'print', 'version': '2.5.5.0',
                                   'inherits': '0.20mm Standard @BBL A1', 'wall_loops': '4'}}
 
+            # Presets made without an account, which the first sign-in offers to copy.
+            migrates = os.environ['ORCA_GUI_CLOUD_ACCOUNT'] == 'migrate'
+            if migrates:
+                local_draft = data / 'user/default/process/Local draft.json'
+                local_draft.parent.mkdir(parents=True)
+                local_draft.write_text(json.dumps({
+                    'from': 'User', 'inherits': '0.20mm Standard @BBL A1', 'name': 'Local draft',
+                    'print_settings_id': 'Local draft', 'version': '2.5.5.0', 'wall_loops': '5'}))
+
             class Cloud(BaseHTTPRequestHandler):
                 def answer(self, body, code=200):
                     body = json.dumps(body).encode()
@@ -425,6 +434,8 @@ def drive():
                     elif self.path == '/auth/v1/logout?scope=local':
                         assert self.headers['Authorization'] == 'Bearer test-access'
                         self.answer({})
+                    elif self.path == '/api/v1/sync/push' and migrates:
+                        self.answer({'updated_time': 30})
                     else:
                         self.answer({}, 404)
 
@@ -432,7 +443,7 @@ def drive():
                     requests.append((self.path, {}))
                     if self.path == '/api/v1/sync/pull':
                         assert self.headers['Authorization'] == 'Bearer test-access'
-                        self.answer({'upserts': [remote], 'next_cursor': 21})
+                        self.answer({} if migrates else {'upserts': [remote], 'next_cursor': 21})
                     elif self.path == '/api/v1/sync/pull?cursor=21':
                         self.answer({'next_cursor': 21})
                     else:
@@ -682,6 +693,23 @@ def drive():
                 with urlopen(query['redirect_to'][0] + '?' +
                              urlencode({'state': query['state'][0], 'code': 'test-code'}), timeout=10) as response:
                     assert response.status == 200
+                if migrates:
+                    until(lambda: any(path.startswith('/api/v1/sync/pull') for path, _ in requests))
+                    flush(1)
+                    capture('cloud-migrate')
+                    click(424, 447)  # Yes
+                    copied = data / 'user/test-user/process/Local draft.json'
+                    until(copied.exists)
+                    until(lambda: any(path == '/api/v1/sync/push' for path, _ in requests))
+                    pushed = next(body for path, body in requests if path == '/api/v1/sync/push')
+                    assert (pushed['name'], pushed['content']['wall_loops']) == ('Local draft', '5')
+                    until(lambda: 'updated_time = 30' in copied.with_suffix('.info').read_text())
+                    assert local_draft.exists() and not local_draft.with_suffix('.info').exists()
+                    flush(1)
+                    capture('cloud-migrated')
+                    cloud_server.shutdown()
+                    print('Cloud desktop flow copied a local preset to the new account and synced it')
+                    return
                 synced = data / 'user/test-user/process/Cloud draft.json'
                 token = data / 'orca_refresh_token.sec'
                 until(synced.exists)

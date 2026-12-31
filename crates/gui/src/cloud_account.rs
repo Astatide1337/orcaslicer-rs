@@ -13,6 +13,7 @@ use eframe::egui::*;
 use orca_cloud::{
     Cloud, CloudError, OAuth, Session, SessionStore, TokenFile,
     desktop_sync::{self, Conflict, DeleteQueue, Pass},
+    migration,
 };
 
 use crate::App;
@@ -71,6 +72,8 @@ enum Event {
     Browser(url::Url),
     Auth(Option<Identity>, Result<Session, CloudError>),
     SignedOut(Result<(), CloudError>),
+    /// Whether the account has no presets yet.
+    Empty(Result<bool, CloudError>),
     Sync(DeleteQueue, orca_presets::Result<Pass>),
     Forced(orca_presets::Result<Option<Conflict>>),
     Remote(orca_presets::Result<Conflict>),
@@ -92,6 +95,9 @@ pub(super) struct Account {
     manual: bool,
     deletes: DeleteQueue,
     pass: Option<Pass>,
+    /// A new sign-in, before its account is asked for presets.
+    joined: bool,
+    migrate: Option<PathBuf>,
     conflicts: std::collections::VecDeque<Conflict>,
     too_large: Option<String>,
     warned_size: bool,
@@ -195,6 +201,7 @@ impl App {
                             if session.nickname().is_empty() { session.username() } else { session.nickname() };
                         self.cloud_account.identity = Some((session.user_id().into(), nickname.into()));
                         self.cloud_account.session = Some(session);
+                        self.cloud_account.joined |= login.is_some();
                         if !self.cloud_account.pulled {
                             self.cloud_account.sync_at = Some(now);
                         }
@@ -219,6 +226,8 @@ impl App {
                 self.cloud_account.identity = None;
                 self.cloud_account.pulled = false;
                 self.cloud_account.pass = None;
+                self.cloud_account.joined = false;
+                self.cloud_account.migrate = None;
                 self.cloud_account.conflicts.clear();
                 self.cloud_account.refresh_at = None;
                 self.cloud_account.sync_at = None;
@@ -227,6 +236,15 @@ impl App {
                     self.desktop.log(&error.to_string());
                 }
             }
+            Event::Empty(Ok(true)) if !local_only => {
+                self.cloud_account.migrate = self
+                    .cloud_account
+                    .identity
+                    .as_ref()
+                    .and_then(|(account, _)| migration::source(&config.data.join("user"), account));
+            }
+            Event::Empty(Err(error)) => self.desktop.log(&error.to_string()),
+            Event::Empty(_) => {}
             Event::Sync(queue, result) => {
                 self.cloud_account.deletes = queue;
                 match result {
@@ -303,6 +321,28 @@ impl App {
             self.cloud_account.started = true;
             self.cloud_account.refresh_at = Some(now + Duration::from_secs(60));
             self.cloud_account.authenticate(ctx, config, None);
+            return;
+        }
+        if self.cloud_account.migrate.is_some() {
+            return;
+        }
+        if self.cloud_account.joined
+            && let Some(session) = &self.cloud_account.session
+        {
+            let token = session.access_token().to_owned();
+            self.cloud_account.joined = false;
+            self.cloud_account.run(ctx, move |send, _| {
+                let empty = || Ok(Cloud::new(&config.api)?.pull(&token, 0)?.upserts.is_empty());
+                let result = match empty() {
+                    // A new token can take a moment to be known everywhere.
+                    Err(CloudError::Http(401)) => {
+                        std::thread::sleep(Duration::from_secs(5));
+                        empty()
+                    }
+                    result => result,
+                };
+                let _ = send.send(Event::Empty(result));
+            });
             return;
         }
         if let Some((account, _)) = self.cloud_account.identity.clone()
@@ -452,6 +492,8 @@ impl App {
             } else if response.inner.is_some() || response.should_close() {
                 self.cloud_account.logout = false;
             }
+        } else if let Some(source) = self.cloud_account.migrate.clone() {
+            self.cloud_migration(ctx, &config, &source);
         } else if let Some(name) = &self.cloud_account.too_large {
             let response = Modal::new(Id::new("cloud preset size")).show(ctx, |ui| {
                 ui.set_width(460.);
@@ -466,6 +508,30 @@ impl App {
             && let Some(conflict) = self.cloud_account.conflicts.front()
         {
             self.cloud_conflict(ctx, config, conflict.clone());
+        }
+    }
+
+    fn cloud_migration(&mut self, ctx: &Context, config: &Config, source: &Path) {
+        let name = source.file_name().unwrap_or_default();
+        let place = if name == migration::DEFAULT {
+            self.tr("your default profile")
+        } else {
+            self.tr("a user profile (folder: \"%s\")").replace("%s", &name.to_string_lossy())
+        };
+        let response = Modal::new(Id::new("cloud preset migration")).show(ctx, |ui| {
+            ui.set_width(460.);
+            ui.heading(self.tr("Migrate User Presets"));
+            ui.label(self.tr("Existing user presets were found in %s.\nDo you want to migrate them to your OrcaCloud profile?\nThis will copy your presets so they are available under your new account.").replace("%s", &place));
+            crate::release_dialogs::confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No"))
+        });
+        let Some(yes) = response.inner.or_else(|| response.should_close().then_some(false)) else { return };
+        self.cloud_account.migrate = None;
+        if yes
+            && let Some((account, _)) = &self.cloud_account.identity
+            && Path::new(account).file_name() == Some(account.as_ref())
+            && let Err(error) = migration::copy(source, &config.data.join("user").join(account))
+        {
+            self.message = self.tr("Failed to migrate user presets:\n%s").replace("%s", &error.to_string());
         }
     }
 
