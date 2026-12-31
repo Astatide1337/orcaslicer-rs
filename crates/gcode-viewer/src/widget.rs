@@ -55,9 +55,6 @@ const ROLE_NAMES: [&str; 20] = [
     "Support transition",
     "Mixed",
 ];
-fn swatch(ui: &mut Ui, [r, g, b]: Rgb) {
-    ui.colored_label(Color32::from_rgb(r, g, b), "■");
-}
 fn time(t: f32) -> String {
     let s = t as u64;
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
