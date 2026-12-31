@@ -20,7 +20,7 @@ pub(super) struct Key {
 }
 
 /// The strings are the plate, the bed and the filament of a bed that has no temperature for it.
-type Issue = (Level, String, Action, Vec<String>);
+type Issue = (Level, String, Action, Vec<String>, Source);
 
 /// `Plater::post_process_string_object_exception`
 fn bed_text(level: Level, params: &[String], name: impl Fn(usize) -> Option<String>, cat: &Language) -> Option<String> {
@@ -52,7 +52,7 @@ struct Report {
 
 impl Report {
     fn issue(&mut self, level: Level, text: impl Into<String>, action: Action) {
-        self.issues.push((level, text.into(), action, vec![]));
+        self.issues.push((level, text.into(), action, vec![], Source::Check));
     }
     fn error(&mut self, text: impl Into<String>, action: Action) {
         self.refused = true;
@@ -121,15 +121,15 @@ impl Manager {
         bed: impl Fn(Level, &[String]) -> Option<String>,
     ) {
         if self.live.observe(key, now, active) {
-            self.items.retain(|n| n.source != Source::Check);
+            self.items.retain(|n| !n.source.check());
             self.refusal = None;
         }
         if let Some(report) = self.live.receive() {
             self.refusal = report.refused.then_some(key);
             self.live.broken_mix = report.broken_mix;
             self.live.clearance = report.clearance;
-            for (level, text, action, params) in report.issues {
-                self.issue(key.revision, bed(level, &params).unwrap_or(text), action, level);
+            for (level, text, action, params, source) in report.issues {
+                self.issue(key.revision, bed(level, &params).unwrap_or(text), action, level, source);
             }
         }
         if self.live.running.is_some() {
@@ -243,7 +243,8 @@ fn validate(scene: &scene::Scene, allow_mixed_temperatures: bool) -> Report {
     if let Some(tower) = scene.towers.get(scene.current).and_then(Option::as_ref)
         && tower.real_outside(scene.tower_place(scene.current), plate)
     {
-        report.issue(Level::Warning, "The prime tower extends beyond the plate boundary.", Action::None);
+        let text = "The prime tower extends beyond the plate boundary.".into();
+        report.issues.push((Level::Warning, text, Action::None, vec![], Source::Plater));
     }
     if inside && scene.calibration.is_none() {
         // Print uses world positions with this origin for its plate-relative settings and clearance checks.
@@ -294,12 +295,12 @@ fn validate_print(
     }
     for issue in validation.warnings {
         let (message, action, params) = target(issue);
-        report.issues.push((Level::Warning, message, action, params));
+        report.issues.push((Level::Warning, message, action, params, Source::Validation));
     }
     if let Some(issue) = validation.error {
         let (message, action, params) = target(issue);
         report.refused = true;
-        report.issues.push((Level::Error, message, action, params));
+        report.issues.push((Level::Error, message, action, params, Source::Check));
     }
 }
 

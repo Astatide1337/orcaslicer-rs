@@ -73,13 +73,17 @@ impl App {
         let modal = controls::Modal::new(Id::new("drop project")).show(ctx, |ui| {
             controls::title(ui, self.tr("Drop project file"));
             ui.set_width(300.);
-            ui.spacing_mut().item_spacing.y = 10.;
+            ui.add_space(-5.);
+            ui.spacing_mut().item_spacing.y = 11.;
             ui.label(self.tr("Please select an action"));
             let name = choice.path.file_name().unwrap_or_default().to_string_lossy();
             ui.add(Label::new(RichText::new(name).font(look::bold(ui, look::TEXT))).wrap());
+            ui.add_space(5.);
+            ui.spacing_mut().item_spacing.y = 12.;
             for (geometry, text) in [(false, "Open as project"), (true, "Import geometry only")] {
                 controls::radio_value(ui, &mut choice.geometry, geometry, self.tr(text));
             }
+            ui.add_space(5.);
             controls::answers(ui, |ui| {
                 let ok = controls::main(ui, true, self.tr("OK")).clicked();
                 let cancel = controls::other(ui, true, self.tr("Cancel")).clicked();
