@@ -63,10 +63,10 @@ pub struct Table {
 }
 
 /// The place of a setting on the pages of its tab: its order, page and group.
-fn place(kind: Kind, key: &str) -> Option<(usize, &'static str, &'static str)> {
+pub(crate) fn place(kind: Kind, key: &str) -> Option<(usize, &'static str, &'static str)> {
     settings::fields(tab(kind)).enumerate().find(|(_, f)| f.2 == key).map(|(i, f)| (i, f.0, f.1))
 }
-fn label(cat: &Language, key: &str) -> String {
+pub(crate) fn label(cat: &Language, key: &str) -> String {
     let Some(def) = PRINT_CONFIG.get(key) else { return key.into() };
     match (def.full_label, def.label) {
         ("", "") => key.into(),
@@ -74,7 +74,7 @@ fn label(cat: &Language, key: &str) -> String {
     }
 }
 /// `get_string_value`
-fn value(cat: &Language, option: Option<&ConfigOption>, key: &str) -> String {
+pub(crate) fn value(cat: &Language, option: Option<&ConfigOption>, key: &str) -> String {
     let (name, index) = split(key);
     let Some(def) = PRINT_CONFIG.get(name).filter(|_| option.is_some()) else { return cat.tr("N/A").into() };
     value_text(def, option, index, cat)

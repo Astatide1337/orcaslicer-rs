@@ -6,7 +6,9 @@ use crate::{
     release_dialogs::confirmation_buttons,
 };
 use eframe::egui::*;
-use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
+#[cfg(test)]
+use orca_config::DynamicConfig;
+use orca_config::{SubstitutionContext, SubstitutionRule, Value};
 use orca_presets::{Kind, PresetBundle, Result};
 use std::{
     collections::BTreeSet,
@@ -17,13 +19,13 @@ mod share;
 #[derive(Default)]
 pub struct Tools {
     page: Option<Page>,
+    compare: Option<Box<Compare>>,
     pub(super) sync_warning: Option<(&'static str, String)>,
     share: Option<share::Share>,
     error: String,
 }
 enum Page {
     Create(Create),
-    Compare { kind: Kind, left: String, right: String, keys: BTreeSet<String> },
     Pick { slot: usize, query: String, selected: String, color: [u8; 3] },
     Sync { slots: Vec<Slot>, mapping: bool },
 }
@@ -178,7 +180,8 @@ impl Create {
         app.choose(Switch { kind: self.kind, name, slot: app.settings.profiles.filament, physical: None }, false)
     }
 }
-pub fn option_text(c: &DynamicConfig, key: &str) -> String {
+#[cfg(test)]
+fn option_text(c: &DynamicConfig, key: &str) -> String {
     c.get(key).and_then(|v| v.serialize().ok()).unwrap_or_default()
 }
 fn selector(ui: &mut Ui, b: &PresetBundle, kind: Kind, id: &str, value: &mut String, compatible: bool) -> bool {
@@ -298,7 +301,13 @@ fn apply_slots(b: &mut PresetBundle, slots: &[Slot], mapping: bool) -> Result<()
     result
 }
 
+use crate::compare::Compare;
+
 impl App {
+    pub fn compare_presets(&mut self) {
+        let Some(b) = &self.settings.bundle else { return };
+        self.settings.profiles.tools.compare = Some(Box::new(Compare::new(b)));
+    }
     pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
         let form = Create::new(b, kind).and_then(|mut form| {
@@ -350,11 +359,6 @@ impl App {
             self.open_ams_sync(trays);
         }
     }
-    pub fn compare_presets(&mut self) {
-        let page =
-            Page::Compare { kind: Kind::Process, left: String::new(), right: String::new(), keys: BTreeSet::new() };
-        self.settings.profiles.tools.open(page);
-    }
     pub(super) fn open_ams_sync(&mut self, trays: Vec<orca_device::Tray>) {
         if let Some(b) = &self.settings.bundle {
             if b.filaments.current_is_dirty() {
@@ -375,7 +379,7 @@ impl Tools {
         self.error.clear();
     }
     pub fn active(&self) -> bool {
-        self.page.is_some() || self.share.is_some() || self.sync_warning.is_some()
+        self.page.is_some() || self.compare.is_some() || self.share.is_some() || self.sync_warning.is_some()
     }
 }
 impl Page {
@@ -383,7 +387,6 @@ impl Page {
         match self {
             Self::Create(f) if f.kind == Kind::Machine => "Create Printer/Nozzle",
             Self::Create(_) => "Create Filament",
-            Self::Compare { .. } => "Compare presets",
             Self::Pick { .. } => "Select Filament",
             Self::Sync { .. } => "Synchronize AMS Filament Information",
         }
@@ -494,74 +497,6 @@ impl Page {
                     ui.label(tr("A preset with this name already exists."));
                 }
                 Ok(("Create", available))
-            }
-            Self::Compare { kind, left, right, keys } => {
-                ui.horizontal(|ui| {
-                    for k in Kind::ALL {
-                        if ui.selectable_value(kind, k, tr(kind_name(k))).changed() {
-                            left.clear();
-                            right.clear();
-                            keys.clear();
-                        }
-                    }
-                });
-                let coll = b.collection(*kind);
-                if right.is_empty() {
-                    *right = coll.selected()?.name.clone();
-                    *left = coll
-                        .ordered()
-                        .find(|p| p.name != *right)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| right.clone());
-                }
-                ui.horizontal(|ui| {
-                    if selector(ui, b, *kind, "left", left, false) {
-                        keys.clear();
-                    }
-                    if selector(ui, b, *kind, "right", right, false) {
-                        keys.clear();
-                    }
-                });
-                let a = &coll.find(left).ok_or("Unknown preset")?.config;
-                let z = &coll.find(right).ok_or("Unknown preset")?.config;
-                let differences: Vec<_> = a
-                    .diff(z)
-                    .into_iter()
-                    .filter(|k| {
-                        !matches!(
-                            k.as_str(),
-                            "inherits"
-                                | "printer_settings_id"
-                                | "print_settings_id"
-                                | "filament_settings_id"
-                                | "filament_id"
-                        )
-                    })
-                    .collect();
-                if differences.is_empty() {
-                    ui.label(tr("Presets are the same"));
-                }
-                ScrollArea::vertical().max_height(345.).show(ui, |ui| {
-                    Grid::new("preset diff").striped(true).max_col_width(180.).show(ui, |ui| {
-                        for k in differences {
-                            let mut checked = keys.contains(&k);
-                            if crate::controls::tick(ui, &mut checked, &k).changed() {
-                                if checked {
-                                    keys.insert(k.clone());
-                                } else {
-                                    keys.remove(&k);
-                                }
-                            }
-                            for c in [a, z] {
-                                let value = option_text(c, &k);
-                                ui.add(Label::new(&value).truncate()).tip(value);
-                            }
-                            ui.end_row();
-                        }
-                    });
-                });
-                ui.label(tr("Transfer values from left to right"));
-                Ok(("Transfer", !keys.is_empty()))
             }
             Self::Pick { slot, query, selected, color } => {
                 ui.horizontal_wrapped(|ui| {
@@ -678,28 +613,6 @@ impl Page {
                 app.settings.profiles.filament = *slot;
                 app.refresh_profiles()?;
             }
-            Self::Compare { kind, left, right, keys } => {
-                let b = app.settings.bundle.as_ref().ok_or("No preset selected")?;
-                if Kind::ALL.into_iter().any(|k| b.collection(k).current_is_dirty()) {
-                    return Err("Unsaved Changes".into());
-                }
-                let c = b.collection(*kind).find(left).ok_or("Unknown preset")?.config.clone();
-                app.choose(
-                    Switch { kind: *kind, name: right.clone(), slot: app.settings.profiles.filament, physical: None },
-                    false,
-                )?;
-                let dest = app
-                    .settings
-                    .bundle
-                    .as_mut()
-                    .unwrap()
-                    .collection_mut(*kind)
-                    .edited
-                    .as_mut()
-                    .ok_or("Unknown preset")?;
-                dest.config.apply_only(&c, keys.iter().map(String::as_str), true)?;
-                app.refresh_profiles()?;
-            }
             Self::Sync { slots, mapping } => {
                 apply_slots(app.settings.bundle.as_mut().ok_or("No preset selected")?, slots, *mapping)?;
                 app.settings.profiles.filament = 0;
@@ -735,6 +648,11 @@ impl App {
             return;
         }
         self.share_dialogs(ctx);
+        if let Some(mut compare) = self.settings.profiles.tools.compare.take()
+            && self.compare_dialog(ctx, &mut compare)
+        {
+            self.settings.profiles.tools.compare = Some(compare);
+        }
         let Some(mut page) = self.settings.profiles.tools.page.take() else { return };
         let mut close = false;
         let mut apply = false;
