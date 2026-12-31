@@ -102,19 +102,13 @@ impl App {
             if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_)|Scope::Layer(id,_) if id==obj.id) {
                 *scope = Scope::Object(obj.id);
             }
-            let parts = obj.volumes.len() > 1;
-            if parts || !obj.layer_config_ranges.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space(14.);
-                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).tip(&obj.name);
-                    for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
-                        ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
-                    }
-                    for (i, part) in obj.volumes.iter().enumerate().filter(|_| parts) {
-                        let name = format!("{} {}", self.cat.tr("Part"), i + 1);
-                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).tip(&part.name);
-                    }
-                });
+            // The object list chooses between the object and its parts; follow what is picked there
+            // and in the 3D view.
+            let part = scene.focus().filter(|&id| obj.volumes.len() > 1 && obj.volumes.iter().any(|v| v.id == id));
+            match (part, *scope) {
+                (Some(part), _) => *scope = Scope::Part(obj.id, part),
+                (None, Scope::Part(..)) => *scope = Scope::Object(obj.id),
+                _ => {}
             }
         } else if objects {
             return;

@@ -10,7 +10,15 @@ impl App {
         if bar {
             self.brush_bar(ui);
         }
-        let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        // A click that closes an open menu or list does nothing else, as the system's menus have it.
+        let covered = Id::new("press under a menu");
+        if ui.input(|i| i.pointer.any_pressed()) {
+            let open = Popup::is_any_open(ui.ctx());
+            ui.data_mut(|d| d.insert_temp(covered, open));
+        }
+        let covered = ui.data(|d| d.get_temp::<bool>(covered)) == Some(true);
+        let sense = if covered { Sense::hover() } else { Sense::click_and_drag() };
+        let (rect, r) = ui.allocate_exact_size(ui.available_size(), sense);
         self.scene_canvas(ui, rs, rect, &r);
         if !bar {
             self.toolbar(ui, rect);
@@ -298,6 +306,10 @@ impl App {
         match plate_at(scene, m, p) {
             Some(plate) => {
                 scene.current = plate;
+                if !scene.selected.is_empty() {
+                    (scene.selected, scene.focus) = (Default::default(), None);
+                    self.view = None;
+                }
                 Target::Plate(plate)
             }
             None => Target::Empty,

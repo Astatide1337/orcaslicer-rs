@@ -1,6 +1,7 @@
 //! Import and export of presets and the window of preset bundles: ExportConfigsDialog in
 //! CreatePresetsDialog.cpp, `MainFrame::load_config_file` and PresetBundleDialog.cpp.
 use super::*;
+use crate::look;
 use orca_presets::{Bundle, Exports, Failure, Imported, Overwrite};
 
 /// What the export window offers.
@@ -193,28 +194,40 @@ impl App {
         }
     }
     fn export_form(&self, ui: &mut Ui, e: &mut Export) -> Option<bool> {
+        ui.add_space(6.);
         ui.horizontal_top(|ui| {
-            ui.add_sized([90., 20.], Label::new(self.tr("Presets")));
+            ui.spacing_mut().item_spacing.x = 0.;
+            let (label, _) = ui.allocate_exact_size(vec2(120., 20.), Sense::hover());
+            let font = FontId::proportional(look::TEXT);
+            let ink = ui.visuals().text_color();
+            ui.painter().text(label.left_center(), Align2::LEFT_CENTER, self.tr("Presets"), font, ink);
             ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 9.;
                 for choice in [PrinterBundle, FilamentBundle, Printers, Filaments, Processes] {
                     if crate::controls::radio(ui, e.choice == Some(choice), self.tr(choice.text())).clicked() {
                         e.choice = Some(choice);
                         e.names.clear();
                     }
                     if !choice.about().is_empty() {
-                        ui.indent(choice.text(), |ui| {
-                            ui.weak(self.tr(choice.about()));
-                            if choice == PrinterBundle {
-                                let label = self.tr("Include custom bed texture and model");
-                                let on = e.choice == Some(PrinterBundle);
-                                ui.add_enabled(on, Checkbox::new(&mut e.with_bed, label));
-                            }
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(21.);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 4.;
+                                let about = RichText::new(self.tr(choice.about())).size(look::TEXT * 12. / 14.);
+                                ui.add(Label::new(about.weak().line_height(Some(15.))).wrap());
+                                if choice == PrinterBundle {
+                                    let label = self.tr("Include custom bed texture and model");
+                                    let label = RichText::new(label).size(look::TEXT * 12. / 14.);
+                                    let on = e.choice == Some(PrinterBundle);
+                                    ui.add_enabled(on, Checkbox::new(&mut e.with_bed, label));
+                                }
+                            });
                         });
                     }
                 }
             });
         });
-        ui.separator();
+        ui.add_space(24.);
         let title = e.choice.map_or("Please select a preset type you want to export", Choice::names);
         ui.label(self.tr(title));
         let offered: Vec<_> = e.choice.map(|c| e.offered(c)).unwrap_or_default().into_iter().cloned().collect();
@@ -235,7 +248,7 @@ impl App {
                 }
             });
         });
-        ui.separator();
+        ui.add_space(24.);
         confirmation_buttons(ui, &self.tr("OK"), &self.tr("Cancel"))
     }
     fn bundle_form(&self, ui: &mut Ui, w: &mut Bundles) -> Option<Action> {
@@ -303,9 +316,8 @@ impl App {
         let mut action = None;
         let modal = Modal::new(Id::new("preset sharing")).show(ctx, |ui| match &mut share {
             Share::Export(e) => {
-                ui.set_width(600.);
+                ui.set_width(540.);
                 crate::controls::title(ui, self.tr("Export Preset Bundle"));
-                ui.separator();
                 answer = self.export_form(ui, e).map(usize::from);
             }
             Share::Rebuild(_, file) => {
@@ -414,17 +426,20 @@ impl App {
     }
     /// The number of the button that was clicked.
     fn buttons(&self, ui: &mut Ui, names: &[&str]) -> Option<usize> {
-        ui.separator();
-        ui.horizontal(|ui| {
+        crate::controls::answers(ui, |ui| {
             let mut clicked = None;
             for (i, name) in names.iter().enumerate() {
-                if ui.button(self.tr(name)).clicked() {
+                let text = self.tr(name);
+                let button = match i {
+                    0 => crate::controls::main(ui, true, text),
+                    _ => crate::controls::other(ui, true, text),
+                };
+                if button.clicked() {
                     clicked = Some(i);
                 }
             }
             clicked
         })
-        .inner
     }
 }
 enum Action {
