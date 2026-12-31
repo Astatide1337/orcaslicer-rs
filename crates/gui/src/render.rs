@@ -54,10 +54,11 @@ fn plate_vertices(
     shapes: &orca_plates::Shapes,
     artwork: Option<&crate::bed::Artwork>,
     current: bool,
+    model: bool,
 ) {
     // Bed3D has one position, the one of the current plate, and PartPlate::render_logo is for the chosen plate alone.
     let artwork = artwork.filter(|_| current);
-    if let Some(art) = artwork
+    if let Some(art) = artwork.filter(|_| model)
         && let Some(mesh) = &art.mesh
     {
         // Bed3D::update_model_offset centers the model on the printable
@@ -110,7 +111,7 @@ fn plate_vertices(
         // In place of a colour: the lines of the grid from the origin, and whether the plate is chosen
         let [dx, dy] = [x - plate.origin[0] as f32, y - plate.origin[1] as f32].map(|v| v / step);
         let mode = if artwork.is_some_and(|a| a.area.is_none() && a.texture.is_some()) { 1. } else { 1.1 };
-        data.push([x, y, -0.04, dx, dy, f32::from(current), mode, u, v]);
+        data.push([x, y, -0.04, dx, dy, f32::from(current && model), mode, u, v]);
     }
     let contour = excluded_area(&shapes.excluded, plate);
     if contour.points.len() >= 3 {
@@ -118,7 +119,7 @@ fn plate_vertices(
             orca_geometry::triangulate_expolygons_2f(&[ExPolygon { contour, holes: vec![] }], false, plate.scale)
         {
             let [dx, dy] = [x - plate.origin[0] as f32, y - plate.origin[1] as f32].map(|v| v / step);
-            data.push([x, y, -0.03, dx, dy, f32::from(current), 1.28, 0.5, 0.5]);
+            data.push([x, y, -0.03, dx, dy, f32::from(current && model), 1.28, 0.5, 0.5]);
         }
     }
     if let Some([left, low, right, high]) = artwork.filter(|a| a.texture.is_some()).and_then(|a| a.area) {
@@ -149,7 +150,7 @@ fn artwork_follows_the_printable_bounds_on_offset_plates() {
         let plate = PartPlate::new(1, [350., -310., 0.], [260., 260., 200.], &shape);
         art.bbl = bbl;
         let mut data = vec![];
-        plate_vertices(&mut data, &plate, &shape, Some(&art), true);
+        plate_vertices(&mut data, &plate, &shape, Some(&art), true, true);
         assert_eq!(data[0][..2], center);
         assert_eq!(data[3][7..], [0., 1.]);
         assert_eq!(data[5][7..], [1., 0.]);
@@ -475,7 +476,7 @@ impl View {
         let mut data = Vec::new();
         if bed {
             let plate = &scene.plates.plates[scene.current];
-            plate_vertices(&mut data, plate, &scene.plates.shapes, scene.artwork.as_deref(), true);
+            plate_vertices(&mut data, plate, &scene.plates.shapes, scene.artwork.as_deref(), true, true);
         }
         let plates = data.len() as u32;
         for &(corners, color, alpha) in faces {
@@ -518,7 +519,9 @@ impl View {
             if (bed_only || options.focus) && i != scene.current {
                 continue;
             }
-            plate_vertices(&mut data, plate, shapes, scene.artwork.as_deref(), i == scene.current);
+            // While painting the original draws the bare plate, without the model of the bed.
+            let model = brush.is_none_or(|b| b.channel.is_none());
+            plate_vertices(&mut data, plate, shapes, scene.artwork.as_deref(), i == scene.current, model);
         }
         if options.axes {
             axes(&mut data, [scene.plates.size[0], scene.plates.size[1]]);
@@ -548,6 +551,12 @@ impl View {
                         }
                     };
                     let printable = o.printable && inst.printable;
+                    // Supports, seam and fuzzy skin are painted on a grey object (`force_neutral_color`).
+                    let neutral = vol.is_model_part()
+                        && brush.and_then(|b| b.channel).is_some_and(|c| !matches!(c, PaintChannel::Colour))
+                        && scene.selected.contains(&i);
+                    let usual = if neutral { [0.8, 0.8, 0.8, 1.] } else { usual };
+                    let selected = selected && !neutral;
                     let shown = |[r, g, b, a]: [f32; 4]| {
                         let (rgb, a) = if printable { (Vec3::new(r, g, b), a) } else { (Vec3::ZERO, 0.5) };
                         (if selected { brighten(rgb) } else { rgb }, a)
@@ -864,7 +873,7 @@ fn bed_triangles_leave_the_notch_empty() {
     };
     let plate = PartPlate::new(0, [0.; 3], [100., 100., 200.], &shape);
     let mut data = vec![];
-    plate_vertices(&mut data, &plate, &shape, None, true);
+    plate_vertices(&mut data, &plate, &shape, None, true, true);
     let area: f32 = data
         .chunks_exact(3)
         .map(|t| {

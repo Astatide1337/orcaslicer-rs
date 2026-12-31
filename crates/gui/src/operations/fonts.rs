@@ -208,7 +208,7 @@ fn description_parts(description: &str, source: FontSource) -> (&str, i32, i32, 
 pub(super) struct Catalog(BTreeMap<String, Vec<Face>>);
 
 impl Catalog {
-    fn discover(root: &Path) -> Self {
+    pub fn discover(root: &Path) -> Self {
         let mut catalog = Self::default();
         #[cfg(target_os = "linux")]
         catalog.linux();
@@ -546,7 +546,7 @@ impl Picker {
             self.filter.clear();
         }
         egui::ComboBox::from_id_salt("emboss font")
-            .width(290.)
+            .width(336.)
             .selected_text(selected)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {

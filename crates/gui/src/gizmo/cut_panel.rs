@@ -19,15 +19,17 @@ fn named(ui: &mut Ui, name: String) {
 
 /// A row with a value and its tolerance, each with a slider.
 fn pair(ui: &mut Ui, name: String, hint: String, [value, tolerance]: [&mut f32; 2], size: f32) {
-    ui.horizontal(|ui| {
-        named(ui, name);
-        panel::gauge(ui, value, 1.0..=size.max(1.1), 2, [60., 76.], " mm");
-        ui.scope(|ui| {
-            panel::gauge(ui, tolerance, 0.0..=0.5 * size.max(1.1), 2, [60., 76.], " mm");
-        })
-        .response
-        .tip(hint);
-    });
+    ui.horizontal(|ui| pair_in(ui, name, hint, [value, tolerance], size));
+}
+
+fn pair_in(ui: &mut Ui, name: String, hint: String, [value, tolerance]: [&mut f32; 2], size: f32) {
+    named(ui, name);
+    panel::gauge(ui, value, 1.0..=size.max(1.1), 2, [60., 76.], " mm");
+    ui.scope(|ui| {
+        panel::gauge(ui, tolerance, 0.0..=0.5 * size.max(1.1), 2, [60., 76.], " mm");
+    })
+    .response
+    .tip(hint);
 }
 
 fn degrees(ui: &mut Ui, name: String, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> bool {
@@ -145,10 +147,15 @@ impl App {
         self.after_cut(ui, g);
         panel::separator(ui);
         let width = ui.min_rect().width();
-        let rows = vec![(self.tr("Drag"), self.tr("Move cut line"))];
+        let rows = vec![
+            (self.tr("Drag"), self.tr("Move cut line")),
+            (format!("Shift+{}", self.tr("Drag")), self.tr("Draw cut line")),
+        ];
         let keeps =
             if g.cut.as_parts { g.cut.upper.keep && g.cut.lower.keep } else { g.cut.upper.keep || g.cut.lower.keep };
-        let ready = sound && keeps && g.parts.as_ref().is_none_or(|p| p.both_sides());
+        let fits = g.joinery.mode != Joint::Groove
+            || connectors::groove_fits(&self.editor.scene.model.objects[g.selected], g.cut_plane(), g.joinery.groove);
+        let ready = sound && fits && keeps && g.parts.as_ref().is_none_or(|p| p.both_sides());
         let icon = self.icon("toolbar_tooltip");
         let mut answer = None;
         ui.horizontal(|ui| {
@@ -177,19 +184,41 @@ impl App {
         panel::separator(ui);
         let mean = (size.iter().sum::<f64>() / 9.) as f32;
         let hint = self.tr("Tolerance");
+        let back = self.tr("Reset");
+        let icon = self.icon("toolbar_reset:white");
+        let reset = |ui: &mut Ui, changed: bool| {
+            let Some(image) = icon.clone() else { return false };
+            let button = Button::image(image.fit_to_exact_size(Vec2::splat(16.)).tint(Color32::GRAY)).frame(false);
+            ui.add_enabled(changed, button).tip(back.clone()).clicked()
+        };
+        let start = g.joinery.groove_start;
         let groove = &mut g.joinery.groove;
         ui.colored_label(ORANGE, format!("{}: ", self.tr("Groove")));
-        let depth = [&mut groove.depth, &mut groove.depth_tolerance];
-        pair(ui, self.tr("Depth"), hint.clone(), depth, mean.max(10.));
-        let width = [&mut groove.width, &mut groove.width_tolerance];
-        pair(ui, self.tr("Width"), hint, width, (4. * mean).max(40.));
-        for (name, value, range) in
-            [("Flap Angle", &mut groove.flap_angle, FLAP), ("Groove Angle", &mut groove.angle, ANGLE)]
-        {
-            let mut shown = value.to_degrees();
-            if degrees(ui, self.tr(name), &mut shown, range) {
-                *value = shown.to_radians();
-            }
+        for (name, value, tolerance, first, size) in [
+            ("Depth", &mut groove.depth, &mut groove.depth_tolerance, start.depth, mean.max(10.)),
+            ("Width", &mut groove.width, &mut groove.width_tolerance, start.width, (4. * mean).max(40.)),
+        ] {
+            ui.horizontal(|ui| {
+                pair_in(ui, self.tr(name), hint.clone(), [&mut *value, &mut *tolerance], size);
+                if reset(ui, *value != first || *tolerance != 0.1) {
+                    (*value, *tolerance) = (first, 0.1);
+                }
+            });
+        }
+        for (name, value, first, range) in [
+            ("Flap Angle", &mut groove.flap_angle, start.flap_angle, FLAP),
+            ("Groove Angle", &mut groove.angle, start.angle, ANGLE),
+        ] {
+            ui.horizontal(|ui| {
+                named(ui, self.tr(name));
+                let mut shown = value.to_degrees();
+                if panel::gauge(ui, &mut shown, range, 0, [60., 76.], "°") {
+                    *value = shown.to_radians();
+                }
+                if reset(ui, *value != first) {
+                    *value = first;
+                }
+            });
         }
         ui.colored_label(ORANGE, format!("{}: ", self.tr("Multiple")));
         ui.horizontal(|ui| {
@@ -198,11 +227,17 @@ impl App {
             if panel::gauge(ui, &mut count, 1.0..=*COUNT.end() as f32, 0, [60., 76.], "") {
                 groove.count = count.round() as usize;
             }
+            if reset(ui, groove.count != start.count) {
+                groove.count = start.count;
+            }
         });
         ui.add_enabled_ui(groove.count > 1, |ui| {
             ui.horizontal(|ui| {
                 named(ui, self.tr("Gap"));
                 panel::gauge(ui, &mut groove.gap, 1.0..=100., 2, [60., 76.], " mm");
+                if reset(ui, groove.gap != start.gap) {
+                    groove.gap = start.gap;
+                }
             });
         });
         ui.add_enabled_ui(false, |ui| {
@@ -270,6 +305,7 @@ impl App {
         });
         let j = &mut g.joinery;
         let before = j.kind;
+        let settings = j.settings();
         ui.horizontal(|ui| {
             named(ui, self.tr("Type"));
             for (kind, name) in
@@ -317,10 +353,46 @@ impl App {
         let [diameter, loose] = &mut width;
         pair(ui, self.tr("Size"), hint, [diameter, loose], mean.max(10.));
         [j.radius, j.radial] = width.map(|v| 0.5 * v);
+        let mut angle = j.angle.to_degrees();
+        if degrees(ui, self.tr("Rotation"), &mut angle, 0.0..=180.) {
+            j.angle = angle.to_radians();
+        }
+        if j.kind == ConnectorKind::Snap {
+            let icon = self.icon("toolbar_reset:white");
+            let top = 100. * j.snap_space;
+            for (name, hint, value, first, range) in [
+                ("Bulge", "Bulge proportion related to radius", &mut j.snap_bulge, 0.15, 5.0..=top),
+                ("Space", "Space proportion related to radius", &mut j.snap_space, 0.3, 10.0..=50.),
+            ] {
+                ui.horizontal(|ui| {
+                    named(ui, self.tr(name));
+                    let mut percent = 100. * *value;
+                    ui.scope(|ui| {
+                        if panel::gauge(ui, &mut percent, range, 0, [60., 76.], " %") {
+                            *value = 0.01 * percent;
+                        }
+                    })
+                    .response
+                    .tip(self.tr(hint));
+                    if let Some(image) = icon.clone() {
+                        let image = image.fit_to_exact_size(Vec2::splat(16.)).tint(Color32::GRAY);
+                        let button = Button::image(image).frame(false);
+                        if ui.add_enabled(*value != first, button).tip(self.tr("Reset")).clicked() {
+                            *value = first;
+                        }
+                    }
+                });
+            }
+        }
+        j.apply_changes(settings);
         panel::separator(ui);
         let rows = vec![
             (self.tr("Left mouse button"), self.tr("Add connector")),
             (self.tr("Right mouse button"), self.tr("Remove connector")),
+            (self.tr("Drag"), self.tr("Move connector")),
+            (format!("Shift+{}", self.tr("Left mouse button")), self.tr("Add connector to selection")),
+            (format!("Alt+{}", self.tr("Left mouse button")), self.tr("Remove connector from selection")),
+            ("Ctrl+A".to_owned(), self.tr("Select all connectors")),
         ];
         let width = ui.min_rect().width();
         let icon = self.icon("toolbar_tooltip");
@@ -332,6 +404,7 @@ impl App {
                     g.joinery.editing = false;
                 }
                 if panel::primary(ui, self.tr("Confirm connectors"), true).clicked() {
+                    g.joinery.selected.fill(false);
                     g.joinery.editing = false;
                 }
             });
@@ -367,6 +440,10 @@ impl App {
         }
         if !crosses {
             texts.push(format!("{warning}: {}", self.tr("Cut plane is placed out of object")));
+        } else if g.joinery.mode == Joint::Groove
+            && !connectors::groove_fits(&self.editor.scene.model.objects[g.selected], g.cut_plane(), g.joinery.groove)
+        {
+            texts.push(format!("{warning}: {}", self.tr("Cut plane with groove is invalid")));
         }
         if texts.is_empty() {
             return;

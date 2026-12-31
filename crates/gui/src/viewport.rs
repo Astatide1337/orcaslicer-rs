@@ -71,9 +71,14 @@ impl App {
                 let m = cam.matrix(size);
                 self.drag_parts(ui, r, m)
             };
+        let cut = {
+            let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
+            self.grab_cut(ui, r, m)
+        };
         let cam = &mut self.camera;
         if !plane
             && !held
+            && !cut
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
@@ -316,6 +321,15 @@ impl App {
         let scene = &mut self.editor.scene;
         let hit =
             painting::hit(scene, m, p).filter(|h| !focus || render::focused_instance(scene, h.object, h.instance));
+        self.prepare.clicked = hit.as_ref().map(|h| {
+            let o = &scene.model.objects[h.object];
+            let v = &o.volumes[h.volume];
+            let t = o.instances[h.instance].transform.compose(v.transform);
+            let [a, b, c] = v.mesh.indices()[h.facet]
+                .map(|i| glam::DVec3::from(t.transform_point(v.mesh.vertices()[i].map(f64::from))));
+            let normal = (b - a).cross(c - a) * if operations::mirrored(t) { -1. } else { 1. };
+            (h.object, operations::Spot { instance: h.instance, point: h.world.as_dvec3(), normal })
+        });
         if let Some(hit) = hit {
             if !scene.selected.contains(&hit.object) {
                 (scene.selected, scene.focus) = ([hit.object].into(), None);

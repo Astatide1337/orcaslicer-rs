@@ -9,9 +9,9 @@ pub(super) struct Style {
     pub config: TextConfiguration,
     pub depth: f64,
     pub surface: bool,
-    // Preserve these settings even if this dialog doesn't edit the transform.
-    angle: Option<f32>,
-    distance: Option<f32>,
+    /// Turned this far, anticlockwise in radians.
+    pub angle: Option<f32>,
+    pub distance: Option<f32>,
 }
 
 impl Style {
@@ -58,7 +58,7 @@ impl Style {
         })
     }
 
-    fn write(&self) -> Value {
+    pub fn write(&self) -> Value {
         let p = &self.config.properties;
         let mut data = json!({
             "name": self.config.name,
@@ -97,11 +97,6 @@ impl Style {
             data["collection"] = index.to_string().into();
         }
         data
-    }
-
-    pub fn inherit_transform(&mut self, stored: &Self) {
-        self.angle = stored.angle;
-        self.distance = stored.distance;
     }
 }
 
@@ -192,12 +187,6 @@ pub(super) enum Prompt {
     Load(usize),
 }
 
-#[derive(Default)]
-pub(super) struct StylePicker {
-    pub prompt: Option<Prompt>,
-    focus_name: bool,
-}
-
 pub(super) enum Action {
     Load(usize),
     Save(usize),
@@ -206,131 +195,15 @@ pub(super) enum Action {
     Delete(usize),
 }
 
-impl StylePicker {
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        cat: &Language,
-        styles: &Styles,
-        current: &Style,
-        valid: bool,
-    ) -> Option<Action> {
-        let active = styles.items.iter().position(|s| s.config.name == current.config.name);
-        let modified = active.is_some_and(|i| {
-            let mut edited = current.clone();
-            edited.inherit_transform(&styles.items[i]);
-            edited.write() != styles.items[i].write()
-        });
-        let mut action = None;
-        ui.horizontal(|ui| {
-            ui.label(cat.tr("Style"));
-            ComboBox::from_id_salt("emboss style").selected_text(&current.config.name).show_ui(ui, |ui| {
-                for (i, style) in styles.items.iter().enumerate() {
-                    if crate::controls::row(ui, active == Some(i), &style.config.name).clicked() {
-                        if modified && active != Some(i) {
-                            self.prompt = Some(Prompt::Load(i));
-                        } else {
-                            action = Some(Action::Load(i));
-                        }
-                        ui.close();
-                    }
-                }
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(valid && modified && current.config.source == fonts::SOURCE, Button::new(cat.tr("Save")))
-                .clicked()
-                && let Some(i) = active
-            {
-                action = Some(Action::Save(i));
-            }
-            if ui
-                .add_enabled(valid && current.config.source == fonts::SOURCE, Button::new(cat.tr("Save as new style")))
-                .clicked()
-            {
-                self.prompt = Some(Prompt::Add(styles.unique_name(&current.config.name)));
-                self.focus_name = true;
-            }
-            if ui.add_enabled(active.is_some(), Button::new(cat.tr("Rename style"))).clicked()
-                && let Some(i) = active
-            {
-                self.prompt = Some(Prompt::Rename(i, current.config.name.clone()));
-                self.focus_name = true;
-            }
-            if ui.add_enabled(active.is_some() && styles.items.len() > 1, Button::new(cat.tr("Remove style"))).clicked()
-                && let Some(i) = active
-            {
-                self.prompt = Some(Prompt::Delete(i));
-            }
-        });
-        if let Some(prompt) = &mut self.prompt {
-            ui.separator();
-            let focus = std::mem::take(&mut self.focus_name);
-            match prompt {
-                Prompt::Rename(i, name) => {
-                    ui.label(
-                        cat.tr("Rename style (%1%) for embossing text").replace("%1%", &styles.items[*i].config.name),
-                    );
-                    if name_input(ui, cat, styles, name, Some(*i), focus) {
-                        action = Some(Action::Rename(*i, name.clone()));
-                    }
-                }
-                Prompt::Add(name) => {
-                    ui.label(cat.tr("New name of style"));
-                    if name_input(ui, cat, styles, name, None, focus) {
-                        action = Some(Action::Add(name.clone()));
-                    }
-                }
-                Prompt::Delete(i) => {
-                    ui.label(
-                        cat.tr("Are you sure you want to permanently remove the \"%1%\" style?")
-                            .replace("%1%", &styles.items[*i].config.name),
-                    );
-                    if ui.button(cat.tr("OK")).clicked() {
-                        action = Some(Action::Delete(*i));
-                    }
-                }
-                Prompt::Load(i) => {
-                    ui.label(cat.tr("Changing style to \"%1%\" will discard current style modification.\n\nWould you like to continue anyway?")
-                        .replace("%1%", &styles.items[*i].config.name));
-                    if ui.button(cat.tr("Yes")).clicked() {
-                        action = Some(Action::Load(*i));
-                    }
-                }
-            }
-            if ui.button(cat.tr("Cancel")).clicked() || action.is_some() {
-                self.prompt = None;
-            }
-            ui.separator();
-        }
-        action
-    }
-}
-
-fn name_input(
-    ui: &mut Ui,
-    cat: &Language,
-    styles: &Styles,
-    name: &mut String,
-    except: Option<usize>,
-    focus: bool,
-) -> bool {
-    let response = ui.text_edit_singleline(name);
-    if focus {
-        response.request_focus();
-    }
-    let valid = if name.trim().is_empty() {
-        ui.label(cat.tr("Name can't be empty."));
-        false
+/// Why a name cannot be taken.
+pub(super) fn name_problem(styles: &Styles, name: &str, except: Option<usize>) -> Option<&'static str> {
+    if name.trim().is_empty() {
+        Some("Name can't be empty.")
     } else if styles.items.iter().enumerate().any(|(i, s)| Some(i) != except && s.config.name == *name) {
-        ui.label(cat.tr("Name has to be unique."));
-        false
+        Some("Name has to be unique.")
     } else {
-        true
-    };
-    ui.add_enabled(valid, Button::new(cat.tr("OK"))).clicked()
-        || valid && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+        None
+    }
 }
 
 #[test]

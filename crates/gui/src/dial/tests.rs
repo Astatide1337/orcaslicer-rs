@@ -210,13 +210,22 @@ fn string_hell_suggestion_depends_on_top_walls_and_threshold() {
 #[test]
 fn standalone_emboss_commands_open_without_a_selection() {
     let root = tempfile::tempdir().unwrap();
-    for key in ["add_primitive_text", "add_primitive_svg"] {
-        let mut app = App::new(root.path());
-        let ctx = Context::default();
-        assert_eq!(app.command(key, "", &ctx), None);
-        assert!(app.prepare.operation.is_some());
-        assert!(app.editor.scene.model.objects.is_empty());
-    }
+    let ctx = Context::default();
+    let mut app = App::new(root.path());
+    assert_eq!(app.command("add_primitive_text", "", &ctx), None);
+    assert!(app.prepare.operation.is_some());
+    assert!(app.editor.scene.model.objects.is_empty());
+
+    // The original asks for the drawing first, and makes nothing when the question is given up.
+    let mut app = App::new(root.path());
+    app.emboss_fonts.chosen_drawing = Some(|| None);
+    assert_eq!(app.command("add_primitive_svg", "", &ctx), None);
+    assert!(app.prepare.operation.is_none());
+    assert!(app.editor.scene.model.objects.is_empty());
+    app.emboss_fonts.chosen_drawing = Some(|| Some("../../oracle/gui/square.svg".into()));
+    assert_eq!(app.command("add_primitive_svg", "", &ctx), None);
+    assert!(app.prepare.operation.is_some());
+    assert_eq!(app.editor.scene.model.objects.len(), 1);
 }
 
 #[test]
