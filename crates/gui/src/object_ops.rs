@@ -401,8 +401,10 @@ mod tests {
         s.set_instances(3).unwrap();
         assert_eq!(s.model.objects[0].instances.len(), 3);
         assert_eq!(s.focus(), Some(s.model.objects[0].instances[2].id));
+        assert!(s.instance_picked());
         s.set_instances(1).unwrap();
         assert_eq!(s.model.objects[0].instances.len(), 1);
+        assert!(!s.instance_picked());
         assert!(s.can_convert(ConversionType::FromInch));
         assert!(!s.can_convert(ConversionType::ToInch));
         s.convert_units(ConversionType::FromInch);

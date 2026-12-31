@@ -155,7 +155,9 @@ impl App {
         self.search_objects(ui);
         let scene = &mut self.editor.scene;
         // The lower part of the sidebar keeps at least the room of a few settings.
-        let tall = (ui.available_height() * 0.341).max(3. * tree::ROW);
+        // With no settings below, the list has all of it.
+        let share = if scene.instance_picked() { 1. } else { 0.341 };
+        let tall = (ui.available_height() * share).max(3. * tree::ROW);
         let list = ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).id_salt("objects");
         list.auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.;

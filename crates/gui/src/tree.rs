@@ -143,6 +143,11 @@ impl Scene {
     pub(super) fn picks(&self, id: ObjectId) -> bool {
         self.focus() == Some(id) || self.focus().is_some() && self.also.0 == self.focus && self.also.1.contains(&id)
     }
+    /// Whether the picked line is one copy of several, which has no settings of its own.
+    pub(super) fn instance_picked(&self) -> bool {
+        let among = |o: &ModelObject, id| o.instances.len() > 1 && o.instances.iter().any(|v| v.id == id);
+        self.focus().is_some_and(|id| self.model.objects.iter().any(|o| among(o, id)))
+    }
     /// Selects a part or copy of an object. With `add` it joins the others of its kind, or leaves them.
     pub(super) fn choose(&mut self, object: usize, id: ObjectId, add: bool) {
         let o = &self.model.objects[object];
