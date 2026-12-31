@@ -16,6 +16,7 @@ mod collection;
 use cache::{Entry, Vendor};
 use rayon::prelude::*;
 mod export;
+pub use collection::dirty_between;
 pub use export::{Exports, Failure};
 mod folder;
 mod physical;
@@ -200,7 +201,7 @@ pub struct PresetCollection {
     /// Files whose presets got something added while loading: name, path and version.
     completed: Vec<(String, std::path::PathBuf, String)>,
 }
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct VendorProfile {
     pub name: String,
     pub version: String,
@@ -209,7 +210,7 @@ pub struct VendorProfile {
     /// The names of the models in the order of the vendor index.
     pub order: Vec<String>,
 }
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PrinterModel {
     pub name: String,
     pub model_id: String,
@@ -257,7 +258,7 @@ impl PrinterModel {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PresetBundle {
     pub printers: PresetCollection,
     pub physical_printers: PhysicalPrinters,

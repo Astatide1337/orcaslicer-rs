@@ -16,12 +16,14 @@ mod controls;
 mod device;
 mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
+mod dependencies;
 mod design;
 mod desktop;
 mod dial;
 mod dialog;
 mod ears;
 mod edit_worker;
+mod edited;
 mod fields;
 mod filament_grouping;
 mod filament_order;
@@ -33,15 +35,18 @@ mod gcode_dialog;
 mod gizmo;
 mod guide;
 mod help;
+mod hints;
 mod import;
 mod job;
 mod layers;
+mod lines;
 mod links;
 mod logging;
 mod look;
 mod manipulation;
 #[cfg(unix)]
 mod mcp;
+mod menus;
 mod mesh_export;
 mod migrate;
 mod mixed_dialog;
@@ -64,6 +69,7 @@ mod changes;
 mod chooser;
 mod clearance;
 mod clone;
+mod compare;
 mod imex_picker;
 mod object_rules;
 mod operations;
@@ -218,10 +224,12 @@ fn paint_menu_mark(ui: &Ui, mark: &str) {
 }
 
 fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    include_str!("shortcuts.tsv").lines().filter_map(|line| {
+    let table = include_str!("shortcuts.tsv").lines().filter_map(|line| {
         let mut fields = line.split('\t');
         Some((fields.next()?, fields.next()?, fields.nth(1).unwrap_or_default()))
-    })
+    });
+    // `GLCanvas3D::on_char` has this one outside the table.
+    table.chain([("deselect_all", "Deselect All", "ESC")])
 }
 struct App {
     plugins: plugins::Plugins,
@@ -235,6 +243,7 @@ struct App {
     vendor_updates: vendor_updates::Updates,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
+    value_icons: std::rc::Rc<HashMap<&'static str, Image<'static>>>,
     thumbnails: HashMap<PathBuf, Option<TextureHandle>>,
     buttons: frame::Buttons,
     languages: Vec<(&'static str, &'static str)>,
@@ -307,6 +316,7 @@ impl App {
             vendor_updates: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
+            value_icons: Default::default(),
             thumbnails: Default::default(),
             buttons: Default::default(),
             languages,
@@ -1231,7 +1241,7 @@ impl App {
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {
-                for (id, name, key) in shortcuts() {
+                for (id, name, key) in shortcuts().filter(|r| r.0 != "deselect_all") {
                     ui.add_enabled(self.enabled(id), Label::new(self.tr(name)));
                     ui.monospace(key);
                     ui.end_row();

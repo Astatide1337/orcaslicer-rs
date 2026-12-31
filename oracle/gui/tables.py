@@ -134,11 +134,13 @@ if len(menu) != 2:
     sys.exit('Missing calibration menu')
 entries = re.findall(r'append_menu_item\(\s*(?:m_topbar->GetCalibMenu\(\)|input_shaping_menu), wxID_ANY, _L\("([^"]+)"',
                      frame[frame.index('append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Temperature")'):].split('#else', 1)[0])
-actual = re.findall(r'item\(ui, "([^"]+)"', calib) + re.findall(r'ui.button\("(Calibration Guide)"\)', calib)
+actual = re.findall(r'item\(ui, "([^"]+)"', calib) + re.findall(r'ui.button\((?:cat\.tr\()?"(Calibration Guide)"', calib)
 if not entries or entries != actual:
     sys.exit(f'Calibration menu differs: {entries} / {actual}')
 passes = re.findall(r'_L\("([^"]+)"\)', next(l for l in cpp.splitlines() if 'Pass 1 (Coarse)' in l))
-options = re.findall(r'\(Pass::(\w+), "([^"]+)"\)', calib)
+options = [re.findall(part, re.search(r'let ' + name + r' = \[([^]]+)\]', calib)[1])
+           for name, part in [('passes', r'Pass::(\w+)'), ('names', r'"([^"]+)"')]]
+options = list(zip(*options, strict=True))
 default = int(re.search(r'm_rbType->SetSelection\((\d+)\)', cpp.split('// FlowRateCalibrationDialog', 1)[1])[1])
 if passes != [name for _, name in options] or f'pass: Pass::{options[default][0]}' not in calib:
     sys.exit('Flow ratio pass order or default differs')

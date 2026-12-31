@@ -443,6 +443,7 @@ impl App {
             }
         }
         let mut backup = None;
+        let first = self.settings.bundle.as_ref().map_or(0, filaments::physical_end);
         let result = (|| {
             let mut config = None;
             if colors.len() > original {
@@ -467,6 +468,10 @@ impl App {
         }
         if let Some(&slot) = moves.get(&self.settings.profiles.filament) {
             self.settings.profiles.filament = slot;
+        }
+        let end = self.settings.bundle.as_ref().map_or(0, filaments::physical_end);
+        for slot in first..end {
+            self.auto_flush(&[], Some(slot), None).map_err(|e| e.to_string())?;
         }
         for source in &paint.batch.sources {
             self.desktop.remember(source);

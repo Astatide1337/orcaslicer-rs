@@ -136,6 +136,10 @@ impl Look {
         };
         (fill, text, border)
     }
+    /// The fill of a field that can't be used.
+    pub fn disabled(self) -> Color32 {
+        self.pick(0xF0F0F1, 0x333337)
+    }
     pub fn of(ui: &Ui) -> Self {
         Self::new(ui.visuals().dark_mode)
     }
@@ -220,16 +224,35 @@ pub fn small_choice(ui: &mut Ui, rect: Rect, id: Id, text: &str) -> Response {
     let response = ui.interact(rect, id, Sense::click());
     draw_choice(ui, rect, response, 0, text, None)
 }
+/// The text of a choice. A picture takes the place of its arrow: where to paint it.
+pub fn choice_text(ui: &Ui, choice: &Response, text: &str, picture: bool) -> Rect {
+    let look = Look::of(ui);
+    let (rect, colour, fill) = match ui.is_enabled() {
+        true => (choice.rect, look.text, look.panel),
+        false => (choice.rect, look.soft, look.disabled()),
+    };
+    let at = Rect::from_center_size(rect.left_center() + vec2(17., 0.), Vec2::splat(24.));
+    if picture {
+        ui.painter().rect_filled(at, 0., fill);
+    }
+    let left = if picture { 33. } else { 24. };
+    let mut job = text::LayoutJob::simple_singleline(text.into(), FontId::proportional(TEXT), colour);
+    job.wrap = text::TextWrapping::truncate_at_width(rect.width() - left - 4.);
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    ui.painter().galley(pos2(rect.left() + left, rect.center().y - galley.size().y / 2.), galley, colour);
+    choice.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, text));
+    at
+}
 fn draw_choice(ui: &Ui, rect: Rect, response: Response, radius: u8, text: &str, icon: Option<Image<'_>>) -> Response {
     let look = Look::of(ui);
-    let (line, colour) = if !ui.is_enabled() {
-        (look.line, look.soft)
+    let (line, colour, fill) = if !ui.is_enabled() {
+        (look.line, look.soft, look.disabled())
     } else if response.hovered() {
-        (TEAL, look.text)
+        (TEAL, look.text, look.panel)
     } else {
-        (look.line, look.text)
+        (look.line, look.text, look.panel)
     };
-    ui.painter().rect(rect, radius, look.panel, Stroke::new(1., line), StrokeKind::Inside);
+    ui.painter().rect(rect, radius, fill, Stroke::new(1., line), StrokeKind::Inside);
     chevron(ui.painter(), pos2(rect.left() + 11., rect.center().y), look.soft);
     let mut left = rect.left() + 24.;
     if let Some(icon) = icon {
@@ -268,22 +291,21 @@ pub fn draw_check(ui: &Ui, rect: Rect, state: Option<bool>, hovered: bool) {
     let on = state != Some(false);
     let look = Look::of(ui);
     let rect = Rect::from_center_size(rect.center(), Vec2::splat(15.));
-    let fill = if !on {
-        look.panel
-    } else if ui.is_enabled() {
-        TEAL
-    } else {
-        look.track
+    let (fill, tick) = match (ui.is_enabled(), on) {
+        (false, _) => (look.pick(0xF8F8F8, 0x36363C), look.pick(0xDFDFDF, 0x5A5A60)),
+        (true, false) => (look.panel, look.panel),
+        (true, true) => (TEAL, Color32::WHITE),
     };
     let line = if on || hovered { fill.lerp_to_gamma(TEAL, 0.5) } else { look.line };
+    let line = if ui.is_enabled() { line } else { look.pick(0xEDEDED, 0x3E3E45) };
     ui.painter().rect(rect, 1., fill, Stroke::new(1., line), StrokeKind::Inside);
     if state.is_none() {
         let c = rect.center();
-        ui.painter().hline(c.x - 3.5..=c.x + 3.5, c.y, Stroke::new(1.4, Color32::WHITE));
+        ui.painter().hline(c.x - 3.5..=c.x + 3.5, c.y, Stroke::new(1.4, tick));
     } else if on {
         let c = rect.center();
-        let points = vec![c + vec2(-3.5, 0.), c + vec2(-1., 2.5), c + vec2(3.5, -2.5)];
-        ui.painter().add(Shape::line(points, Stroke::new(1.4, Color32::WHITE)));
+        let points = vec![c + vec2(-5., -1.), c + vec2(-2., 3.), c + vec2(5., -2.)];
+        ui.painter().add(Shape::line(points, Stroke::new(1.4, tick)));
     }
 }
 /// The arrow that takes a change back (`undo.svg`).
@@ -434,9 +456,17 @@ impl App {
         response.tip(tip)
     }
     /// The bar above a part of the sidebar: a picture, a title and buttons from the right.
-    pub fn section(&mut self, ui: &mut Ui, icon: &str, title: &str, height: f32, add: impl FnOnce(&mut Self, &mut Ui)) {
+    /// Says where the bar itself was clicked, which folds the part.
+    pub fn section(
+        &mut self,
+        ui: &mut Ui,
+        icon: &str,
+        text: String,
+        height: f32,
+        add: impl FnOnce(&mut Self, &mut Ui),
+    ) -> Option<Pos2> {
         let look = Look::of(ui);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         let (top, bottom) = (look.pick(0xF8F8F8, 0x36363C), look.pick(0xF1F1F1, 0x36363B));
         let mut fill = Mesh::default();
         for (corner, colour) in [
@@ -457,11 +487,11 @@ impl App {
             inner.add(image.fit_to_exact_size(Vec2::splat(16.)));
             inner.add_space(-4.);
         }
-        let text = self.tr(title);
         let galley = inner.painter().layout_no_wrap(text.clone(), FontId::proportional(TEXT), look.text);
         let (place, r) = inner.allocate_exact_size(galley.size(), Sense::hover());
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &text));
         inner.painter().galley(place.min - vec2(0., 1.), galley, look.text);
         add(self, &mut inner);
+        bar.interact_pointer_pos().filter(|_| bar.clicked())
     }
 }

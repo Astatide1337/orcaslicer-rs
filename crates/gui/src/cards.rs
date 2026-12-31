@@ -8,7 +8,7 @@ use crate::{
 };
 use eframe::egui::*;
 use orca_config::{Value, defs::PRINT_CONFIG};
-use orca_presets::Kind;
+use orca_presets::{Kind, PresetBundle};
 
 /// `bed_type_thumbnails`, in the order of BedType without the default.
 const BEDS: [&str; 6] =
@@ -19,6 +19,15 @@ impl App {
     fn thumbnail(&mut self, ctx: &Context, path: &std::path::Path) -> Option<TextureHandle> {
         self.thumbnails.entry(path.to_owned()).or_insert_with(|| crate::guide::pages::picture(ctx, path)).clone()
     }
+    /// The printer as its card names it.
+    fn printer_title(&self, b: &PresetBundle) -> String {
+        let physical = b.physical_printers.selected_full_name();
+        let Some(name) = b.printers.edited.as_ref().map(|p| &p.name).filter(|_| physical.is_empty()) else {
+            return physical;
+        };
+        let shown = b.printers.find(name).map_or(name.as_str(), chooser::label);
+        if b.printers.current_is_dirty() { format!("* {shown}") } else { shown.to_owned() }
+    }
     fn printer_card(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
         let Some(b) = self.settings.bundle.as_ref() else { return };
@@ -26,10 +35,7 @@ impl App {
         let model = printer.as_ref().and_then(|p| p.config.string("printer_model")).unwrap_or_default().to_owned();
         let variant = printer.as_ref().and_then(|p| p.config.string("printer_variant")).unwrap_or_default().to_owned();
         let name = printer.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-        let shown = b.printers.find(&name).map_or(name.as_str(), chooser::label).to_owned();
-        let shown = if b.printers.current_is_dirty() { format!("* {shown}") } else { shown };
-        let physical = b.physical_printers.selected_full_name();
-        let shown = if physical.is_empty() { shown } else { physical };
+        let shown = self.printer_title(b);
         let known = b.vendors.iter().find_map(|(v, p)| p.models.values().find(|m| m.name == model).map(|m| (v, m)));
         let cover = known.map(|(vendor, _)| self.root.join("profiles").join(vendor).join(format!("{model}_cover.png")));
         let refused = known.map(|(_, m)| m.unsupported_beds.clone()).unwrap_or_default();
@@ -62,6 +68,7 @@ impl App {
         };
         let mut action = None;
         let mut plate = None;
+        let mut edit = false;
         ui.add_space(11.);
         let mut edges = Rangef::point(ui.cursor().left() + 13.);
         ui.horizontal(|ui| {
@@ -89,7 +96,10 @@ impl App {
             }
             look::chevron(ui.painter(), pos2(rect.left() + 63., rect.center().y), look.soft);
             let text = WidgetText::from(RichText::new(&shown).size(look::TEXT).color(look.text));
-            let text = text.into_galley(ui, Some(TextWrapMode::Truncate), rect.width() - 84., TextStyle::Body);
+            // The pencil shows while the pointer is on the card.
+            let over = ui.rect_contains_pointer(rect);
+            let room = if over { 110. } else { 84. };
+            let text = text.into_galley(ui, Some(TextWrapMode::Truncate), rect.width() - room, TextStyle::Body);
             ui.painter().galley(pos2(rect.left() + 76., rect.center().y - text.size().y / 2.), text, look.text);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &shown));
             let r = r.tip(&name);
@@ -116,6 +126,11 @@ impl App {
                 ui.separator();
                 self.tools_menu(ui);
             });
+            let place = Rect::from_center_size(rect.right_center() - vec2(18., 0.), Vec2::splat(24.));
+            let pencil = UiBuilder::new().max_rect(place).id_salt("edit printer");
+            let pencil = if over { pencil } else { pencil.invisible() };
+            let pencil = self.picture(&mut ui.new_child(pencil), "edit", 16., "Click to edit preset");
+            edit = pencil.clicked();
 
             if !dual {
                 let (rect, r) = card(ui, 70.);
@@ -172,6 +187,9 @@ impl App {
         });
         action = action.or(self.nozzle_cards(ui, edges, &others));
         ui.add_space(9.);
+        if edit {
+            self.open_params("Printer");
+        }
         if let Some(s) = action
             && let Err(e) = self.choose(s, false)
         {
@@ -197,77 +215,82 @@ impl App {
         let action_menu = physical.len() > 1 && self.changes_filaments();
         ui.add_space(13.);
         let width = (ui.available_width() - 13. - 10. * (columns - 1) as f32) / columns as f32;
-        for row in physical.chunks(columns) {
-            ui.horizontal(|ui| {
-                ui.add_space(13.);
-                ui.spacing_mut().item_spacing.x = 0.;
-                for (column, &slot) in row.iter().enumerate() {
-                    // The last column reaches the edge.
-                    let width = if column > 0 { width + 10. } else { width };
-                    let b = self.settings.bundle.as_ref().unwrap();
-                    let name = names.get(slot).map_or("Default", String::as_str);
-                    let coll = b.collection(Kind::Filament);
-                    let active = self.settings.profiles.filament == slot;
-                    let label = coll.find(name).map_or(name, chooser::label);
-                    let vendor = coll.find(name).and_then(|p| p.config.strings("filament_vendor")?.first().cloned());
-                    let bambu = vendor.as_deref() == Some("Bambu Lab");
-                    let label = if bambu { label.strip_prefix("Bambu ").unwrap_or(label) } else { label };
-                    let dirty =
-                        active && coll.current_is_dirty() && coll.edited.as_ref().is_some_and(|p| p.name == name);
-                    let label = if dirty { format!("* {label}") } else { label.to_owned() };
-                    let icon = if bambu { self.icon("BambuStudioBlack") } else { None };
-                    ui.push_id(("filament", slot), |ui| {
-                        ui.allocate_ui_with_layout(vec2(20., 36.), Layout::left_to_right(Align::Center), |ui| {
-                            self.swatch(ui, slot);
-                        });
-                        ui.add_space(5.);
-                        let r = look::choice(ui, vec2(width - 25. - 33., 36.), 0, &label, icon).tip(name);
-                        if r.clicked() && !active && names.len() > slot {
-                            action = Some(Switch { kind: Kind::Filament, name: name.into(), physical: None, slot });
-                        }
-                        crate::controls::list(&r, |ui| {
-                            let b = self.settings.bundle.as_ref().unwrap();
-                            if let Some(name) =
-                                chooser::picker(ui, b, &self.desktop, Kind::Filament, name, &self.cat, false)
-                            {
-                                action = Some(Switch { kind: Kind::Filament, name, slot, physical: None });
+        // `update_filaments_area_height`: more filaments than the user wants to see scroll.
+        let shown = self.desktop.number("filaments_area_preferred_count", 10).max(1).div_ceil(2) as f32 * 40.;
+        ScrollArea::vertical().id_salt("filaments").max_height(shown).show(ui, |ui| {
+            for row in physical.chunks(columns) {
+                ui.horizontal(|ui| {
+                    ui.add_space(13.);
+                    ui.spacing_mut().item_spacing.x = 0.;
+                    for (column, &slot) in row.iter().enumerate() {
+                        // The last column reaches the edge.
+                        let width = if column > 0 { width + 10. } else { width };
+                        let b = self.settings.bundle.as_ref().unwrap();
+                        let name = names.get(slot).map_or("Default", String::as_str);
+                        let coll = b.collection(Kind::Filament);
+                        let active = self.settings.profiles.filament == slot;
+                        let label = coll.find(name).map_or(name, chooser::label);
+                        let vendor =
+                            coll.find(name).and_then(|p| p.config.strings("filament_vendor")?.first().cloned());
+                        let bambu = vendor.as_deref() == Some("Bambu Lab");
+                        let label = if bambu { label.strip_prefix("Bambu ").unwrap_or(label) } else { label };
+                        let dirty =
+                            active && coll.current_is_dirty() && coll.edited.as_ref().is_some_and(|p| p.name == name);
+                        let label = if dirty { format!("* {label}") } else { label.to_owned() };
+                        let icon = if bambu { self.icon("BambuStudioBlack") } else { None };
+                        ui.push_id(("filament", slot), |ui| {
+                            ui.allocate_ui_with_layout(vec2(20., 36.), Layout::left_to_right(Align::Center), |ui| {
+                                self.swatch(ui, slot);
+                            });
+                            ui.add_space(5.);
+                            let r = look::choice(ui, vec2(width - 25. - 33., 36.), 0, &label, icon).tip(name);
+                            if r.clicked() && !active && names.len() > slot {
+                                action = Some(Switch { kind: Kind::Filament, name: name.into(), physical: None, slot });
                             }
-                            ui.separator();
-                            self.tools_menu(ui);
-                        });
-                        let icon = if action_menu { "menu_filament" } else { "edit" };
-                        let button = self.picture(ui, icon, 16., "Click to edit preset");
-                        if action_menu {
-                            let targets = self.merge_targets(slot);
-                            Popup::menu(&button).show(|ui| {
-                                if ui.button(self.cat.tr("Edit")).clicked() {
-                                    edit = Some((slot, name.to_owned()));
-                                    ui.close();
-                                }
-                                if let Some(target) = self.merge_menu(ui, &targets) {
-                                    gone = Some((slot, Some(target)));
-                                }
-                                if ui.button(self.cat.tr("Decompose Color")).clicked() {
-                                    let b = self.settings.bundle.as_ref().unwrap();
-                                    self.settings.profiles.decompose =
-                                        Some(crate::colour::decompose_dialog::Decompose::new(slot, b, &self.root));
-                                    ui.close();
+                            crate::controls::list(&r, |ui| {
+                                let b = self.settings.bundle.as_ref().unwrap();
+                                if let Some(name) =
+                                    chooser::picker(ui, b, &self.desktop, Kind::Filament, name, &self.cat, false)
+                                {
+                                    action = Some(Switch { kind: Kind::Filament, name, slot, physical: None });
                                 }
                                 ui.separator();
-                                if ui.button(self.cat.tr("Delete")).clicked() {
-                                    gone = Some((slot, None));
-                                    ui.close();
-                                }
+                                self.tools_menu(ui);
                             });
-                        } else if button.clicked() {
-                            edit = Some((slot, name.to_owned()));
-                        }
-                        ui.add_space(9.);
-                    });
-                }
-            });
-            ui.add_space(4.);
-        }
+                            let icon = if action_menu { "menu_filament" } else { "edit" };
+                            let button = self.picture(ui, icon, 16., "Click to edit preset");
+                            if action_menu {
+                                let targets = self.merge_targets(slot);
+                                Popup::menu(&button).show(|ui| {
+                                    if ui.button(self.cat.tr("Edit")).clicked() {
+                                        edit = Some((slot, name.to_owned()));
+                                        ui.close();
+                                    }
+                                    if let Some(target) = self.merge_menu(ui, &targets) {
+                                        gone = Some((slot, Some(target)));
+                                    }
+                                    if ui.button(self.cat.tr("Decompose Color")).clicked() {
+                                        let b = self.settings.bundle.as_ref().unwrap();
+                                        self.settings.profiles.decompose =
+                                            Some(crate::colour::decompose_dialog::Decompose::new(slot, b, &self.root));
+                                        ui.close();
+                                    }
+                                    ui.separator();
+                                    if ui.button(self.cat.tr("Delete")).clicked() {
+                                        gone = Some((slot, None));
+                                        ui.close();
+                                    }
+                                });
+                            } else if button.clicked() {
+                                edit = Some((slot, name.to_owned()));
+                            }
+                            ui.add_space(9.);
+                        });
+                    }
+                });
+                ui.add_space(4.);
+            }
+        });
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 0.;
             ui.horizontal_wrapped(|ui| {
@@ -308,21 +331,46 @@ impl App {
             return;
         }
         let title = self.tr(if tab == "Printer" { "Printer settings" } else { "Material settings" });
-        let mut open = true;
-        let size = vec2(560., (ctx.content_rect().height() - 90.).min(640.));
-        Window::new(title).id(Id::new("params dialog")).open(&mut open).default_size(size).show(ctx, |ui| {
-            ui.set_min_height(size.y - 60.);
+        let size = vec2(890., (ctx.content_rect().height() - 38.).min(690.));
+        let window = crate::controls::Modal::new(Id::new("params dialog")).margin(0).show(ctx, |ui| {
+            crate::controls::title(ui, title);
+            ui.set_min_size(size);
+            ui.set_max_size(size);
+            ui.spacing_mut().item_spacing.y = 0.;
             let kind = if tab == "Printer" { Kind::Machine } else { Kind::Filament };
             self.preset_row(ui, kind);
             self.settings_panel(ui);
         });
-        if !open {
-            self.close_params();
+        if window.should_close() {
+            self.leave_params();
         }
     }
     pub fn close_params(&mut self) {
         self.settings.tab = "Process";
         self.settings.page = self.settings.process_page;
+        self.normalize_beds();
+    }
+    /// `ModeSwitchButton` with its picture.
+    fn mode_switch(&mut self, ui: &mut Ui) {
+        let mut mode = self.settings.mode;
+        let name = self.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
+        ui.spacing_mut().item_spacing.x = -7.;
+        let draw = |app: &mut Self, ui: &mut Ui| app.picture(ui, "advanced", 16., "Mode");
+        if ui.layout().prefer_right_to_left() {
+            let r = look::modes(ui, &mut mode).tip(name);
+            draw(self, ui);
+            if !r.changed() {
+                return;
+            }
+        } else {
+            draw(self, ui);
+            ui.add_space(8.);
+            if !look::modes(ui, &mut mode).tip(name).changed() {
+                return;
+            }
+        }
+        self.settings.mode = mode;
+        self.desktop.select_mode(mode);
     }
     /// The box with the presets of one kind, with the buttons that save and delete.
     fn preset_row(&mut self, ui: &mut Ui, kind: Kind) {
@@ -347,7 +395,8 @@ impl App {
                 let tip = self.tr("Click to reset all settings to the last saved preset.");
                 back = look::undo(ui, place, ui.id().with("reset preset")).tip(tip).clicked();
             }
-            let buttons = if own { 100. } else { 72. };
+            let window = kind != Kind::Process;
+            let buttons = if own { 100. } else { 72. } + if window { 88. } else { 0. };
             let r = look::choice(ui, vec2((ui.available_width() - buttons).max(100.), 36.), 0, &shown, None);
             let r = r.tip(&name);
             crate::controls::list(&r, |ui| {
@@ -368,6 +417,10 @@ impl App {
             ui.add_space(4.);
             if self.picture(ui, "search", 16., "Search in preset").clicked() {
                 self.prepare.parameters.open_search();
+            }
+            if window {
+                ui.add_space(8.);
+                self.mode_switch(ui);
             }
         });
         ui.add_space(2.);
@@ -408,11 +461,14 @@ impl App {
             // The caption of the dockable pane
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 19.), Sense::hover());
             ui.painter().rect_filled(rect, 0., look.pane);
-            self.section(ui, "printer", "Printer", 36., |app, ui| {
+            let printer = self.settings.bundle.as_ref().map(|b| self.printer_title(b)).unwrap_or_default();
+            let [no_printer, no_filament] = self.prepare.folded;
+            let title = self.tr("Printer") + &if no_printer { format!("  |  {printer}") } else { String::new() };
+            let bar = self.section(ui, "printer", title, 36., |app, ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(4.);
-                    if app.picture(ui, "settings", 16., "Click to edit preset").clicked() {
-                        app.open_params("Printer");
+                    if app.picture(ui, "settings", 16., "").clicked() {
+                        app.start_guide(crate::guide::Page::Printers, true);
                     }
                     let bambu = app.printer_kind(&app.editor.scene.config).0;
                     if !bambu {
@@ -429,8 +485,19 @@ impl App {
                     }
                 });
             });
-            self.printer_card(ui);
-            self.section(ui, "filament", "Filament", 30., |app, ui| {
+            self.prepare.folded[0] ^= bar.is_some();
+            if no_printer {
+                ui.add_space(2.);
+            } else {
+                self.printer_card(ui);
+            }
+            let count = self.settings.bundle.as_ref().map_or(0, |b| b.filament_names.len());
+            let pellets = self.editor.scene.config.bool("pellet_modded_printer") == Some(true);
+            let many = count as u64 > self.desktop.number("filaments_area_preferred_count", 10);
+            let title = self.tr(if pellets { "Pellets" } else { "Filament" })
+                + &if many { format!(" ({count})") } else { String::new() };
+            let mut buttons = 0.;
+            let bar = self.section(ui, if pellets { "pellets" } else { "filament" }, title, 30., |app, ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(4.);
                     if app.picture(ui, "settings", 16., "Set filaments to use").clicked() {
@@ -476,11 +543,19 @@ impl App {
                                 .unwrap_or(orca_config::enums::PrimeVolumeMode::Default),
                         );
                     }
+                    // Between and close to the buttons a click does nothing.
+                    buttons = ui.min_rect().left() - if n > 1 { 0. } else { 30. };
                 });
             });
-            self.filament_cards(ui);
+            self.prepare.folded[1] ^= bar.is_some_and(|at| at.x <= buttons);
+            if no_filament {
+                ui.add_space(2.);
+            } else {
+                self.filament_cards(ui);
+            }
             let mut objects = self.prepare.object_settings;
-            self.section(ui, "process", "Process", 34., |app, ui| {
+            let title = self.tr("Process");
+            self.section(ui, "process", title, 34., |app, ui| {
                 ui.add_space(10.);
                 let words = [app.tr("Global"), app.tr("Objects")];
                 look::switch(ui, [&words[0], &words[1]], &mut objects);
@@ -496,14 +571,7 @@ impl App {
                         app.prepare.parameters.open_table();
                     }
                     ui.add_space(4.);
-                    let mut mode = app.settings.mode;
-                    let name = app.cat.context("Settings Mode", crate::mode::title(mode)).to_owned();
-                    if look::modes(ui, &mut mode).tip(name).changed() {
-                        app.settings.mode = mode;
-                        app.desktop.select_mode(mode);
-                    }
-                    ui.spacing_mut().item_spacing.x = -7.;
-                    app.picture(ui, "advanced", 16., "Mode");
+                    app.mode_switch(ui);
                 });
             });
             if objects != self.prepare.object_settings {
@@ -511,7 +579,8 @@ impl App {
             }
             let other = (self.settings.tab != "Process").then_some((self.settings.tab, self.settings.page));
             if other.is_some() {
-                self.close_params();
+                self.settings.tab = "Process";
+                self.settings.page = self.settings.process_page;
             }
             if self.prepare.object_settings {
                 self.objects(ui);

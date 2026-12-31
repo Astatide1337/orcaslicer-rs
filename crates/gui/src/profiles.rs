@@ -24,9 +24,13 @@ pub struct Profiles {
     pub data: Option<PathBuf>,
     pub user: PathBuf,
     pub modal: Option<Dialog>,
+    /// What the Compare dialog still has to copy.
+    pub copies: std::collections::VecDeque<crate::compare::Copied>,
     pub filament: usize,
     pub wizard: Option<crate::guide::Guide>,
     pub flush: bool,
+    /// How many colours new filaments have had.
+    pub colours: usize,
     /// Whether the flushing volumes are not the calculated ones, at a revision of the project.
     pub flush_changed: Option<(u64, bool)>,
     /// The mode that is selected in its open dialog
@@ -53,7 +57,7 @@ pub enum Dialog {
     Copy(crate::tool_switch::Copy),
     /// A message with a single button.
     Note {
-        title: &'static str,
+        title: std::borrow::Cow<'static, str>,
         text: String,
         /// What was open before the note.
         then: Option<Box<Dialog>>,
@@ -195,6 +199,9 @@ impl App {
         if self.editor.scene.plates.shapes.bed != before {
             self.fit = Some(crate::camera::Fit::Bed);
         }
+        if self.settings.tab != "Printer" {
+            self.normalize_beds();
+        }
         self.settings.persist(&mut self.desktop)
     }
     pub fn choose(&mut self, switch: Switch, continuing: bool) -> Result<()> {
@@ -210,6 +217,7 @@ impl App {
             return Ok(());
         }
         let selected = switch.name.clone();
+        let switched = b.printers.edited.as_ref().is_none_or(|p| p.name != selected);
         let mut changes = Vec::new();
         // Another process also takes the changes of a filament that does not fit it.
         let misfit = switch.kind == Kind::Process
@@ -276,6 +284,11 @@ impl App {
             }
         }
         self.refresh_profiles()?;
+        match switch.kind {
+            Kind::Filament => self.auto_flush(&["all"], Some(switch.slot), None)?,
+            Kind::Machine if switched => self.auto_flush(&["all"], None, None)?,
+            _ => {}
+        }
         let kinds = if switch.kind == Kind::Machine { &Kind::ALL[..] } else { std::slice::from_ref(&switch.kind) };
         self.correct_loaded_presets(kinds);
         self.plugins.event("PresetSelected", &selected);
@@ -303,6 +316,8 @@ impl App {
             filaments: before.strings("filament_settings_id").map_or(1, |v| v.len().max(1)),
             variable: scene.model.objects.iter().any(|o| o.layer_height_profile.get().len() > 4),
             wrapping,
+            simple: false,
+            types: vec![],
         };
         match load.correct(&context, self.settings.profiles.filament) {
             Err(prompt) => self.settings.preset_load = Some((load, prompt)),
@@ -382,7 +397,11 @@ impl App {
             self.settings.profiles.modal = Some(dialog);
             return;
         };
-        if let Err(e) = self.answer_profile(dialog, answer) {
+        let mut done = self.answer_profile(dialog, answer);
+        if self.settings.profiles.modal.is_none() {
+            done = done.and_then(|()| self.continue_copies());
+        }
+        if let Err(e) = done {
             self.message = e.to_string();
         }
     }
@@ -459,7 +478,8 @@ impl App {
                     let text = "Switching to a printer with different extruder types or numbers will discard or reset changes to extruder or multi-nozzle-related parameters.";
                     let text = self.tr(text);
                     let then = self.settings.profiles.modal.take().map(Box::new);
-                    self.settings.profiles.modal = Some(Dialog::Note { title: "Use Modified Value", text, then });
+                    self.settings.profiles.modal =
+                        Some(Dialog::Note { title: "Use Modified Value".into(), text, then });
                 }
             }
             (Dialog::Unsaved(s, k, table), "Save") => self.request_save(k, Some((s, table.keys(false))))?,

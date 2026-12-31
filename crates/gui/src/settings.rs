@@ -37,6 +37,12 @@ pub struct Settings {
     pub renamed_modes: Vec<[String; 2]>,
     pub question: Option<crate::modes_editor::Question>,
     pub string_hell: Option<u64>,
+    /// The open list of compatible presets.
+    pub choice: Option<crate::dependencies::Choice>,
+    /// A list whose "All" was unticked while nothing is chosen yet.
+    pub unlisted: Option<&'static str>,
+    /// The lists whose "All" was unticked on this visit of the page, which locks their condition.
+    pub locked: Vec<&'static str>,
     pub preset_load: Option<(crate::update::PresetLoad, crate::update::Prompt)>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
@@ -87,6 +93,9 @@ impl Settings {
             ramming: None,
             code: None,
             string_hell: None,
+            choice: None,
+            unlisted: None,
+            locked: Vec::new(),
             preset_load: None,
             pending: None,
             wrapping_models,

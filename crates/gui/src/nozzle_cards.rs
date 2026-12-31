@@ -470,7 +470,8 @@ impl App {
         let base = b.printers.base_of(printer).unwrap_or(printer).name.clone();
         self.desktop.config.settings["nozzle_volume_types"][base] = text.into();
         self.desktop.dirty = true;
-        self.refresh_profiles()
+        self.refresh_profiles()?;
+        self.auto_flush(&["all"], None, Some(i))
     }
     pub(crate) fn nozzle_count_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.settings.nozzle_count.take() else { return };

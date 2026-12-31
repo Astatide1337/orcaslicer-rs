@@ -8,7 +8,3 @@ pub fn step(radius: f64) -> f64 {
 pub fn split(part: bool, volumes: usize, disconnected: bool, to_objects: bool) -> bool {
     if to_objects { !part && (volumes > 1 || disconnected) } else { (part || volumes == 1) && disconnected }
 }
-
-pub fn can_merge(volumes: usize) -> bool {
-    volumes > 1
-}

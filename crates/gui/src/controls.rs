@@ -281,7 +281,7 @@ pub fn radio_value<V: PartialEq>(ui: &mut Ui, now: &mut V, value: V, text: impl 
 }
 
 /// The space `DropDown` leaves for its tick before the text of a row.
-const TICK: f32 = 26.;
+pub const TICK: f32 = 26.;
 /// The style of the rows of a `DropDown`.
 pub fn rows(ui: &mut Ui) {
     let look = Look::of(ui);
@@ -300,13 +300,38 @@ pub fn rows(ui: &mut Ui) {
 }
 /// A row of a `DropDown`.
 pub fn row(ui: &mut Ui, on: bool, text: impl Into<WidgetText>) -> Response {
+    wide_row(ui, on, text, 0.)
+}
+/// A row with a picture before its text.
+pub fn picture_row(ui: &mut Ui, on: bool, text: &str, picture: Option<Image<'_>>) -> Response {
+    let r = wide_row(ui, on, text, if picture.is_some() { 29. } else { 0. });
+    if let Some(picture) = picture {
+        let at = pos2(r.rect.left() + TICK + 12., r.rect.center().y);
+        picture.paint_at(ui, Rect::from_center_size(at, Vec2::splat(24.)));
+    }
+    r
+}
+/// The button of a setting that has its own dialog.
+pub fn set(ui: &mut Ui, enabled: bool, cat: &orca_i18n::Language) -> Response {
+    let look = Look::of(ui);
+    let (rect, r) = ui.allocate_exact_size(vec2(120., 26.), if enabled { Sense::click() } else { Sense::hover() });
+    let text = format!("{} …", cat.tr("Set"));
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, &text));
+    let (fill, ink, edge) = look.choice_button(enabled, false, r.hovered(), r.has_focus());
+    ui.painter().rect(rect, 4., fill, Stroke::new(1., edge), StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(look::TEXT), ink);
+    r
+}
+/// A row with room for something before its text.
+pub fn wide_row(ui: &mut Ui, on: bool, text: impl Into<WidgetText>, room: f32) -> Response {
     let look = Look::of(ui);
     let text = text.into();
     let name = text.text().to_owned();
     let text = text.into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextStyle::Body);
-    let natural = TICK + text.size().x + 10.;
+    let natural = TICK + room + text.size().x + 10.;
     let width = if ui.is_sizing_pass() { natural } else { natural.max(ui.available_width()) };
-    let (rect, r) = ui.allocate_exact_size(vec2(width, text.size().y.round() + 11.), Sense::click());
+    let height = (text.size().y.round() + 11.).max(if room > 0. { 34. } else { 0. });
+    let (rect, r) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), on, &name));
     let fill = if on { look.home_selected() } else { look.panel };
     let edge = if r.hovered() || r.has_focus() { TEAL } else { fill };
@@ -317,7 +342,7 @@ pub fn row(ui: &mut Ui, on: bool, text: impl Into<WidgetText>) -> Response {
         ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1., Color32::from_gray(0x94))));
     }
     let ink = if ui.is_enabled() { look.home_label() } else { look.soft };
-    ui.painter().galley(pos2(rect.left() + TICK, rect.center().y - text.size().y / 2.), text, ink);
+    ui.painter().galley(pos2(rect.left() + TICK + room, rect.center().y - text.size().y / 2.), text, ink);
     r
 }
 pub fn row_value<V: PartialEq>(ui: &mut Ui, now: &mut V, value: V, text: impl Into<WidgetText>) -> Response {

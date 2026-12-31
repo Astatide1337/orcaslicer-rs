@@ -54,9 +54,8 @@ pub struct Form {
 pub struct Warning {
     text: String,
     silence: bool,
-    form: Form,
-    /// Save without asking for a name.
-    direct: bool,
+    /// What to save, and whether that needs no name. Otherwise the settings close.
+    save: Option<(Form, bool)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -204,13 +203,11 @@ impl App {
             name.truncate(name.len() - 4);
         }
         let project = coll.is_embedded(&p.name);
-        let silenced = self.settings.profiles.silenced.contains(&p.name);
-        let warning = (kind == Kind::Filament && !silenced && coll.current_is_dirty())
-            .then(|| temperature_pairs(b, &self.cat))
-            .flatten();
+        let warning = self.temperature_warning(kind);
         let form = Form { kind, name, project, detach: false, physical: Physical::Change, next, fresh: true };
         if let Some(text) = warning {
-            self.settings.profiles.modal = Some(Dialog::Temperatures(Warning { text, silence: false, form, direct }));
+            self.settings.profiles.modal =
+                Some(Dialog::Temperatures(Warning { text, silence: false, save: Some((form, direct)) }));
             Ok(())
         } else if direct {
             self.finish_save(form)
@@ -229,11 +226,46 @@ impl App {
         if answer != "Continue" {
             return Ok(());
         }
-        if w.direct {
-            return self.finish_save(w.form);
+        match w.save {
+            None => self.close_params(),
+            Some((form, true)) => return self.finish_save(form),
+            Some((form, false)) => self.settings.profiles.modal = Some(Dialog::Save(form)),
         }
-        self.settings.profiles.modal = Some(Dialog::Save(w.form));
         Ok(())
+    }
+    /// `Tab::validate_filament_temperature_pairs`
+    fn temperature_warning(&self, kind: Kind) -> Option<String> {
+        let b = self.settings.bundle.as_ref().filter(|b| kind == Kind::Filament && b.filaments.current_is_dirty())?;
+        let silenced = self.settings.profiles.silenced.contains(&b.filaments.edited.as_ref()?.name);
+        if silenced { None } else { temperature_pairs(b, &self.cat) }
+    }
+    /// Closes the window with the settings of the printer or a filament, after a question about its temperatures.
+    pub fn leave_params(&mut self) {
+        let filament = self.settings.tab == "Filament";
+        match self.temperature_warning(if filament { Kind::Filament } else { Kind::Machine }) {
+            None => self.close_params(),
+            Some(text) => {
+                let warning = Warning { text, silence: false, save: None };
+                self.settings.profiles.modal = Some(Dialog::Temperatures(warning));
+            }
+        }
+    }
+    /// `Plater::normalize_bed_types`: a printer for one type of bed has none of its own for a plate.
+    pub fn normalize_beds(&mut self) {
+        let scene = &mut self.editor.scene;
+        if scene.config.bool("support_multi_bed_types") == Some(true) {
+            return;
+        }
+        let set = |c: &orca_config::DynamicConfig| c.int("curr_bed_type").is_some_and(|bed| bed != 0);
+        if !scene.plates.plates.iter().any(|p| set(&p.config)) || self.printer_kind(&self.editor.scene.config).0 {
+            return;
+        }
+        for plate in &mut self.editor.scene.plates.plates {
+            plate.config.remove("curr_bed_type");
+        }
+        self.editor.revision += 1;
+        let text = self.tr("The selected printer does not support multiple bed types.\nBed type overrides were reset to the global bed type.");
+        self.settings.profiles.modal = Some(Dialog::Note { title: "Plate bed types reset".into(), text, then: None });
     }
     pub fn finish_save(&mut self, form: Form) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;

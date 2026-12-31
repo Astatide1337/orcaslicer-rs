@@ -25,6 +25,12 @@ impl PresetCollection {
         self.find(name).or_else(|| self.find(&library_name(name)?))
     }
 
+    /// The system preset that the chosen preset is or comes from (`get_selected_preset_parent`).
+    pub fn selected_parent(&self) -> Option<&Preset> {
+        let chosen = self.find(&self.edited.as_ref()?.name)?;
+        if chosen.vendor.is_some() { Some(chosen) } else { self.find_parent(chosen.inherits()) }
+    }
+
     fn read_user(&mut self, kind: Kind, path: &Path, name: &str, ctx: &mut SubstitutionContext) -> Result<Preset> {
         let bytes = fs::read(path)?;
         let mut preset = self.parse_user(kind, &bytes, ctx)?;

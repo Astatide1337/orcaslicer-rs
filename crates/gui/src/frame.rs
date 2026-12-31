@@ -240,15 +240,18 @@ impl App {
     }
     pub(super) fn menu_row(&mut self, ui: &mut Ui, label: &str, key: &str, icon: &str, on: bool) -> Response {
         let (rect, response) = menu_label(ui, label, key, on);
-        if !icon.is_empty()
-            && let Some(image) = self.icon(&format!("{icon}:white"))
-        {
-            let look = Look::of(ui);
-            image
-                .tint(if on { look.soft } else { look.menu_disabled() })
-                .paint_at(ui, Rect::from_center_size(rect.left_center() + vec2(12., 0.), Vec2::splat(16.)));
+        if !icon.is_empty() {
+            self.menu_icon(ui, rect, icon, on);
         }
         response
+    }
+    /// An icon keeps its own colours, like the original's bitmaps; a disabled one is grey.
+    pub(super) fn menu_icon(&mut self, ui: &Ui, row: Rect, icon: &str, on: bool) {
+        let name = if on { icon.to_owned() } else { format!("{icon}:white") };
+        if let Some(image) = self.icon(&name) {
+            let image = if on { image } else { image.tint(Look::of(ui).menu_disabled()) };
+            image.paint_at(ui, Rect::from_center_size(row.left_center() + vec2(12., 0.), Vec2::splat(16.)));
+        }
     }
     fn tab_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -445,14 +448,14 @@ pub(super) fn menu_shortcut(id: &str) -> String {
     }
 }
 
-fn menu_style(ui: &mut Ui, width: f32) {
+pub(super) fn menu_style(ui: &mut Ui, width: f32) {
     ui.set_min_width(width);
     ui.spacing_mut().item_spacing.y = 0.;
     ui.spacing_mut().interact_size.y = 27.;
     ui.spacing_mut().button_padding = vec2(8., 2.);
 }
 
-fn menu_label(ui: &mut Ui, label: &str, key: &str, on: bool) -> (Rect, Response) {
+pub(super) fn menu_label(ui: &mut Ui, label: &str, key: &str, on: bool) -> (Rect, Response) {
     let look = Look::of(ui);
     let colour = if on { look.text } else { look.menu_disabled() };
     let font = FontId::proportional(look::TEXT);
@@ -475,7 +478,7 @@ fn menu_label(ui: &mut Ui, label: &str, key: &str, on: bool) -> (Rect, Response)
     (rect, r)
 }
 
-fn submenu(ui: &mut Ui, label: &str, on: bool, add: impl FnOnce(&mut Ui)) {
+pub(super) fn submenu(ui: &mut Ui, label: &str, on: bool, add: impl FnOnce(&mut Ui)) -> Option<Rect> {
     let (rect, response) = menu_label(ui, label, "", on);
     let look = Look::of(ui);
     let middle = rect.right_center() - vec2(10., 0.);
@@ -487,6 +490,7 @@ fn submenu(ui: &mut Ui, label: &str, on: bool, add: impl FnOnce(&mut Ui)) {
             add(ui);
         });
     }
+    Some(rect)
 }
 
 pub(super) fn menu_separator(ui: &mut Ui) {

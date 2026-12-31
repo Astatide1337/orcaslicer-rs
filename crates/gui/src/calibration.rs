@@ -1,4 +1,5 @@
 //! MainFrame.cpp, calib_dlg.cpp and Plater.cpp calibration project setup.
+mod form;
 mod vfa;
 use super::*;
 use orca_calibration::{
@@ -95,206 +96,283 @@ impl Dialog {
             None => "Flow Ratio Calibration",
             Some(PressureTower | PressureLine | PressurePattern) => "PA Calibration",
             Some(Temperature) => "Temperature calibration",
+            Some(VolumetricSpeed) => "Max volumetric speed test",
+            Some(Vfa) => "VFA test",
+            Some(Retraction) => "Retraction",
+            Some(Cornering) => "Cornering test",
+            Some(Frequency) => "Input shaping Frequency test",
             Some(Damping) => "Input shaping Damp test",
-            Some(m) => m.name(),
+        }
+    }
+    fn wiki(&self) -> &'static str {
+        match self.mode {
+            None => "https://www.orcaslicer.com/wiki/flow_ratio_calib",
+            Some(PressureTower | PressureLine | PressurePattern) => {
+                "https://www.orcaslicer.com/wiki/pressure_advance_calib"
+            }
+            Some(Temperature) => "https://www.orcaslicer.com/wiki/temp_calib",
+            Some(VolumetricSpeed) => "https://www.orcaslicer.com/wiki/volumetric_speed_calib",
+            Some(Vfa) => "https://www.orcaslicer.com/wiki/vfa_calib",
+            Some(Retraction) => "https://www.orcaslicer.com/wiki/retraction_calib",
+            Some(Cornering) => "https://www.orcaslicer.com/wiki/cornering_calib",
+            Some(Frequency | Damping) => "https://www.orcaslicer.com/wiki/input_shaping_calib",
         }
     }
     fn flow(&mut self, ui: &mut Ui, cat: &Language) {
-        ui.heading(cat.tr("Calibration Test Type"));
-        for (pass, label) in [
-            (Pass::Coarse, "Pass 1 (Coarse)"),
-            (Pass::Fine, "Pass 2 (Fine)"),
-            (Pass::Yolo, "YOLO (Recommended)"),
-            (Pass::Perfectionist, "YOLO (Perfectionist)"),
-        ] {
-            if crate::controls::radio(
-                ui,
-                std::mem::discriminant(&self.pass) == std::mem::discriminant(&pass),
-                cat.tr(label),
-            )
-            .clicked()
-            {
-                self.pass = pass;
+        let passes = [Pass::Coarse, Pass::Fine, Pass::Yolo, Pass::Perfectionist];
+        let names = ["Pass 1 (Coarse)", "Pass 2 (Fine)", "YOLO (Recommended)", "YOLO (Perfectionist)"];
+        let kind = std::mem::discriminant(&self.pass);
+        let mut at = passes.iter().position(|p| std::mem::discriminant(p) == kind).unwrap_or_default();
+        form::group(ui, cat.tr("Calibration Test Type"), |ui| {
+            if form::radios(ui, "pass", 1, &names.map(|n| cat.tr(n)), &mut at) {
+                self.pass = passes[at];
             }
-        }
-        ui.separator();
-        ui.label(cat.tr("Top Surface Pattern"));
-        if crate::controls::radio(ui, matches!(self.pattern, Pattern::ArchimedeanChords), cat.tr("Archimedean Chords"))
-            .clicked()
-        {
-            self.pattern = Pattern::ArchimedeanChords;
-        }
-        if crate::controls::radio(ui, matches!(self.pattern, Pattern::Monotonic), cat.tr("Monotonic")).clicked() {
-            self.pattern = Pattern::Monotonic;
-        }
+        });
+        form::group(ui, cat.tr("Settings"), |ui| {
+            let label = cat.tr("Top Surface Pattern");
+            let column = form::column(ui, std::slice::from_ref(&label));
+            form::row(ui, column, label, |ui| {
+                let name = match self.pattern {
+                    Pattern::Monotonic => "Monotonic",
+                    _ => "Archimedean Chords",
+                };
+                crate::controls::ComboBox::from_id_salt("pattern").width(150.).selected_text(cat.tr(name)).show_ui(
+                    ui,
+                    |ui| {
+                        for (pattern, name) in
+                            [(Pattern::ArchimedeanChords, "Archimedean Chords"), (Pattern::Monotonic, "Monotonic")]
+                        {
+                            let on = std::mem::discriminant(&self.pattern) == std::mem::discriminant(&pattern);
+                            if crate::controls::row(ui, on, cat.tr(name)).clicked() {
+                                self.pattern = pattern;
+                            }
+                        }
+                    },
+                );
+            });
+        });
     }
     fn pa(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
         let old = (self.mode, self.bowden);
-        ui.horizontal(|ui| {
-            crate::controls::radio_value(ui, &mut self.bowden, false, cat.tr("DDE"));
-            crate::controls::radio_value(ui, &mut self.bowden, true, cat.tr("Bowden"));
+        form::group(ui, cat.tr("Extruder type"), |ui| {
+            let mut at = usize::from(self.bowden);
+            form::radios(ui, "extruder", 2, &["DDE", "Bowden"].map(|n| cat.tr(n)), &mut at);
+            self.bowden = at == 1;
         });
-        ui.horizontal(|ui| {
-            crate::controls::radio_value(ui, &mut self.mode, Some(PressureTower), cat.tr("PA Tower"));
-            ui.add_enabled_ui(c.bool("belt_printer") != Some(true), |ui| {
-                for (method, label) in [(PressureLine, "PA Line"), (PressurePattern, "PA Pattern")] {
-                    crate::controls::radio_value(ui, &mut self.mode, Some(method), cat.tr(label))
-                        .tip_disabled(cat.tr("Not enabled yet on belt printers — use the PA Tower method instead."));
-                }
+        form::group(ui, cat.tr("Method"), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.;
+                crate::controls::radio_value(ui, &mut self.mode, Some(PressureTower), cat.tr("PA Tower"));
+                ui.add_enabled_ui(c.bool("belt_printer") != Some(true), |ui| {
+                    for (method, label) in [(PressureLine, "PA Line"), (PressurePattern, "PA Pattern")] {
+                        crate::controls::radio_value(ui, &mut self.mode, Some(method), cat.tr(label)).tip_disabled(
+                            cat.tr("Not enabled yet on belt printers — use the PA Tower method instead."),
+                        );
+                    }
+                });
             });
         });
         if old != (self.mode, self.bowden) {
             self.p = self.mode.unwrap().defaults(c, self.bowden);
         }
-        range(ui, cat, &mut self.p, ["Start PA: ", "End PA: ", "PA step: "], "");
-        ui.add_enabled_ui(self.mode == Some(PressureLine), |ui| {
-            crate::controls::tick(ui, &mut self.p.print_numbers, cat.tr("Print numbers"));
-        });
-        ui.add_enabled_ui(self.mode == Some(PressurePattern), |ui| {
-            for (label, value, tip) in [
-                ("Accelerations: ", &mut self.accelerations, "Comma-separated list of printing accelerations"),
-                ("Speeds: ", &mut self.speeds, "Comma-separated list of printing speeds"),
-            ] {
-                ui.horizontal(|ui| {
-                    ui.label(cat.tr(label));
-                    if ui.add(TextEdit::singleline(value).desired_width(120.)).tip(cat.tr(tip)).changed() {
-                        value.retain(|c| c.is_ascii_digit() || c == ',');
-                    }
-                });
+        form::group(ui, cat.tr("Settings"), |ui| {
+            let labels = ["Start PA: ", "End PA: ", "PA step: ", "Print numbers", "Accelerations: ", "Speeds: "]
+                .map(|l| cat.tr(l));
+            let column = form::column(ui, &labels);
+            let p = &mut self.p;
+            for (label, value) in labels.iter().zip([&mut p.start, &mut p.end, &mut p.step]) {
+                form::row(ui, column, label, |ui| form::number(ui, value, ""));
             }
+            ui.add_enabled_ui(self.mode == Some(PressureLine), |ui| {
+                form::row(ui, column, labels[3], |ui| crate::controls::tick(ui, &mut p.print_numbers, ""));
+            });
+            ui.add_enabled_ui(self.mode == Some(PressurePattern), |ui| {
+                for (label, value, tip) in [
+                    (&labels[4], &mut self.accelerations, "Comma-separated list of printing accelerations"),
+                    (&labels[5], &mut self.speeds, "Comma-separated list of printing speeds"),
+                ] {
+                    form::row(ui, column, label, |ui| {
+                        if form::text(ui, value, "").tip(cat.tr(tip)).changed() {
+                            value.retain(|c| c.is_ascii_digit() || c == ',');
+                        }
+                    });
+                }
+            });
         });
     }
     fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
         let Some(mode) = self.mode else {
             return self.flow(ui, cat);
         };
-        let p = &mut self.p;
         match mode {
             PressureTower | PressureLine | PressurePattern => self.pa(ui, c, cat),
-            Temperature => {
-                ui.horizontal_wrapped(|ui| {
-                    for (i, &(name, a, b)) in dialog::TEMPERATURE_RANGES.iter().enumerate() {
-                        if crate::controls::radio_value(ui, &mut self.material, i, cat.tr(name)).changed() {
-                            p.start = a.into();
-                            p.end = b.into();
-                        }
-                    }
-                });
-                if c.bool("belt_printer") == Some(true) {
-                    ui.label(cat.tr("Test model"));
-                    for (index, name) in ["Standard", "Overhang"].into_iter().enumerate() {
-                        crate::controls::radio_value(ui, &mut p.test_model, index, cat.context("Test model", name));
-                    }
-                }
-                let unit = cat.tr("℃");
-                for (label, value) in [("Start temp: ", &mut p.start), ("End temp: ", &mut p.end)] {
-                    if field(ui, cat.tr(label), value, &format!(" {unit}")).lost_focus() {
-                        let (n, msg) = dialog::temperature_field(*value as u32);
-                        *value = n.into();
-                        if msg.is_some() {
-                            self.error = cat.tr("Supported range: 170%s - 500%s").replace("%s", cat.tr("℃"));
-                        }
-                    }
-                }
-                ui.label(format!("{}5 {unit}", cat.tr("Temp step: ")));
-                scale_checkbox(ui, cat, p);
+            Temperature => self.temperature(ui, c, cat),
+            Retraction => {
+                let labels = ["Start retraction length: ", "End retraction length: "];
+                range(ui, cat, &mut self.p, labels, "mm", |_, _| {});
             }
-            Retraction => range(ui, cat, p, ["Start retraction length: ", "End retraction length: ", "Step"], " mm"),
             VolumetricSpeed => {
-                range(ui, cat, p, ["Start volumetric speed: ", "End volumetric speed: ", "Step"], " mm³/s")
+                let labels = ["Start volumetric speed: ", "End volumetric speed: "];
+                range(ui, cat, &mut self.p, labels, "mm³/s", |_, _| {});
             }
             Vfa => {
-                range(ui, cat, p, ["Start speed: ", "End speed: ", "Step"], " mm/s");
-                scale_checkbox(ui, cat, p);
-                crate::controls::tick(ui, &mut self.auto, cat.tr("Auto-adjust to max volumetric speed"));
+                let auto = &mut self.auto;
+                range(ui, cat, &mut self.p, ["Start speed: ", "End speed: "], "mm/s", |ui, p| {
+                    scale_checkbox(ui, cat, p);
+                    crate::controls::tick(ui, auto, cat.tr("Auto-adjust to max volumetric speed"))
+                        .tip(cat.tr(concat!(
+                        "If the end speed would exceed the filament's maximum volumetric speed, automatically lower ",
+                        "the layer height so the target speed can still be reached."
+                    )));
+                });
             }
-            Cornering | Frequency | Damping => {
-                ui.horizontal(|ui| {
-                    crate::controls::radio_value(ui, &mut p.test_model, 0, cat.tr("Ringing Tower"));
-                    crate::controls::radio_value(ui, &mut p.test_model, 1, cat.tr("Fast Tower"));
-                    if mode == Cornering {
-                        crate::controls::radio_value(ui, &mut p.test_model, 2, cat.tr("SCV-V2"));
+            Cornering => self.cornering(ui, c, cat),
+            Frequency | Damping => self.shaping(ui, c, cat, mode),
+        }
+    }
+    fn temperature(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
+        let p = &mut self.p;
+        form::group(ui, cat.tr("Filament type"), |ui| {
+            let names: Vec<_> = dialog::TEMPERATURE_RANGES.iter().map(|r| cat.tr(r.0)).collect();
+            if form::radios(ui, "material", 2, &names, &mut self.material) {
+                let (_, start, end) = dialog::TEMPERATURE_RANGES[self.material];
+                p.start = start.into();
+                p.end = end.into();
+            }
+        });
+        if c.bool("belt_printer") == Some(true) {
+            form::group(ui, cat.tr("Test model"), |ui| {
+                let names = ["Standard", "Overhang"].map(|n| cat.context("Test model", n));
+                form::radios(ui, "model", 1, &names, &mut p.test_model);
+            });
+        }
+        form::group(ui, cat.tr("Settings"), |ui| {
+            let unit = cat.tr("℃");
+            let labels = ["Start temp: ", "End temp: ", "Temp step: "].map(|l| cat.tr(l));
+            let column = form::column(ui, &labels);
+            for (label, value) in labels.iter().zip([&mut p.start, &mut p.end]) {
+                if form::row(ui, column, label, |ui| form::number(ui, value, unit)).lost_focus() {
+                    let (n, message) = dialog::temperature_field(*value as u32);
+                    *value = n.into();
+                    if message.is_some() {
+                        self.error = cat.tr("Supported range: 170%s - 500%s").replace("%s", unit);
                     }
-                });
-                if mode == Cornering {
-                    let units = if dialog::cornering_limits(c).0 < 1. { " mm" } else { " mm/s" };
-                    field(ui, cat.tr("Start: "), &mut p.start, units);
-                    field(ui, cat.tr("End: "), &mut p.end, units);
-                    use orca_config::enums::GCodeFlavor;
-                    ui.set_max_width(300.);
-                    ui.weak(cat.tr("Note: Lower values = sharper corners but slower speeds."));
-                    let note = match c.enumeration::<GCodeFlavor>("gcode_flavor") {
-                        Some(GCodeFlavor::MarlinFirmware) if dialog::cornering_limits(c).0 < 1. => {
-                            "Marlin 2 Junction Deviation detected:\nTo test Classic Jerk, set 'Maximum Junction Deviation' in Motion ability to 0."
-                        }
-                        Some(GCodeFlavor::MarlinFirmware) => {
-                            "Marlin 2 Classic Jerk detected:\nTo test Junction Deviation, set 'Maximum Junction Deviation' in Motion ability to a value > 0."
-                        }
-                        Some(GCodeFlavor::RepRapFirmware) => {
-                            "RepRap detected: Jerk in mm/s.\nOrcaSlicer will convert the values to mm/min when necessary."
-                        }
-                        _ => return,
-                    };
-                    ui.weak(cat.tr(note));
-                    return;
                 }
-                use orca_config::enums::GCodeFlavor;
-                let flavor = c.enumeration::<GCodeFlavor>("gcode_flavor");
-                let shared = flavor == Some(GCodeFlavor::RepRapFirmware);
-                ComboBox::from_label(cat.tr("Input shaper type")).selected_text(&p.shaper_type).show_ui(ui, |ui| {
-                    for &label in dialog::shapers(c) {
-                        crate::controls::row_value(ui, &mut p.shaper_type, label.to_owned(), label);
-                    }
-                });
-                ui.weak(cat.tr(match flavor {
+            }
+            ui.add_enabled_ui(false, |ui| {
+                form::row(ui, column, labels[2], |ui| form::text(ui, &mut "5".to_owned(), unit));
+            });
+            scale_checkbox(ui, cat, p);
+        });
+    }
+    fn cornering(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
+        use orca_config::enums::GCodeFlavor;
+        let p = &mut self.p;
+        form::group(ui, cat.tr("Test model"), |ui| {
+            let names = ["Ringing Tower", "Fast Tower", "SCV-V2"].map(|n| cat.tr(n));
+            form::radios(ui, "model", 1, &names, &mut p.test_model);
+        });
+        form::group(ui, cat.tr("Cornering settings"), |ui| {
+            let unit = if dialog::cornering_limits(c).0 < 1. { "mm" } else { "mm/s" };
+            let labels = ["Start: ", "End: "].map(|l| cat.tr(l));
+            let column = form::column(ui, &labels);
+            for (label, value) in labels.iter().zip([&mut p.start, &mut p.end]) {
+                form::row(ui, column, label, |ui| form::fraction(ui, value, unit));
+            }
+            note(ui, cat.tr("Note: Lower values = sharper corners but slower speeds."));
+            let second = match c.enumeration::<GCodeFlavor>("gcode_flavor") {
+                Some(GCodeFlavor::MarlinFirmware) if dialog::cornering_limits(c).0 < 1. => {
+                    "Marlin 2 Junction Deviation detected:
+To test Classic Jerk, set 'Maximum Junction Deviation' in Motion ability to 0."
+                }
+                Some(GCodeFlavor::MarlinFirmware) => {
+                    "Marlin 2 Classic Jerk detected:
+To test Junction Deviation, set 'Maximum Junction Deviation' in Motion ability to a value > 0."
+                }
+                Some(GCodeFlavor::RepRapFirmware) => {
+                    "RepRap detected: Jerk in mm/s.
+OrcaSlicer will convert the values to mm/min when necessary."
+                }
+                _ => return,
+            };
+            note(ui, cat.tr(second));
+        });
+    }
+    fn shaping(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language, mode: Mode) {
+        use orca_config::enums::GCodeFlavor;
+        let p = &mut self.p;
+        let flavor = c.enumeration::<GCodeFlavor>("gcode_flavor");
+        let shared = flavor == Some(GCodeFlavor::RepRapFirmware);
+        form::group(ui, cat.tr("Test model"), |ui| {
+            let names = ["Ringing Tower", "Fast Tower"].map(|n| cat.tr(n));
+            form::radios(ui, "model", 1, &names, &mut p.test_model);
+        });
+        form::group(ui, cat.tr("Input shaper type"), |ui| {
+            let types: Vec<_> = dialog::shapers(c).iter().map(|&t| t.to_owned()).collect();
+            let mut at = types.iter().position(|t| *t == p.shaper_type).unwrap_or_default();
+            form::radios(ui, "shaper", 3, &types, &mut at);
+            if let Some(kind) = types.get(at) {
+                p.shaper_type.clone_from(kind);
+            }
+            note(
+                ui,
+                cat.tr(match flavor {
                     Some(GCodeFlavor::MarlinFirmware | GCodeFlavor::MarlinLegacy) => {
-                        "Marlin version => 2.1.2\nFixed-Time motion not yet implemented."
+                        "Marlin version => 2.1.2
+Fixed-Time motion not yet implemented."
                     }
                     Some(GCodeFlavor::Klipper) => "Klipper version => 0.9.0",
                     Some(GCodeFlavor::RepRapFirmware) => {
-                        "RepRapFirmware version => 3.4.0\nCheck your firmware documentation for supported shaper types."
+                        "RepRapFirmware version => 3.4.0
+Check your firmware documentation for supported shaper types."
                     }
                     _ if mode == Frequency => {
                         "Please ensure the selected type is compatible with your firmware version."
                     }
                     _ => "Check firmware compatibility.",
-                }));
-                ui.label(cat.tr("Frequency settings"));
-                if mode == Frequency {
-                    for (label, values) in
-                        [("X Start / End: ", &mut p.frequency_x), ("Y Start / End: ", &mut p.frequency_y)]
-                    {
-                        ui.horizontal(|ui| {
-                            ui.label(cat.tr(if shared { "Frequency (Start / End): " } else { label }));
-                            for v in values {
-                                ui.add(DragValue::new(v).suffix(" Hz"));
-                            }
-                        });
-                        if shared {
-                            break;
-                        }
-                    }
-                    field(ui, cat.tr("Damp: "), &mut p.start, "");
-                    ui.weak(cat.tr("Recommended: Set Damp to 0.\nThis will use the printer's default or saved value."));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label(cat.tr(if shared { "Frequency: " } else { "Frequency X / Y: " }));
-                        ui.add(DragValue::new(&mut p.frequency_x[0]).suffix(" Hz"));
-                        if !shared {
-                            ui.add(DragValue::new(&mut p.frequency_y[0]).suffix(" Hz"));
+                }),
+            );
+        });
+        form::group(ui, cat.tr("Frequency settings"), |ui| {
+            if mode == Frequency {
+                let x = if shared { "Frequency (Start / End): " } else { "X Start / End: " };
+                let labels = [x, "Y Start / End: ", "Damp: "].map(|l| cat.tr(l));
+                let column = form::column(ui, &labels);
+                let axes = [&mut p.frequency_x, &mut p.frequency_y];
+                for (label, values) in labels.iter().zip(axes).take(if shared { 1 } else { 2 }) {
+                    form::row(ui, column, label, |ui| {
+                        for value in values {
+                            form::number(ui, value, "Hz");
                         }
                     });
-                    ui.horizontal(|ui| {
-                        ui.label(cat.tr("Damp (Start / End): "));
-                        for v in [&mut p.start, &mut p.end] {
-                            ui.add(DragValue::new(v).speed(0.001).max_decimals(4));
-                        }
-                    });
-                    ui.weak(cat.tr("Note: Use previously calculated frequencies."));
                 }
+                form::row(ui, column, labels[2], |ui| form::fraction(ui, &mut p.start, ""));
+            } else {
+                let x = if shared { "Frequency: " } else { "Frequency X / Y: " };
+                let labels = [x, "Damp (Start / End): "].map(|l| cat.tr(l));
+                let column = form::column(ui, &labels);
+                form::row(ui, column, labels[0], |ui| {
+                    form::number(ui, &mut p.frequency_x[0], "Hz");
+                    if !shared {
+                        form::number(ui, &mut p.frequency_y[0], "Hz");
+                    }
+                });
+                form::row(ui, column, labels[1], |ui| {
+                    form::fraction(ui, &mut p.start, "");
+                    form::fraction(ui, &mut p.end, "");
+                });
             }
-        }
+            note(
+                ui,
+                cat.tr(if mode == Frequency {
+                    "Recommended: Set Damp to 0.\nThis will use the printer's default or saved value."
+                } else {
+                    "Note: Use previously calculated frequencies."
+                }),
+            );
+        });
     }
+
     fn project(&mut self, app: &App, accepted: bool) -> Result<Option<Project>, String> {
         let bundle = app.settings.bundle.as_ref();
         let reset = bundle.and_then(orca_presets::PresetBundle::after_project_reset);
@@ -389,21 +467,28 @@ fn scale_checkbox(ui: &mut Ui, cat: &Language, p: &mut Params) {
     )));
 }
 
-fn field(ui: &mut Ui, label: &str, x: &mut f64, unit: &str) -> Response {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(DragValue::new(x).speed(0.001).max_decimals(4).suffix(unit))
-    })
-    .inner
-}
-fn range(ui: &mut Ui, cat: &Language, p: &mut Params, labels: [&str; 3], unit: &str) {
-    for (label, x) in labels.into_iter().zip([&mut p.start, &mut p.end, &mut p.step]) {
-        if label == "Step" {
-            field(ui, &format!("{}: ", cat.context("Increment", label)), x, unit);
-        } else {
-            field(ui, cat.tr(label), x, unit);
+/// The "Settings" group of a test over a range: start, end and step, then what `more` adds.
+fn range(
+    ui: &mut Ui,
+    cat: &Language,
+    p: &mut Params,
+    labels: [&str; 2],
+    unit: &str,
+    more: impl FnOnce(&mut Ui, &mut Params),
+) {
+    form::group(ui, cat.tr("Settings"), |ui| {
+        let step = format!("{}: ", cat.context("Increment", "Step"));
+        let labels = [cat.tr(labels[0]), cat.tr(labels[1]), &step];
+        let column = form::column(ui, &labels);
+        for (label, value) in labels.iter().zip([&mut p.start, &mut p.end, &mut p.step]) {
+            form::row(ui, column, label, |ui| form::number(ui, value, unit));
         }
-    }
+        more(ui, p);
+    });
+}
+fn note(ui: &mut Ui, text: &str) {
+    ui.add(eframe::egui::Label::new(text).wrap());
+    ui.add_space(6.);
 }
 impl App {
     pub fn calibration_menu(&mut self, ui: &mut Ui) {
@@ -463,20 +548,21 @@ impl App {
         let Some(mut d) = self.calibration.take() else {
             return;
         };
-        let mut open = true;
         let mut submit = false;
         let mut cancel = false;
         let accepted = d.confirm.is_some();
         let blocked = accepted || !d.error.is_empty();
-        Window::new(self.tr(d.title())).enabled(!blocked).open(&mut open).collapsible(false).show(ctx, |ui| {
-            let layer = ui.layer_id();
-            ui.memory_mut(|memory| memory.set_modal_layer(layer));
-            d.fields(ui, &self.editor.scene.config, &self.cat);
-            ui.horizontal(|ui| {
-                submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
-                cancel = ui.button(self.tr("Cancel")).clicked();
+        let icon = self.icon("toolbar_wiki:white");
+        let hint = self.tr("Wiki Guide");
+        let wiki = (d.wiki(), hint.as_str());
+        let title = self.tr(d.title());
+        let closed = form::show(ctx, &title, |ui| {
+            ui.add_enabled_ui(!blocked, |ui| {
+                d.fields(ui, &self.editor.scene.config, &self.cat);
+                submit = form::footer(ui, wiki, icon, (self.job.is_none(), &self.tr("OK")));
             });
         });
+        let open = blocked || !closed;
         if !d.error.is_empty() {
             // A validation warning always returns to the same form. Acknowledging
             // it must never take the path that accepts a proposed adjustment.
@@ -976,22 +1062,10 @@ mod tests {
         d.p.end = 0.7;
         let cancel = |app: &mut App| {
             let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
-            let output = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
-            let pos = output
-                .shapes
-                .into_iter()
-                .find_map(|s| match s.shape {
-                    Shape::Text(t) if t.galley.text() == app.tr("Cancel") => Some(t.pos + vec2(4., 4.)),
-                    _ => None,
-                })
-                .unwrap();
-            for pressed in [true, false] {
-                let events = vec![
-                    Event::PointerMoved(pos),
-                    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
-                ];
-                let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
-            }
+            let key = Key::Escape;
+            let events =
+                vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
             assert!(app.calibration.is_none());
         };
         cancel(&mut app);

@@ -68,6 +68,8 @@ impl Plate {
 }
 impl App {
     fn plate_dialog(&mut self, ctx: &Context) {
+        let open = self.prepare.panels.request.is_some() || self.prepare.panels.draft.is_some();
+        let extra = if open { self.extra() } else { Default::default() };
         let panels = &mut self.prepare.panels;
         if let Some(index) = panels.request.take() {
             let Some(p) = self.editor.scene.plates.plates.get(index) else { return };
@@ -168,6 +170,9 @@ impl App {
                     own: 0,
                     enabled: true,
                     single_gantry: false,
+                    hint: crate::hints::text(cat, "Process", def, None),
+                    wiki: "",
+                    extra: &extra,
                 };
                 if let Some(edit) = ui.push_id(key, |ui| field.draw(ui, &mut p.input)).inner {
                     match edit {
