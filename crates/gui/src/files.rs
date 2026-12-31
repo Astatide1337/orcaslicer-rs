@@ -1,6 +1,7 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
     App, dialog, job, mesh_export,
+    release_dialogs::{dialog_buttons, message_dialog},
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -433,54 +434,48 @@ impl App {
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Some(next) = self.files.pending.take() {
-            let mut choice = None;
-            Modal::new(Id::new("save changes")).show(ctx, |ui| {
+            let title = format!("OrcaSlicer - {}", self.tr("Save"));
+            let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
+            let response = message_dialog(ctx, "save changes", 360.).show(ctx, |ui| {
+                ui.set_width(340.);
+                ui.heading(&title);
                 ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
                 ui.checkbox(&mut self.files.remember_choice, self.cat.tr("Remember my choice."));
-                ui.horizontal(|ui| {
-                    for label in ["Save", "Don't save", "Cancel"] {
-                        if ui.button(self.tr(label)).clicked() {
-                            choice = Some(label);
-                        }
-                    }
-                });
+                dialog_buttons(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0)
             });
-            if let Some(answer) = choice
-                && std::mem::take(&mut self.files.remember_choice)
-                && answer != "Cancel"
-            {
-                self.desktop.config.settings["app"]["save_project_choise"] =
-                    if answer == "Save" { "yes" } else { "no" }.into();
-                self.desktop.dirty = true;
+            let choice = response.inner;
+            let closed = response.should_close();
+            if choice.is_some() || closed {
+                let remember = std::mem::take(&mut self.files.remember_choice);
+                if remember && let Some(answer @ (0 | 1)) = choice {
+                    self.desktop.config.settings["app"]["save_project_choise"] =
+                        if answer == 0 { "yes" } else { "no" }.into();
+                    self.desktop.dirty = true;
+                }
             }
             match choice {
-                Some("Save") => match self.save_file("save_project") {
+                Some(0) => match self.save_file("save_project") {
                     Ok(true) => self.proceed(next, ctx),
                     Ok(false) => {}
                     Err(e) => self.message = e,
                 },
-                Some("Don't save") => self.proceed(next, ctx),
-                None => self.files.pending = Some(next),
+                Some(1) => self.proceed(next, ctx),
+                None if !closed => self.files.pending = Some(next),
                 _ => {}
             }
         } else if let Some((paths, mut auto)) = self.files.multi.take() {
-            let mut answer = None;
-            Modal::new(Id::new("multiple parts")).show(ctx, |ui| {
+            let buttons = [self.tr("Yes"), self.tr("No"), self.tr("Cancel")];
+            let response = message_dialog(ctx, "multiple parts", 360.).show(ctx, |ui| {
+                ui.set_width(340.);
                 ui.heading(self.tr("An object with multiple parts was detected"));
                 ui.label(self.tr("Load these files as a single object with multiple parts?\n"));
                 ui.checkbox(&mut auto, self.tr("Auto-Drop"));
-                ui.horizontal(|ui| {
-                    for label in ["Yes", "No", "Cancel"] {
-                        if ui.button(self.tr(label)).clicked() {
-                            answer = Some(label);
-                        }
-                    }
-                });
+                dialog_buttons(ui, &buttons.each_ref().map(|label| (label.as_str(), true)), 0)
             });
-            match answer {
-                Some("Cancel") => {}
-                Some(choice) => self.begin_import(paths, choice == "Yes", auto),
-                None => self.files.multi = Some((paths, auto)),
+            match response.inner {
+                Some(choice @ (0 | 1)) => self.begin_import(paths, choice == 0, auto),
+                None if !response.should_close() => self.files.multi = Some((paths, auto)),
+                _ => {}
             }
         } else {
             self.import_dialog(ctx, rs);

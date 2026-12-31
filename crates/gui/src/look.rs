@@ -107,6 +107,22 @@ impl Look {
     pub fn home_avatar(self) -> (Color32, Color32) {
         (self.pick(0xE6EBEA, 0x3A3A40), self.pick(0x9AA5A3, 0x7E8785))
     }
+    // Widgets/Button.cpp, ButtonType::Choice.
+    pub fn choice_button(self, enabled: bool, primary: bool, hover: bool, focus: bool) -> (Color32, Color32, Color32) {
+        let (fill, text) = match (enabled, primary, hover) {
+            (false, _, _) => (self.home_button(), self.pick(0x6B6A6A, 0x909090)),
+            (_, true, true) => (self.home_accent_hover(), Color32::from_gray(254)),
+            (_, true, _) => (self.accent(), Color32::from_gray(254)),
+            (_, _, true) => (self.home_button_hover(), self.text),
+            _ => (self.home_button(), self.text),
+        };
+        let border = match (focus, primary) {
+            (true, true) => self.pick(0x00FFD4, 0x22BFB0),
+            (true, false) => self.accent(),
+            _ => fill,
+        };
+        (fill, text, border)
+    }
     pub fn of(ui: &Ui) -> Self {
         Self::new(ui.visuals().dark_mode)
     }
