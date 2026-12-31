@@ -71,6 +71,10 @@ pub struct Desktop {
     startup_files: Vec<String>,
 }
 impl Desktop {
+    /// Like `flag`, for what is on unless the user switched it off.
+    pub fn shown(&self, key: &str) -> bool {
+        self.config.settings["app"][key].is_null() || self.flag(key)
+    }
     pub fn flag(&self, key: &str) -> bool {
         let value = &self.config.settings["app"][key];
         value == true || value == "1" || value == "true"
@@ -155,7 +159,7 @@ impl Desktop {
         }
     }
     pub fn viewport(&self) -> ViewportBuilder {
-        let view = ViewportBuilder::default().with_inner_size([1280., 820.]);
+        let view = ViewportBuilder::default().with_inner_size([1200., 800.]).with_decorations(!crate::frame::OWN_FRAME);
         let fields =
             self.text("window_mainframe").split(';').map(|v| v.trim().parse::<i32>()).collect::<Result<Vec<_>, _>>();
         if let Ok(v) = fields

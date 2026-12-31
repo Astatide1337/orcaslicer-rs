@@ -171,7 +171,7 @@ impl Printers {
         self.edit = false;
         Ok(())
     }
-    fn configure(&mut self) {
+    pub fn configure(&mut self) {
         self.name = self.selected.split_once(" * ").map_or("", |v| v.0).to_owned();
         self.draft = self.saved.clone();
         self.found.clear();

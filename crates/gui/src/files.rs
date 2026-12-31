@@ -380,45 +380,45 @@ impl App {
         }
         Ok(())
     }
-    pub fn file_menu(&mut self, ui: &mut Ui) {
-        if self.monitor.is_some() && ui.add_enabled(self.can_print_all(), Button::new(self.tr("Print all"))).clicked() {
-            self.print_all(ui.ctx());
-            ui.close();
-        }
-        ui.menu_button(self.tr("Recent Projects"), |ui| {
-            for p in self.desktop.recent().into_iter().map(PathBuf::from) {
-                if ui.button(p.to_string_lossy()).clicked() {
-                    ui.close();
-                    self.request(Next::Open(p), ui.ctx());
-                }
+    pub fn import_items(&mut self, ui: &mut Ui) {
+        for (id, label) in [("import_model", "Import 3MF/STL/STEP/SVG/OBJ/AMF"), ("import_zip", "Import ZIP Archive")] {
+            if ui.add_enabled(self.enabled(id), Button::new(format!("{}…", self.tr(label)))).clicked() {
+                ui.close();
+                self.action(id, ui.ctx());
             }
-        });
-        if ui.add_enabled(self.enabled("import_zip"), Button::new(self.tr("Import ZIP Archive"))).clicked() {
-            ui.close();
-            self.action("import_zip", ui.ctx());
         }
+        if self.settings.bundle.is_some() && ui.button(format!("{}…", self.tr("Import Configs"))).clicked() {
+            ui.close();
+            self.import_configs();
+        }
+    }
+    pub fn export_items(&mut self, ui: &mut Ui) {
         for (id, label) in [
             ("export_stl", "Export all objects as one STL"),
+            ("stl", "Export all objects as STLs"),
             ("export_drc", "Export all objects as one DRC"),
-            ("export_config", "Export Config"),
+            ("drc", "Export all objects as DRCs"),
+            ("export_sliced_file", "Export plate sliced file"),
+            ("export_all_archive", "Export all plate sliced file"),
             ("export_gcode", "Export G-code"),
             ("export_toolpaths", "Export toolpaths as OBJ"),
-            ("export_all_archive", "Export all plate sliced file"),
+            ("export_config", "Export Config"),
         ] {
-            if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
+            let each = matches!(id, "stl" | "drc");
+            let enabled = self.enabled(if each { "export_stl" } else { id });
+            if ui.add_enabled(enabled, Button::new(self.tr(label))).clicked() {
                 ui.close();
-                if let Err(e) = self.save_file(id) {
+                if each {
+                    self.export_each(id);
+                } else if let Err(e) = self.save_file(id) {
                     self.message = e;
                 }
             }
         }
-        for (ext, label) in [("stl", "Export all objects as STLs"), ("drc", "Export all objects as DRCs")] {
-            if ui.add_enabled(self.enabled("export_stl"), Button::new(self.tr(label))).clicked() {
-                ui.close();
-                self.export_each(ext);
-            }
+        if self.settings.bundle.is_some() && ui.button(self.tr("Export Preset Bundle")).clicked() {
+            ui.close();
+            self.export_bundle();
         }
-        self.bundle_menu(ui);
     }
     pub fn file_dialogs(&mut self, ctx: &Context, rs: Option<&eframe::egui_wgpu::RenderState>) {
         if let Some(next) = self.files.pending.take() {

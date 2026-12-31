@@ -2,6 +2,7 @@
 use crate::{
     App,
     fields::{self, Change},
+    look::{self, Look},
 };
 use eframe::egui::*;
 use orca_config::{
@@ -49,144 +50,156 @@ impl Field<'_> {
             def.key
         });
         let mut commit = None;
-        ui.horizontal(|ui| {
-            if let Some(state) = state {
-                let id = ui.id().with(("last meaningful", preset));
-                let mut checked = state.checked;
-                let previous = ui.data(|d| d.get_temp::<String>(id));
-                let next = state.toggle(self.option, self.slot, previous.as_deref());
-                let available = next.is_ok() && self.enabled && !def.readonly;
-                let response = ui
-                    .add_enabled(available, Checkbox::without_text(&mut checked))
-                    .on_disabled_hover_text(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
-                    .on_hover_text(self.cat.tr(if checked { "Reset" } else { "N/A" }));
-                if response.changed() {
-                    if state.checked {
-                        ui.data_mut(|d| d.insert_temp(id, original.clone()));
-                    }
-                    commit = next.ok().map(Edit::Reset);
+        let look = Look::of(ui);
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 33.), Sense::hover());
+        // `OG_CustomCtrl`: the label from 34, the field from 290 with a width of 144.
+        let wide = (row.width() / 470.).min(1.5);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(row).layout(Layout::left_to_right(Align::Center)));
+        child.spacing_mut().item_spacing.x = 4.;
+        let ui = &mut child;
+        if let Some(state) = state {
+            let id = ui.id().with(("last meaningful", preset));
+            let mut checked = state.checked;
+            let previous = ui.data(|d| d.get_temp::<String>(id));
+            let next = state.toggle(self.option, self.slot, previous.as_deref());
+            let available = next.is_ok() && self.enabled && !def.readonly;
+            let response = ui
+                .add_enabled(available, Checkbox::without_text(&mut checked))
+                .on_disabled_hover_text(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
+                .on_hover_text(self.cat.tr(if checked { "Reset" } else { "N/A" }));
+            if response.changed() {
+                if state.checked {
+                    ui.data_mut(|d| d.insert_temp(id, original.clone()));
                 }
+                commit = next.ok().map(Edit::Reset);
             }
-            let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
-            let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
-            let colour = self.labels.field(system, changed);
-            if changed && !def.readonly {
-                let reset =
-                    ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.tr("Reset"));
-                let center = reset.rect.center();
-                let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
-                ui.painter().add(Shape::line(
-                    points.map(|(x, y)| center + vec2(x, y)).to_vec(),
-                    Stroke::new(1.5, ui.visuals().text_color()),
-                ));
-                if reset.clicked() {
-                    let mut reset = self.base.clone();
-                    if self.option.is_vector()
-                        && !matches!(
-                            self.option.value,
-                            Value::Points(_) | Value::PointsGroups(_) | Value::IntsGroups(_)
-                        )
-                        && self.base.len().is_some_and(|n| n > 0)
-                    {
-                        reset = self.option.clone();
-                        if reset.set_at(self.base, self.slot, self.slot.min(self.base.len().unwrap() - 1)).is_err() {
-                            return;
-                        }
+        }
+        let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
+        let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
+        let colour = self.labels.field(system, changed);
+        if changed && !def.readonly {
+            let reset = ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.tr("Reset"));
+            let center = reset.rect.center();
+            let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
+            ui.painter().add(Shape::line(
+                points.map(|(x, y)| center + vec2(x, y)).to_vec(),
+                Stroke::new(1.5, ui.visuals().text_color()),
+            ));
+            if reset.clicked() {
+                let mut reset = self.base.clone();
+                if self.option.is_vector()
+                    && !matches!(self.option.value, Value::Points(_) | Value::PointsGroups(_) | Value::IntsGroups(_))
+                    && self.base.len().is_some_and(|n| n > 0)
+                {
+                    reset = self.option.clone();
+                    if reset.set_at(self.base, self.slot, self.slot.min(self.base.len().unwrap() - 1)).is_err() {
+                        return None;
                     }
-                    commit = Some(Edit::Reset(reset));
                 }
-            } else {
-                ui.add_space(18.);
+                commit = Some(Edit::Reset(reset));
             }
-            let enabled = state.is_none_or(|v| v.checked && v.reason.is_none());
-            let original = if let Some(v) = state.filter(|s| !s.checked) {
-                v.inherited.clone().unwrap_or_else(|| self.cat.tr("N/A").to_string())
-            } else {
-                original
-            };
-            ui.add_enabled_ui(!def.readonly && self.enabled && enabled, |ui| {
-                ui.add_sized(
-                    [ui.available_width() * 0.46, 20.],
-                    Label::new(RichText::new(label).color(colour)).truncate(),
-                )
-                .on_hover_text(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
-                if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
-                    let mut value = original == "1";
-                    if ui.checkbox(&mut value, "").changed() {
-                        commit = Some(Edit::Text(u8::from(value).to_string()));
-                    }
-                } else if !def.enum_values.is_empty() && matches!(self.option.value, Value::Enum(_) | Value::Enums(_)) {
-                    let label = |i: usize| {
-                        self.cat.tr(if self.single_gantry && i < 2 {
-                            ["Left", "Right"][i]
-                        } else {
-                            def.enum_labels.get(i).copied().unwrap_or(def.enum_values[i])
-                        })
-                    };
-                    let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
-                    ComboBox::from_id_salt(def.key).width(100.).selected_text(name).show_ui(ui, |ui| {
-                        for (i, &v) in def.enum_values.iter().enumerate() {
-                            if self.single_gantry && i >= 2 {
-                                break;
-                            }
-                            if ui.selectable_label(v == original, label(i)).clicked() {
-                                commit = Some(Edit::Text(v.into()));
-                            }
-                        }
-                    });
-                } else if def.key == "printable_area" {
-                    if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
-                        commit = Some(Edit::Bed);
-                    }
-                } else if def.key == "filament_ramming_parameters" {
-                    if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
-                        commit = Some(Edit::Ramming(original));
-                    }
-                } else if def.is_code || def.multiline {
-                    if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
-                        commit = Some(Edit::Code(original));
-                    }
-                } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
-                    let mut rgb =
-                        Color32::from_hex(&original).map(|c| c.to_array()[..3].try_into().unwrap()).unwrap_or([255; 3]);
-                    if ui.color_edit_button_srgb(&mut rgb).changed() {
-                        commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
-                    }
-                } else {
-                    let id = ui.id().with("value");
-                    let mut text =
-                        draft.as_ref().filter(|d| d.0 == id).map_or_else(|| original.clone(), |d| d.1.clone());
-                    let response = ui.add(TextEdit::singleline(&mut text).id(id).desired_width(72.));
-                    if response.changed() {
-                        *draft = Some((id, text.clone()));
-                    }
-                    if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
-                        *draft = None;
-                        if !ui.input(|i| i.key_pressed(Key::Escape)) {
-                            commit = Some(Edit::Text(text));
-                        }
-                    }
-                    if matches!(self.option.value, Value::FloatOrPercent(_) | Value::FloatsOrPercents(_)) {
-                        let percent = original.ends_with('%');
-                        if ui
-                            .small_button(if percent {
-                                "%"
-                            } else {
-                                def.sidetext.split_whitespace().next().unwrap_or("mm")
-                            })
-                            .clicked()
-                        {
-                            commit = Some(Edit::Text(if percent {
-                                original.trim_end_matches('%').into()
-                            } else {
-                                format!("{original}%")
-                            }));
-                        }
-                    } else {
-                        ui.small(self.cat.tr(def.sidetext));
-                    }
-                }
+        }
+        ui.advance_cursor_after_rect(Rect::from_min_max(
+            row.min,
+            pos2((row.left() + 30.).max(ui.cursor().left()), row.max.y),
+        ));
+        let enabled = state.is_none_or(|v| v.checked && v.reason.is_none());
+        let original = if let Some(v) = state.filter(|s| !s.checked) {
+            v.inherited.clone().unwrap_or_else(|| self.cat.tr("N/A").to_string())
+        } else {
+            original
+        };
+        ui.add_enabled_ui(!def.readonly && self.enabled && enabled, |ui| {
+            let start = row.left() + 290. * wide;
+            let room = Rect::from_min_max(pos2(ui.cursor().left(), row.top()), pos2(start - 6., row.bottom()));
+            let text = Label::new(RichText::new(label).color(colour).size(look::TEXT)).truncate();
+            ui.scope_builder(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)), |ui| {
+                ui.add(text).on_hover_text(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
             });
+            ui.advance_cursor_after_rect(Rect::from_min_max(row.min, pos2(start - 4., row.max.y)));
+            let size = vec2(144., 33.);
+            if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
+                let mut value = original == "1";
+                if look::check(ui, &mut value).changed() {
+                    commit = Some(Edit::Text(u8::from(value).to_string()));
+                }
+            } else if !def.enum_values.is_empty() && matches!(self.option.value, Value::Enum(_) | Value::Enums(_)) {
+                let label = |i: usize| {
+                    self.cat.tr(if self.single_gantry && i < 2 {
+                        ["Left", "Right"][i]
+                    } else {
+                        def.enum_labels.get(i).copied().unwrap_or(def.enum_values[i])
+                    })
+                };
+                let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
+                let box_ = look::choice(ui, size, 0, name, None);
+                look::list(&box_, |ui| {
+                    for (i, &v) in def.enum_values.iter().enumerate() {
+                        if self.single_gantry && i >= 2 {
+                            break;
+                        }
+                        if ui.selectable_label(v == original, label(i)).clicked() {
+                            commit = Some(Edit::Text(v.into()));
+                        }
+                    }
+                });
+            } else if def.key == "printable_area" {
+                if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                    commit = Some(Edit::Bed);
+                }
+            } else if def.key == "filament_ramming_parameters" {
+                if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                    commit = Some(Edit::Ramming(original));
+                }
+            } else if def.is_code || def.multiline {
+                if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
+                    commit = Some(Edit::Code(original));
+                }
+            } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
+                let mut rgb =
+                    Color32::from_hex(&original).map(|c| c.to_array()[..3].try_into().unwrap()).unwrap_or([255; 3]);
+                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                    commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
+                }
+            } else {
+                let id = ui.id().with("value");
+                let mut text = draft.as_ref().filter(|d| d.0 == id).map_or_else(|| original.clone(), |d| d.1.clone());
+                let percent = original.ends_with('%');
+                let either = matches!(self.option.value, Value::FloatOrPercent(_) | Value::FloatsOrPercents(_));
+                let unit = match either {
+                    true if percent => "%",
+                    true => def.sidetext.split_whitespace().next().unwrap_or("mm"),
+                    false => self.cat.tr(def.sidetext),
+                };
+                let (field, _) = ui.allocate_exact_size(size, Sense::hover());
+                let focus = ui.memory(|m| m.has_focus(id));
+                let line = if focus || ui.rect_contains_pointer(field) { look::TEAL } else { look.line };
+                let fill = if ui.is_enabled() { look.panel } else { look.header };
+                ui.painter().rect(field, 0., fill, Stroke::new(1., line), StrokeKind::Inside);
+                let unit = ui.painter().layout_no_wrap(unit.into(), FontId::proportional(12.), look.soft);
+                let at = field.right_bottom() - unit.size() - vec2(9., 5.);
+                let place = Rect::from_min_size(at, unit.size());
+                ui.painter().galley(at, unit, look.soft);
+                if either && ui.interact(place.expand(3.), id.with("unit"), Sense::click()).clicked() {
+                    commit = Some(Edit::Text(if percent {
+                        original.trim_end_matches('%').into()
+                    } else {
+                        format!("{original}%")
+                    }));
+                }
+                let entry = Rect::from_min_max(field.min + vec2(4., 0.), pos2(place.left() - 2., field.max.y));
+                let input = TextEdit::singleline(&mut text).id(id).frame(false).font(FontId::proportional(look::TEXT));
+                let response = ui.put(entry, input.vertical_align(Align::Center).margin(Margin::ZERO));
+                if response.changed() {
+                    *draft = Some((id, text.clone()));
+                }
+                if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
+                    *draft = None;
+                    if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                        commit = Some(Edit::Text(text));
+                    }
+                }
+            }
         });
         commit
     }

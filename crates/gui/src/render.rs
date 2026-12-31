@@ -19,6 +19,7 @@ fn plate_vertices(
     plate: &orca_plates::PartPlate,
     bed: &[[f64; 2]],
     artwork: Option<&crate::bed::Artwork>,
+    current: bool,
 ) {
     if let Some(art) = artwork
         && let Some(mesh) = &art.mesh
@@ -33,9 +34,11 @@ fn plate_vertices(
             offset -= Vec3::new(*a as f32 / 2., *b as f32 / 2., 0.);
         }
         for face in mesh.its().indices() {
-            for &v in face {
-                let p = Vec3::from(mesh.its().vertices()[v]) + offset;
-                data.push([p.x, p.y, p.z, 0.17, 0.19, 0.20, 0., 0., 0.]);
+            let corners = face.map(|v| Vec3::from(mesh.its().vertices()[v]) + offset);
+            // The shader gives it its colour and light, so its normal is in place of the colour.
+            let n = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize_or_zero();
+            for p in corners {
+                data.push([p.x, p.y, p.z, n.x, n.y, n.z, 0., 0., 0.]);
             }
         }
     }
@@ -58,10 +61,27 @@ fn plate_vertices(
     if w <= 0. || h <= 0. {
         return;
     }
+    // `Bed_2D::calculate_grid_step`
+    let step = match w.min(h) {
+        side if side >= 6000. => 100.,
+        side if side >= 1200. => 50.,
+        side if side >= 600. => 20.,
+        _ => 10.,
+    };
     for [x, y] in triangles {
         let u = (x - min[0]) * w.recip();
         let v = 1. - (y - min[1]) * h.recip();
-        data.push([x, y, -0.04, 0.23, 0.26, 0.27, 1., u, v]);
+        // In place of a colour: the lines of the grid from the origin, and whether the plate is chosen
+        let [dx, dy] = [x - plate.origin[0] as f32, y - plate.origin[1] as f32].map(|v| v / step);
+        let mode = if artwork.is_some_and(|a| a.area.is_none() && a.texture.is_some()) { 1. } else { 1.1 };
+        data.push([x, y, -0.04, dx, dy, f32::from(current), mode, u, v]);
+    }
+    if let Some([left, low, right, high]) = artwork.filter(|a| a.texture.is_some()).and_then(|a| a.area) {
+        let [x, y] = [plate.origin[0] as f32, plate.origin[1] as f32];
+        for (u, v) in [(0., 0.), (1., 1.), (1., 0.), (0., 0.), (0., 1.), (1., 1.)] {
+            let at = [x + left + (right - left) * u, y + high - (high - low) * v];
+            data.push([at[0], at[1], -0.02, 0., 0., 0., 1.25, u, v]);
+        }
     }
 }
 
@@ -69,7 +89,12 @@ fn plate_vertices(
 fn artwork_follows_the_printable_bounds_on_offset_plates() {
     use orca_plates::{PartPlate, Shapes};
     let triangle = IndexedTriangleSet::new(vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], vec![[0, 1, 2]]).unwrap();
-    let mut art = crate::bed::Artwork { mesh: Some(orca_mesh::TriangleMesh::new(triangle)), texture: None, bbl: false };
+    let mut art = crate::bed::Artwork {
+        mesh: Some(orca_mesh::TriangleMesh::new(triangle)),
+        texture: None,
+        area: None,
+        bbl: false,
+    };
     for (min, bbl, center) in
         [([-130., -130.], false, [350., -310.]), ([-10., 20.], false, [470., -160.]), ([0., 0.], true, [350., -310.])]
     {
@@ -79,7 +104,7 @@ fn artwork_follows_the_printable_bounds_on_offset_plates() {
         let plate = PartPlate::new(1, [350., -310., 0.], [260., 260., 200.], &shape);
         art.bbl = bbl;
         let mut data = vec![];
-        plate_vertices(&mut data, &plate, &shape.bed, Some(&art));
+        plate_vertices(&mut data, &plate, &shape.bed, Some(&art), true);
         assert_eq!(data[0][..2], center);
         assert_eq!(data[3][7..], [0., 1.]);
         assert_eq!(data[5][7..], [1., 0.]);
@@ -91,6 +116,23 @@ const MAX_SLOTS: u8 = 32;
 
 /// Triangles of one buffer. The smallest limit of a device is 256 MB.
 const PIECE: usize = 1_000_000;
+/// The size of `Camera` in the shader.
+const UNIFORMS: u64 = 144;
+/// How many samples smooth the edges, as in `OpenGLManager`.
+pub const SAMPLES: u32 = 4;
+/// What the canvas menu switches on and off.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Shown {
+    pub grid: bool,
+    pub axes: bool,
+    /// Faces whose normal points further down than this are marked.
+    pub overhangs: Option<f32>,
+}
+impl Default for Shown {
+    fn default() -> Self {
+        Self { grid: true, axes: true, overhangs: None }
+    }
+}
 /// Uniform data of a part starts at multiples of this.
 const STEP: u64 = 256;
 
@@ -125,7 +167,7 @@ impl Shared {
         let layout =
             |entries: &[_]| device.create_bind_group_layout(&BindGroupLayoutDescriptor { label: None, entries });
         let view = layout(&[
-            entry(0, ShaderStages::VERTEX_FRAGMENT, uniform(false, 80)),
+            entry(0, ShaderStages::VERTEX_FRAGMENT, uniform(false, UNIFORMS)),
             entry(
                 1,
                 ShaderStages::FRAGMENT,
@@ -170,7 +212,7 @@ impl Shared {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: Default::default(),
+                multisample: MultisampleState { count: SAMPLES, ..Default::default() },
                 multiview: None,
                 cache: None,
             })
@@ -187,6 +229,8 @@ impl Shared {
             sampler: device.create_sampler(&SamplerDescriptor {
                 min_filter: FilterMode::Linear,
                 mag_filter: FilterMode::Linear,
+                mipmap_filter: FilterMode::Linear,
+                anisotropy_clamp: 16,
                 ..Default::default()
             }),
             artwork: None,
@@ -200,6 +244,7 @@ impl Shared {
             return view.clone();
         }
         let image = scene.artwork.as_ref().and_then(|a| a.texture.as_ref());
+        let (data, levels) = image.map_or((vec![0; 4], 1), smaller_copies);
         let texture = rs.device.create_texture_with_data(
             &rs.queue,
             &TextureDescriptor {
@@ -209,7 +254,7 @@ impl Shared {
                     height: image.map_or(1, |i| i.height()),
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1,
+                mip_level_count: levels,
                 sample_count: 1,
                 dimension: TextureDimension::D2,
                 format: TextureFormat::Rgba8Unorm,
@@ -217,7 +262,7 @@ impl Shared {
                 view_formats: &[],
             },
             util::TextureDataOrder::LayerMajor,
-            image.map_or(&[0u8; 4][..], |i| i.data()),
+            &data,
         );
         let view = texture.create_view(&Default::default());
         self.artwork = Some((scene.artwork.clone(), view.clone()));
@@ -256,6 +301,60 @@ impl Shared {
         pieces
     }
 }
+/// The picture and its halves down to a single pixel, for `create_texture_with_data`.
+fn smaller_copies(image: &resvg::tiny_skia::Pixmap) -> (Vec<u8>, u32) {
+    let (mut w, mut h) = (image.width() as usize, image.height() as usize);
+    let mut data = image.data().to_vec();
+    let (mut start, mut levels) = (0, 1);
+    while w.max(h) > 1 {
+        let (wide, tall) = ((w / 2).max(1), (h / 2).max(1));
+        let end = data.len();
+        data.reserve(wide * tall * 4);
+        for y in 0..tall {
+            for x in 0..wide {
+                let at = |dx: usize, dy: usize| start + (((2 * y + dy).min(h - 1)) * w + (2 * x + dx).min(w - 1)) * 4;
+                let from = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+                for c in 0..4 {
+                    let sum: u32 = from.iter().map(|i| u32::from(data[i + c])).sum();
+                    data.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        (start, w, h) = (end, wide, tall);
+        levels += 1;
+    }
+    (data, levels)
+}
+#[test]
+fn smaller_copies_end_with_the_mean_of_the_picture() {
+    let mut image = resvg::tiny_skia::Pixmap::new(4, 2).unwrap();
+    for (i, v) in image.data_mut().iter_mut().enumerate() {
+        *v = if i / 4 % 4 < 2 { 100 } else { 200 };
+    }
+    let (data, levels) = smaller_copies(&image);
+    assert_eq!(levels, 3);
+    assert_eq!(data.len(), (8 + 2 + 1) * 4);
+    assert_eq!(data[32..], [[100u8; 4], [200; 4], [150; 4]].concat());
+}
+/// `Bed3D::Axes`: a thin cylinder along each axis from the origin.
+fn axes(data: &mut Vec<Corner>, [wide, deep]: [f64; 2]) {
+    let length = 0.1 * wide.min(deep) as f32;
+    for (axis, color) in [(Vec3::X, [255., 60., 91.]), (Vec3::Y, [100., 200., 24.]), (Vec3::Z, [47., 136., 233.])] {
+        let (a, b) = (axis.any_orthonormal_vector() * length / 75., axis.cross(axis.any_orthonormal_vector()));
+        let b = b * length / 75.;
+        let rim = |i: usize| {
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / 16.).sin_cos();
+            a * cos + b * sin
+        };
+        let end = axis * length;
+        for i in 0..16 {
+            let (p, q) = (rim(i), rim(i + 1));
+            for v in [p, q, q + end, p, q + end, p + end, end, p + end, q + end] {
+                data.push([v.x, v.y, v.z - 0.04, color[0] / 255., color[1] / 255., color[2] / 255., 5., 0., 0.]);
+            }
+        }
+    }
+}
 fn vertices(contents: &[u8]) -> util::BufferInitDescriptor<'_> {
     util::BufferInitDescriptor { label: None, contents, usage: BufferUsages::VERTEX }
 }
@@ -292,13 +391,14 @@ impl View {
         bed_only: bool,
         wireframe: bool,
         brush: Option<&crate::painting::Brush>,
+        show_axes: bool,
     ) -> Self {
         let device = &rs.device;
         let resources = &mut rs.renderer.write().callback_resources;
         let shared = resources.entry::<Shared>().or_insert_with(|| Shared::new(rs));
         let projection = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 80,
+            size: UNIFORMS,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -318,7 +418,10 @@ impl View {
             if bed_only && i != scene.current {
                 continue;
             }
-            plate_vertices(&mut data, plate, bed, scene.artwork.as_deref());
+            plate_vertices(&mut data, plate, bed, scene.artwork.as_deref(), i == scene.current);
+        }
+        if show_axes {
+            axes(&mut data, [scene.plates.size[0], scene.plates.size[1]]);
         }
         let plates = data.len() as u32;
         // What shows other parts behind it comes last.
@@ -441,7 +544,16 @@ impl View {
         rect: egui::Rect,
         m: Mat4,
         section: Option<crate::section::Section>,
+        shown: Shown,
     ) {
+        // The rows of the projection are the axes of the view, with the scale of the window.
+        let axis = |i: usize| m.row(i).truncate().normalize_or_zero();
+        let (x, y) = (axis(0), axis(1));
+        let dark = f32::from(p.ctx().style().visuals.dark_mode);
+        let light =
+            [x.extend(dark), y.extend(f32::from(shown.grid)), x.cross(y).extend(shown.overhangs.unwrap_or(-2.))]
+                .map(|v| v.to_array());
+        rs.queue.write_buffer(&self.geometry.projection, 80, bytemuck::cast_slice(&light));
         rs.queue.write_buffer(
             &self.geometry.projection,
             64,

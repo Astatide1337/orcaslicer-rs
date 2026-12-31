@@ -211,6 +211,7 @@ impl Scene {
             o.ensure_on_bed(false);
             self.selected = [self.model.objects.len()].into();
             self.model.objects.push(o);
+            self.start_assembly();
             self.focus = None;
             return Ok(());
         }
@@ -418,6 +419,16 @@ pub(super) struct Tree {
     shape: Option<ShapeForm>,
 }
 impl Tree {
+    /// Whether the selected object or part can come apart.
+    pub fn can_split(scene: &crate::scene::Scene, objects: bool) -> bool {
+        let Some(o) = scene.selected.first().and_then(|&i| scene.model.objects.get(i)) else { return false };
+        if scene.selected.len() != 1 {
+            return false;
+        }
+        let part = scene.focus().and_then(|id| o.volumes.iter().find(|v| v.id == id));
+        let Some(v) = part.or(o.volumes.first()) else { return false };
+        object_rules::split(part.is_some(), o.volumes.len(), v.mesh.is_splittable(), objects)
+    }
     pub fn split(&mut self, objects: bool, revision: u64) {
         self.pending = Some((Action::Split(objects), revision));
     }

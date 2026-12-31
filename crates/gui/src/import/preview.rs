@@ -178,7 +178,7 @@ impl Scene {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: Default::default(),
+                multisample: gpu::MultisampleState { count: crate::render::SAMPLES, ..Default::default() },
                 multiview: None,
                 cache: None,
             })

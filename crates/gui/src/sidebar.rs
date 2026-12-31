@@ -2,12 +2,32 @@
 use crate::{
     App,
     fields::{Change, Scope},
+    look::{self, Look},
     rules, settings, widgets,
 };
 use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
 use orca_presets::Kind;
 impl App {
+    /// Printers with two nozzles group the filaments for each of them.
+    pub fn grouping_menu(&mut self, ui: &mut Ui) {
+        let scene = &self.editor.scene;
+        if scene.config.floats("nozzle_diameter").is_none_or(|v| v.len() != 2) {
+            return;
+        }
+        let plate = scene.current;
+        ui.menu_button(self.tr("Filament grouping"), |ui| {
+            for (label, scope) in [
+                ("Global settings", crate::filament_grouping::Scope::Global),
+                ("Plate Settings", crate::filament_grouping::Scope::Plate(plate)),
+            ] {
+                if ui.button(self.tr(label)).clicked() {
+                    self.open_grouping(scope);
+                    ui.close();
+                }
+            }
+        });
+    }
     /// Whether the printer is one of Bambu Lab, and whether it can detect wrapped nozzles.
     pub fn printer_kind(&self, c: &orca_config::DynamicConfig) -> (bool, bool) {
         let bambu = self
@@ -25,39 +45,33 @@ impl App {
         (bambu, wrapping)
     }
     pub fn settings_panel(&mut self, ui: &mut Ui) {
-        self.preset_controls(ui);
-        self.nozzle_controls(ui);
-        self.parameters(ui);
+        let look = Look::of(ui);
         let edit_icon = self.icon("edit");
-        let scene = &self.editor.scene;
-        if scene.config.floats("nozzle_diameter").is_some_and(|v| v.len() == 2) {
-            let plate = scene.current;
-            ui.menu_button(self.tr("Filament grouping"), |ui| {
-                if ui.button(self.tr("Global settings")).clicked() {
-                    self.open_grouping(crate::filament_grouping::Scope::Global);
-                    ui.close();
-                }
-                if ui.button(self.tr("Plate Settings")).clicked() {
-                    self.open_grouping(crate::filament_grouping::Scope::Plate(plate));
-                    ui.close();
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
-                let label = self.cat.context("Settings Mode", name);
-                if ui.selectable_value(&mut self.settings.mode, mode, label).changed() {
-                    self.desktop.select_mode(mode);
-                }
+        let mut pictures = std::collections::HashMap::new();
+        for (_, group, _) in settings::fields(self.settings.tab) {
+            if !pictures.contains_key(group)
+                && let Some(icon) = look::group_icon(group).and_then(|name| self.icon(name))
+            {
+                pictures.insert(group, icon);
             }
-        });
-        let hint = self.tr("Search in preset");
-        let response = ui.add(TextEdit::singleline(&mut self.settings.query).hint_text(hint));
-        if std::mem::take(&mut self.settings.focus_search) {
-            response.request_focus();
         }
-        if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-            self.settings.query.clear();
+        if self.settings.searching || !self.settings.query.is_empty() {
+            let hint = self.tr("Search in preset");
+            let field = TextEdit::singleline(&mut self.settings.query).hint_text(hint).margin(vec2(8., 6.));
+            let response = ui.horizontal(|ui| {
+                ui.add_space(33.);
+                ui.add(field.desired_width(ui.available_width() - 60.))
+            });
+            let response = response.inner;
+            if std::mem::take(&mut self.settings.focus_search) {
+                response.request_focus();
+            }
+            if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.settings.query.clear();
+                self.settings.searching = false;
+            }
+        } else {
+            self.settings.focus_search = false;
         }
         let kind = match self.settings.tab {
             "Printer" => Kind::Machine,
@@ -68,25 +82,27 @@ impl App {
         let selected =
             scene.selected.first().filter(|_| scene.selected.len() == 1).and_then(|&i| scene.model.objects.get(i));
         let scope = &mut self.settings.scope;
-        if let Some(obj) = selected.filter(|_| kind == Kind::Process) {
+        let objects = self.prepare.object_settings && kind == Kind::Process;
+        if let Some(obj) = selected.filter(|_| objects) {
             if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_)|Scope::Layer(id,_) if id==obj.id) {
-                *scope = Scope::Global;
+                *scope = Scope::Object(obj.id);
             }
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(scope, Scope::Global, self.cat.tr("Global"));
-                ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).on_hover_text(&obj.name);
-                for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
-                    ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
-                }
-                for (i, part) in obj.volumes.iter().enumerate() {
-                    ui.selectable_value(
-                        scope,
-                        Scope::Part(obj.id, part.id),
-                        format!("{} {}", self.cat.tr("Part"), i + 1),
-                    )
-                    .on_hover_text(&part.name);
-                }
-            });
+            let parts = obj.volumes.len() > 1;
+            if parts || !obj.layer_config_ranges.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(14.);
+                    ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).on_hover_text(&obj.name);
+                    for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
+                        ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
+                    }
+                    for (i, part) in obj.volumes.iter().enumerate().filter(|_| parts) {
+                        let name = format!("{} {}", self.cat.tr("Part"), i + 1);
+                        ui.selectable_value(scope, Scope::Part(obj.id, part.id), name).on_hover_text(&part.name);
+                    }
+                });
+            }
+        } else if objects {
+            return;
         } else {
             *scope = Scope::Global;
         }
@@ -132,16 +148,65 @@ impl App {
         };
         let query = self.settings.query.trim().to_lowercase();
         let tab = self.settings.tab;
-        ui.horizontal_wrapped(|ui| {
-            let mut last = "";
-            for (page, _, _) in settings::fields(tab) {
-                if last != page {
-                    let label = self.cat.tr(page);
-                    ui.selectable_value(&mut self.settings.page, page, label);
-                    last = page;
+        const FREQUENT: [&str; 4] = ["layer_height", "sparse_infill_density", "wall_loops", "enable_support"];
+        let mut pages: Vec<_> = settings::fields(tab).map(|f| f.0).collect();
+        pages.dedup();
+        // `TabPrintModel` has the frequent settings first and only pages with a setting for objects.
+        if scope != Scope::Global {
+            let shown = |page| settings::fields(tab).any(|f| f.0 == page && scope.allows(f.2));
+            pages.retain(|p| shown(*p));
+            pages.insert(0, "Frequent");
+        }
+        // A page without a setting in this mode isn't shown.
+        let mode = self.settings.mode;
+        pages.retain(|p| {
+            let mut fields = settings::fields(tab).filter(|f| f.0 == *p);
+            *p == "Frequent"
+                || fields.any(|f| rules.visible(f.2) && PRINT_CONFIG.get(f.2).is_none_or(|d| d.mode <= mode))
+        });
+        if !pages.contains(&self.settings.page) {
+            self.settings.page = pages.first().copied().unwrap_or_default();
+        }
+        ui.add_space(7.);
+        let tabs = ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            let bold = look::bold(ui, 14.);
+            let texts: Vec<_> = pages
+                .iter()
+                .map(|p| ui.painter().layout_no_wrap(self.cat.tr(p).into(), bold.clone(), look.text))
+                .collect();
+            let used: f32 = texts.iter().map(|t| t.size().x).sum();
+            let gap = ((ui.available_width() - 28. - used) / texts.len() as f32).clamp(10., 28.);
+            ui.add_space(14. - gap / 2.);
+            for (page, text) in pages.iter().zip(texts) {
+                let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + gap, 27.), Sense::click());
+                let place = rect.center() - text.size() / 2. - vec2(0., 2.);
+                if *page == self.settings.page {
+                    ui.painter().galley(place, text, look.text);
+                    let line = Rect::from_min_max(
+                        pos2(place.x - 4., rect.bottom() - 3.),
+                        pos2(rect.right() - gap / 2. + 4., rect.bottom()),
+                    );
+                    ui.painter().rect_filled(line, 1., look::TEAL);
+                } else {
+                    let colour = if r.hovered() { look::TEAL } else { look.soft };
+                    let font = FontId::proportional(14.);
+                    ui.painter().text(
+                        rect.center() - vec2(0., 2.),
+                        Align2::CENTER_CENTER,
+                        self.cat.tr(page),
+                        font,
+                        colour,
+                    );
+                }
+                r.widget_info(|| WidgetInfo::labeled(WidgetType::SelectableLabel, true, self.cat.tr(page)));
+                if r.clicked() {
+                    self.settings.page = page;
                 }
             }
         });
+        ui.painter().hline(ui.max_rect().x_range(), tabs.response.rect.bottom(), Stroke::new(1., look.line));
+        ui.add_space(3.);
         // The mark fades within two seconds.
         let now = ui.input(|i| i.time);
         let show = self.settings.show.filter(|(_, since)| since.is_none_or(|t| now - t < 2.));
@@ -169,6 +234,8 @@ impl App {
             ui,
             |ui| {
                 let mut last = "";
+                let frequent = self.settings.page == "Frequent" && query.is_empty();
+                ui.spacing_mut().item_spacing.y = 0.;
                 for (index, (page, group, key)) in settings::fields(tab).enumerate() {
                     if !scope.allows(key)
                         || !rules.visible(key)
@@ -176,7 +243,11 @@ impl App {
                     {
                         continue;
                     }
-                    if query.is_empty() {
+                    if frequent {
+                        if !FREQUENT.contains(&key) {
+                            continue;
+                        }
+                    } else if query.is_empty() {
                         if page != self.settings.page {
                             continue;
                         }
@@ -190,10 +261,18 @@ impl App {
                     if group != last && !query.is_empty() {
                         ui.small(cat.tr(page));
                     }
-                    if group != last {
-                        ui.add_space(5.);
-                        ui.strong(cat.tr(group));
-                        ui.separator();
+                    if group != last && !frequent {
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 35.), Sense::hover());
+                        let y = rect.center().y + 2.;
+                        if let Some(icon) = pictures.get(group) {
+                            let place = Rect::from_center_size(pos2(rect.left() + 14., y), Vec2::splat(18.));
+                            icon.clone().paint_at(ui, place);
+                        }
+                        let font = look::bold(ui, look::TEXT);
+                        let place = pos2(rect.left() + 29., y);
+                        let text = ui.painter().text(place, Align2::LEFT_CENTER, cat.tr(group), font, look.text);
+                        let line = (text.right() + 8.)..=(rect.right() - 6.);
+                        ui.painter().hline(line, y, Stroke::new(1., look.header));
                         last = group;
                     }
                     let Some(def) = PRINT_CONFIG.get(key) else {

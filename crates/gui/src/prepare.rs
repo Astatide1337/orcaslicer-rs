@@ -10,6 +10,9 @@ pub(super) struct Prepare {
     pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
     pub collapsed: bool,
+    /// The sidebar shows the objects and their settings.
+    pub object_settings: bool,
+    pub menu: canvas_controls::Menu,
     pub labels: bool,
     pub collisions: bool,
     pub object_focus: bool,
@@ -306,56 +309,6 @@ pub(super) fn select_rect(scene: &mut scene::Scene, m: glam::Mat4, min: V2, max:
         }) {
             scene.selected.insert(i);
         }
-    }
-}
-
-impl App {
-    pub(super) fn side(&mut self, ctx: &Context) {
-        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for i in 0..self.editor.scene.plates.plates.len() {
-                    if ui
-                        .selectable_label(self.editor.scene.current == i, format!("{} {}", self.tr("Plate"), i + 1))
-                        .clicked()
-                    {
-                        self.editor.scene.current = i;
-                        self.editor.scene.focus = None;
-                        self.editor.scene.selected.clear();
-                        self.view = None;
-                        self.fit = true;
-                    }
-                }
-                if ui
-                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
-                    .on_hover_text(self.tr("Add plate"))
-                    .clicked()
-                {
-                    self.action("add_plate", ctx);
-                }
-                if self.enabled("move_plate_front") {
-                    let image = self.icon(if self.dark { "plate_move_front_dark" } else { "plate_move_front" });
-                    let button = image.map_or_else(
-                        || Button::new("⇤"),
-                        |image| Button::image(image.fit_to_exact_size(Vec2::splat(16.))),
-                    );
-                    if ui.add(button).on_hover_text(self.tr("Move plate to the front")).clicked() {
-                        self.action("move_plate_front", ctx);
-                    }
-                }
-                for (id, label) in
-                    [("arrange_plate", "Arrange"), ("orient_plate", "Auto orient"), ("delete_plate", "Delete plate")]
-                {
-                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
-                        self.action(id, ctx);
-                    }
-                }
-            });
-            ui.separator();
-            ui.strong(self.tr("Objects"));
-            self.objects(ui);
-            ui.separator();
-            self.settings_panel(ui);
-        });
     }
 }
 

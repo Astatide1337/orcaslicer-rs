@@ -6,29 +6,19 @@ impl App {
             self.assembly(ui, rs);
             return;
         }
-        ui.horizontal_wrapped(|ui| {
-            for (id, name, icon) in [
-                ("import_model", "Add", "open"),
-                ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orientation", "orient"),
-                ("arrange", "Arrange", "arrange"),
-            ] {
-                let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
-                let button = Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.));
-                let button = ui.add_enabled(self.enabled(id), button);
-                if button.clicked() {
-                    self.action(id, ui.ctx());
-                }
-                if id == "arrange" {
-                    let menu = Popup::context_menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-                    menu.show(|ui| self.arrange_menu(ui));
-                }
-            }
-            self.placement_controls(ui);
-            self.gizmo_toolbar(ui);
-        });
-        self.brush_bar(ui);
+        let bar = self.prepare.brush.is_some();
+        if bar {
+            self.brush_bar(ui);
+        }
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        self.scene_canvas(ui, rs, rect, &r);
+        if !bar {
+            self.toolbar(ui, rect);
+        }
+        self.collapse_button(ui, rect);
+        self.corner(ui, rect);
+    }
+    fn scene_canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>, rect: Rect, r: &Response) {
         if r.clicked() || r.drag_started() {
             self.prepare.object_focus = false;
         }
@@ -71,7 +61,7 @@ impl App {
         let [w, h, _] = scene.plates.size;
         let size = V2::new(rect.width(), rect.height());
         let span = Vec3::new(w as f32, h as f32, 0.);
-        let fit = self.camera.fit_box(size, span, 1.25);
+        let fit = self.camera.fit_box(size, span, 2.);
         let cam = &mut self.camera;
         if self.fit || r.double_clicked() {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
@@ -82,7 +72,7 @@ impl App {
         {
             // Preserve the user's zoom relative to the available canvas when
             // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
+            cam.zoom *= fit / cam.fit_box(previous, span, 2.);
         }
         self.previous_size = Some(size);
         let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears { .. })));
@@ -96,7 +86,7 @@ impl App {
         }
         let plane = if let Some((_, rev, operations::Operation::Window(g))) = &mut self.prepare.operation
             && *rev == self.editor.revision
-            && g.plane_input(scene, cam.matrix(size), &r)
+            && g.plane_input(scene, cam.matrix(size), r)
         {
             self.view = None;
             ui.ctx().request_repaint();
@@ -111,7 +101,7 @@ impl App {
             && self.prepare.brush.is_none()
             && {
                 let m = cam.matrix(size);
-                self.drag_parts(ui, &r, m)
+                self.drag_parts(ui, r, m)
             };
         let cam = &mut self.camera;
         if !plane
@@ -119,12 +109,14 @@ impl App {
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
-            cam.drag(&r, &mut self.desktop);
+            cam.drag(r, &mut self.desktop);
         }
-        cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
+        cam.scroll(ui, r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         let ghost =
-            !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, &r, m);
+            !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, r, m);
+        let quiet = !ears && self.prepare.brush.is_none() && self.prepare.window().is_none();
+        let ghost = ghost || quiet && self.prepare.menu.over;
         let scene = &mut self.editor.scene;
         if let Some(brush) = &mut self.prepare.brush {
             if !r.dragged() || r.drag_started() {
@@ -188,12 +180,10 @@ impl App {
             }
             self.view = None;
         }
+        let section = self.prepare.brush.as_ref().and_then(|b| b.section).or_else(|| self.view_section());
+        let shown = self.shown_parts();
         let scene = &mut self.editor.scene;
-        ui.painter().rect_filled(
-            rect,
-            0.,
-            if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
-        );
+        ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         if let Some(rs) = rs {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
@@ -205,12 +195,18 @@ impl App {
                     false,
                     self.prepare.wireframe,
                     self.prepare.brush.as_ref(),
+                    shown.axes,
                 )));
             }
             if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, m, self.prepare.brush.as_ref().and_then(|b| b.section));
+                view.paint(rs, ui.painter(), rect, m, section, shown);
             }
         }
+        self.prepare.menu.over = false;
+        if quiet {
+            self.prepare.menu.over = self.plate_icons(ui, r, m);
+        }
+        let scene = &mut self.editor.scene;
         let project = |p| {
             let q = m.project_point3(p);
             rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
@@ -222,11 +218,11 @@ impl App {
             }
         }
         if ears {
-            self.ear_canvas(ui, &r, m);
+            self.ear_canvas(ui, r, m);
             return;
         }
         if self.prepare.window().is_some() {
-            self.gizmo_canvas(ui, &r, m);
+            self.gizmo_canvas(ui, r, m);
             return;
         }
         if self.prepare.brush.is_some() {

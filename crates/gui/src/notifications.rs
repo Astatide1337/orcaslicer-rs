@@ -3,9 +3,11 @@ use super::{
     drives::{self, Drive},
     *,
 };
+use crate::look::{Look, TEAL};
 use orca_slicer::print::{Print, validate::Target};
 use std::time::{Duration, Instant};
 pub(super) mod hints;
+mod object_info;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
@@ -13,7 +15,6 @@ enum Level {
     #[expect(dead_code, reason = "the original switches this notification off")]
     Hint,
     Regular,
-    #[expect(dead_code, reason = "notices of this kind are not shown yet")]
     PrintInfo,
     PrintInfoShort,
     Important,
@@ -48,18 +49,25 @@ enum Action {
     None,
     Export(PathBuf, Option<Drive>),
     Jump(Jump),
+    /// About the selection: the errors of its mesh and whether it can be repaired.
+    Object(String, bool),
 }
+/// `m_ErrorColor` and `m_WarnColor`
+const ERROR: Color32 = Color32::from_rgb(0xE1, 0x47, 0x47);
+const WARNING: Color32 = Color32::from_rgb(0xF5, 0x9B, 0x16);
 struct Notice {
     level: Level,
     text: String,
     action: Action,
     age: f32,
     revision: Option<u64>,
+    /// Only the first two lines are shown.
+    short: bool,
 }
 impl Notice {
     fn opacity(&self) -> f32 {
         let duration = self.level.seconds();
-        if duration == 0 || matches!(self.action, Action::Export(_, Some(_))) {
+        if duration == 0 || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..)) {
             return 1.;
         }
         (1. - (self.age - duration as f32) / 2.).clamp(0., 1.)
@@ -70,6 +78,7 @@ pub(super) struct Manager {
     items: Vec<Notice>,
     checked: Option<(Instant, Vec<Drive>)>,
     pub tips: hints::Tips,
+    info: object_info::Info,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
@@ -77,7 +86,7 @@ impl Manager {
             !((n.text == text && n.action == action)
                 || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
-        self.items.push(Notice { level, text, action, revision, age: 0. });
+        self.items.push(Notice { level, text, action, revision, age: 0., short: false });
         self.items.sort_by_key(|n| n.level);
     }
     pub fn exported(&mut self, path: &Path) {
@@ -253,7 +262,16 @@ impl App {
                 && (n.level != Level::ProgressBar || self.job.is_none())
         });
         manager.watch_drives(ctx);
-        if manager.items.is_empty() && self.job.is_none() {
+        let inches = self.desktop.flag("use_inches");
+        if let Some(text) = manager.info.update(&self.editor, inches, &self.cat) {
+            manager.items.retain(|n| !matches!(n.action, Action::Object(..)));
+            if let Some(object_info::Text { lines, errors, repair }) = text {
+                manager.push(Level::PrintInfo, lines, Action::Object(errors, repair), None);
+            }
+        }
+        let preview = self.preview.active;
+        let shown = |n: &Notice| !preview || !matches!(n.action, Action::Object(..));
+        if !manager.items.iter().any(shown) && self.job.is_none() {
             return;
         }
         let mut action = Action::None;
@@ -266,29 +284,38 @@ impl App {
         let response = Area::new("notifications".into())
             .order(Order::Foreground)
             .movable(false)
-            .anchor(Align2::RIGHT_BOTTOM, [-82., -76.])
+            // `SLIDER_RIGHT_MARGIN` and `SLIDER_BOTTOM_MARGIN` in the preview
+            .anchor(Align2::RIGHT_BOTTOM, if preview { [-82., -76.] } else { [-10., -10.] })
             .show(ctx, |ui| {
                 if self.calibration.is_some() {
                     ui.disable();
                 }
-                ui.set_width(330.);
+                ui.set_width(450.);
                 ui.set_max_height(ctx.content_rect().height() * 0.56);
                 ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.56).show(ui, |ui| {
-                    for (i, n) in manager.items.iter_mut().enumerate().rev() {
+                    ui.spacing_mut().item_spacing.y = 5.;
+                    for (i, n) in manager.items.iter_mut().enumerate().rev().filter(|(_, n)| shown(n)) {
                         ui.push_id(i, |ui| {
                             ui.multiply_opacity(n.opacity());
                             let (heading, color) = match n.level {
-                                Level::Error => ("Error:", Color32::from_rgb(214, 58, 54)),
-                                Level::SeriousWarning => ("Serious warning:", Color32::from_rgb(214, 58, 54)),
-                                Level::Warning => ("Warning:", Color32::from_rgb(218, 144, 34)),
-                                _ => ("", ui.visuals().selection.bg_fill),
+                                Level::Error => ("Error:", ERROR),
+                                Level::SeriousWarning => ("Serious warning:", ERROR),
+                                Level::Warning => ("Warning:", WARNING),
+                                _ if matches!(n.action, Action::Object(_, true)) => ("", WARNING),
+                                _ => ("", TEAL),
                             };
-                            Frame::popup(ui.style()).stroke(Stroke::new(1., color)).show(ui, |ui| {
-                                ui.set_width(302.);
+                            let look = Look::of(ui);
+                            let margin = Margin { left: 18, right: 32, top: 9, bottom: 9 };
+                            let frame = Frame::NONE.fill(look.panel).stroke(Stroke::new(1., color)).corner_radius(4);
+                            let card = frame.inner_margin(margin).show(ui, |ui| {
+                                ui.set_width(450. - 52.);
+                                ui.spacing_mut().item_spacing.y = 0.;
+                                ui.spacing_mut().interact_size.y = 18.;
+                                for style in [TextStyle::Body, TextStyle::Button] {
+                                    let font = FontId::proportional(crate::look::TEXT);
+                                    ui.style_mut().text_styles.insert(style, font);
+                                }
                                 ui.horizontal_top(|ui| {
-                                    if ui.small_button("×").clicked() {
-                                        close = Some(i);
-                                    }
                                     ui.vertical(|ui| {
                                         if !heading.is_empty() {
                                             ui.colored_label(color, cat.tr(heading));
@@ -302,12 +329,24 @@ impl App {
                                             });
                                             ui.label(path.display().to_string());
                                         } else {
-                                            for line in n.text.lines() {
-                                                ui.label(cat.tr(line));
+                                            let few = if n.short { 2 } else { usize::MAX };
+                                            for line in n.text.lines().take(few) {
+                                                ui.label(RichText::new(cat.tr(line)).line_height(Some(18.)));
+                                            }
+                                            if n.short && ui.link(cat.tr("More")).clicked() {
+                                                n.short = false;
                                             }
                                         }
                                         match &n.action {
                                             Action::None => {}
+                                            Action::Object(errors, repair) => {
+                                                for line in errors.lines() {
+                                                    ui.colored_label(ERROR, line);
+                                                }
+                                                if *repair && ui.link(cat.tr(" (Repair)")).clicked() {
+                                                    action = n.action.clone();
+                                                }
+                                            }
                                             Action::Jump(_) => {
                                                 if ui.link(cat.tr("Jump to")).clicked() {
                                                     action = n.action.clone();
@@ -327,6 +366,18 @@ impl App {
                                     fold = manager.tips.panel(ui, cat, &self.root, unfolded);
                                 }
                             });
+                            let rect = card.response.rect;
+                            let strip = Rect::from_min_max(rect.min, pos2(rect.left() + 8., rect.bottom()));
+                            let round = CornerRadius { nw: 4, sw: 4, ..Default::default() };
+                            ui.painter().rect_filled(strip, round, color);
+                            let place = Rect::from_min_size(rect.right_top() + vec2(-33., 9.), Vec2::splat(22.));
+                            if corner_button(ui, place, "×") {
+                                close = Some(i);
+                            }
+                            if n.text.lines().count() > 3 && !n.short {
+                                let place = Rect::from_min_size(rect.right_bottom() - vec2(26., 25.), Vec2::splat(16.));
+                                n.short = corner_button(ui, place, "–");
+                            }
                         });
                     }
                     if let Some(job) = job {
@@ -383,9 +434,32 @@ impl App {
                     self.message = e;
                 }
             }
+            Action::Object(..) => {
+                match crate::edit_worker::Pending::repair(&self.editor, ctx, self.desktop.flag("keep_painting")) {
+                    Ok(task) if self.prepare.pending.is_none() => self.prepare.pending = Some(task),
+                    Ok(_) => {}
+                    Err(e) => self.message = e,
+                }
+            }
             Action::None => {}
         }
     }
+}
+/// A small grey button with a cross or a line on it.
+fn corner_button(ui: &mut Ui, place: Rect, sign: &str) -> bool {
+    let r = ui.interact(place, ui.id().with(sign), Sense::click());
+    let look = Look::of(ui);
+    ui.painter().rect_filled(place, 3., if r.hovered() { look.line } else { look.hover });
+    let (c, line) = (place.center(), Stroke::new(1.2, look.text));
+    if sign == "×" {
+        for turn in [1., -1.] {
+            ui.painter().line_segment([c + vec2(-6., -6. * turn), c + vec2(6., 6. * turn)], line);
+        }
+    } else {
+        ui.painter().line_segment([c - vec2(4., 0.), c + vec2(4., 0.)], line);
+    }
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, sign));
+    r.clicked()
 }
 #[test]
 fn blocking_validation_opens_the_offending_setting() {
