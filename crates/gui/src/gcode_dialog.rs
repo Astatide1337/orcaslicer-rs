@@ -1,5 +1,6 @@
 //! Placeholder browser from EditGCodeDialog.cpp and the PrintConfig.cpp definitions.
 use crate::controls::Tip;
+use crate::look::{self, Look};
 use eframe::egui::{self, *};
 use egui::collapsing_header::CollapsingState;
 use egui::text::{CCursor, CCursorRange, LayoutJob};
@@ -52,7 +53,7 @@ const ICONS: &[(&str, &str)] = &[
 pub type Icons = HashMap<String, ImageSource<'static>>;
 
 pub fn icon_names() -> impl Iterator<Item = &'static str> {
-    [SINGLE, VECTOR, "custom-gcode_gcode"].into_iter().chain(ICONS.iter().map(|(_, icon)| *icon))
+    [SINGLE, VECTOR, "custom-gcode_gcode", "add_copies"].into_iter().chain(ICONS.iter().map(|(_, icon)| *icon))
 }
 
 fn image(ui: &mut Ui, icons: &Icons, name: &str) {
@@ -156,30 +157,30 @@ impl Group {
             let id = ui.id().with((title, view.query));
             let hook = title.strip_prefix("Specific for ");
             let open = !view.query.is_empty() || hook.is_some();
-            let state = CollapsingState::load_with_default_open(ui.ctx(), id, open);
-            let (_, header, _) = state
-                .show_header(ui, |ui| {
-                    let icon = page_icon(title);
-                    image(ui, view.icons, icon);
-                    let title = match hook {
-                        Some(hook) => view.cat.tr("Specific for %1%").replace("%1%", hook),
-                        None => view.cat.tr(title).to_owned(),
-                    };
-                    ui.add(Label::new(RichText::new(title).strong()).selectable(false).sense(Sense::click())).clicked()
-                })
-                .body(|ui| group.show(ui, view, selected, insert));
+            let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, open);
+            let header = ui.horizontal(|ui| {
+                ui.set_min_height(25.);
+                let toggled = chevron(ui, state.openness(ui.ctx()) > 0.5);
+                image(ui, view.icons, page_icon(title));
+                let title = match hook {
+                    Some(hook) => view.cat.tr("Specific for %1%").replace("%1%", hook),
+                    None => view.cat.tr(title).to_owned(),
+                };
+                let title = RichText::new(title).font(look::bold(ui, look::TEXT));
+                toggled | ui.add(Label::new(title).selectable(false).sense(Sense::click())).clicked()
+            });
             if header.inner {
-                let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, open);
                 state.toggle(ui);
-                state.store(ui.ctx());
             }
+            state.show_body_indented(&header.response, ui, |ui| group.show(ui, view, selected, insert));
         }
         for entry in &self.entries {
             let name = entry.name();
             let Some(at) = name.find(view.query) else { continue };
             ui.horizontal(|ui| {
                 image(ui, view.icons, if entry.vector { VECTOR } else { SINGLE });
-                let font = TextStyle::Monospace.resolve(ui.style());
+                ui.set_min_height(25.);
+                let font = FontId::monospace(CODE);
                 let marked = selected.as_ref() == Some(entry);
                 let color = if marked { Color32::WHITE } else { ui.visuals().text_color() };
                 let plain = TextFormat::simple(font.clone(), color);
@@ -200,6 +201,24 @@ impl Group {
             });
         }
     }
+}
+
+/// `code_font`, and how far its lines are apart.
+const CODE: f32 = 15.;
+const LINE: f32 = 21.;
+
+/// The arrow of a tree row of the platform.
+fn chevron(ui: &mut Ui, open: bool) -> bool {
+    let (rect, r) = ui.allocate_exact_size(vec2(14., 25.), Sense::click());
+    let c = rect.center();
+    let points = if open {
+        [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
+    } else {
+        [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]
+    };
+    let stroke = Stroke::new(1.5, Look::of(ui).text);
+    ui.painter().line(points.map(|v| c + v).to_vec(), stroke);
+    r.clicked()
 }
 
 struct View<'a> {
@@ -294,53 +313,92 @@ impl CodeEditor {
     pub fn show(&mut self, ui: &mut Ui, cat: &Language, icons: &Icons) {
         let mut add = false;
         let editor_id = ui.id().with("gcode text");
-        ui.label(format!("{}:", cat.tr("Built-in placeholders (Double click item to add to G-code)")));
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(300.);
-                ui.add(TextEdit::singleline(&mut self.query).hint_text(cat.tr("Search G-code placeholders")));
-                let query = self.query.to_lowercase();
-                ScrollArea::both().id_salt("placeholder-list").max_height(260.).auto_shrink([false, false]).show(
-                    ui,
-                    |ui| {
-                        let view = View { query: &query, cat, icons };
-                        self.tree.show(ui, &view, &mut self.selected, &mut add);
-                    },
-                );
-                let button = Button::new(cat.tr("Add"));
-                add |= ui
-                    .add_enabled(self.selected.is_some(), button)
-                    .tip(cat.tr("Add selected placeholder to G-code"))
-                    .clicked();
-            });
-            ui.vertical(|ui| {
-                ScrollArea::vertical().id_salt("template-text").max_height(310.).show(ui, |ui| {
-                    let editor = TextEdit::multiline(&mut self.text)
-                        .id(editor_id)
-                        .code_editor()
-                        .desired_width(480.)
-                        .desired_rows(16)
-                        .show(ui);
-                    if let Some(range) = editor.cursor_range {
-                        self.cursor = Some(range);
-                    }
-                });
-            });
+        let look = Look::of(ui);
+        let screen = ui.ctx().content_rect().size();
+        let size = vec2((screen.x - 30.).min(1170.), (screen.y - 100.).min(546.));
+        let (all, _) = ui.allocate_exact_size(size, Sense::hover());
+        let place = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(all.min + vec2(x, y), vec2(w, h));
+        let font = FontId::proportional(look::TEXT);
+        let title = format!("{}:", cat.tr("Built-in placeholders (Double click item to add to G-code)"));
+        ui.painter().text(all.min + vec2(0., 9.), Align2::LEFT_CENTER, title, font, look.text);
+
+        let search = place(10., 38., 232., 33.);
+        let id = ui.id().with("placeholder search");
+        // `wxSearchCtrl` takes the cursor when the dialog opens.
+        if ui.memory(|m| m.focused().is_none()) && self.cursor.is_none() {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let focus = ui.memory(|m| m.has_focus(id));
+        let edge = if focus { Color32::from_rgb(53, 132, 228) } else { look.line };
+        ui.painter().rect_stroke(search, 3., Stroke::new(if focus { 2. } else { 1. }, edge), StrokeKind::Inside);
+        let glass = search.left_center() + vec2(15., -1.);
+        ui.painter().circle_stroke(glass, 5., Stroke::new(1.5, look.text));
+        ui.painter().line_segment([glass + vec2(3.5, 3.5), glass + vec2(7., 7.)], Stroke::new(2., look.text));
+        let hint = if focus { "" } else { cat.tr("Search G-code placeholders") };
+        let input = TextEdit::singleline(&mut self.query).id(id).frame(false).hint_text(hint);
+        ui.put(search.with_min_x(search.min.x + 30.).shrink(3.), input.vertical_align(Align::Center));
+
+        let list = place(10., 92., 232., size.y - 158.);
+        ui.painter().rect_stroke(list, 0., Stroke::new(1., look.line), StrokeKind::Inside);
+        let query = self.query.to_lowercase();
+        let mut child = ui.new_child(UiBuilder::new().max_rect(list.shrink(3.)));
+        let area = ScrollArea::both().id_salt("placeholder-list").auto_shrink([false, false]);
+        area.show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            let view = View { query: &query, cat, icons };
+            self.tree.show(ui, &view, &mut self.selected, &mut add);
         });
-        // The space for the explanation is constant so that the list stays under the pointer of a double click.
-        ui.allocate_ui(vec2(790., 110.), |ui| {
-            ui.set_min_height(110.);
-            ScrollArea::vertical().id_salt("explanation").show(ui, |ui| match &self.selected {
+
+        let button = Rect::from_center_size(all.min + vec2(274., 258.), Vec2::splat(24.));
+        let sense = if self.selected.is_some() { Sense::click() } else { Sense::hover() };
+        let r = ui.interact(button, ui.id().with("add placeholder"), sense);
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, self.selected.is_some(), cat.tr("Add")));
+        if let Some(source) = icons.get("add_copies") {
+            Image::new(source.clone()).paint_at(ui, Rect::from_center_size(button.center(), Vec2::splat(16.)));
+        }
+        add |= r.tip(cat.tr("Add selected placeholder to G-code")).clicked();
+
+        let frame = Rect::from_min_max(all.min + vec2(298., 28.), all.min + vec2(size.x, size.y - 57.));
+        ui.painter().rect_stroke(frame, 0., Stroke::new(1., look.line), StrokeKind::Inside);
+        let inner = frame.shrink(2.);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
+        let area = ScrollArea::vertical().id_salt("template-text").auto_shrink([false, false]);
+        area.max_height(inner.height()).show(&mut child, |ui| {
+            let mut layouter = |ui: &Ui, text: &dyn TextBuffer, wrap: f32| {
+                let mut job = LayoutJob::simple(text.as_str().into(), FontId::monospace(CODE), look.text, wrap);
+                job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
+                ui.fonts_mut(|f| f.layout_job(job))
+            };
+            let editor = TextEdit::multiline(&mut self.text)
+                .id(editor_id)
+                .layouter(&mut layouter)
+                .frame(false)
+                .margin(Margin::ZERO)
+                .desired_width(inner.width())
+                .min_size(inner.size())
+                .show(ui);
+            if let Some(range) = editor.cursor_range {
+                self.cursor = Some(range);
+            }
+        });
+
+        let explanation = Rect::from_min_max(all.min + vec2(0., size.y - 47.), all.max);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(explanation));
+        ScrollArea::vertical().id_salt("explanation").auto_shrink([false, false]).show(&mut child, |ui| {
+            let bold = look::bold(ui, look::TEXT);
+            match &self.selected {
                 Some(entry) => {
                     let (title, text) = entry.describe(cat);
-                    ui.strong(title);
+                    ui.label(RichText::new(title).font(bold));
                     ui.label(text);
                 }
                 None => {
-                    ui.strong(cat.tr("Select placeholder"));
+                    ui.label(RichText::new(cat.tr("Select placeholder")).font(bold));
                 }
-            });
+            }
         });
+        // The controls put above took the cursor back.
+        ui.advance_cursor_after_rect(all);
         if let Some(entry) = self.selected.as_ref().filter(|_| add) {
             let cursor = self.cursor.unwrap_or_else(|| CCursorRange::one(CCursor::new(self.text.chars().count())));
             let next = insert(&mut self.text, cursor, &entry.name());
@@ -398,6 +456,21 @@ mod tests {
         let end = CCursorRange::one(CCursor::new(code.chars().count()));
         insert(&mut code, end, "layer_z");
         assert_eq!(code, "éposition[]!\nlayer_z");
+    }
+
+    #[test]
+    fn the_search_takes_the_cursor_when_the_dialog_opens() {
+        let cat = Language::load(std::path::Path::new("."), "en").unwrap();
+        let mut editor = CodeEditor::new(String::new(), "machine_start_gcode", &DynamicConfig::default());
+        let ctx = Context::default();
+        let mut frame = |events| {
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| {
+                CentralPanel::default().show(ctx, |ui| editor.show(ui, &cat, &Icons::new()));
+            });
+            editor.query.clone()
+        };
+        frame(vec![]);
+        assert_eq!(frame(vec![Event::Text("layer".into())]), "layer");
     }
 
     #[test]

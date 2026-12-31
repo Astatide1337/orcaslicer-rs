@@ -673,7 +673,8 @@ impl App {
             for name in crate::gcode_dialog::icon_names() {
                 self.icon(name);
             }
-            let modal = Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
+            let margin = if editor.placeholder_key.is_some() { 10 } else { 20 };
+            let modal = Modal::new(Id::new("gcode editor")).margin(margin).show(ctx, |ui| {
                 if let Some(key) = editor.placeholder_key {
                     crate::controls::title(ui, self.tr("Edit Custom G-code (%1%)").replace("%1%", key));
                     editor.show(ui, &self.cat, &self.icons);
