@@ -1018,7 +1018,8 @@ impl App {
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
-        let frame = if self.home { Frame::central_panel(&ctx.style()) } else { Frame::NONE };
+        let homepage = self.home && matches!(self.pages.selected, None | Some("Home"));
+        let frame = if self.home && !homepage { Frame::central_panel(&ctx.style()) } else { Frame::NONE };
         CentralPanel::default().frame(frame).show(ctx, |ui| {
             if self.home {
                 match self.pages.selected {

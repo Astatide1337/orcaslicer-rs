@@ -45,6 +45,40 @@ impl Look {
     pub fn menu_disabled(self) -> Color32 {
         self.pick(0x919596, 0x818183)
     }
+    // web/include/global.css and web/homepage/css/home.css.
+    pub fn home_surface(self) -> Color32 {
+        self.pick(0xFEFFFF, 0x242428)
+    }
+    pub fn home_label(self) -> Color32 {
+        self.pick(0x363636, 0xB2B3B5)
+    }
+    pub fn home_disabled(self) -> Color32 {
+        self.pick(0xACACAC, 0x65656A)
+    }
+    pub fn home_selected(self) -> Color32 {
+        self.pick(0xBFE1DE, 0x223C3C)
+    }
+    pub fn home_focus(self) -> Color32 {
+        self.pick(0xE5F0EE, 0x283232)
+    }
+    pub fn home_accent(self) -> Color32 {
+        self.pick(0x009688, 0x00675B)
+    }
+    pub fn home_accent_hover(self) -> Color32 {
+        self.pick(0x26A69A, 0x008172)
+    }
+    pub fn home_button(self) -> Color32 {
+        self.pick(0xDFDFDF, 0x3E3E45)
+    }
+    pub fn home_button_hover(self) -> Color32 {
+        self.pick(0xD4D4D4, 0x4D4D54)
+    }
+    pub fn home_alert(self) -> Color32 {
+        self.pick(0xE14747, 0xE14747)
+    }
+    pub fn home_avatar(self) -> (Color32, Color32) {
+        (self.pick(0xE6EBEA, 0x3A3A40), self.pick(0x9AA5A3, 0x7E8785))
+    }
     pub fn of(ui: &Ui) -> Self {
         Self::new(ui.visuals().dark_mode)
     }
