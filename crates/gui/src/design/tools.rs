@@ -135,12 +135,23 @@ fn bounds<'a>(features: impl Iterator<Item = &'a Feature>, pad: bool) -> Option<
     Some([lo - grow, hi + grow])
 }
 impl Design {
-    pub(super) fn tool(&mut self, mode: session::Mode) {
+    /// `DesignSketchTool::set_tool`: what the old tool shows is applied first.
+    pub(super) fn tool(&mut self, mode: session::Mode) -> Result<(), &'static str> {
+        let typed = self.session.entry.as_ref().map(|e| &e.target);
+        let mut result = Ok(());
+        if matches!(typed, Some(session::Target::Op | session::Target::Count)) {
+            result = self.accept_entry();
+        }
+        if self.session.op.ready(self.session.mode) {
+            result = result.and(self.confirm_op());
+        }
+        self.drop_op();
         if self.session.mode != mode {
             self.tools.selection.clear();
             self.session.points.clear();
             self.session.mode = mode;
         }
+        result
     }
 }
 #[cfg(test)]
@@ -270,7 +281,7 @@ mod tests {
                             assert!(editor.design_doc().unwrap().recipe.features.is_empty());
                         }
                         29 => {
-                            design.tool(session::Mode::Line);
+                            design.tool(session::Mode::Line).unwrap();
                             assert_eq!(design.tools.selection, Selection::None);
                         }
                         24 | 25 | 30 | 31 => {

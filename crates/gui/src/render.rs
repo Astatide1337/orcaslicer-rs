@@ -682,7 +682,7 @@ pub(crate) type DesignFace = ([Vec3; 3], Vec3, f32);
 fn face([a, b, c]: [Vec3; 3], color: Vec3, alpha: f32) -> [Corner; 3] {
     let normal = (b - a).cross(c - a).normalize_or_zero();
     let rgb = color * (0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.));
-    [a, b, c].map(|p| [p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 4. + alpha, 0., 0.])
+    [a, b, c].map(|p| [p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 4. + alpha, 1., 0.])
 }
 
 /// The colors of the filaments, as parts show them.

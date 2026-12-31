@@ -10,7 +10,11 @@ pub use plan::{Plan, Reject, plan_constraint};
 pub const AXIS_X: i32 = -3;
 pub const AXIS_Y: i32 = -4;
 mod reflect;
+mod sketch_ops;
 pub use offset::offset_entities;
+pub use sketch_ops::{
+    array_entities, chamfer_lines, corner_of, extend_entity, fillet_lines, transform_entities, trim_entity,
+};
 mod solver;
 pub use reflect::mirror_entities;
 pub use solver::solve;
@@ -275,9 +279,15 @@ impl Document {
         Ok(d)
     }
 }
+mod combine;
+mod exchange;
 mod mass;
+mod shells;
 mod solid;
+mod topology;
+pub use exchange::{Import, step_text};
 pub use solid::Body;
+pub use topology::{Edge, Face, Topology};
 pub mod import;
 pub mod inference;
 mod prism;
