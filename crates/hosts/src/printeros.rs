@@ -11,6 +11,8 @@ use crate::{
 pub struct PrinterOs {
     pub connection: Connection,
     pub printer_model: String,
+    /// Where the login is kept.
+    pub session: Option<std::path::PathBuf>,
 }
 
 impl PrinterOs {
@@ -131,6 +133,24 @@ fn lookup(value: &Value, key: &str, name: &str) -> Result<String> {
 }
 
 impl PrintHost for PrinterOs {
+    fn is_cloud(&self) -> bool {
+        true
+    }
+    fn is_logged_in(&self) -> bool {
+        !self.connection.api_key.is_empty()
+    }
+    fn login(&self, open: &mut dyn FnMut(&str), cancelled: &mut dyn FnMut() -> bool) -> Result<()> {
+        let (token, url) = self.begin_login()?;
+        open(&url);
+        let (session, email) = self.wait_for_login(&token, cancelled)?;
+        let value = serde_json::json!({"session": session, "email": email});
+        self.session.as_deref().map_or(Ok(()), |path| crate::simplyprint::keep(path, &value))
+    }
+    fn log_out(&self) {
+        if let Some(path) = &self.session {
+            let _ = std::fs::remove_file(path);
+        }
+    }
     fn name(&self) -> &'static str {
         "3DPrinterOS"
     }
@@ -144,7 +164,9 @@ impl PrintHost for PrinterOs {
         self.check(&http::agent(&self.connection)?)
     }
     fn test_ok_message(&self) -> String {
-        "Connection to 3DPrinterOS cloud works correctly.".into()
+        let email = crate::simplyprint::kept(self.session.as_deref(), ["session", "email"]).map(|[_, email]| email);
+        let user = email.filter(|e| !e.is_empty()).map(|e| format!(" Logged in as user: {e}")).unwrap_or_default();
+        format!("Connection to 3DPrinterOS cloud works correctly.{user}")
     }
     fn test_failed_message(&self, error: &HostError) -> String {
         format!("Error session check: {error}\n\n")

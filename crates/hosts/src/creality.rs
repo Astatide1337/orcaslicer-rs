@@ -154,22 +154,26 @@ fn ws_error(err: tungstenite::Error) -> HostError {
 }
 
 fn multicolor(model: &str) -> bool {
-    matches!(
-        model,
-        "F008"
-            | "F012"
-            | "F016"
-            | "F021"
-            | "F022"
-            | "K1"
-            | "K1 Max"
-            | "K1 Max_CFS-C"
-            | "K1 SE"
-            | "K1 SE_CFS-C"
-            | "K1C"
-            | "K1C_CFS-C"
-            | "K1_CFS-C"
-    )
+    model_name(model).is_some()
+}
+/// What a printer that may have several filaments is called.
+pub(crate) fn model_name(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "F008" => "K2 Plus",
+        "F012" => "K2 Pro",
+        "F016" => "K2 SE",
+        "F021" => "K2",
+        "F022" => "SPARKX i7",
+        "K1" => "K1",
+        "K1 Max" => "K1 Max",
+        "K1 Max_CFS-C" => "K1 Max_CFS-C",
+        "K1 SE" => "K1 SE",
+        "K1 SE_CFS-C" => "K1 SE_CFS-C",
+        "K1C" => "K1C",
+        "K1C_CFS-C" => "K1C_CFS-C",
+        "K1_CFS-C" => "K1_CFS-C",
+        _ => return None,
+    })
 }
 
 fn listed_path(reply: &str, remote: &str) -> Option<String> {
@@ -233,6 +237,9 @@ fn start_commands(multi: bool, path: &str, upload: &Upload) -> Result<Vec<Value>
 }
 
 impl PrintHost for CrealityPrint {
+    fn discovers(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Creality Print"
     }

@@ -53,20 +53,9 @@ fn question(b: &PresetBundle, kind: Kind, name: &str, cat: &Language) -> Ask {
             return Ask::Parent(text);
         }
     }
-    let mut text = String::new();
-    if kind == Kind::Machine {
-        let mut desks: Vec<_> =
-            b.physical_printers.printers().iter().filter(|(_, p)| p.preset_names.contains(name)).collect();
-        desks.sort_by_key(|(_, p)| p.preset_names.len() == 1);
-        if !desks.is_empty() {
-            let known = ("The following preset will be deleted too:", "The following presets will be deleted too:");
-            let list: Vec<_> = desks.iter().map(|(name, _)| format!("\n    \"{name}\"")).collect();
-            text = cat.plural(known.0, known.1, desks.len() as u32).to_owned() + &list.join(",");
-        }
-    }
     let used = "Are you sure to delete the selected preset?\nIf the preset corresponds to a filament currently in use on your printer, please reset the filament information for that slot.";
     let sure = "Are you sure you want to delete the selected preset?";
-    Ask::Sure(text + cat.tr(if root && kind == Kind::Filament { used } else { sure }))
+    Ask::Sure(cat.tr(if root && kind == Kind::Filament { used } else { sure }).into())
 }
 /// The preset to select instead: the parent, or a neighbour in the list.
 fn neighbour(b: &PresetBundle, kind: Kind, name: &str, visible: impl Fn(&Preset) -> bool) -> Option<String> {
@@ -144,7 +133,7 @@ impl App {
         };
         if !there(self) {
             let slot = self.settings.profiles.filament;
-            self.choose(Switch { kind: *kind, name: next.clone(), physical: None, slot }, false)?;
+            self.choose(Switch { kind: *kind, name: next.clone(), slot }, false)?;
             if self.settings.profiles.modal.is_some() {
                 self.settings.profiles.deleted = Some(deleted);
                 return Ok(());
@@ -154,21 +143,16 @@ impl App {
             return Ok(());
         }
         let profiles = &self.settings.profiles;
-        let (user, desks) = (profiles.user.clone(), profiles.data.as_ref().map(|dir| dir.join("physical_printer")));
+        let user = profiles.user.clone();
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         let mut gone = vec![(*kind, name.clone())];
         let own = b.collection(*kind).find(name).is_some_and(|p| p.inherits().is_empty() && p.vendor.is_none());
-        if *kind == Kind::Machine {
-            if own {
-                for kind in [Kind::Filament, Kind::Process] {
-                    let mut presets = b.collection(kind).user_presets_for_printer(name);
-                    // Those that others inherit from go last.
-                    presets.sort_by_key(|p| p.inherits().is_empty());
-                    gone.extend(presets.iter().map(|p| (kind, p.name.clone())));
-                }
-            }
-            if let Some(desks) = desks {
-                b.physical_printers.remove_preset(&desks, name)?;
+        if *kind == Kind::Machine && own {
+            for kind in [Kind::Filament, Kind::Process] {
+                let mut presets = b.collection(kind).user_presets_for_printer(name);
+                // Those that others inherit from go last.
+                presets.sort_by_key(|p| p.inherits().is_empty());
+                gone.extend(presets.iter().map(|p| (kind, p.name.clone())));
             }
         }
         for (kind, name) in &gone {

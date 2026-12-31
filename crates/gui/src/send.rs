@@ -1,27 +1,21 @@
-//! PhysicalPrinterDialog.cpp, PrintHostDialogs.cpp and DeviceTab.
+//! PrintHostDialogs.cpp and DeviceTab.
 use super::*;
-use orca_config::{DynamicConfig, Value};
+use orca_config::DynamicConfig;
 use orca_hosts::{self as hosts, JobEvent, PostUploadAction as Action, Storage, Upload};
-use orca_presets::PhysicalPrinter;
 use std::sync::mpsc;
 use tempfile::NamedTempFile;
 
 #[derive(Default)]
 pub(super) struct Printers {
-    name: String,
-    commit: bool,
-    saved: PhysicalPrinter,
-    draft: PhysicalPrinter,
-    edit: bool,
+    /// The connection of the selected printer preset.
+    config: DynamicConfig,
+    data: Option<std::path::PathBuf>,
     queue_open: bool,
     queue: Option<hosts::JobQueue>,
     jobs: Vec<Row>,
     pending: Option<mpsc::Receiver<Result<Reply, String>>>,
-    found: Vec<String>,
-    ports: Vec<String>,
     send: Option<SendFile>,
     notice: String,
-    selected: String,
 }
 #[derive(Default)]
 struct SendFile {
@@ -69,9 +63,6 @@ impl SendFile {
     }
 }
 enum Reply {
-    Test(String),
-    Found(Vec<String>),
-    Ports(Vec<String>),
     Send(SendFile),
 }
 struct Row {
@@ -112,26 +103,6 @@ impl Row {
         }
     }
 }
-fn input(ui: &mut Ui, c: &mut DynamicConfig, key: &str, label: &str) {
-    let option = c.get_mut(key).expect("physical printer field");
-    ui.horizontal(|ui| {
-        ui.label(label);
-        match &mut option.value {
-            Value::String(s) => {
-                ui.add(TextEdit::singleline(s).password(matches!(key, "printhost_password" | "printhost_apikey")));
-            }
-            Value::Enum(n) => {
-                let map = option.enum_map.unwrap();
-                ComboBox::from_id_salt(key).selected_text(map.name(*n).unwrap_or_default()).show_ui(ui, |ui| {
-                    for &(name, i) in map.entries {
-                        crate::controls::row_value(ui, n, i, name);
-                    }
-                });
-            }
-            _ => unreachable!(),
-        }
-    });
-}
 impl Printers {
     pub fn tasks(&self, ui: &mut Ui, finished: bool) {
         Grid::new("Tasks").striped(true).show(ui, |ui| {
@@ -145,46 +116,8 @@ impl Printers {
             }
         });
     }
-    fn persist(
-        &mut self,
-        dir: &Path,
-        printers: &mut orca_presets::PhysicalPrinters,
-        preset: &str,
-    ) -> orca_presets::Result<()> {
-        let name = self.name.trim();
-        let old = self.selected.split_once(" * ").map(|v| v.0);
-        if name.is_empty() {
-            return Err("Enter a physical printer name".into());
-        }
-        if preset.is_empty() {
-            return Err("Select a printer preset first".into());
-        }
-        if old != Some(name) && printers.printers().contains_key(name) {
-            return Err("A physical printer with this name already exists".into());
-        }
-        let mut printer = self.draft.clone();
-        printer.preset_names.insert(preset.to_owned());
-        printers.save(&dir.join("physical_printer"), name, printer, old)?;
-        printers.select(&format!("{name} * {preset}"));
-        self.selected = printers.selected_full_name();
-        self.saved = printers.printers()[name].clone();
-        self.edit = false;
-        Ok(())
-    }
-    pub fn configure(&mut self) {
-        self.name = self.selected.split_once(" * ").map_or("", |v| v.0).to_owned();
-        self.draft = self.saved.clone();
-        self.found.clear();
-        self.ports.clear();
-        self.notice.clear();
-        self.edit = true;
-    }
     fn device(&mut self, ctx: &Context) {
-        if !self.configured() {
-            self.configure();
-            return;
-        }
-        let url = hosts::web_ui_url(&self.saved.config);
+        let url = hosts::web_ui_url(&self.config);
         match url::Url::parse(&url) {
             Ok(u)
                 if matches!(u.scheme(), "http" | "https")
@@ -199,7 +132,7 @@ impl Printers {
     }
     pub(super) fn moonraker(&self) -> Option<(hosts::Connection, bool)> {
         use orca_config::enums::{ConfigEnum, PrintHostType};
-        let config = &self.saved.config;
+        let config = &self.config;
         let agent = config.string("printer_agent").unwrap_or_default();
         (self.configured()
             && config.get("host_type")?.get_int().ok()? == PrintHostType::Moonraker.to_i32()
@@ -207,12 +140,8 @@ impl Printers {
         .then(|| (hosts::connection(config), agent == "snapmaker"))
     }
 
-    pub(super) fn physical_name(&self) -> &str {
-        self.selected.split_once(" * ").map_or("", |(name, _)| name)
-    }
-
     fn configured(&self) -> bool {
-        self.saved.config.string("print_host").is_some_and(|h| !h.trim().is_empty())
+        self.config.string("print_host").is_some_and(|h| !h.trim().is_empty())
     }
     fn worker(&mut self, run: impl FnOnce() -> Result<Reply, String> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
@@ -223,13 +152,9 @@ impl Printers {
         });
     }
     fn prepare(&mut self, revision: (u64, usize), bundle: bool, name: String) {
-        if !self.configured() {
-            self.configure();
-            return;
-        }
-        let c = self.saved.config.clone();
+        let (c, data) = (self.config.clone(), self.data.clone());
         self.worker(move || {
-            let host = hosts::from_config(&c, "en").map_err(|e| e.to_string())?;
+            let host = hosts::from_config(&c, "en", data.as_deref()).map_err(|e| e.to_string())?;
             let groups = host.groups().map_err(|e| e.to_string())?;
             let storage = host.storages().map_err(|e| e.to_string())?;
             Ok(Reply::Send(SendFile {
@@ -250,7 +175,7 @@ impl Printers {
         action: Action,
         mut process: impl FnMut(&Path, &Path) -> Result<(), String>,
     ) -> Result<(), String> {
-        let host = hosts::from_config(&self.saved.config, "en").map_err(|e| e.to_string())?;
+        let host = hosts::from_config(&self.config, "en", self.data.as_deref()).map_err(|e| e.to_string())?;
         let address = host.host().to_owned();
         if action != Action::None && !host.post_upload_actions().contains(&action) {
             return Err("Unsupported upload action".into());
@@ -286,124 +211,6 @@ impl Printers {
         self.queue_open = true;
         Ok(())
     }
-    fn physical(&mut self, ctx: &Context) {
-        let mut open = self.edit;
-        Window::new("Physical Printer").open(&mut open).collapsible(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Physical printer name");
-                ui.text_edit_singleline(&mut self.name);
-            });
-            ui.heading("Print Host upload");
-            ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                let mut search = false;
-                let mut test = false;
-                let mut refresh = false;
-                let c = &mut self.draft.config;
-                let old = c.string("print_host").unwrap_or_default().to_owned();
-                let kind = c.get("host_type").and_then(|v| v.get_int().ok());
-                input(ui, c, "host_type", "Host Type");
-                input(ui, c, "print_host", "Hostname, IP or URL");
-                ui.horizontal(|ui| {
-                    search = ui.button("Browse").clicked();
-                    test = ui.button("Test").clicked();
-                    if matches!(c.get("host_type").and_then(|v| v.get_int().ok()), Some(7 | 11)) {
-                        refresh = ui.button("Refresh").clicked();
-                    }
-                });
-                for h in &self.found {
-                    if ui.button(h).clicked() {
-                        c.set("print_host", Value::String(h.clone())).unwrap();
-                    }
-                }
-                if c.string("print_host") != Some(old.as_str())
-                    || c.get("host_type").and_then(|v| v.get_int().ok()) != kind
-                {
-                    for key in [
-                        "printhost_apikey",
-                        "printhost_password",
-                        "printhost_user",
-                        "printhost_port",
-                        "print_host_webui",
-                    ] {
-                        c.set(key, Value::String(String::new())).unwrap();
-                    }
-                    self.ports.clear();
-                }
-                input(ui, c, "print_host_webui", "Device UI");
-                if matches!(c.get("host_type").and_then(|v| v.get_int().ok()), Some(7 | 11)) {
-                    input(ui, c, "printhost_port", "Printer");
-                }
-                for h in &self.ports {
-                    if ui.button(h).clicked() {
-                        c.set("printhost_port", Value::String(h.clone())).unwrap();
-                    }
-                }
-                if matches!(c.get("host_type").and_then(|v| v.get_int().ok()), Some(0 | 1)) {
-                    input(ui, c, "printhost_authorization_type", "Authorization Type");
-                }
-                if c.get("printhost_authorization_type").and_then(|v| v.get_int().ok()) == Some(1)
-                    && matches!(c.get("host_type").and_then(|v| v.get_int().ok()), Some(0 | 1))
-                {
-                    input(ui, c, "printhost_user", "User");
-                    input(ui, c, "printhost_password", "Password");
-                } else {
-                    input(ui, c, "printhost_apikey", "API Key / Password");
-                }
-                input(ui, c, "printhost_cafile", "HTTPS CA File");
-                if ui.button("Browse…").clicked() {
-                    match dialog::pick("*.crt *.pem") {
-                        Ok(Some(p)) => {
-                            c.set("printhost_cafile", Value::String(p.to_string_lossy().into_owned())).unwrap();
-                        }
-                        Err(e) => self.notice = e,
-                        _ => {}
-                    }
-                }
-                ui.label(
-                    "HTTPS CA file is optional. It is only needed if you use HTTPS with a self-signed certificate.",
-                );
-                if ui.button("OK").clicked() {
-                    let address = c.string("print_host").unwrap_or_default().trim().to_owned();
-                    c.set("print_host", Value::String(address.clone())).unwrap();
-                    if address.is_empty() {
-                        self.notice = "Enter a printer address".into();
-                    } else {
-                        match hosts::from_config(c, "en") {
-                            Ok(_) => {
-                                self.commit = true;
-                            }
-                            Err(e) => self.notice = e.to_string(),
-                        }
-                    }
-                }
-                if ui.button("Cancel").clicked() {
-                    self.edit = false;
-                }
-                if search {
-                    self.worker(|| {
-                        let (socket, target) = hosts::bonjour::Bonjour::interface_v4(std::net::Ipv4Addr::UNSPECIFIED)
-                            .map_err(|e| e.to_string())?;
-                        let list =
-                            hosts::bonjour::Bonjour::new("http").lookup(&socket, target).map_err(|e| e.to_string())?;
-                        Ok(Reply::Found(list.iter().map(|r| r.full_address()).collect()))
-                    });
-                } else if test || refresh {
-                    let config = self.draft.config.clone();
-                    self.worker(move || {
-                        let host = hosts::from_config(&config, "en").map_err(|e| e.to_string())?;
-                        if refresh {
-                            return host.printers().map(Reply::Ports).map_err(|e| e.to_string());
-                        }
-                        Ok(Reply::Test(match host.test() {
-                            Ok(()) => host.test_ok_message(),
-                            Err(e) => host.test_failed_message(&e),
-                        }))
-                    });
-                }
-            });
-        });
-        self.edit &= open;
-    }
     fn draw(
         &mut self,
         ctx: &Context,
@@ -422,19 +229,6 @@ impl Printers {
                 result => {
                     self.pending = None;
                     match result {
-                        Ok(Ok(Reply::Test(message))) => self.notice = message,
-                        Ok(Ok(Reply::Ports(list))) => {
-                            if list.is_empty() {
-                                self.notice = "No printers found".into();
-                            }
-                            self.ports = list;
-                        }
-                        Ok(Ok(Reply::Found(list))) => {
-                            if list.is_empty() {
-                                self.notice = "No printers found".into();
-                            }
-                            self.found = list;
-                        }
                         Ok(Ok(Reply::Send(file))) => self.send = Some(file),
                         Ok(Err(e)) => self.notice = e,
                         Err(_) => self.notice = "Printer worker disconnected".into(),
@@ -442,13 +236,12 @@ impl Printers {
                 }
             }
         }
-        self.physical(ctx);
         if let Some(mut send) = self.send.take() {
             let mut open = true;
             let mut action = None;
             let mut canceled = false;
             Window::new("Send G-code to printer host").open(&mut open).collapsible(false).show(ctx, |ui| {
-                ui.label(self.saved.config.string("print_host").unwrap_or_default());
+                ui.label(self.config.string("print_host").unwrap_or_default());
                 ui.label("Upload to Printer Host with the following filename:");
                 if let Some(a) = send.confirm {
                     ui.label(format!(
@@ -547,18 +340,9 @@ impl Printers {
 }
 impl App {
     pub fn printer_ui(&mut self, ctx: &Context) {
+        self.printers.config = self.connection_settings();
+        self.printers.data = self.settings.profiles.data.clone();
         let p = &mut self.printers;
-        if let Some(b) = &self.settings.bundle {
-            let name = b.physical_printers.selected_full_name();
-            if name != p.selected && !p.edit && p.send.is_none() && p.pending.is_none() {
-                p.saved = name
-                    .split_once(" * ")
-                    .and_then(|(key, _)| b.physical_printers.printers().get(key))
-                    .cloned()
-                    .unwrap_or_default();
-                p.selected = name;
-            }
-        }
         let rev = (self.editor.revision, self.editor.scene.current);
         p.draw(
             ctx,
@@ -569,21 +353,6 @@ impl App {
             rev,
             |file, name| self.plugins.process(file, name, &self.editor.scene.config),
         );
-        if std::mem::take(&mut p.commit) {
-            match (&self.settings.profiles.data, &mut self.settings.bundle) {
-                (Some(dir), Some(b)) => {
-                    let preset = b.printers.edited.as_ref().map_or("", |v| v.name.as_str());
-                    if let Err(e) = p
-                        .persist(dir, &mut b.physical_printers, preset)
-                        .and_then(|_| self.settings.persist(&mut self.desktop))
-                    {
-                        p.notice = e.to_string();
-                    }
-                }
-                (_, None) => p.notice = "Select a printer preset first".into(),
-                _ => p.notice = "No application data directory".into(),
-            }
-        }
     }
     pub fn printer_buttons(&mut self, ui: &mut Ui) {
         if ui.button("Queue").clicked() {
@@ -594,6 +363,9 @@ impl App {
         }
     }
     pub fn print(&mut self) {
+        if !self.printers.configured() {
+            return self.open_connection();
+        }
         let plate = self.editor.scene.current;
         let bundle = self.editor.scene.config.bool("use_3mf").unwrap_or_default()
             && (self.editor.scene.calibration.is_none()
@@ -618,6 +390,8 @@ impl App {
             self.home = true;
             self.pages.selected = Some("Device");
             self.preview.active = false;
+        } else if !self.printers.configured() {
+            self.open_connection();
         } else {
             self.printers.device(ctx);
         }
@@ -626,7 +400,7 @@ impl App {
         self.printers.queue_open = true;
     }
     pub fn can_send(&self) -> bool {
-        !self.printers.edit
+        self.connection.is_none()
             && self.printers.pending.is_none()
             && self.printers.send.is_none()
             && self.finished_output().is_some()
@@ -637,31 +411,13 @@ impl App {
 mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
+    use orca_config::Value;
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
         time::Duration,
     };
 
-    #[test]
-    fn printer_round_trip() -> orca_presets::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let mut p = Printers { name: "Loopback".into(), ..Default::default() };
-        p.draft.config.set("print_host", Value::String("127.0.0.1".into()))?;
-        let mut printers = orca_presets::PhysicalPrinters::default();
-        p.persist(dir.path(), &mut printers, "Machine")?;
-        let mut fresh = orca_presets::PhysicalPrinters::default();
-        let mut ctx = orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
-        assert!(fresh.load(&dir.path().join("physical_printer"), &mut ctx)?.is_empty());
-        let printer = &fresh.printers()["Loopback"];
-        assert_eq!(printer.config.string("print_host"), Some("127.0.0.1"));
-        assert!(printer.preset_names.contains("Machine"));
-        p.name = "Renamed".into();
-        p.persist(dir.path(), &mut fresh, "Machine")?;
-        assert!(!dir.path().join("physical_printer/Loopback.json").exists());
-        assert_eq!(fresh.selected_full_name(), "Renamed * Machine");
-        Ok(())
-    }
     #[test]
     fn send_suggests_the_finished_basename_only() {
         assert_eq!(upload_name("jobs/Bracket_PLA_9m33s.gcode", false), "Bracket_PLA_9m33s.gcode");
@@ -672,7 +428,7 @@ mod tests {
     fn calibration_send_uses_the_available_plain_gcode() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new(dir.path());
-        let c = &mut app.printers.saved.config;
+        let c = &mut app.printers.config;
         c.set("host_type", Value::Enum(2)).unwrap();
         c.set("print_host", Value::String("http://127.0.0.1:1".into())).unwrap();
         app.editor.scene.config.set("use_3mf", Value::Bool(true)).unwrap();
@@ -681,7 +437,7 @@ mod tests {
                 calibration.then(|| (orca_calibration::Mode::PressureTower, Default::default()));
             app.print();
             let reply = app.printers.pending.take().unwrap().recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-            let Reply::Send(send) = reply else { panic!("expected Send dialog") };
+            let Reply::Send(send) = reply;
             assert_eq!(send.bundle, !calibration);
             assert_eq!(send.name, if calibration { "plate_1.gcode" } else { "plate_1.gcode.3mf" });
         }
@@ -720,11 +476,9 @@ mod tests {
         assert_eq!(case["operation"], "print");
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap();
-        let mut p = Printers::default();
-        p.configure();
-        let ctx = Context::default();
-        let _ = ctx.run(RawInput::default(), |ctx| p.physical(ctx));
-        let c = &mut p.saved.config;
+        let config = crate::connection::settings(&DynamicConfig::default());
+        let mut p = Printers { config, ..Default::default() };
+        let c = &mut p.config;
         c.set("host_type", Value::Enum(2)).unwrap();
         c.set("print_host", Value::String(format!("http://{addr}{}", case["prefix"].as_str().unwrap()))).unwrap();
         c.set("printhost_apikey", Value::String(case["api_key"].as_str().unwrap().into())).unwrap();

@@ -143,7 +143,6 @@ impl Settings {
         if let Err(e) = b.save_completed() {
             warnings.push(e.to_string());
         }
-        warnings.extend(b.physical_printers.load(&data.join("physical_printer"), &mut context)?);
         // The setup wizard replaces the installed profiles while a project is open.
         // Carry live project presets across before selecting them by name.
         if let Some(current) = &self.bundle {

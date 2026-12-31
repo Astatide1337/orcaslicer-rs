@@ -48,7 +48,6 @@ pub struct Profiles {
 pub struct Switch {
     pub kind: Kind,
     pub name: String,
-    pub physical: Option<String>,
     pub slot: usize,
 }
 pub enum AfterChanges {
@@ -89,7 +88,6 @@ impl Settings {
             app.settings["app"]["curr_bed_type"] = v.get_int()?.to_string().into();
         }
         b.export_selections(app)?;
-        app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
         Ok(())
     }
     pub fn persist(&self, desktop: &mut Desktop) -> Result<()> {
@@ -231,11 +229,6 @@ impl App {
                 }
                 b.restore_nozzle_volumes(&self.desktop.config)?;
                 b.restore_bed(&self.desktop.config)?;
-                if let Some(full) = switch.physical {
-                    b.physical_printers.select(&full);
-                } else {
-                    b.physical_printers.unselect();
-                }
             }
             Kind::Process => {
                 b.prints.select(&switch.name, true)?;
@@ -541,7 +534,7 @@ mod tests {
             let mut other = coll.selected()?.clone();
             other.name = "Alternative".into();
             coll.presets.insert(other.name.clone(), other);
-            let switch = |name: &str| Switch { kind, name: name.into(), physical: None, slot: 0 };
+            let switch = |name: &str| Switch { kind, name: name.into(), slot: 0 };
             app.choose(switch("Alternative"), false)?;
             assert!(app.dirty(), "same settings under a new name");
             app.choose(switch(name), false)?;
@@ -604,11 +597,6 @@ mod tests {
         assert!(b.prints.dirty_options().is_empty());
         crate::filaments::resize(b, true)?;
         assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap().len(), 4);
-        let mut printer = orca_presets::PhysicalPrinter::default();
-        printer.preset_names.insert("Local".into());
-        printer.config.set("print_host", Value::String("127.0.0.1".into()))?;
-        b.physical_printers.save(&temp.path().join("physical_printer"), "Desktop", printer, None)?;
-        b.physical_printers.select("Desktop * Local");
         app.settings.persist(&mut app.desktop)?;
         app.desktop.config.settings["app"]["language"] = serde_json::json!("de_DE");
         app.desktop.dirty = true;
@@ -623,8 +611,6 @@ mod tests {
         assert_eq!(restored.desktop.recent(), ["kept.3mf"]);
         assert_eq!(restored.desktop.config.settings["presets"]["machine"], "Local");
         let b = restored.settings.bundle.as_mut().unwrap();
-        assert_eq!(b.physical_printers.selected_full_name(), "Desktop * Local");
-        assert_eq!(b.physical_printers.printers()["Desktop"].config.string("print_host"), Some("127.0.0.1"));
         assert_eq!(b.filament_names.len(), 2);
         assert_eq!(b.prints.selected()?.config.int("wall_loops"), Some(8));
         crate::filaments::resize(b, false)?;

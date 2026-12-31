@@ -71,6 +71,7 @@ mod chooser;
 mod clearance;
 mod clone;
 mod compare;
+mod connection;
 mod imex_picker;
 mod object_rules;
 mod operations;
@@ -266,6 +267,7 @@ struct App {
     calibration_forms: calibration::Forms,
     cloning: Option<clone::Form>,
     printers: send::Printers,
+    connection: Option<connection::Window>,
     preview: preview::Tab,
     home: bool,
     monitor: Option<device::Monitor>,
@@ -339,6 +341,7 @@ impl App {
             calibration_forms: Default::default(),
             cloning: None,
             printers: Default::default(),
+            connection: None,
             preview: Default::default(),
             home: false,
             monitor: None,
@@ -1186,6 +1189,7 @@ impl App {
         self.poll_fleet(ctx);
         self.keep_results();
         self.poll_job();
+        self.connection_window(ctx);
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
         self.clone_dialog(ctx);

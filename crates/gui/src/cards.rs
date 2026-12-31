@@ -21,10 +21,7 @@ impl App {
     }
     /// The printer as its card names it.
     fn printer_title(&self, b: &PresetBundle) -> String {
-        let physical = b.physical_printers.selected_full_name();
-        let Some(name) = b.printers.edited.as_ref().map(|p| &p.name).filter(|_| physical.is_empty()) else {
-            return physical;
-        };
+        let Some(name) = b.printers.edited.as_ref().map(|p| &p.name) else { return String::new() };
         let shown = b.printers.find(name).map_or(name.as_str(), chooser::label);
         if b.printers.current_is_dirty() { format!("* {shown}") } else { shown.to_owned() }
     }
@@ -105,23 +102,8 @@ impl App {
             let r = r.tip(&name);
             crate::controls::list(&r, |ui| {
                 let b = self.settings.bundle.as_ref().unwrap();
-                for (label, printer) in b.physical_printers.printers() {
-                    for preset in &printer.preset_names {
-                        let full = format!("{label} * {preset}");
-                        let on = b.physical_printers.selected_full_name() == full;
-                        let row = Button::selectable(on, &full);
-                        if ui.add_enabled(b.printers.find(preset).is_some(), row).clicked() {
-                            action = Some(Switch {
-                                kind: Kind::Machine,
-                                name: preset.clone(),
-                                physical: Some(full),
-                                slot: 0,
-                            });
-                        }
-                    }
-                }
                 if let Some(name) = chooser::picker(ui, b, &self.desktop, Kind::Machine, &name, &self.cat, false) {
-                    action = Some(Switch { kind: Kind::Machine, name, slot: 0, physical: None });
+                    action = Some(Switch { kind: Kind::Machine, name, slot: 0 });
                 }
                 ui.separator();
                 self.tools_menu(ui);
@@ -154,8 +136,7 @@ impl App {
                 crate::controls::list(&r, |ui| {
                     for (nozzle, preset) in &others {
                         if crate::controls::row(ui, *nozzle == variant, format!("{nozzle} mm")).clicked() {
-                            action =
-                                Some(Switch { kind: Kind::Machine, name: preset.clone(), physical: None, slot: 0 });
+                            action = Some(Switch { kind: Kind::Machine, name: preset.clone(), slot: 0 });
                         }
                     }
                 });
@@ -245,14 +226,14 @@ impl App {
                             ui.add_space(5.);
                             let r = look::choice(ui, vec2(width - 25. - 33., 36.), 0, &label, icon).tip(name);
                             if r.clicked() && !active && names.len() > slot {
-                                action = Some(Switch { kind: Kind::Filament, name: name.into(), physical: None, slot });
+                                action = Some(Switch { kind: Kind::Filament, name: name.into(), slot });
                             }
                             crate::controls::list(&r, |ui| {
                                 let b = self.settings.bundle.as_ref().unwrap();
                                 if let Some(name) =
                                     chooser::picker(ui, b, &self.desktop, Kind::Filament, name, &self.cat, false)
                                 {
-                                    action = Some(Switch { kind: Kind::Filament, name, slot, physical: None });
+                                    action = Some(Switch { kind: Kind::Filament, name, slot });
                                 }
                                 ui.separator();
                                 self.tools_menu(ui);
@@ -307,7 +288,7 @@ impl App {
         }
         if let Some((slot, name)) = edit {
             if slot < names.len() {
-                action = Some(Switch { kind: Kind::Filament, name, physical: None, slot });
+                action = Some(Switch { kind: Kind::Filament, name, slot });
             }
             self.open_params("Filament");
         }
@@ -403,7 +384,7 @@ impl App {
             crate::controls::list(&r, |ui| {
                 let b = self.settings.bundle.as_ref().unwrap();
                 if let Some(name) = chooser::picker(ui, b, &self.desktop, kind, &name, &self.cat, true) {
-                    action = Some(Switch { kind, name, slot, physical: None });
+                    action = Some(Switch { kind, name, slot });
                 }
             });
             ui.add_space(4.);
@@ -474,7 +455,7 @@ impl App {
                     let bambu = app.printer_kind(&app.editor.scene.config).0;
                     if !bambu {
                         if app.picture(ui, "monitor_signal_strong", 16., "Connection").clicked() {
-                            app.printers.configure();
+                            app.open_connection();
                         }
                         return;
                     }

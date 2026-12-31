@@ -2,6 +2,7 @@
 
 use std::{
     io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
 };
@@ -94,6 +95,22 @@ pub struct SimplyPrint {
     pub connection: Connection,
     pub api: String,
     pub tokens: Mutex<SimplyPrintTokens>,
+    /// Where the login is kept.
+    pub session: Option<PathBuf>,
+}
+/// Reads a login kept as JSON.
+pub(crate) fn kept(path: Option<&Path>, keys: [&str; 2]) -> Option<[String; 2]> {
+    let value: Value = serde_json::from_slice(&std::fs::read(path?).ok()?).ok()?;
+    let [first, second] = keys.map(|key| value[key].as_str().map(str::to_owned));
+    Some([first?, second?])
+}
+/// Only the user can read the file.
+pub(crate) fn keep(path: &Path, value: &Value) -> Result<()> {
+    let failed = |_| http::error("Error saving session to file");
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(failed)?;
+    file.write_all(format!("{value:#}\n").as_bytes()).map_err(failed)?;
+    file.persist(path).map_err(|e| failed(e.error))?;
+    Ok(())
 }
 
 impl SimplyPrint {
@@ -148,8 +165,14 @@ impl SimplyPrint {
                     .and_then(|body| body["error_description"].as_str().map(str::to_owned));
                 http::error(description.unwrap_or_else(|| "Unknown error".into()))
             })?;
+        self.keep(&tokens)?;
         *self.tokens.lock().map_err(|_| http::error("SimplyPrint token state is unavailable"))? = tokens;
         Ok(())
+    }
+
+    fn keep(&self, tokens: &SimplyPrintTokens) -> Result<()> {
+        let value = serde_json::json!({"access_token": tokens.access_token, "refresh_token": tokens.refresh_token});
+        self.session.as_deref().map_or(Ok(()), |path| keep(path, &value))
     }
 
     fn current_tokens(&self) -> Result<SimplyPrintTokens> {
@@ -162,6 +185,9 @@ impl SimplyPrint {
     pub fn logout(&self) -> Result<()> {
         *self.tokens.lock().map_err(|_| http::error("SimplyPrint token state is unavailable"))? =
             SimplyPrintTokens::default();
+        if let Some(path) = &self.session {
+            let _ = std::fs::remove_file(path);
+        }
         Ok(())
     }
 
@@ -205,6 +231,7 @@ impl SimplyPrint {
                     ("refresh_token", &initial.refresh_token),
                 ])?;
                 let request = make(&tokens.access_token);
+                let _ = self.keep(&tokens);
                 drop(tokens);
                 send(request)
             }
@@ -316,6 +343,20 @@ pub(crate) fn encode_query(fields: &[(&str, &str)]) -> String {
 }
 
 impl PrintHost for SimplyPrint {
+    fn is_cloud(&self) -> bool {
+        true
+    }
+    fn is_logged_in(&self) -> bool {
+        self.current_tokens().is_ok_and(|t| !t.access_token.is_empty())
+    }
+    fn login(&self, open: &mut dyn FnMut(&str), cancelled: &mut dyn FnMut() -> bool) -> Result<()> {
+        let callback = self.listen_for_login()?;
+        open(callback.authorization_url());
+        callback.wait(self, Duration::from_secs(3600), cancelled)
+    }
+    fn log_out(&self) {
+        let _ = self.logout();
+    }
     fn name(&self) -> &'static str {
         "SimplyPrint"
     }

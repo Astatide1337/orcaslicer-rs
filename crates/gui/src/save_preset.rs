@@ -20,24 +20,15 @@ const BEDS: [&str; 6] = ["cool", "eng", "hot", "textured", "textured_cool", "sup
 /// The preset change that waits for the save, with the options that are not saved.
 pub type Next = Option<(AfterChanges, BTreeSet<String>)>;
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Physical {
-    Change,
-    Add,
-    Switch,
+/// The settings of a printer have the title "Machine".
+pub fn save_as(cat: &Language, kind: Kind) -> String {
+    let title = if kind == Kind::Machine { "Machine" } else { kind_name(kind) };
+    cat.tr("Save %s as").replace("%s", cat.tr(title))
 }
 impl Form {
     /// Save into the user folder under this name.
     pub fn named(kind: Kind, name: &str) -> Self {
-        Self {
-            kind,
-            name: name.into(),
-            project: false,
-            detach: false,
-            physical: Physical::Change,
-            next: None,
-            fresh: false,
-        }
+        Self { kind, name: name.into(), project: false, detach: false, next: None, fresh: false }
     }
 }
 pub struct Form {
@@ -45,7 +36,6 @@ pub struct Form {
     pub name: String,
     pub project: bool,
     pub detach: bool,
-    pub physical: Physical,
     pub next: Next,
     /// The name is to be selected.
     pub fresh: bool,
@@ -204,7 +194,7 @@ impl App {
         }
         let project = coll.is_embedded(&p.name);
         let warning = self.temperature_warning(kind);
-        let form = Form { kind, name, project, detach: false, physical: Physical::Change, next, fresh: true };
+        let form = Form { kind, name, project, detach: false, next, fresh: true };
         if let Some(text) = warning {
             self.settings.profiles.modal =
                 Some(Dialog::Temperatures(Warning { text, silence: false, save: Some((form, direct)) }));
@@ -305,7 +295,7 @@ impl App {
         crate::controls::title(ui, self.tr("Save preset"));
         ui.set_width(360.);
         ui.spacing_mut().item_spacing.y = 5.;
-        ui.label(self.tr("Save %s as").replace("%s", self.cat.tr(kind_name(form.kind))));
+        ui.label(save_as(&self.cat, form.kind));
         let edit = crate::controls::field(ui, &mut form.name, 360.);
         if std::mem::take(&mut form.fresh) {
             crate::controls::select_all(ui, &edit, &form.name);
@@ -313,32 +303,6 @@ impl App {
         let status = check_name(b, form.kind, &form.name, &self.cat);
         if let Status::Warning(text) | Status::Invalid(text) = &status {
             ui.colored_label(Color32::from_rgb(255, 111, 0), text);
-        }
-        let printer = b.physical_printers.selected_full_name();
-        if form.kind == Kind::Machine
-            && let Some((label, old)) = printer.split_once(" * ")
-            && old != form.name
-        {
-            let fill = |s: &str| self.tr(s).replace("%1%", label).replace("%2%", old).replace("%3%", &form.name);
-            ui.strong(fill("Printer \"%1%\" is selected with preset \"%2%\""));
-            ui.group(|ui| {
-                ui.strong(
-                    self.tr("Please choose an action with \"%1%\" preset after saving.").replace("%1%", &form.name),
-                );
-                let choices = [
-                    (Physical::Change, fill("For \"%1%\", change \"%2%\" to \"%3%\" ")),
-                    (
-                        Physical::Add,
-                        self.tr("For \"%1%\", add \"%2%\" as a new preset")
-                            .replace("%1%", label)
-                            .replace("%2%", &form.name),
-                    ),
-                    (Physical::Switch, self.tr("Simply switch to \"%1%\"").replace("%1%", &form.name)),
-                ];
-                for (value, text) in choices {
-                    crate::controls::radio_value(ui, &mut form.physical, value, text);
-                }
-            });
         }
         // An existing preset stays where it is.
         let mut project = form.project;
@@ -424,26 +388,6 @@ impl crate::settings::Settings {
                 if item == &old.name {
                     item.clone_from(name);
                 }
-            }
-        }
-        let full = b.physical_printers.selected_full_name();
-        if kind == Kind::Machine
-            && let Some((label, preset)) = full.split_once(" * ")
-            && preset != name
-        {
-            if form.physical == Physical::Switch {
-                b.physical_printers.unselect();
-            } else {
-                let mut printer = b.physical_printers.printers()[label].clone();
-                if form.physical == Physical::Change {
-                    printer.preset_names.remove(preset);
-                }
-                if printer.preset_names.insert(name.clone()) {
-                    let dir =
-                        self.profiles.data.as_ref().ok_or("Missing user data directory")?.join("physical_printer");
-                    b.physical_printers.save(&dir, label, printer, None)?;
-                }
-                b.physical_printers.select(&format!("{label} * {name}"));
             }
         }
         Ok(())

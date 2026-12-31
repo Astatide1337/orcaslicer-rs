@@ -54,7 +54,7 @@ fn names() -> Result<()> {
     Ok(())
 }
 #[test]
-fn overwrite_project_and_physical_printer() -> Result<()> {
+fn overwrite_and_project() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut app = test_app(temp.path())?;
     let folder = app.settings.profiles.user.clone();
@@ -81,24 +81,6 @@ fn overwrite_project_and_physical_printer() -> Result<()> {
     assert_eq!(b.filament_names, ["In project"]);
     assert_eq!(b.project_embedded_presets()?.len(), 1);
     assert!(!folder.join("filament/In project.json").exists());
-    // The physical printer follows its preset.
-    let dir = temp.path().join("physical_printer");
-    let mut printer = orca_presets::PhysicalPrinter::default();
-    printer.preset_names.insert("Printer".into());
-    let b = app.settings.bundle.as_mut().unwrap();
-    b.physical_printers.save(&dir, "Desk", printer, None)?;
-    b.physical_printers.select("Desk * Printer");
-    for (name, physical, names, full) in [
-        ("Second", Physical::Add, &["Printer", "Second"][..], "Desk * Second"),
-        ("Third", Physical::Change, &["Printer", "Third"], "Desk * Third"),
-        ("Fourth", Physical::Switch, &["Printer", "Third"], ""),
-    ] {
-        app.finish_save(Form { physical, ..Form::named(Kind::Machine, name) })?;
-        let printers = &app.settings.bundle.as_ref().unwrap().physical_printers;
-        assert!(printers.printers()["Desk"].preset_names.iter().eq(names));
-        assert_eq!(printers.selected_full_name(), full);
-        assert_eq!(app.settings.bundle.as_ref().unwrap().printers.selected()?.name, name);
-    }
     Ok(())
 }
 #[test]
@@ -124,7 +106,7 @@ fn own_preset_saves_directly_and_temperatures_warn() -> Result<()> {
     assert!(app.settings.profiles.modal.is_none());
     // Silenced, and a changed preset of the user's needs no new name.
     let keys = BTreeSet::new();
-    let switch = crate::profiles::Switch { kind: Kind::Filament, name: "PLA".into(), physical: None, slot: 0 };
+    let switch = crate::profiles::Switch { kind: Kind::Filament, name: "PLA".into(), slot: 0 };
     app.request_save(Kind::Filament, Some((AfterChanges::Select(switch), keys)))?;
     assert!(app.settings.profiles.modal.is_none());
     let saved = &app.settings.bundle.as_ref().unwrap().filaments.presets["PLA"].config;

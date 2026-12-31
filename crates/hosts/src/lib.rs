@@ -6,6 +6,7 @@ mod creality;
 mod creality_cfs;
 pub use creality_cfs::{CrealityCfsSlot, parse_creality_cfs_response};
 mod digest;
+pub mod discovery;
 mod duet;
 mod elegoo;
 mod esp3d;
@@ -153,6 +154,21 @@ pub trait PrintHost: Send + Sync {
     fn test_failed_message(&self, error: &HostError) -> String {
         format!("Could not connect to {}: {error}", self.name())
     }
+    /// Whether its printers can be found in the network.
+    fn discovers(&self) -> bool {
+        false
+    }
+    fn is_cloud(&self) -> bool {
+        false
+    }
+    fn is_logged_in(&self) -> bool {
+        false
+    }
+    /// Shows a web page to the user, waits for the answer and keeps it.
+    fn login(&self, _open: &mut dyn FnMut(&str), _cancelled: &mut dyn FnMut() -> bool) -> Result<()> {
+        Err(HostError::Rejected)
+    }
+    fn log_out(&self) {}
     fn storages(&self) -> Result<Vec<Storage>> {
         Ok(Vec::new())
     }

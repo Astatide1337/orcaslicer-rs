@@ -177,7 +177,7 @@ impl Create {
             }
             written.push((kind, label));
         }
-        app.choose(Switch { kind: self.kind, name, slot: app.settings.profiles.filament, physical: None }, false)
+        app.choose(Switch { kind: self.kind, name, slot: app.settings.profiles.filament }, false)
     }
 }
 #[cfg(test)]

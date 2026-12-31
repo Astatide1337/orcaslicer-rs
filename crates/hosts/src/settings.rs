@@ -1,5 +1,7 @@
 //! Headless host selection from upstream `slic3r/Utils/PrintHost.cpp`.
 
+use std::path::Path;
+
 use orca_config::{
     DynamicConfig,
     enums::{AuthorizationType, ConfigEnum, GCodeFlavor, PrintHostType, PrinterTechnology},
@@ -8,10 +10,14 @@ use orca_config::{
 use crate::{
     AstroBox, Connection, CrealityPrint, DigestCredentials, Duet, ElegooLink, Esp3d, FlashAir, Flashforge, Mks,
     Moonraker, Obico, OctoPrint, PrintHost, PrinterOs, PrusaHost, PrusaService, Repetier, Result, SimplyPrint,
-    UltiMaker, http,
+    SimplyPrintTokens, UltiMaker, http, simplyprint::kept,
 };
 
-pub fn from_config(config: &DynamicConfig, language: &str) -> Result<Box<dyn PrintHost>> {
+const SIMPLYPRINT: &str = "simplyprint_oauth.json";
+const PRINTER_OS: &str = "3dprinteros_api_cred.json";
+
+/// `PrintHost::get_print_host`. The logins of the cloud services are in the folder with the user's data.
+pub fn from_config(config: &DynamicConfig, language: &str, data: Option<&Path>) -> Result<Box<dyn PrintHost>> {
     let option = |key| config.get(key).and_then(|opt| opt.get_int().ok());
     let string = |key| config.string(key).unwrap_or_default().to_string();
     let connection = connection(config);
@@ -47,9 +53,21 @@ pub fn from_config(config: &DynamicConfig, language: &str) -> Result<Box<dyn Pri
         Some(PrintHostType::SimplyPrint) => Box::new(SimplyPrint {
             connection: Connection { host: "https://simplyprint.io".into(), ..connection },
             api: "https://api.simplyprint.io".into(),
-            tokens: Default::default(),
+            tokens: {
+                let kept = kept(data.map(|d| d.join(SIMPLYPRINT)).as_deref(), ["access_token", "refresh_token"]);
+                let tokens =
+                    kept.map(|[access_token, refresh_token]| SimplyPrintTokens { access_token, refresh_token });
+                tokens.unwrap_or_default().into()
+            },
+            session: data.map(|d| d.join(SIMPLYPRINT)),
         }),
-        Some(PrintHostType::N3DPrinterOs) => Box::new(PrinterOs { connection, printer_model: string("printer_model") }),
+        Some(PrintHostType::N3DPrinterOs) => {
+            let session = data.map(|d| d.join(PRINTER_OS));
+            // `load_api_session` replaces the key in the settings.
+            let api_key = kept(session.as_deref(), ["session", "email"]).map(|[key, _]| key).unwrap_or_default();
+            let connection = Connection { api_key, ..connection };
+            Box::new(PrinterOs { connection, printer_model: string("printer_model"), session })
+        }
         Some(PrintHostType::CrealityPrint) => Box::new(CrealityPrint(connection)),
         Some(PrintHostType::Moonraker) => Box::new(Moonraker(connection)),
         Some(PrintHostType::Duet) => Box::new(Duet(connection)),

@@ -24,7 +24,8 @@ const ROTATIONS: &str = r##"[#][\d]+[!]?|[+\-]?[\d.]+[%]?[*]?[\d]*[/NnZz$LlUuQq~
 pub struct Message {
     pub title: String,
     pub text: String,
-    pub error: bool,
+    /// The icon at the left. An error has the grey logo.
+    pub logo: &'static str,
 }
 #[derive(Debug, PartialEq)]
 pub struct Question {
@@ -52,7 +53,7 @@ fn number(text: &str) -> (f64, bool) {
     text.parse().map_or_else(|_| (stream_f64(text).value, false), |v| (v, true))
 }
 pub fn error(cat: &Language, text: String) -> Message {
-    Message { title: cat.tr("%s error").replace("%s", "Orca Slicer"), text, error: true }
+    Message { title: cat.tr("%s error").replace("%s", "Orca Slicer"), text, logo: "" }
 }
 
 /// `old`: the text of the present value. `answer`: what a user said to the question returned before.
@@ -105,7 +106,7 @@ pub fn check(
                     let text = cat.tr("Value %s is out of range. The valid range is from %d to %d.").to_owned();
                     let text = text.replacen("%s", &typed, 1).replacen("%d", &min.to_string(), 1);
                     let title = format!("{}: {id}", cat.tr("Parameter validation"));
-                    errors.push(Message { title, text: text.replacen("%d", &max.to_string(), 1), error: false });
+                    errors.push(Message { title, text: text.replacen("%d", &max.to_string(), 1), logo: "OrcaSlicer" });
                     return Ok(Typed { text: None, errors });
                 }
                 fail("Value is out of range.");
@@ -295,11 +296,11 @@ impl App {
     pub fn typed_dialogs(&mut self, ctx: &Context) {
         use crate::release_dialogs::message_box;
         if let Some(message) = self.settings.errors.pop_front() {
-            let logo = if message.error {
+            let logo = if message.logo.is_empty() {
                 let path = self.root.join("images/OrcaSlicer_192px_grayscale.png");
                 self.thumbnail(ctx, &path).map(|t| eframe::egui::Image::new(&t))
             } else {
-                self.icon("OrcaSlicer")
+                self.icon(message.logo)
             };
             let ok = self.tr("OK");
             if message_box(ctx, "setting error", (&message.title, &message.text), logo, &[&ok]).is_none() {

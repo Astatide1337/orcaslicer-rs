@@ -261,6 +261,9 @@ fn json_int(value: &Value) -> Option<i32> {
 }
 
 impl PrintHost for Flashforge {
+    fn discovers(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Flashforge"
     }

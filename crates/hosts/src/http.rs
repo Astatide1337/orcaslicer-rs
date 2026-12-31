@@ -235,7 +235,7 @@ pub(crate) fn response(result: std::result::Result<ureq::Response, ureq::Error>)
             return Err(error(if e.kind() == ureq::ErrorKind::Dns {
                 "The Hostname/IP/URL could not be parsed, please check it and try again.".into()
             } else {
-                format!("HTTP transport error: {}", e.kind())
+                curl_error(&e)
             }));
         }
     };
@@ -261,6 +261,39 @@ pub(crate) fn response(result: std::result::Result<ureq::Response, ureq::Error>)
         return Err(error(format!("HTTP {status}: redirect refused")));
     }
     Ok(Response { status, body })
+}
+
+/// `Http::priv::curl_error`: what curl says about the same failure.
+fn curl_error(e: &ureq::Transport) -> String {
+    use std::error::Error;
+    let causes = std::iter::successors(e.source(), |cause| (*cause).source());
+    let tls = causes.clone().find_map(|cause| {
+        let io = cause.downcast_ref::<io::Error>().and_then(|io| io.get_ref());
+        io.and_then(|inner| inner.downcast_ref::<rustls::Error>()).or_else(|| cause.downcast_ref())
+    });
+    let has = |kind| causes.clone().filter_map(|c| c.downcast_ref::<io::Error>()).any(|e| e.kind() == kind);
+    let (text, detail, code) = match (tls, e.kind()) {
+        (Some(rustls::Error::InvalidCertificate(why)), _) => {
+            ("SSL peer certificate or SSH remote key was not OK", format!("{why:?}"), 60)
+        }
+        (Some(why), _) => ("SSL connect error", why.to_string(), 35),
+        (_, ureq::ErrorKind::InvalidUrl) => ("URL using bad/illegal format or missing URL", String::new(), 3),
+        (_, ureq::ErrorKind::UnknownScheme) => ("Unsupported protocol", String::new(), 1),
+        (_, ureq::ErrorKind::BadStatus | ureq::ErrorKind::BadHeader) => ("Weird server reply", String::new(), 8),
+        (_, ureq::ErrorKind::Io) if has(io::ErrorKind::ConnectionAborted) => {
+            ("Server returned nothing (no headers, no data)", "Empty reply from server".into(), 52)
+        }
+        (_, ureq::ErrorKind::Io) => ("Failure when receiving data from the peer", String::new(), 56),
+        _ => {
+            let place = e.url().and_then(|u| Some((u.host_str()?.to_owned(), u.port_or_known_default()?)));
+            let refused = has(io::ErrorKind::ConnectionRefused);
+            let detail = place.filter(|_| refused).map_or_else(String::new, |(host, port)| {
+                format!("Failed to connect to {host} port {port}: Connection refused")
+            });
+            ("Couldn't connect to server", detail, 7)
+        }
+    };
+    format!("curl:{text}:\n{detail}\n[Error {code}]")
 }
 
 fn timeout() -> HostError {
@@ -521,4 +554,21 @@ pub(crate) fn form(request: ureq::Request, fields: &[(&str, &str)], mime: bool) 
     response(
         request.set("Content-Type", &format!("multipart/form-data; boundary={boundary}")).send_bytes(form.as_bytes()),
     )
+}
+
+#[test]
+fn failures_read_like_those_of_curl() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let address = format!("http://127.0.0.1:{port}");
+    let ask = || response(ureq::get(&address).call()).map(|_| ()).unwrap_err().to_string();
+    let closing = std::thread::spawn(move || {
+        use std::io::Read;
+        let (mut socket, _) = server.accept().unwrap();
+        let _ = socket.read(&mut [0; 1024]);
+    });
+    assert_eq!(ask(), "curl:Server returned nothing (no headers, no data):\nEmpty reply from server\n[Error 52]");
+    closing.join().unwrap();
+    let refused = format!("Failed to connect to 127.0.0.1 port {port}: Connection refused");
+    assert_eq!(ask(), format!("curl:Couldn't connect to server:\n{refused}\n[Error 7]"));
 }

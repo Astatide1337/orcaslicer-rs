@@ -132,14 +132,14 @@ fn compare_transfer_and_discard() -> Result<()> {
     let compare = crate::compare::Compare::ticked(b, kind, "High strength", key);
     app.copy_presets(&compare)?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
-    app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
+    app.choose(Switch { kind, name: "Standard".into(), slot: 0 }, false)?;
     let Some(Dialog::Unsaved(s, k, table)) = app.settings.profiles.modal.take() else {
         panic!("missing unsaved changes")
     };
     assert_eq!(table.keys(true), BTreeSet::from([key.into()]));
     app.answer_profile(Dialog::Unsaved(s, k, table), "Transfer")?;
     assert_eq!(app.editor.scene.config.int(key), Some(9));
-    app.choose(Switch { kind, name: "Standard".into(), physical: None, slot: 0 }, false)?;
+    app.choose(Switch { kind, name: "Standard".into(), slot: 0 }, false)?;
     let dialog = app.settings.profiles.modal.take().unwrap();
     app.answer_profile(dialog, "Discard")?;
     assert_eq!(app.editor.scene.config.int(key), orig);
@@ -153,7 +153,7 @@ fn selected_changes_only_are_saved() -> Result<()> {
     let old = c.int("top_shell_layers").unwrap();
     c.set("wall_loops", Value::Int(7))?;
     c.set("top_shell_layers", Value::Int(old + 1))?;
-    app.choose(Switch { kind: Kind::Process, name: "High strength".into(), physical: None, slot: 0 }, false)?;
+    app.choose(Switch { kind: Kind::Process, name: "High strength".into(), slot: 0 }, false)?;
     let mut dialog = app.settings.profiles.modal.take().unwrap();
     let Dialog::Unsaved(_, _, table) = &mut dialog else { panic!("missing unsaved changes") };
     assert!(table.untick("top_shell_layers"));
