@@ -396,8 +396,9 @@ impl App {
     }
     fn print_enabled(&self, id: &str) -> bool {
         match id {
-            "send_gcode" => self.enabled("print_plate"),
+            "send_gcode" => self.can_send(),
             "print_all" => self.can_print_all(),
+            "export_gcode" => self.enabled("export_toolbar_gcode"),
             _ => self.enabled(id),
         }
     }
@@ -405,7 +406,8 @@ impl App {
         match id {
             "send_gcode" => self.action("print_plate", ctx),
             "print_all" => self.print_all(ctx),
-            "export_all_archive" => {
+            "export_all_archive" | "export_gcode" => {
+                let id = if id == "export_gcode" { "export_toolbar_gcode" } else { id };
                 if let Err(e) = self.save_file(id) {
                     self.message = e;
                 }

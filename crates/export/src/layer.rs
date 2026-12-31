@@ -915,6 +915,9 @@ impl<'a> Exporter<'a> {
             let paths = paths.get(&filament).filter(|p| !p.is_empty());
             plans.insert(filament, paths.map_or(vec![], |p| self.plan(layers, p, single)));
         }
+        if first_layer {
+            self.first_layer_filaments.extend(plans.iter().filter(|(_, visits)| !visits.is_empty()).map(|(&f, _)| f));
+        }
         if self.bbl() {
             self.state.layer_labels = plans.values().flatten().map(|v| self.label_id(v.instance)).collect();
         }

@@ -629,7 +629,7 @@ impl App {
         !self.printers.edit
             && self.printers.pending.is_none()
             && self.printers.send.is_none()
-            && self.enabled("export_gcode")
+            && self.finished_output().is_some()
     }
 }
 

@@ -5,12 +5,17 @@ use orca_config::enums::{WipeTowerType, WipeTowerWallType};
 use orca_config::option::get_at;
 use orca_config::static_config::PrintConfig;
 use orca_gcode::conflict::{Bucket, Layer, check};
-use orca_gcode::processor::{PrintCheck, PrintLimits};
-use orca_geometry::{Coord, Point, Point3, Polygon, Polyline3, Scale, diff};
+use orca_gcode::{
+    kinematics::MachineFrameTransform,
+    processor::{MoveType, PrintCheck, PrintLimits, ProcessorResult},
+};
+use orca_geometry::{BoundingBoxf3, Coord, Point, Point3, Polygon, Polyline3, Scale, diff};
+use orca_plates::{BuildVolume, PathMove};
 use orca_slicer::print::Print;
 use orca_toolpath::{ExtrusionEntity, ExtrusionPath, ExtrusionRole};
 use orca_wipetower::{TowerData, cone_base};
-use std::collections::BTreeSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 /// The layers of a tower, each with the height at which it starts.
@@ -198,4 +203,138 @@ pub fn bed(print: &Print, export: &Export) -> PrintCheck {
         scale,
     };
     export.result.check_multi_extruder_gcode_valid(c, &limits)
+}
+
+/// The finished slice information used by GLCanvas3D and PartPlate.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct PreviewCheck {
+    pub error_code: u32,
+    pub contained: bool,
+    pub tool_height: bool,
+    pub toolpath_outside: bool,
+    pub area: BTreeMap<usize, Vec<(usize, i32)>>,
+    pub height: BTreeMap<usize, Vec<(usize, i32)>>,
+    pub first_layer_incompatible: Vec<usize>,
+}
+
+impl PreviewCheck {
+    pub fn ready(&self) -> bool {
+        self.error_code == 0 && self.first_layer_incompatible.is_empty()
+    }
+}
+
+/// GCodeViewer::load and GLCanvas3D::_set_warning_notification_if_needed.
+pub fn preview(print: &Print, export: &Export, bed: &PrintCheck) -> PreviewCheck {
+    let c = &print.settings.config;
+    let (contained, top) = preview_bounds(print, &export.result);
+    let max = c.printable_height;
+    let tool_height = !MachineFrameTransform::new(c).is_active() && top - max >= 1e-6;
+    let toolpath_outside = !contained && max - top >= 1e-6;
+    PreviewCheck {
+        error_code: bed.error_code,
+        contained,
+        tool_height,
+        toolpath_outside,
+        area: bed.area.clone(),
+        height: bed.height.clone(),
+        first_layer_incompatible: export.first_layer_incompatible.clone(),
+    }
+}
+
+fn preview_bounds(print: &Print, result: &ProcessorResult) -> (bool, f64) {
+    let s = &print.settings;
+    let c = &s.config;
+    let is_belt = c.belt_printer && result.belt_tilt > 0.;
+    let top = result.moves.last().and_then(|last| {
+        result
+            .moves
+            .iter()
+            .rev()
+            .take_while(|m| m.layer_id == last.layer_id)
+            .find(|m| m.kind == MoveType::Extrude && m.role != ExtrusionRole::Custom)
+    });
+    let z = top.map_or(0., |m| f64::from(if is_belt { m.print_z } else { m.position[2] }));
+    let volume = BuildVolume::new(&c.printable_area, c.printable_height, &[], &[], s.scale);
+    if is_belt {
+        return (belt_paths_inside(print, result, volume.bbox), z);
+    }
+    let paths: Vec<_> = result
+        .moves
+        .iter()
+        .filter(|m| m.kind == MoveType::Extrude && m.role != ExtrusionRole::Custom)
+        .map(|m| PathMove {
+            position: std::array::from_fn(|i| if i < 2 { m.position[i] - s.origin[i] as f32 } else { m.position[i] }),
+            extrude: true,
+            custom: false,
+            width: m.width,
+            height: m.height,
+        })
+        .collect();
+    (paths.is_empty() || volume.all_paths_inside(&paths, Default::default(), true), z)
+}
+
+/// The designed belt preview restores the model frame before comparing its extrusion box.
+fn belt_paths_inside(print: &Print, result: &ProcessorResult, mut bed: BoundingBoxf3) -> bool {
+    let settings = &print.settings;
+    let belt = settings.belt();
+    let inverse = belt.build_gcode_back_transform();
+    let point = |p: [f32; 3]| {
+        let mut p = p.map(f64::from);
+        p[2] -= f64::from(result.belt_z_origin);
+        inverse.transform_point(p)
+    };
+    let mut model = BoundingBoxf3::default();
+    for object in &print.objects {
+        let bounds = object.model.bounding_box_exact();
+        if bounds.defined {
+            model.merge(bounds.min);
+            model.merge(bounds.max);
+        }
+    }
+    let mut anchor = [0.; 3];
+    if model.defined {
+        for body_only in [true, false] {
+            let mut full = BoundingBoxf3::default();
+            let mut clipped = BoundingBoxf3::default();
+            let (mut count, mut kept) = (0, 0);
+            for m in result.moves.iter().filter(|m| m.kind == MoveType::Extrude && m.layer_id >= 1) {
+                use ExtrusionRole::*;
+                if body_only && (m.role.is_support() || matches!(m.role, Skirt | Brim | WipeTower)) {
+                    continue;
+                }
+                let p = point(m.position);
+                count += 1;
+                full.merge(p);
+                if (model.min[1] - 10. ..=model.max[1] + 10.).contains(&p[1]) {
+                    kept += 1;
+                    clipped.merge(p);
+                }
+            }
+            if count > 0 {
+                let bounds = if kept * 2 >= count { clipped } else { full };
+                anchor = std::array::from_fn(|i| model.min[i] - bounds.min[i]);
+                break;
+            }
+        }
+    }
+    bed.offset(1.);
+    if let Some((axis, max)) = belt.infinite_axis_edge() {
+        if max {
+            bed.max[axis] = f64::MAX;
+        } else {
+            bed.min[axis] = f64::MIN;
+        }
+    }
+    result
+        .moves
+        .windows(2)
+        .filter(|pair| {
+            pair[1].kind == MoveType::Extrude && !matches!(pair[1].role, ExtrusionRole::Custom | ExtrusionRole::None)
+        })
+        .all(|pair| {
+            pair.iter().all(|m| {
+                let p = point(m.position);
+                bed.contains(std::array::from_fn(|i| p[i] + anchor[i] - if i < 2 { settings.origin[i] } else { 0. }))
+            })
+        })
 }

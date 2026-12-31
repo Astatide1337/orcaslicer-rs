@@ -473,7 +473,7 @@ impl App {
                 && (!self.preview.active || !matches!(id, "collapse_sidebar" | "show_labels" | "show_wireframe"));
         }
         if id == "print_plate" {
-            return self.can_send();
+            return self.can_send() && self.finished_output().is_some_and(|out| out.ready(self.editor.scene.current));
         }
         if id == "reload_gcode" {
             return !self.home && self.preview.external() && self.preview.external_path().is_some_and(files::is_gcode);
@@ -519,11 +519,11 @@ impl App {
                 && self.preview.current_for(&self.editor)
                 && self.preview.has_toolpaths();
         }
-        if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive") {
-            return self.output.as_ref().is_some_and(|o| {
-                o.0.0 == self.editor.revision
-                    && o.1.contains(self.editor.scene.current)
-                    && (id != "export_all_archive" || o.1.all)
+        if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive" | "export_toolbar_gcode") {
+            return self.finished_output().is_some_and(|out| match id {
+                "export_toolbar_gcode" => true,
+                "export_all_archive" => out.all_ready(),
+                _ => out.ready(self.editor.scene.current),
             });
         }
         if matches!(id, "save_project" | "save_project_as") && self.editor.scene.cad.is_some() {
@@ -557,6 +557,15 @@ impl App {
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
+    fn finished_output(&self) -> Option<&job::Output> {
+        self.output
+            .as_ref()
+            .filter(|((revision, _), out)| {
+                !self.preview.external() && *revision == self.editor.revision && out.contains(self.editor.scene.current)
+            })
+            .map(|(_, out)| out)
+    }
+
     fn start_slicing(&mut self, id: &str) {
         match std::env::current_exe() {
             Ok(exe) => {
@@ -958,9 +967,7 @@ impl App {
                                 output.keep_other_plates(old);
                             }
                             self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
-                            for conflict in &output.conflicts {
-                                self.notices.conflict(&self.editor.scene, job.revision.0, conflict, &self.cat);
-                            }
+                            self.notices.clear_slice_checks();
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {

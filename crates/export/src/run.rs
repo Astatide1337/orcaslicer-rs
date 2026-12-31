@@ -43,6 +43,7 @@ pub struct Export {
     pub total_toolchanges: i32,
     pub initial_tool: usize,
     pub initial_no_support_tool: usize,
+    pub first_layer_incompatible: Vec<usize>,
 }
 
 /// The file, and the processor that reads along to find out how long it takes.
@@ -866,6 +867,12 @@ fn write_plate(
     let (result, gcode) = processor.finalize_export(&text, &values);
     let filament_map = exporter.c.filament_map.clone();
     let total_toolchanges = exporter.total_changes().max(0);
+    // GCode::_do_export records the filaments actually assigned paths on a first layer.
+    let first_layer_incompatible = exporter
+        .first_layer_filaments
+        .into_iter()
+        .filter(|&f| crate::layer::bed_temperature(c, f, true, c.curr_bed_type) == 0)
+        .collect();
     Ok(Export {
         gcode,
         result,
@@ -878,5 +885,6 @@ fn write_plate(
         total_toolchanges,
         initial_tool: start.filament,
         initial_no_support_tool: start.non_support,
+        first_layer_incompatible,
     })
 }
