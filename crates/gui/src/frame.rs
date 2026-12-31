@@ -395,6 +395,12 @@ impl App {
         ["send_gcode"].into_iter().chain(bundle).chain(["export_gcode"]).collect()
     }
     fn print_enabled(&self, id: &str) -> bool {
+        if self.preview.active
+            && self.preview.all
+            && matches!(id, "print_plate" | "send_gcode" | "export_gcode" | "export_sliced_file")
+        {
+            return false;
+        }
         match id {
             "send_gcode" => self.can_send(),
             "print_all" => self.can_print_all(),

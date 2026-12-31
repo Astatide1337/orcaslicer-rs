@@ -48,7 +48,7 @@ fn bold(ui: &Ui) -> FontId {
     FontId::new(TEXT, if known { family } else { FontFamily::Proportional })
 }
 
-fn duration(seconds: f32) -> String {
+pub fn duration(seconds: f32) -> String {
     if seconds > 0. && seconds < 1. {
         return "<1s".into();
     }
@@ -258,7 +258,7 @@ fn title<'a>(ui: &mut Ui, texts: impl Iterator<Item = (&'a str, f32)>) {
 }
 
 /// `format_compact_weight`
-fn weight(grams: f64, inches: bool) -> String {
+pub fn weight(grams: f64, inches: bool) -> String {
     match grams.abs() {
         _ if inches => format!("{:.2} oz", grams / 28.34952),
         1e6.. => format!("{:.2}t", grams / 1e6),

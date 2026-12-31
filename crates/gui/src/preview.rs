@@ -30,7 +30,8 @@ pub(super) struct Tab {
     cards: std::collections::BTreeMap<usize, plates::Card>,
     /// The revision that the cards show.
     listed: u64,
-    all: bool,
+    /// The item for all plates is chosen.
+    pub(super) all: bool,
     plate: usize,
     revision: Option<u64>,
     failed_plate: Option<(u64, usize)>,
@@ -170,6 +171,18 @@ impl Tab {
     pub fn set_layers(&mut self, layers: [usize; 2]) {
         self.controls.settings.layers = layers;
         self.controls.settings.moves = [0, usize::MAX];
+    }
+    /// Draws the cards again, for a result that came in.
+    pub fn relist(&mut self) {
+        self.listed = u64::MAX;
+        self.blank = None;
+    }
+    pub fn enter(&mut self) {
+        // `reset_select_plate_toolbar_selection`
+        if !self.active {
+            self.all = false;
+        }
+        self.active = true;
     }
     pub fn invalidate_slice(&mut self) {
         self.revision = None;
@@ -394,21 +407,12 @@ impl Tab {
     }
     fn list_plates(&mut self, out: Option<&job::Output>, editor: &Editor) -> Result<(), String> {
         self.listed = editor.revision;
-        self.plates = editor
-            .scene
-            .plates
-            .plates
-            .iter()
-            .enumerate()
-            .filter(|(_, plate)| plate.instances().next().is_some())
-            .map(|(id, _)| id + 1)
-            .collect();
+        self.plates = (1..=editor.scene.plates.plates.len()).collect();
         self.cards.clear();
-        self.all = out.is_some_and(|o| o.all);
         for &id in &self.plates {
             let card = match out.filter(|out| out.contains(id - 1)) {
-                _ if id == self.plate && self.blank.is_none() => plates::Card::from_preview(&self.data),
-                Some(out) if id != self.plate => out.card(id)?,
+                Some(_) if id == self.plate && self.current_for(editor) => plates::Card::from_preview(&self.data),
+                Some(out) => out.card(id)?,
                 _ => plates::Card::default(),
             };
             self.cards.insert(id, card.with_model(&editor.scene, id));
@@ -421,13 +425,17 @@ impl Tab {
         rs: &RenderState,
         scene: &scene::Scene,
         camera: &camera::Camera,
-        (cat, section): (&orca_i18n::Language, Option<section::Section>),
+        (cat, section, statistics): (&orca_i18n::Language, Option<section::Section>, bool),
     ) {
         let rect = ui.max_rect();
         let scene = self.standalone.as_ref().unwrap_or(scene);
         let size = V2::new(rect.width(), rect.height()).max(V2::ONE);
         let m = camera.matrix(size);
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
+        // The statistics of all plates hide the bed and the toolpaths.
+        if statistics {
+            return;
+        }
         let bed = self.bed.get_or_insert_with(|| {
             Arc::new(render::View::build(
                 rs,
@@ -529,6 +537,84 @@ impl Tab {
 }
 
 impl App {
+    /// The plates as the strip shows them.
+    pub(super) fn plate_items(&self) -> Vec<plates::Item> {
+        let tab = &self.preview;
+        let revision = self.editor.revision;
+        let job = self.job.as_ref().filter(|job| job.revision.0 == revision);
+        let output = self.output.as_ref().filter(|(rev, _)| rev.0 == revision).map(|(_, out)| out);
+        tab.plates
+            .iter()
+            .map(|&id| {
+                let plate = self.editor.scene.plates.plates.get(id - 1).filter(|_| tab.source.is_none());
+                let Some(plate) = plate else {
+                    return plates::Item { id, empty: false, state: plates::State::Sliced };
+                };
+                let empty = plate.instances().next().is_none();
+                let refused = self.notices.refused(revision, id - 1) || self.notices.mixed_broken(revision, id - 1);
+                let ready = job
+                    .and_then(|job| job.checked.get(&id).copied())
+                    .or_else(|| output.filter(|out| out.contains(id - 1)).map(|out| out.ready(id - 1)));
+                let fits =
+                    !refused && ready != Some(false) && plate.instances().all(|k| plate.contain_instance_totally(k));
+                let percent = job.and_then(|job| {
+                    let (number, percent, _) = job.progress.as_ref()?;
+                    (*number == id).then_some(*percent)
+                });
+                let valid = ready.is_some();
+                plates::Item { id, empty, state: plates::State::of(empty, fits, valid, percent) }
+            })
+            .collect()
+    }
+    fn click_plate(&mut self, click: plates::Click, items: &[plates::Item], ctx: &Context) {
+        match click {
+            plates::Click::All => {
+                self.preview.all = true;
+                if plates::All::new(items).is_some_and(|all| all.state != plates::State::Sliced) {
+                    self.action("slice_all", ctx);
+                }
+            }
+            plates::Click::Plate(id) => {
+                let Some(&item) = items.iter().find(|item| item.id == id) else { return };
+                let failed = item.state == plates::State::Failed && !item.empty;
+                // While a job runs only a failed plate answers, to be reviewed.
+                if self.job.is_some() && !failed {
+                    return;
+                }
+                let tab = &mut self.preview;
+                if let Some(path) = tab.source.clone() {
+                    tab.all = false;
+                    if id != tab.plate
+                        && let Err(e) = tab.load(&path, id, None)
+                    {
+                        self.message = e;
+                    }
+                    return;
+                }
+                if failed {
+                    self.preview.all = false;
+                    self.open_tab("Prepare", ctx);
+                    self.editor.scene.current = id - 1;
+                    self.fit = true;
+                    return;
+                }
+                tab.all = false;
+                self.editor.scene.current = id - 1;
+                if tab.current_for(&self.editor) {
+                    return;
+                }
+                if let Some((_, out)) =
+                    self.output.as_ref().filter(|(rev, out)| rev.0 == self.editor.revision && out.contains(id - 1))
+                {
+                    if let Err(e) = tab.sliced(out, &self.editor) {
+                        self.message = e;
+                    }
+                } else if self.enabled("slice_plate") {
+                    self.action("slice_plate", ctx);
+                }
+            }
+        }
+    }
     pub fn show_preview(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
         let state = if self.preview.controls.one_layer { "on" } else { "off" };
         let mode = if self.dark { "_dark" } else { "" };
@@ -538,6 +624,8 @@ impl App {
             self.icon(&format!("one_layer_{state}{mode}")).map(|icon| icon.fit_to_exact_size(Vec2::splat(33.6)));
         self.preview.controls.icons = ["im_fold", "im_unfold", "im_code", "im_visible", "im_hidden"]
             .map(|name| self.icon(name).map(|icon| icon.fit_to_exact_size(Vec2::splat(16.))));
+        let all_icons =
+            ["stats", "idle", "slicing", "failed"].map(|state| self.icon(&format!("im_all_plates_{state}{mode}")));
         let shown = self.shown_parts();
         let section = (!self.preview.external()).then(|| self.view_section()).flatten();
         let tab = &mut self.preview;
@@ -548,6 +636,9 @@ impl App {
         // The sidebar and object tree can select a plate without using the preview cards.
         // Don't reopen a failed file on every repaint.
         let key = (self.editor.revision, self.editor.scene.current);
+        if self.job.is_none() && tab.source.is_none() && tab.plate != 0 && tab.plate != key.1 + 1 {
+            tab.all = false;
+        }
         if tab.failed_plate != Some(key) {
             tab.failed_plate = None;
             if !tab.current_for(&self.editor)
@@ -571,7 +662,6 @@ impl App {
                 self.message = e;
             }
         }
-        let mut plate = tab.plate;
         let before = tab.data.ticks.clone();
         let previous = (
             tab.controls.settings.view,
@@ -580,12 +670,21 @@ impl App {
             tab.controls.settings.translucent,
             tab.controls.show_text,
         );
+        let items = self.plate_items();
+        let tab = &mut self.preview;
+        // `m_render_preview` is off while the statistics are shown.
+        let statistics = tab.all
+            && plates::All::new(&items).is_some_and(|all| all.state == plates::State::Sliced)
+            && items
+                .iter()
+                .filter(|item| !item.empty)
+                .all(|item| tab.cards.get(&item.id).is_some_and(|card| card.has_moves));
         let rect = ui.available_rect_before_wrap();
         let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
             if let Some(rs) = rs {
-                tab.paint(ui, rs, &self.editor.scene, &self.camera, (&self.cat, section));
-            } else {
+                tab.paint(ui, rs, &self.editor.scene, &self.camera, (&self.cat, section, statistics));
+            } else if !statistics {
                 tab.controls.show_cached(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned());
             }
         });
@@ -614,9 +713,18 @@ impl App {
             &mut self.previous_size,
             &mut self.desktop,
         );
-        if !tab.plates.is_empty() && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
-            self.action("slice_all", ui.ctx());
-            return;
+        let strip = plates::Strip {
+            items: &items,
+            plate: tab.plate,
+            running: self.job.is_some(),
+            navigator: self.desktop.shown("show_3d_navigator"),
+            icons: &all_icons,
+            cat: &self.cat,
+        };
+        let click = tab.plate_list(ui, rect, strip);
+        if statistics {
+            let scene = tab.standalone.as_ref().unwrap_or(&self.editor.scene);
+            tab.statistics(ui, rect, &scene.config, &self.cat);
         }
         if tab.data.ticks != before {
             let result = self.editor.edit(|s| {
@@ -648,23 +756,10 @@ impl App {
                     self.message = e;
                 }
             }
-        } else if plate != tab.plate {
-            if let Some(path) = tab.source.clone() {
-                if let Err(e) = tab.load(&path, plate, None) {
-                    self.message = e;
-                }
-            } else {
-                self.editor.scene.current = plate - 1;
-                if let Some((_, out)) =
-                    self.output.as_ref().filter(|(rev, out)| rev.0 == self.editor.revision && out.contains(plate - 1))
-                {
-                    if let Err(e) = tab.sliced(out, &self.editor) {
-                        self.message = e;
-                    }
-                } else {
-                    self.action("slice_plate", ui.ctx());
-                }
-            }
+        }
+        if let Some(click) = click {
+            self.click_plate(click, &items, ui.ctx());
+            ui.ctx().request_repaint();
         }
         self.collapse_button(ui, rect);
         self.corner(ui, rect);
@@ -718,6 +813,47 @@ mod tests {
         app.editor.scene.model.objects[0].instances[0].printable = false;
         app.open_tab("Preview", &ctx);
         assert!(app.job.is_none() && app.preview.active);
+        Ok(())
+    }
+    #[test]
+    fn cards_tell_empty_unsliced_slicing_sliced_and_failed_plates() -> Result<(), String> {
+        use plates::{All, State};
+        let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut app = App::new(root.path());
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.editor.load(cube)?;
+        app.editor.command("add_plate")?;
+        app.editor.load(cube)?;
+        app.editor.command("add_plate")?;
+        app.editor.scene.current = 0;
+        app.preview.show_unsliced(None, &app.editor)?;
+        let states = |app: &App| app.plate_items().iter().map(|item| (item.empty, item.state)).collect::<Vec<_>>();
+        let unsliced = (false, State::Unsliced);
+        assert_eq!(states(&app), [unsliced, unsliced, (true, State::Unsliced)]);
+
+        let revision = app.editor.revision;
+        let mut job = job::Job::start(app.editor.scene.clone(), revision, "missing".into(), true);
+        job.checked.insert(1, true);
+        job.progress = Some((2, 40, String::new()));
+        app.job = Some(job);
+        assert_eq!(states(&app), [(false, State::Sliced), (false, State::Slicing(40)), (true, State::Unsliced)]);
+        let all = All::new(&app.plate_items()).ok_or("no item for all plates")?;
+        assert_eq!(all.texts(true, &str::to_owned), ["Slicing: 2", "1 / 2"]);
+        app.job.as_mut().unwrap().checked.insert(1, false);
+        assert_eq!(states(&app)[0], (false, State::Failed));
+        let all = All::new(&app.plate_items()).ok_or("no item for all plates")?;
+        assert_eq!(all.texts(true, &str::to_owned), ["Failed", "0 / 2"]);
+
+        let ctx = Context::default();
+        app.home = false;
+        app.preview.active = true;
+        app.editor.scene.current = 1;
+        app.fit = false;
+        let items = app.plate_items();
+        app.click_plate(plates::Click::Plate(3), &items, &ctx);
+        assert!(app.preview.active && app.editor.scene.current == 1, "only a failed plate answers during a job");
+        app.click_plate(plates::Click::Plate(1), &items, &ctx);
+        assert!(app.fit && !app.preview.active && app.editor.scene.current == 0, "a failed plate is shown in Prepare");
         Ok(())
     }
     #[test]

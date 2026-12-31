@@ -578,7 +578,10 @@ impl App {
                     return;
                 }
                 self.preview.invalidate_slice();
+                self.preview.all = id == "slice_all";
                 if id == "slice_all" {
+                    self.preview.active = true;
+                    self.home = false;
                     self.output = None;
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
@@ -902,15 +905,16 @@ impl App {
         } else {
             self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
             self.pages.selected = self.home.then_some(name);
-            self.preview.active = false;
             if name == "Preview" {
                 self.open_preview(ctx);
+            } else {
+                self.preview.active = false;
             }
         }
     }
     /// `Plater::priv::set_current_panel`: the preview slices a plate that has no toolpaths yet.
     fn open_preview(&mut self, ctx: &Context) {
-        self.preview.active = true;
+        self.preview.enter();
         if self.preview.external() {
             return;
         }
@@ -935,13 +939,25 @@ impl App {
             Ok(job::Event::Lifecycle(name)) => self.plugins.event(&name, ""),
             Ok(job::Event::Slicing) => {
                 self.plugins.event("SliceStarted", "");
-                job.progress = Some((1, 0, "Slicing".into()));
+                let first = job.inputs.iter().find(|(_, input)| !input.is_empty());
+                let plate = first.map_or(job.revision.1 + 1, |(&plate, _)| plate);
+                job.progress = Some((plate, 0, "Slicing".into()));
             }
             Ok(job::Event::Progress(n, p, msg)) => {
                 // SlicingProgressNotification rejects both a lower percentage and its label.
                 if job.progress.as_ref().is_none_or(|(plate, previous, _)| n != *plate || p >= *previous) {
+                    if job.all
+                        && self.preview.active
+                        && job.revision.0 == self.editor.revision
+                        && self.editor.scene.plates.plates.get(n.wrapping_sub(1)).is_some()
+                    {
+                        self.editor.scene.current = n - 1;
+                    }
                     job.progress = Some((n, p, msg));
                 }
+            }
+            Ok(job::Event::PlateChecked(plate, ready)) => {
+                job.checked.insert(plate, ready);
             }
             Ok(job::Event::Done(result)) => {
                 if job.cancelled() {
@@ -974,6 +990,7 @@ impl App {
                             }
                             self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
                             self.notices.clear_slice_checks();
+                            self.preview.relist();
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
