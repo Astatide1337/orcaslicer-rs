@@ -60,6 +60,8 @@ impl Rows {
                 rows.points.insert(short.len(), points);
                 short.push_str("<vertices>");
                 rest = inside;
+            } else if tag.starts_with("<vertices") {
+                return None;
             } else if tag.starts_with("<triangle>") {
                 let mut faces = vec![];
                 while let Some(inside) = rest.strip_prefix("<triangle>") {
@@ -86,14 +88,14 @@ fn three<'a, T: std::str::FromStr + Copy + Default>(mut text: &'a str, names: [&
     let mut numbers = [T::default(); 3];
     for (number, name) in numbers.iter_mut().zip(names) {
         let (digits, after) = space(text).strip_prefix('<')?.strip_prefix(name)?.strip_prefix('>')?.split_once("</")?;
-        *number = digits.trim().parse().ok()?;
+        *number = digits.trim_matches([' ', '\t', '\n', '\r']).parse().ok()?;
         text = space(after.strip_prefix(name)?.strip_prefix('>')?);
     }
     Some((numbers, text))
 }
 fn read(path: &Path, text: &str, rows: &mut Rows) -> Result<(Project, bool)> {
     // AMF files may declare their own entities.
-    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: NODES };
     let doc = Document::parse_with_options(text, options).map_err(|_| bad())?;
     let root = doc.root_element();
     if root.tag_name().name() != "amf" {
@@ -278,7 +280,14 @@ fn meshes_without_document_nodes_read_the_same() {
     let (short, mut rows) = Rows::extract(&hidden).unwrap();
     read(path, &short, &mut rows).unwrap();
     assert_eq!(rows.faces.len(), 1);
-    for odd in ["<vertex><coordinates><x>&#49;</x>", "<vertex><normal/><coordinates><x>1</x>", "<!-- --><vertex>"] {
+    let mesh = text.find("<vertices>").unwrap();
+    assert!(Rows::extract(&format!("{}<vertices ></vertices>{}", &text[..mesh], &text[mesh..])).is_none());
+    for odd in [
+        "<vertex><coordinates><x>&#49;</x>",
+        "<vertex><normal/><coordinates><x>1</x>",
+        "<!-- --><vertex>",
+        "<vertex><coordinates><x>1\x0b</x>",
+    ] {
         assert!(Rows::extract(&text.replacen("<vertex>", odd, 1)).is_none());
     }
 }

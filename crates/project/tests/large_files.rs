@@ -30,3 +30,10 @@ fn models_can_have_millions_of_elements() {
     let (project, _) = orca_project::load_amf(&path).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(project.model.objects[0].volumes[0].mesh.indices().len(), 1);
 }
+
+/// Every node takes about 76 bytes, so without a limit a file of a few hundred kilobytes could take all memory.
+#[test]
+fn documents_have_a_limit() {
+    let path = padded(".amf", "<amf></amf>", "<amf>", "<a/>", 31_000_000 * 4);
+    assert!(orca_project::load_amf(&path).is_err());
+}
