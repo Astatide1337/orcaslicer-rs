@@ -188,8 +188,11 @@ pub fn normalize(c: &mut DynamicConfig) -> Result<()> {
     Ok(())
 }
 
+pub const DEFAULT_FILAMENT: &str = "Default Filament";
+
 #[derive(Clone, Default, Debug)]
 pub struct PresetCollection {
+    default_filament: Option<Preset>,
     pub presets: BTreeMap<String, Preset>,
     pub edited: Option<Preset>,
     pub renamed: BTreeMap<String, String>,

@@ -91,8 +91,7 @@ fn group(out: &mut DynamicConfig, key: &str, values: Vec<String>) {
 }
 impl PresetBundle {
     pub fn select_printer(&mut self, name: &str) -> Result<()> {
-        self.printers.select(name, false)?;
-        self.update_compatible_selections(|_| true)
+        self.select_visible_printer(name, |_| true)
     }
     pub(super) fn update_compatible_selections(&mut self, visible: impl Fn(&Preset) -> bool) -> Result<()> {
         let printer = self.printers.selected()?;
@@ -103,17 +102,27 @@ impl PresetBundle {
             .name
             .clone();
         self.prints.select(&process, false)?;
+        self.update_compatible_filaments(visible)
+    }
+
+    pub fn select_visible_printer(&mut self, name: &str, visible: impl Fn(&Preset) -> bool) -> Result<()> {
+        self.printers.select(name, false)?;
+        self.update_compatible_selections(visible)
+    }
+
+    pub fn update_compatible_filaments(&mut self, visible: impl Fn(&Preset) -> bool) -> Result<()> {
+        let printer = self.printers.selected()?;
         let process = self.prints.selected()?;
+        let visible = |p: &Preset| p.name != DEFAULT_FILAMENT && visible(p);
         let preferred: Vec<_> =
             printer.config.strings("default_filament_profile").unwrap_or_default().iter().map(String::as_str).collect();
-        let filament = self
-            .filaments
-            .preferred_replacement(printer, Some(process), &preferred, &visible)
-            // Legacy configurations can have no installed material for this printer.
-            .or_else(|| self.filaments.preferred_replacement(printer, Some(process), &preferred, |_| true))
-            .ok_or("no compatible filament")?
-            .name
-            .clone();
+        let next = self.filaments.preferred_replacement(printer, Some(process), &preferred, visible);
+        let filament = if let Some(next) = next {
+            next.name.clone()
+        } else {
+            self.filaments.insert_default_filament();
+            DEFAULT_FILAMENT.into()
+        };
         self.filaments.select(&filament, false)?;
         if self.filament_names.len() <= 1 {
             self.filament_names = vec![filament.clone()];
@@ -479,6 +488,10 @@ impl PresetBundle {
                 Kind::Filament => names.clone(),
             };
             for (i, name) in ids.iter().enumerate() {
+                let builtin = kind == Kind::Filament && name == DEFAULT_FILAMENT;
+                if builtin {
+                    coll.insert_default_filament();
+                }
                 let mut p = coll.find(name).cloned().unwrap_or_else(|| Preset {
                     name: name.clone(),
                     alias: name.clone(),
@@ -547,7 +560,9 @@ impl PresetBundle {
                 if i == 0 {
                     coll.edited = Some(p.clone())
                 }
-                coll.presets.entry(name.clone()).or_insert(p);
+                if !builtin {
+                    coll.presets.entry(name.clone()).or_insert(p);
+                }
             }
         }
         self.extruder_ams_count = c.strings("extruder_ams_count").unwrap_or_default().to_vec();
@@ -669,5 +684,41 @@ fn project_columns_and_conditions() -> Result<()> {
     assert_eq!(b.filaments.presets["Green"].config.string("compatible_prints_condition"), Some("wall_loops > 2"));
     let joined = b.full_config_secure()?;
     assert_eq!(joined.get("filament_dev_ams_drying_time").unwrap().serialize()?, "1,2,3");
+    Ok(())
+}
+
+#[test]
+fn preset_selection_uses_hidden_default_if_no_installed_filament_fits() -> Result<()> {
+    let mut bundle = PresetBundle::default();
+    let mut config = DynamicConfig::full_print_config();
+    config.insert("printer_settings_id", Value::String("Printer".into()));
+    config.insert("print_settings_id", Value::String("User process".into()));
+    config.insert("filament_settings_id", Value::Strings(vec!["Installed PLA".into()]));
+    bundle.load_config(&config)?;
+    let mut alternative = bundle.filaments.selected()?.clone();
+    alternative.name = "Uninstalled PLA".into();
+    alternative.vendor = Some("System".into());
+    bundle.filaments.presets.insert(alternative.name.clone(), alternative);
+    bundle
+        .filaments
+        .presets
+        .get_mut("Installed PLA")
+        .unwrap()
+        .config
+        .insert("compatible_prints", Value::Strings(vec!["System process".into()]));
+    bundle.filaments.select("Installed PLA", true)?;
+
+    bundle.update_compatible_filaments(|p| p.name == "Installed PLA")?;
+    assert_eq!(bundle.filament_names, [DEFAULT_FILAMENT]);
+    let default = bundle.filaments.selected()?;
+    assert!(default.vendor.is_none());
+    assert!(default.config.diff(&Kind::Filament.defaults()).is_empty());
+    assert!(bundle.filaments.ordered().all(|p| p.name != DEFAULT_FILAMENT));
+    let saved = bundle.full_config_secure()?;
+    bundle.load_config(&saved)?;
+    assert!(bundle.filaments.ordered().all(|p| p.name != DEFAULT_FILAMENT));
+
+    bundle.update_compatible_filaments(|_| true)?;
+    assert_eq!(bundle.filament_names, ["Uninstalled PLA"]);
     Ok(())
 }

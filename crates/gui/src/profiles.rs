@@ -203,7 +203,9 @@ impl App {
                     b.load_selections(&orca_presets::AppConfig { settings: snapshot, checksum_valid: false })?;
                     self.settings.profiles.filament = 0;
                 } else {
-                    b.select_printer(&switch.name)?;
+                    let visible =
+                        |p: &orca_presets::Preset| p.vendor.is_none() || crate::guide::has_filament(&self.desktop, p);
+                    b.select_visible_printer(&switch.name, visible)?;
                 }
                 b.restore_nozzle_volumes(&self.desktop.config)?;
                 b.restore_bed(&self.desktop.config)?;
@@ -213,7 +215,10 @@ impl App {
                     b.physical_printers.unselect();
                 }
             }
-            Kind::Process => b.prints.select(&switch.name, true)?,
+            Kind::Process => {
+                b.prints.select(&switch.name, true)?;
+                b.update_compatible_filaments(|p| p.vendor.is_none() || crate::guide::has_filament(&self.desktop, p))?;
+            }
             Kind::Filament => {
                 b.filaments.select(&switch.name, true)?;
                 *b.filament_names.get_mut(switch.slot).ok_or("Missing filament")? = switch.name;
@@ -273,6 +278,16 @@ impl App {
                 for (kind, old) in changes {
                     if let Err(error) = self.settings.sync_edits(&old, &self.editor.scene.config, kind) {
                         self.message = error.to_string();
+                    }
+                }
+                if let Some(bundle) = &self.settings.bundle
+                    && let Ok(full) = bundle.full_config_secure()
+                {
+                    let config = &mut self.editor.scene.config;
+                    if let Some(differences) = full.get("different_settings_to_system") {
+                        config.insert("different_settings_to_system", differences.clone());
+                    } else {
+                        config.remove("different_settings_to_system");
                     }
                 }
             }

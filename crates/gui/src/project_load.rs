@@ -80,7 +80,7 @@ fn trusted(collection: &PresetCollection, name: &str, parent: &str) -> bool {
         collection.find(name).is_some_and(|p| {
             !collection.is_embedded(&p.name)
                 && (p.vendor.is_some()
-                    || p.name == "Default Filament"
+                    || p.name == orca_presets::DEFAULT_FILAMENT
                     || p.name.starts_with("_local/")
                     || p.name.starts_with("_subscribed/"))
         })
