@@ -225,7 +225,8 @@ impl App {
         }
     }
     pub(super) fn menu_item(&mut self, ui: &mut Ui, label: &str, key: &str, icon: &str, on: bool) -> bool {
-        if self.menu_row(ui, &self.tr(label), key, icon, on).clicked() {
+        let label = label.strip_suffix("...").map_or_else(|| self.tr(label), |label| format!("{}...", self.tr(label)));
+        if self.menu_row(ui, &label, key, icon, on).clicked() {
             ui.close();
             true
         } else {
@@ -439,13 +440,16 @@ fn submenu(ui: &mut Ui, label: &str, on: bool, add: impl FnOnce(&mut Ui)) {
 
 pub(super) fn menu_separator(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.min_rect().width(), 1.), Sense::hover());
-    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1., Look::of(ui).line));
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1., Look::of(ui).menu_separator()));
 }
 
 /// A list below a button.
 fn popup(button: &Response, width: f32, add: impl FnOnce(&mut Ui)) {
     let look = Look::new(button.ctx.style().visuals.dark_mode);
-    let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., look.line)).inner_margin(Margin::symmetric(0, 3));
+    let frame = Frame::new()
+        .fill(look.menu_fill())
+        .stroke(Stroke::new(1., look.menu_border()))
+        .inner_margin(Margin::symmetric(0, 3));
     Popup::menu(button).gap(2.).frame(frame).show(|ui| {
         menu_style(ui, width);
         add(ui);

@@ -804,16 +804,17 @@ impl App {
         }
         self.view_flag(ui, "Show Overhang", "show_overhang", prepare, false);
         self.view_flag(ui, "Show Selected Outline (beta)", "show_outline", prepare, false);
-        if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
-            self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
-            ui.ctx().request_repaint();
-            self.desktop.dirty = true;
+        frame::menu_separator(ui);
+        if !cfg!(windows) {
+            if self.menu_item(ui, "Enable dark Mode", "", "", true) {
+                self.dark = !self.dark;
+                self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                self.desktop.dirty = true;
+                ui.ctx().request_repaint();
+            }
+            paint_menu_mark(ui, if self.dark { "✓" } else { "" });
         }
-        let mut zoom = self.desktop.flag("zoom_to_mouse");
-        if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
-            self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
-            self.desktop.dirty = true;
-        }
+        self.view_flag(ui, "Zoom to mouse position", "zoom_to_mouse", true, false);
     }
     fn view_flag(&mut self, ui: &mut Ui, label: &str, key: &str, on: bool, default: bool) {
         let set = if default { self.desktop.shown(key) } else { self.desktop.flag(key) };

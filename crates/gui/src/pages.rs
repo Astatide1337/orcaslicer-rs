@@ -67,6 +67,9 @@ enum HomeButton {
 fn home_button(ui: &mut Ui, label: &str, on: bool, style: HomeButton, width: f32) -> Response {
     let look = Look::of(ui);
     let remove = matches!(style, HomeButton::Alert);
+    let font = FontId::proportional(13.);
+    let galley = ui.painter().layout_no_wrap(label.into(), font, look.text);
+    let width = if remove { width } else { width.max(galley.size().x + 22.) };
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.), Sense::hover());
     let id = ui.make_persistent_id(label);
     let r = ui.interact(rect, id, if on { Sense::click() } else { Sense::hover() });
@@ -80,7 +83,7 @@ fn home_button(ui: &mut Ui, label: &str, on: bool, style: HomeButton, width: f32
         _ => (look.home_button(), look.text),
     };
     ui.painter().rect_filled(rect, 12., fill);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.), text);
+    ui.painter().galley_with_override_text_color(rect.center() - galley.size() / 2., galley, text);
     if !remove {
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, label));
     }
@@ -125,7 +128,7 @@ impl App {
                     clear = home_button(ui, &self.tr("Clear all"), true, HomeButton::Regular, 58.).clicked();
                 }
             });
-            ui.add_space(6.);
+            ui.add_space(14.);
             let fallback = self.home_image(ui.ctx(), "d.png");
             ScrollArea::vertical().show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(16., 16.);
@@ -325,6 +328,7 @@ impl App {
             .any(|id| ui.memory(|m| m.has_focus(*id)));
         let mut remove = false;
         if hover || focused {
+            actions.spacing_mut().item_spacing.x = 0.;
             let button = home_button(&mut actions, &reveal, date.is_some(), HomeButton::Confirm, 100.);
             // Keep action targets alive while focus moves from the image to the card buttons.
             if button.clicked()
@@ -333,8 +337,7 @@ impl App {
             {
                 self.message = e;
             }
-            actions.spacing_mut().item_spacing.x = 0.;
-            actions.add_space(60.);
+            actions.add_space((card.width() - button.rect.width() - 24.).max(0.));
             let remove_label = self.tr("Remove");
             let r = home_button(&mut actions, "×", true, HomeButton::Alert, 24.).on_hover_text(&remove_label);
             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &remove_label));
@@ -343,7 +346,7 @@ impl App {
             actions.vertical(|ui| {
                 ui.set_max_width(card.width());
                 ui.spacing_mut().item_spacing.y = 0.;
-                ui.add(Label::new(RichText::new(&name).size(16.).color(look.text)).truncate());
+                ui.add(Label::new(RichText::new(name.as_ref()).size(16.).color(look.text)).truncate());
                 let date = date
                     .map_or_else(|| self.tr("File is missing"), |date| date.format("%Y-%m-%d %H:%M:%S").to_string());
                 ui.label(RichText::new(date).size(16.).color(look.home_disabled()));

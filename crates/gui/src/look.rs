@@ -70,6 +70,16 @@ impl Look {
         // wxDataViewCtrl's GTK row highlight.
         self.pick(0x3584E4, 0x1B6ACB)
     }
+    // GTK's Adwaita menu surfaces at 1×.
+    pub fn menu_fill(self) -> Color32 {
+        self.pick(0xFFFFFF, 0x2F2F2F)
+    }
+    pub fn menu_border(self) -> Color32 {
+        self.pick(0xCDC7C2, 0x1B1B1B)
+    }
+    pub fn menu_separator(self) -> Color32 {
+        self.pick(0xE6E6E6, 0x2A2A2A)
+    }
     pub fn menu_disabled(self) -> Color32 {
         self.pick(0x919596, 0x818183)
     }
@@ -105,7 +115,7 @@ impl Look {
         self.pick(0xE14747, 0xE14747)
     }
     pub fn home_avatar(self) -> (Color32, Color32) {
-        (self.pick(0xE6EBEA, 0x3A3A40), self.pick(0x9AA5A3, 0x7E8785))
+        (Color32::from_rgb(230, 235, 234), Color32::from_rgb(154, 165, 163))
     }
     // Widgets/Button.cpp, ButtonType::Choice.
     pub fn choice_button(self, enabled: bool, primary: bool, hover: bool, focus: bool) -> (Color32, Color32, Color32) {
@@ -135,7 +145,7 @@ impl Look {
         v.window_fill = self.panel;
         v.window_stroke.color = self.line;
         v.extreme_bg_color = self.panel;
-        v.faint_bg_color = self.home_surface();
+        v.faint_bg_color = self.pick(0xF8F8F8, 0x36363C);
         v.menu_corner_radius = CornerRadius::ZERO;
         v.popup_shadow = eframe::egui::epaint::Shadow::NONE;
         for (w, fill) in [
@@ -314,10 +324,11 @@ pub fn pill(ui: &mut Ui, text: &str, width: f32, enabled: bool, round: [bool; 2]
         ne: if round[1] { 12 } else { 0 },
         se: if round[1] { 12 } else { 0 },
     };
+    let look = Look::of(ui);
     let fill = match (enabled, response.hovered()) {
         (false, _) => GREY,
-        (_, true) => Color32::from_rgb(38, 166, 154),
-        _ => TEAL,
+        (_, true) => look.home_accent_hover(),
+        _ => look.accent(),
     };
     ui.painter().rect_filled(rect, radius, fill);
     let colour = if enabled { Color32::WHITE } else { Color32::from_rgb(172, 172, 172) };
