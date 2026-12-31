@@ -546,6 +546,7 @@ pub struct Slice {
     pub filename: Result<String, String>,
     pub postprocess: Vec<String>,
     pub gcode: String,
+    pub seams: f32,
     pub warnings: String,
     pub pattern: Option<orca_model::custom_gcode::Info>,
 }
@@ -629,9 +630,10 @@ pub fn slice(
         .join("\n");
     let config = print.settings.full_config.clone();
     let gcode = result.gcode.clone();
+    let seams = result.result.seam_gap + result.result.seam_scarf;
     let sliced = orca_export::sliced::describe(&config, &print, &plate, part, result, Default::default());
     let pattern = matches!(s.calibration, Some((PressurePattern, _))).then(|| print.model.custom_gcode.clone());
-    Ok(Slice { sliced, config, filename, gcode, warnings, pattern, postprocess })
+    Ok(Slice { sliced, config, filename, gcode, seams, warnings, pattern, postprocess })
 }
 
 #[cfg(test)]

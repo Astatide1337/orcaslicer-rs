@@ -122,6 +122,12 @@ pub fn plate_numbers(path: &Path) -> Result<Vec<usize>, Box<dyn std::error::Erro
     Ok(plates)
 }
 impl Preview {
+    /// Shows the gaps and scarf joints of the seams, which only the slicer knows, instead of the marks of the G-code.
+    pub fn set_seams(&mut self, length: f32) {
+        if length > 0. {
+            self.option_stats[4].distance = length;
+        }
+    }
     pub fn total_cost(&self) -> f64 {
         self.exported_cost.unwrap_or_else(|| self.usage.values().map(|row| row.cost).sum())
     }
@@ -191,9 +197,7 @@ impl Preview {
             }
         }
         p.option_stats[5].time = [result.load_time + result.unload_time + result.change_time; 2];
-        if result.seam_gap + result.seam_scarf > 0. {
-            p.option_stats[4].distance = result.seam_gap + result.seam_scarf;
-        }
+        p.set_seams(result.seam_gap + result.seam_scarf);
         for (i, r) in ROLES.iter().enumerate() {
             p.material[i] = result.filament.by_role.get(&(*r as u8)).copied().unwrap_or_default();
         }

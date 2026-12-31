@@ -3,8 +3,8 @@ use super::*;
 use orca_gcode_viewer::FilamentUsage;
 use std::collections::BTreeMap;
 
-#[derive(Default)]
-pub(super) struct Card {
+#[derive(Clone, Default)]
+pub struct Card {
     paths: Vec<[Pos2; 2]>,
     model: Option<ColorImage>,
     texture: Option<TextureHandle>,
