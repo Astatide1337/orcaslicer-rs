@@ -126,7 +126,7 @@ impl App {
         self.camera.target = run.target;
         (self.camera.yaw, self.camera.zenith) = (yaw, zenith);
         self.camera.zoom = run.zoom * zoom;
-        self.fit = false;
+        self.fit = None;
     }
     fn stop_scene(&mut self, run: &mut Run) {
         if !matches!(run.stage, Stage::Prepare | Stage::Preview | Stage::Layers) {

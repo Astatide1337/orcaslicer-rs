@@ -309,11 +309,11 @@ impl Editor {
             let [x, y, _] = s.center();
             for o in &mut s.model.objects[index..] {
                 if o.instances.is_empty() {
-                    o.center_around_origin(true);
-                    o.add_instance(Default::default());
+                    place_new(o, [x, y]);
+                } else {
+                    let [cx, cy, _] = o.bounding_box_exact().center();
+                    o.translate_instances([x - cx, y - cy, 0.]);
                 }
-                let [cx, cy, _] = o.bounding_box_exact().center();
-                o.translate_instances([x - cx, y - cy, 0.]);
                 o.ensure_on_bed(false);
             }
             s.start_assembly();
@@ -430,8 +430,8 @@ impl Editor {
         self.edit(|s| {
             match id {
                 "add_plate" => {
+                    // The selection stays, as in the original.
                     s.current = s.plates.create_plate(&mut s.model, true)?;
-                    s.selected.clear();
                 }
                 "move_plate_front" => {
                     s.plates.move_plate_to_index(&mut s.model, &mut s.config, s.current, 0)?;
@@ -567,6 +567,16 @@ impl Editor {
             Ok(())
         })
     }
+}
+
+/// Plater::load_model_objects gives an object without a position the exact
+/// middle of the bed. Moving its box there instead leaves a rounding error
+/// that can turn the direction of infill lines.
+fn place_new(object: &mut ModelObject, [x, y]: [f64; 2]) {
+    object.center_around_origin(true);
+    let z = -object.origin_translation[2];
+    object.add_instance(Default::default());
+    object.translate_instances([x, y, z]);
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -710,11 +720,17 @@ impl Scene {
         0.1 * self.plates.size[0].max(self.plates.size[1])
     }
     pub fn center(&self) -> [f64; 3] {
-        let [x, y, _] = self.plates.plates[self.current].origin;
+        let [low, high] = self.plate_box(self.current);
+        [(low[0] + high[0]) / 2., (low[1] + high[1]) / 2., 0.]
+    }
+    /// The lowest and the highest corner of a plate.
+    pub fn plate_box(&self, plate: usize) -> [[f64; 2]; 2] {
+        let [x, y, _] = self.plates.plates[plate].origin;
         let [w, h, _] = self.plates.size;
         // The middle of a round plate is usually its origin.
         let low = |i: usize| self.plates.shapes.bed.iter().map(|p| p[i]).reduce(f64::min).unwrap_or(0.);
-        [x + low(0) + w / 2., y + low(1) + h / 2., 0.]
+        let (x, y) = (x + low(0), y + low(1));
+        [[x, y], [x + w, y + h]]
     }
     /// Moves by mm, turns by degrees or grows by percent.
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
@@ -798,18 +814,19 @@ impl Editor {
             let [x, y, _] = s.center();
             for o in &mut s.model.objects[first..] {
                 o.auto_drop = auto;
-                if o.instances.is_empty() {
-                    if auto {
-                        o.center_around_origin(true);
-                    }
-                    o.add_instance(Default::default());
-                }
-                if auto {
+                if auto && o.instances.is_empty() {
+                    place_new(o, [x, y]);
+                } else if auto {
                     let [cx, cy, _] = o.bounding_box_exact().center();
                     o.translate_instances([x - cx, y - cy, 0.]);
-                    o.ensure_on_bed(false);
                 } else {
+                    if o.instances.is_empty() {
+                        o.add_instance(Default::default());
+                    }
                     o.translate_instances([x, y, 0.]);
+                }
+                if auto {
+                    o.ensure_on_bed(false);
                 }
             }
             s.start_assembly();

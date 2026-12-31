@@ -126,7 +126,6 @@ impl App {
         }
         if let Some(n) = plate {
             scene.current = n;
-            self.fit = true;
         }
         self.view = None;
     }
@@ -180,7 +179,6 @@ impl App {
                             scene.current = plate;
                             scene.focus = None;
                             scene.selected.clear();
-                            self.fit = true;
                             self.view = None;
                         }
                         response.context_menu(|ui| {
@@ -261,7 +259,6 @@ impl App {
                                 self.prepare.object_focus = true;
                                 if valid && scene.current != plate {
                                     scene.current = plate;
-                                    self.fit = true;
                                 }
                                 if !(ui.input(|i| i.modifiers.command)
                                     || response.secondary_clicked() && scene.selected.contains(&i))

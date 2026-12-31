@@ -371,9 +371,7 @@ impl App {
                     Ok(())
                 })
             };
-            let synced = result.and_then(|()| {
-                self.settings.sync_edits(&old, &self.editor.scene.config, Kind::Machine).map_err(|e| e.to_string())
-            });
+            let synced = result.and_then(|()| self.sync_edits(&old, Kind::Machine).map_err(|e| e.to_string()));
             if let Err(e) = synced {
                 self.message = e;
             }

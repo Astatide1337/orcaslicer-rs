@@ -87,11 +87,16 @@ impl App {
             .filter(|t| t.0 != "gizmo_cut" || mode != orca_config::defs::Mode::Simple)
             .filter(|t| t.0 != "gizmo_mmu_segmentation" || many)
             .collect();
-        const PITCH: f32 = 26.;
-        let width = (9 + tools.len() + 1) as f32 * PITCH + 2. * 19. + 8. + 6.;
-        let middle = rect.center().x + 19.;
-        let left = middle.min(rect.right() - width / 2. - 4.).max(rect.left() + width / 2. + 24.) - width / 2.;
-        let bar = Rect::from_min_size(pos2(left, rect.top()), vec2(width, 29.)).intersect(rect);
+        let scale = toolbar_scale(self.toolbar_scale(), rect.width(), tools.len());
+        if scale != self.toolbar_scale() {
+            self.desktop.config.settings["app"]["toolkit_size"] = scale.to_string().into();
+        }
+        let size = icon_size(scale);
+        let width = bar_width(size, tools.len());
+        // `GLCanvas3D::get_main_toolbar_offset`
+        let corner = 2. * (8. + size / 2.);
+        let left = rect.left() + corner + ((rect.width() - width - corner) / 2.).max(0.);
+        let bar = Rect::from_min_size(pos2(left.floor(), rect.top()), vec2(width, size + 8.)).intersect(rect);
         ui.painter().rect_filled(bar, CornerRadius { sw: 3, se: 3, ..Default::default() }, look.toolbar());
         // A press on the bar isn't one on the canvas.
         ui.interact(bar, Id::new("toolbar"), Sense::click_and_drag());
@@ -99,7 +104,7 @@ impl App {
         let ui = &mut inner;
         ui.set_clip_rect(bar.intersect(ui.clip_rect()));
         ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(4.);
+        ui.add_space(2.);
         for (id, icon, tip) in [
             ("import_model", "toolbar_open", "Add"),
             ("add_plate", "toolbar_add_plate", "Add plate"),
@@ -115,7 +120,7 @@ impl App {
         ] {
             if icon.is_empty() {
                 if id.is_empty() {
-                    gap(ui, 19.);
+                    gap(ui, size);
                 } else {
                     ui.add_space(8.);
                 }
@@ -152,15 +157,21 @@ impl App {
                 self.action(id, ui.ctx());
             }
         }
-        gap(ui, 19.);
+        gap(ui, size);
         if self.tool_button(ui, "toolbar_assemble", "Assembly View", self.can_assemble(), false).clicked() {
             self.open_assembly();
         }
     }
+    /// How large the icons of the toolbar are, in percent.
+    fn toolbar_scale(&self) -> i32 {
+        self.desktop.text("toolkit_size").parse().map_or(100, |v: i32| v.clamp(1, 100))
+    }
     fn tool_button(&mut self, ui: &mut Ui, icon: &str, tip: &str, on: bool, active: bool) -> Response {
         let sense = if on { Sense::click() } else { Sense::hover() };
-        let (rect, r) = ui.allocate_exact_size(vec2(26., 29.), sense);
-        let place = Rect::from_center_size(rect.center(), Vec2::splat(24.));
+        let size = icon_size(self.toolbar_scale());
+        // The gap to the next icon belongs to both of them.
+        let (rect, r) = ui.allocate_exact_size(vec2(size + 4., size + 8.), sense);
+        let place = Rect::from_center_size(rect.center(), Vec2::splat(size + 2.));
         if active {
             ui.painter().rect_filled(place, 2., TEAL);
         } else if on && r.hovered() {
@@ -176,7 +187,7 @@ impl App {
         let kind = if white { ":white" } else { "" };
         let dark = if self.dark { self.icon(&format!("{icon}_dark{kind}")) } else { None };
         if let Some(image) = dark.or_else(|| self.icon(&format!("{icon}{kind}"))) {
-            image.tint(tint).paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(20.)));
+            image.tint(tint).paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(size * 10. / 11.)));
         }
         let tip = self.tr(tip);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, &tip));
@@ -184,15 +195,15 @@ impl App {
     }
     /// The button that hides the sidebar, at the corner of the canvas.
     pub fn collapse_button(&mut self, ui: &mut Ui, rect: Rect) {
-        let place = Rect::from_min_size(rect.min, vec2(19., 19.));
+        let size = 8. + icon_size(self.toolbar_scale()) / 2.;
+        let place = Rect::from_min_size(rect.min, Vec2::splat(size));
         let r = ui.interact(place, Id::new("collapse"), Sense::click());
         let look = Look::of(ui);
         ui.painter().rect_filled(place, 0., if r.hovered() { look.hover } else { look.toolbar() });
-        let c = place.center();
-        for side in [-1., 1.] {
-            let (tip, end) = if self.prepare.collapsed { (2., 5.) } else { (5., 2.) };
-            let points = [-3., 0., 3.].map(|y: f32| c + vec2(side * if y == 0. { tip } else { end }, y));
-            ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1., look.soft)));
+        let (name, tint) =
+            if r.hovered() { ("collapse", Color32::WHITE) } else { ("collapse:white", look.toolbar_icon(true)) };
+        if let Some(image) = self.icon(name) {
+            image.tint(tint).paint_at(ui, place.shrink(4.));
         }
         let tip = self.tr(if self.prepare.collapsed { "Expand sidebar" } else { "Collapse sidebar" });
         if r.on_hover_text(tip).clicked() {
@@ -261,10 +272,9 @@ impl App {
         self.camera.select_view("view_plate", &mut self.desktop);
         let around = self.editor.scene.frame(manipulation::Space::World);
         if let Some(around) = around.filter(|_| !self.preview.active) {
-            self.camera.target = around.center.as_vec3();
-            self.camera.zoom = self.camera.fit_box(size, (around.half * 2.).as_vec3(), 1.025);
+            self.camera.show_box(around.center.as_vec3(), (around.half * 2.).as_vec3(), size);
         } else {
-            self.fit = true;
+            self.fit = Some(camera::Fit::Bed);
             self.preview.fit = true;
         }
     }
@@ -395,7 +405,7 @@ impl App {
                         self.desktop.dirty = true;
                         self.view = None;
                         if key == "focus_mode" && !shown {
-                            self.fit = true;
+                            self.fit = Some(camera::Fit::Bed);
                         }
                     }
                     "show_axes" | "show_plate_gridlines" => {
@@ -408,81 +418,6 @@ impl App {
                     }
                 }
             });
-        }
-    }
-    /// `ImGuizmo::ViewManipulate`: a cube that turns with the camera and turns it.
-    fn navigator(&mut self, ui: &mut Ui, area: Rect) {
-        let turn = self.camera.rotation();
-        // The cube fills half of the area at the front.
-        let place = |p: Vec3| {
-            let q = turn.transform_vector3(p);
-            area.center() + vec2(q.x, -q.y) * 32.
-        };
-        let look = Look::of(ui);
-        let r = ui.interact(
-            Rect::from_center_size(area.center(), Vec2::splat(90.)),
-            Id::new("cube"),
-            Sense::click_and_drag(),
-        );
-        let pointer = r.hover_pos().filter(|_| !r.dragged());
-        let mut chosen = None;
-        for (view, word, out, right, up) in [
-            ("view_front", "Front", -Vec3::Y, Vec3::X, Vec3::Z),
-            ("view_rear", "Back", Vec3::Y, -Vec3::X, Vec3::Z),
-            ("view_top", "Top", Vec3::Z, Vec3::X, Vec3::Y),
-            ("view_bottom", "Bottom", -Vec3::Z, Vec3::X, -Vec3::Y),
-            ("view_left", "Left", -Vec3::X, -Vec3::Y, Vec3::Z),
-            ("view_right", "Right", Vec3::X, Vec3::Y, Vec3::Z),
-        ] {
-            if turn.transform_vector3(out).z < 0.02 {
-                continue;
-            }
-            let corner = |x: f32, y: f32| place(out + right * x + up * y);
-            let quad = [corner(-1., -1.), corner(1., -1.), corner(1., 1.), corner(-1., 1.)];
-            let over = pointer.is_some_and(|p| inside(&quad, p));
-            let fill = look.cube_face(over);
-            let line = Stroke::new(1., look.cube_border());
-            ui.painter().add(Shape::convex_polygon(quad.to_vec(), fill, line));
-            let word = self.cat.context("Camera View", word).to_owned();
-            let ink = look.cube_text();
-            let text = ui.painter().layout_no_wrap(word, FontId::proportional(26.), ink);
-            let half = text.size() / 2.;
-            plane_text(ui, &text, |v| {
-                let v = (v - half) / 62.;
-                corner(v.x, -v.y)
-            });
-            if over && r.clicked() {
-                chosen = Some(view);
-            }
-        }
-        let origin = -Vec3::ONE;
-        let mut names: Vec<(f32, Pos2, String, Color32)> = vec![];
-        for (axis, word, colour) in [
-            (Vec3::X, "X", Color32::from_rgb(0xFF, 0x36, 0x53)),
-            (Vec3::Y, "Y", Color32::from_rgb(0x20, 0xC0, 0x40)),
-            (Vec3::Z, "Z", Color32::from_rgb(0x28, 0x85, 0xFF)),
-        ] {
-            let end = origin + axis * 2.1;
-            ui.painter().line_segment([place(origin), place(end)], Stroke::new(3., colour));
-            // An axis that points at the eye has no name.
-            if turn.transform_vector3(axis).truncate().length() > 0.3 {
-                let at = place(origin + axis * 2.4);
-                let word = self.cat.context("Axis", word).to_owned();
-                names.push((turn.transform_vector3(axis).z, at, word, colour));
-            }
-        }
-        // A name behind another one would make both unreadable.
-        for (near, at, word, colour) in &names {
-            if !names.iter().any(|n| n.0 > *near && n.1.distance(*at) < 10.) {
-                ui.painter().text(*at, Align2::CENTER_CENTER, word, FontId::proportional(15.), *colour);
-            }
-        }
-        if let Some(view) = chosen {
-            self.camera.select_view(view, &mut self.desktop);
-        } else if r.dragged() {
-            let d = r.drag_delta();
-            self.camera.yaw += d.x;
-            self.camera.zenith = (self.camera.zenith + d.y).clamp(0., 180.);
         }
     }
     /// The icons, the name and the number beside each plate. Returns whether the pointer is on an icon.
@@ -608,12 +543,48 @@ fn overhang_normal(c: &orca_config::DynamicConfig) -> f32 {
     -angle.clamp(0., 89_f64.to_radians()).cos() as f32
 }
 
-fn gap(ui: &mut Ui, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 29.), Sense::hover());
-    let line = Stroke::new(1., Look::of(ui).track);
-    ui.painter().vline(rect.center().x, rect.top() + 8.0..=rect.bottom() - 8., line);
+/// `GLToolbar::Default_Icons_Size` of 40 at the size of the interface, where `em_unit` is 11, in percent and as an
+/// even number.
+fn icon_size(percent: i32) -> f32 {
+    (percent * 44 / 100 / 2 * 2) as f32
 }
-fn inside(quad: &[Pos2; 4], p: Pos2) -> bool {
+/// The nine buttons with their gaps, the separators and the button of the assembly view beside the tools.
+fn bar_width(size: f32, tools: usize) -> f32 {
+    68. + 11. * size + tools as f32 * (size + 4.)
+}
+/// `GLCanvas3D::_check_and_update_toolbar_icon_scale`: the percentage that fits the canvas. It only changes by more than
+/// five.
+fn toolbar_scale(mut percent: i32, canvas: f32, tools: usize) -> i32 {
+    let count = (12 + tools) as f32;
+    for _ in 0..4 {
+        let size = icon_size(percent);
+        let rest = bar_width(size, tools) + 2. * (8. + size / 2.) - size * count;
+        let fit = (canvas - rest) / (count * 40.);
+        let fit = if fit > 0. { fit } else { 1. };
+        if (fit - percent as f32 * 0.011).abs() <= 0.05 {
+            break;
+        }
+        percent = ((fit / 0.011).round() as i32).clamp(1, 100);
+    }
+    percent
+}
+#[test]
+fn toolbar_grows_with_the_canvas() {
+    // The K1C in a window of 1200 px, with and without the sidebar.
+    assert_eq!((toolbar_scale(100, 725., 13), icon_size(54), bar_width(22., 13)), (54, 22., 648.));
+    assert_eq!((toolbar_scale(54, 1200., 13), icon_size(97)), (97, 42.));
+    // Small changes leave the icons as they are.
+    assert_eq!(toolbar_scale(54, 760., 13), 54);
+}
+
+/// A line between two groups: `seperator.svg`, of which the next group covers half.
+fn gap(ui: &mut Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(8. + size / 2., size + 8.), Sense::hover());
+    let line = Stroke::new(1., Look::of(ui).track);
+    let (x, y) = (rect.left() + 6. + size * 0.2375, rect.top() + 4.);
+    ui.painter().vline(x, y + size * 0.1..=y + size * 0.875, line);
+}
+pub(crate) fn inside(quad: &[Pos2; 4], p: Pos2) -> bool {
     let sides = (0..4).map(|i| {
         let (a, b) = (quad[i], quad[(i + 1) % 4]);
         (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
@@ -640,7 +611,7 @@ fn plane_image(ui: &Ui, image: &Image<'_>, corners: [Pos2; 4]) {
     ui.painter().add(mesh);
 }
 /// Text on a plane in the scene: its glyphs moved by a function.
-fn plane_text(ui: &Ui, text: &Galley, place: impl Fn(Vec2) -> Pos2) {
+pub(crate) fn plane_text(ui: &Ui, text: &Galley, place: impl Fn(Vec2) -> Pos2) {
     let [w, h] = ui.fonts(|f| f.font_image_size());
     for row in &text.rows {
         let mut mesh = row.visuals.mesh.clone();

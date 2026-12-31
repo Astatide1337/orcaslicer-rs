@@ -346,7 +346,7 @@ impl Tab {
         self.defaults(multi);
         if self.plate != plate || !self.active || self.source.is_some() || editor.is_none() {
             self.controls.settings.layers = [0, usize::MAX];
-            self.fit = editor.is_none() || self.plate != 0 && self.plate != plate;
+            self.fit = editor.is_none();
         }
         self.controls.settings.moves = [0, usize::MAX];
         self.controls.settings.top_layer_only = true;
@@ -384,7 +384,6 @@ impl Tab {
     /// `Preview::load_print_as_fff` before there are toolpaths: the bed with the objects.
     fn show_unsliced(&mut self, out: Option<&job::Output>, editor: &Editor) -> Result<(), String> {
         let plate = editor.scene.current + 1;
-        self.fit |= self.plate != 0 && self.plate != plate;
         self.plate = plate;
         self.revision = None;
         self.source = None;
@@ -447,7 +446,7 @@ impl Tab {
                 self.shown.axes,
             ))
         });
-        bed.paint(rs, ui.painter(), rect, m, None, self.shown);
+        bed.paint(rs, ui.painter(), rect, m, render::Extra { shown: self.shown, ..Default::default() });
         crate::canvas_controls::preview_number(ui, scene, m, rect);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let slot = ui.painter().add(Shape::Noop);
@@ -595,11 +594,12 @@ impl App {
                     self.preview.all = false;
                     self.open_tab("Prepare", ctx);
                     self.editor.scene.current = id - 1;
-                    self.fit = true;
+                    self.fit = Some(camera::Fit::Bed);
                     return;
                 }
                 tab.all = false;
                 self.editor.scene.current = id - 1;
+                self.camera.look_at_plate(&self.editor.scene, &mut self.desktop);
                 if tab.current_for(&self.editor) {
                     return;
                 }
@@ -848,12 +848,15 @@ mod tests {
         app.home = false;
         app.preview.active = true;
         app.editor.scene.current = 1;
-        app.fit = false;
+        app.fit = None;
         let items = app.plate_items();
         app.click_plate(plates::Click::Plate(3), &items, &ctx);
         assert!(app.preview.active && app.editor.scene.current == 1, "only a failed plate answers during a job");
         app.click_plate(plates::Click::Plate(1), &items, &ctx);
-        assert!(app.fit && !app.preview.active && app.editor.scene.current == 0, "a failed plate is shown in Prepare");
+        assert!(
+            app.fit.is_some() && !app.preview.active && app.editor.scene.current == 0,
+            "a failed plate is shown in Prepare"
+        );
         Ok(())
     }
     #[test]

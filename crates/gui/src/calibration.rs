@@ -445,7 +445,7 @@ impl App {
             };
             Ok(())
         })?;
-        self.fit = true;
+        self.fit = Some(camera::Fit::Bed);
         self.home = false;
         self.preview.leave_file();
         self.output = None;
@@ -1145,15 +1145,9 @@ mod tests {
                 assert_eq!(stopped.unwrap_err(), "Slicing cancelled");
                 assert_eq!(reached, [5, 15]);
             }
-            let job = job::Job::with_inventory(
-                app.editor.scene.clone(),
-                app.editor.revision,
-                PathBuf::new(),
-                false,
-                None,
-                case.into(),
-                false,
-            );
+            let options = job::Options { filename_base: case.into(), ..Default::default() };
+            let job =
+                job::Job::with_options(app.editor.scene.clone(), app.editor.revision, PathBuf::new(), false, options);
             assert!(matches!(job.events.recv().unwrap(), job::Event::Slicing));
             let mut stages = vec![];
             let result = loop {

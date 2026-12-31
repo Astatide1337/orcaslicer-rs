@@ -114,6 +114,9 @@ bitflags::bitflags! {
         const SILENCE = 32;
         const IMPERIAL_UNITS = 64;
         const RESTORE = 0x1003c;
+        /// Ours: every mesh and position as it was in memory when `SaveStrategy::EXACT` wrote it. Without this a mesh
+        /// moves to its center again, which rounds its corners once more.
+        const EXACT = 0x20000;
     }
     #[derive(Clone, Copy, Debug, Default)]
     pub struct SaveStrategy: u32 {
@@ -134,6 +137,8 @@ bitflags::bitflags! {
         const WITH_STATISTICS = 16384;
         const ENCRYPTED = 0x100c;
         const BACKUP = 0x11074;
+        /// Ours: all digits of the positions, where the format of the original has nine.
+        const EXACT = 0x20000;
     }
 }
 #[derive(Default, Debug)]

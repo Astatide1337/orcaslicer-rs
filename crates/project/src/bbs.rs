@@ -80,6 +80,7 @@ struct Reader<'a, 'i> {
     /// The original knows a mesh by the number of its object alone, whatever file it is in. When it restores a project
     /// it gives all objects new numbers.
     restoring: bool,
+    exact: bool,
     shared: BTreeMap<Key<'a>, (Arc<IndexedTriangleSet>, Transformation)>,
     parts: &'a BTreeMap<String, Vec<u8>>,
     // Limit expansion independently of the compressed input. A compact
@@ -157,10 +158,14 @@ impl<'a> Reader<'a, '_> {
                 for (i, property) in shape.properties {
                     its.properties_mut()[i] = property;
                 }
-                if its.volume() < 0. {
-                    its.flip_triangles()
-                }
-                let v = obj.add_volume(its, kind);
+                let v = if self.exact {
+                    obj.add_shared_volume(Arc::new(its), kind)
+                } else {
+                    if its.volume() < 0. {
+                        its.flip_triangles()
+                    }
+                    obj.add_volume(its, kind)
+                };
                 self.shared.insert(shared, (v.mesh.clone(), v.transform));
                 v.transform = t.compose(v.transform);
                 v
@@ -418,6 +423,7 @@ fn read_model(
         objects,
         seen: BTreeSet::new(),
         restoring: flags.contains(LoadStrategy::RESTORE),
+        exact: flags.contains(LoadStrategy::EXACT),
         shared: BTreeMap::new(),
         parts,
         budget: MODEL_BUDGET,
@@ -513,7 +519,9 @@ fn read_model(
             }
         }
     }
-    p.model.objects.iter_mut().for_each(center_on_part);
+    if !flags.contains(LoadStrategy::EXACT) {
+        p.model.objects.iter_mut().for_each(center_on_part);
+    }
     set_sources(&mut p.model, path);
     let count = p.config.strings("filament_settings_id").map_or(i32::MAX as usize, <[String]>::len);
     p.model.objects.iter_mut().for_each(|o| check_filaments(o, count));

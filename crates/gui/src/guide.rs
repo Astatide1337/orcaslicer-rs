@@ -498,7 +498,7 @@ impl App {
         self.refresh_profiles()?;
         let scene = &mut self.editor.scene;
         scene.artwork = settings::artwork(&self.root, self.settings.bundle.as_ref().unwrap(), &scene.config);
-        self.fit = true;
+        self.fit = Some(crate::camera::Fit::Bed);
         Ok(())
     }
     /// One more printer, as if the user had chosen it.

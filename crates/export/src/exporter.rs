@@ -144,6 +144,8 @@ pub struct Exporter<'a> {
     pub(crate) fans: RoleFans,
     pub seam_totals: SeamTotals,
     pub(crate) first_layer_filaments: std::collections::BTreeSet<usize>,
+    /// Hears the number of each layer before it is planned.
+    pub(crate) on_layer: Option<&'a dyn Fn(usize)>,
     pub parser: crate::parser::Parser,
     pub(crate) plate: &'a Plate,
     pub(crate) state: LayerState,
@@ -272,6 +274,7 @@ impl<'a> Exporter<'a> {
             fans: RoleFans { on: [false; 20], layer: [-1; 20] },
             seam_totals: SeamTotals::default(),
             first_layer_filaments: Default::default(),
+            on_layer: None,
             parser: Parser::new(parser, plate.filaments.clone()),
             plate,
             state: LayerState { exclude_objects: c.exclude_object, ..Default::default() },

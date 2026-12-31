@@ -59,21 +59,11 @@ impl App {
         }
         let focus = self.desktop.flag("focus_mode");
         let scene = &mut self.editor.scene;
-        let [w, h, _] = scene.plates.size;
         let size = V2::new(rect.width(), rect.height());
-        let span = Vec3::new(w as f32, h as f32, 0.);
-        let fit = self.camera.fit_box(size, span, camera::BED_FIT_MARGIN);
+        let fit = self.camera.bed_zoom(size, scene);
         let cam = &mut self.camera;
-        if self.fit || r.double_clicked() {
-            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
-            cam.zoom = fit;
-            self.fit = false;
-        } else if let Some(previous) = self.previous_size
-            && previous != size
-        {
-            // Preserve the user's zoom relative to the available canvas when
-            // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / cam.fit_box(previous, span, camera::BED_FIT_MARGIN);
+        if let Some(what) = self.fit.take() {
+            cam.fit(what, size, scene);
         }
         self.previous_size = Some(size);
         let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears { .. })));
@@ -187,6 +177,12 @@ impl App {
                     scene.selected.remove(&i);
                 }
             }
+            if r.double_clicked() {
+                let one = scene.selected.len() == 1;
+                if self.prepare.object_settings != one {
+                    self.show_objects(one);
+                }
+            }
             self.view = None;
         }
         let tool = self.editor.dragging();
@@ -213,7 +209,9 @@ impl App {
                 )));
             }
             if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, m, section, shown);
+                let free = !ears && self.prepare.window().is_none() && self.prepare.brush.is_none();
+                let lines = if free { selection_box(scene) } else { vec![] };
+                view.paint(rs, ui.painter(), rect, m, render::Extra { section, shown, lines: &lines });
             }
         }
         self.prepare.menu.over = false;
@@ -273,38 +271,35 @@ impl App {
                 self.prepare.start = None;
             }
         }
-        if let Some(around) = scene.frame(manipulation::Space::World) {
-            // `Selection::render_bounding_box`: the corners of the box around the selection.
-            let [low, high] = [around.center - around.half, around.center + around.half].map(|p| p.as_vec3());
-            let painter = ui.painter_at(rect);
-            for corner in 0..8 {
-                let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];
-                let at = Vec3::from_array(std::array::from_fn(|k| if upper[k] { high[k] } else { low[k] }));
-                for (k, up) in upper.into_iter().enumerate() {
-                    let step = 0.2 * (high[k] - low[k]) * if up { -1. } else { 1. };
-                    let line = [at, at + Vec3::AXES[k] * step].map(project);
-                    painter.line_segment(line, Stroke::new(1., Color32::WHITE));
-                }
-            }
-            // Parts that may float have an arrow below each corner.
-            if !scene.selected.iter().all(|&i| scene.model.objects[i].auto_drop) {
-                for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] {
-                    let tip = Vec3::new(x, y, low.z - 1.);
-                    let inward = |v: f32, low: f32| if v == low { 2. } else { -2. };
-                    let ends = [
-                        Vec3::new(0., 0., -5.),
-                        Vec3::new(inward(x, low.x), 0., -2.),
-                        Vec3::new(0., inward(y, low.y), -2.),
-                    ];
-                    for end in ends {
-                        painter.line_segment([tip, tip + end].map(project), Stroke::new(1., Color32::WHITE));
-                    }
-                }
-            }
-        }
         self.tool_canvas(ui, rect, m);
         self.tool_window(ui.ctx(), rect);
     }
+}
+
+/// `Selection::render_bounding_box`: the corners of the box around the selection.
+fn selection_box(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
+    let Some(around) = scene.frame(manipulation::Space::World) else { return vec![] };
+    let [low, high] = [around.center - around.half, around.center + around.half].map(|p| p.as_vec3());
+    let mut lines = vec![];
+    for corner in 0..8 {
+        let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];
+        let at = Vec3::from_array(std::array::from_fn(|k| if upper[k] { high[k] } else { low[k] }));
+        for (k, up) in upper.into_iter().enumerate() {
+            let step = 0.2 * (high[k] - low[k]) * if up { -1. } else { 1. };
+            lines.push([at, at + Vec3::AXES[k] * step]);
+        }
+    }
+    // Parts that may float have an arrow below each corner.
+    if !scene.selected.iter().all(|&i| scene.model.objects[i].auto_drop) {
+        for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] {
+            let tip = Vec3::new(x, y, low.z - 1.);
+            let inward = |v: f32, low: f32| if v == low { 2. } else { -2. };
+            let ends =
+                [Vec3::new(0., 0., -5.), Vec3::new(inward(x, low.x), 0., -2.), Vec3::new(0., inward(y, low.y), -2.)];
+            lines.extend(ends.map(|end| [tip, tip + end]));
+        }
+    }
+    lines
 }
 
 /// The plate under a point of the canvas.

@@ -32,6 +32,9 @@ fn lit(color: vec3f, normal: vec3f) -> vec3f {
     }
     return Vertex(uv, camera.projection * vec4f(p, 1.), color.rgb, p, color.a);
 }
+@vertex fn vs_line(@location(0) p: vec4f) -> Vertex {
+    return Vertex(vec2f(0.), p, vec3f(1.), vec3f(0.), 1.4);
+}
 // A part of a mesh, placed by its own matrix. The normals belong to whole triangles.
 struct Part {
     place: mat4x4f,

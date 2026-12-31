@@ -142,7 +142,6 @@ impl App {
                 s.current = plate;
                 s.selected = index.into_iter().collect();
                 s.focus = if let Scope::Part(_, v) = scope { Some(v) } else { None };
-                self.fit = true;
                 self.view = None;
                 self.settings.scope = scope;
                 self.settings.tab = "Process";

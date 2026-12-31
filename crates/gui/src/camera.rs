@@ -3,6 +3,25 @@ use crate::desktop::Desktop;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 pub(crate) const BED_FIT_MARGIN: f32 = 2.;
+const BOX_FIT_MARGIN: f32 = 1.25;
+
+/// What the next frame shows whole.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Fit {
+    /// The current plate: `GLCanvas3D::zoom_to_bed`.
+    Bed,
+    /// `REQUIRES_ZOOM_TO_ALL_PLATE`
+    Plates,
+}
+
+/// How far the pointer went since the last frame. egui leaves out the first pixels, which tell a drag from a click.
+pub(crate) fn drag(r: &eframe::egui::Response) -> eframe::egui::Vec2 {
+    let start = r.drag_started().then(|| r.ctx.input(|i| i.pointer.press_origin()));
+    match start.flatten().zip(r.interact_pointer_pos()) {
+        Some((from, to)) => to - from,
+        None => r.drag_delta(),
+    }
+}
 
 #[derive(Clone)]
 pub struct Camera {
@@ -12,10 +31,20 @@ pub struct Camera {
     pub perspective: bool,
     pub(super) prevent_auto_type: bool,
     pub zoom: f64,
+    /// Where the navigator turns the camera, and the frames that are left.
+    pub(super) turning: Option<(Vec3, u8)>,
 }
 impl Default for Camera {
     fn default() -> Self {
-        Self { target: Vec3::ZERO, yaw: 0., zenith: 45., perspective: true, prevent_auto_type: true, zoom: 1. }
+        Self {
+            target: Vec3::ZERO,
+            yaw: 0.,
+            zenith: 45.,
+            perspective: true,
+            prevent_auto_type: true,
+            zoom: 1.,
+            turning: None,
+        }
     }
 }
 impl Camera {
@@ -27,6 +56,7 @@ impl Camera {
         self.select_view(name, &mut desktop);
     }
     pub fn select_view(&mut self, name: &str, desktop: &mut Desktop) {
+        self.turning = None;
         (self.yaw, self.zenith) = match name {
             "view_top" => (0., 0.),
             "view_bottom" => (0., 180.),
@@ -38,6 +68,34 @@ impl Camera {
             _ => (45., 45.),
         };
         self.auto_type(self.zenith == 45., desktop);
+    }
+    /// Looks from one of the 26 pieces of the navigator's cube, after `step_turn` has moved the camera there.
+    pub(crate) fn turn_to(&mut self, piece: Vec3, desktop: &mut Desktop) {
+        self.turning = Some((piece.normalize(), 40));
+        self.auto_type(piece.abs().element_sum() > 1., desktop);
+    }
+    pub(crate) fn turn_by(&mut self, pixels: eframe::egui::Vec2, desktop: &mut Desktop) {
+        self.turning = None;
+        let angle = pixels * 0.01_f32.to_degrees();
+        self.yaw += angle.x;
+        self.zenith = (self.zenith - angle.y).clamp(0., 180.);
+        self.auto_type(true, desktop);
+    }
+    /// One frame of the way to the chosen view. False if there is nothing to do.
+    pub(crate) fn step_turn(&mut self) -> bool {
+        let Some((goal, left)) = self.turning else { return false };
+        let eye = self.rotation().transpose().transform_vector3(Vec3::Z);
+        let next = if left > 1 { eye.lerp(goal, 0.2).normalize_or(goal) } else { goal };
+        self.zenith = next.z.clamp(-1., 1.).acos().to_degrees();
+        let upright = goal.truncate() == Vec2::ZERO;
+        self.yaw = if upright { 0. } else { (-next.x).atan2(-next.y).to_degrees() };
+        self.turning = (left > 1).then_some((goal, left - 1));
+        true
+    }
+    /// `PartPlateList::select_plate_view`: from the usual side, with the zoom that it has.
+    pub fn look_at_plate(&mut self, scene: &crate::scene::Scene, desktop: &mut Desktop) {
+        self.target = Vec3::from_array(scene.center().map(|x| x as f32));
+        self.select_view("view_plate", desktop);
     }
     pub fn set_type(&mut self, perspective: bool, desktop: &mut Desktop) {
         if self.perspective != perspective {
@@ -66,31 +124,43 @@ impl Camera {
         previous_size: &mut Option<Vec2>,
         desktop: &mut Desktop,
     ) {
-        let rect = r.rect;
-        let [w, h, _] = scene.plates.size;
-        let size = Vec2::new(rect.width(), rect.height());
-        let span = Vec3::new(w as f32, h as f32, 0.);
-        let fit = self.fit_box(size, span, BED_FIT_MARGIN);
-        let cam = self;
-        if *reset || r.double_clicked() {
-            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
-            cam.zoom = fit;
-            *reset = false;
-        } else if let Some(previous) = *previous_size
-            && previous != size
-        {
-            // Preserve the user's zoom relative to the available canvas when
-            // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / cam.fit_box(previous, span, BED_FIT_MARGIN);
+        let size = Vec2::new(r.rect.width(), r.rect.height());
+        if std::mem::take(reset) {
+            self.fit(Fit::Bed, size, scene);
         }
         *previous_size = Some(size);
-        cam.drag(r, desktop);
-        cam.scroll(ui, r, 0.2 * fit, desktop);
+        self.drag(r, desktop);
+        let min = 0.2 * self.bed_zoom(size, scene);
+        self.scroll(ui, r, min, desktop);
+    }
+    pub fn bed_zoom(&self, size: Vec2, scene: &crate::scene::Scene) -> f64 {
+        let [w, h, _] = scene.plates.size;
+        self.fit_box(size, Vec3::new(w as f32, h as f32, 0.), BED_FIT_MARGIN)
+    }
+    pub fn fit(&mut self, what: Fit, size: Vec2, scene: &crate::scene::Scene) {
+        if what == Fit::Bed {
+            self.zoom = self.bed_zoom(size, scene);
+            self.target = Vec3::from_array(scene.center().map(|x| x as f32));
+            return;
+        }
+        let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+        for plate in 0..scene.plates.plates.len() {
+            let [[x0, y0], [x1, y1]] = scene.plate_box(plate).map(|p| p.map(|v| v as f32));
+            // `PartPlate::calc_bounding_boxes` counts the grabber in front of the plate.
+            low = low.min(Vec3::new(x0, y0 - 2. * 0.03 * (y1 - y0), 0.));
+            high = high.max(Vec3::new(x1, y1, 0.));
+        }
+        self.show_box((low + high) / 2., high - low, size);
+    }
+    /// `GLCanvas3D::_zoom_to_box`
+    pub fn show_box(&mut self, center: Vec3, span: Vec3, size: Vec2) {
+        self.target = center;
+        self.zoom = self.fit_box(size, span, BOX_FIT_MARGIN);
     }
     /// Orbits or pans with the action that Preferences gives to the held button.
     pub fn drag(&mut self, r: &eframe::egui::Response, desktop: &mut Desktop) {
         use eframe::egui::PointerButton;
-        let d = r.drag_delta();
+        let d = drag(r);
         let action = if r.dragged_by(PointerButton::Primary) {
             desktop.number("left_mouse_drag_action", 2)
         } else if r.dragged_by(PointerButton::Middle) {
@@ -99,6 +169,7 @@ impl Camera {
             desktop.number("right_mouse_drag_action", 1)
         };
         if r.dragged() && action == 2 {
+            self.turning = None;
             self.auto_type(true, desktop);
             let speed = desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
             self.yaw += d.x * speed;

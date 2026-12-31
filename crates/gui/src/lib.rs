@@ -47,6 +47,7 @@ mod mixed_dialog;
 mod mixed_sidebar;
 mod mode;
 mod modes_editor;
+mod navigator;
 mod notifications;
 mod nozzle_warning;
 mod nozzles;
@@ -230,11 +231,12 @@ struct App {
     editor: Editor,
     job: Option<job::Job>,
     output: Option<((u64, usize), job::Output)>,
+    history: job::History,
     settings: settings::Settings,
     camera: camera::Camera,
     benchmark: benchmark::Benchmark,
     view: Option<Arc<render::View>>,
-    fit: bool,
+    fit: Option<camera::Fit>,
     previous_size: Option<V2>,
     tool: Option<Tool>,
     dark: bool,
@@ -301,11 +303,12 @@ impl App {
             editor: Editor::default(),
             job: None,
             output: None,
+            history: Default::default(),
             settings: settings::Settings::new(root),
             camera: Default::default(),
             benchmark: Default::default(),
             view: None,
-            fit: true,
+            fit: Some(camera::Fit::Bed),
             previous_size: None,
             tool: None,
             dark: false,
@@ -382,7 +385,8 @@ impl App {
                 self.home = false;
                 self.desktop.log("Model opened");
                 self.preview.leave_file();
-                self.fit = true;
+                self.camera.select_view("view_plate", &mut self.desktop);
+                self.fit = Some(camera::Fit::Plates);
                 self.message.clear();
                 if self
                     .editor
@@ -577,23 +581,19 @@ impl App {
                     return;
                 }
                 self.preview.invalidate_slice();
-                self.preview.all = id == "slice_all";
                 if id == "slice_all" {
-                    self.preview.active = true;
-                    self.home = false;
                     self.output = None;
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
                 }
-                let mut job = job::Job::with_inventory(
-                    snapshot,
-                    self.editor.revision,
-                    exe,
-                    id == "slice_all",
-                    self.grouping_inventory(),
-                    self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str()).unwrap_or_default().to_owned(),
-                    self.desktop.flag("enable_high_low_temp_mixed_printing"),
-                );
+                let name = self.files.project.as_ref().and_then(|p| p.file_stem()?.to_str());
+                let options = job::Options {
+                    inventory: self.grouping_inventory(),
+                    filename_base: name.unwrap_or_default().to_owned(),
+                    allow_mixed_temperatures: self.desktop.flag("enable_high_low_temp_mixed_printing"),
+                    before: self.history.before(&self.editor.scene),
+                };
+                let mut job = job::Job::with_options(snapshot, self.editor.revision, exe, id == "slice_all", options);
                 let scene = &self.editor.scene;
                 let plates =
                     if id == "slice_all" { 0..scene.plates.plates.len() } else { scene.current..scene.current + 1 };
@@ -601,6 +601,11 @@ impl App {
                 job.labels = job::labels(scene);
                 self.job = Some(job);
                 self.message.clear();
+                // `Plater::priv::on_action_slice_plate`
+                self.home = false;
+                self.pages.selected = None;
+                self.preview.enter();
+                self.preview.all = id == "slice_all";
             }
             Err(e) => self.message = e.to_string(),
         }
@@ -688,7 +693,6 @@ impl App {
                     self.home = false;
                     self.preview.active = false;
                     self.view = None;
-                    self.fit = true;
                 }
                 Err(e) => self.message = e,
             },
@@ -754,15 +758,20 @@ impl App {
             "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
             key if key.starts_with("view_") => {
                 self.camera.select_view(key, &mut self.desktop);
-                self.fit = true;
+                if key == "view_plate" {
+                    self.fit = Some(camera::Fit::Bed);
+                }
             }
             _ => {
-                let current = self.editor.scene.current;
                 self.load_arrange_options();
                 match self.editor.command(id) {
                     Ok(()) => {
                         self.view = None;
-                        self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
+                        match id {
+                            "new_project" => self.fit = Some(camera::Fit::Bed),
+                            "add_plate" => self.fit = Some(camera::Fit::Plates),
+                            _ => {}
+                        }
                         self.home = false;
                         self.preview.leave_file();
                         self.message.clear();
@@ -923,8 +932,13 @@ impl App {
             self.action("slice_plate", ctx);
         }
     }
+    /// The slicer reports every layer, which is more often than the window draws.
     fn poll_job(&mut self) {
-        let Some(job) = &mut self.job else { return };
+        while self.poll_event() {}
+    }
+    /// Takes one message of the slicer. False if there is no other one.
+    fn poll_event(&mut self) -> bool {
+        let Some(job) = &mut self.job else { return false };
         match job.events.try_recv() {
             Ok(job::Event::Postprocess(text)) => {
                 if job.revision.0 == self.editor.revision {
@@ -945,8 +959,10 @@ impl App {
                         && self.preview.active
                         && job.revision.0 == self.editor.revision
                         && self.editor.scene.plates.plates.get(n.wrapping_sub(1)).is_some()
+                        && self.editor.scene.current != n - 1
                     {
                         self.editor.scene.current = n - 1;
+                        self.camera.look_at_plate(&self.editor.scene, &mut self.desktop);
                     }
                     job.progress = Some((n, p, msg));
                 }
@@ -1002,12 +1018,13 @@ impl App {
                 }
                 self.job = None;
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(_) => {
                 self.message = "Slicing worker stopped".into();
                 self.job = None;
             }
         }
+        true
     }
     fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
         // egui-winit consumes Ctrl+V and only emits Paste for nonempty text.

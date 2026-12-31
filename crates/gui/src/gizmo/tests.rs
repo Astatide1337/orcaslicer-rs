@@ -372,7 +372,7 @@ fn paint_canvas_save_and_reopen() {
     app.camera.view("view_top");
     app.camera.target = Vec3::from(app.editor.scene.model.objects[0].bounding_box_exact().center().map(|x| x as f32));
     app.camera.zoom = 10.;
-    app.fit = false;
+    app.fit = None;
     app.action("gizmo_seam", &ctx);
     let frame = |app: &mut App, events| {
         let _ = ctx.run(
