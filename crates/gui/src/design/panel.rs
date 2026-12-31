@@ -202,7 +202,8 @@ impl App {
                 self.design.session.op = Default::default();
                 self.design.selection.clear();
             } else if self.design.draft.is_some() && self.design.session.mode != Mode::Select {
-                self.design.tool(Mode::Select);
+                let result = self.design.tool(Mode::Select);
+                self.design_report(result);
             } else if !self.design.selection.is_empty() {
                 self.design.selection.clear();
             } else {
@@ -225,11 +226,13 @@ impl App {
         if self.design.draft.is_some() {
             for (key, mode) in Mode::KEYS {
                 if pressed(key, Modifiers::NONE) {
-                    self.design.tool(mode);
+                    let result = self.design.tool(mode);
+                    self.design_report(result);
                 }
             }
             if pressed(Key::G, Modifiers::NONE) {
-                self.design.tool(Mode::Polygon);
+                let result = self.design.tool(Mode::Polygon);
+                self.design_report(result);
             }
             if pressed(Key::V, Modifiers::NONE) {
                 let result = self.design.edit_value();

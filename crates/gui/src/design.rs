@@ -17,6 +17,26 @@ use orca_cad::{Body, CadFeatureType as Kind, Document, EntityType, Feature, Sket
 use std::collections::BTreeSet;
 pub const RECIPE: &str = "Metadata/orca_cad.bin";
 
+/// What the recipe makes, or why it can not be made.
+type Bodies = Result<Vec<Body>, &'static str>;
+
+/// The bodies of a recipe, kept so that they are computed only when it changes.
+#[derive(Clone)]
+struct Built {
+    bodies: Arc<Bodies>,
+    /// The same ones where Place on face has moved them, and how it did.
+    laid: Arc<Bodies>,
+    placed: Vec<Option<glam::DAffine3>>,
+}
+
+/// The bodies with the feature of the card in place, and what they were made from.
+struct Preview {
+    revision: u64,
+    edit: Option<usize>,
+    feature: Feature,
+    built: Built,
+}
+
 /// The bodies on show, each with its faces and edges.
 type Shapes = std::sync::Arc<Vec<(Body, orca_cad::Topology)>>;
 
@@ -54,6 +74,11 @@ pub struct Design {
     hover: pick::Solid,
     /// The bodies on show with their faces and edges.
     shapes: Option<Shapes>,
+    /// The bodies of the project, as of this revision.
+    built: Option<(u64, Built)>,
+    preview: Option<Preview>,
+    #[cfg(test)]
+    computed: usize,
     body_visible: Vec<bool>,
     text: Option<text::Text>,
     variable: Option<panel::Variable>,
@@ -74,6 +99,46 @@ impl Design {
         self.session = Default::default();
         self.status.clear();
     }
+    fn compute(&mut self, d: &Document) -> Built {
+        #[cfg(test)]
+        {
+            self.computed += 1;
+        }
+        let bodies = Arc::new(d.recompute());
+        Built { laid: bodies.clone(), bodies, placed: vec![] }
+    }
+
+    /// The bodies of the project, computed again only when the project has changed.
+    fn bodies(&mut self, revision: u64, d: &Document) -> Built {
+        let kept = self.built.take().filter(|(of, _)| *of == revision);
+        let mut built = kept.map_or_else(|| self.compute(d), |(_, built)| built);
+        built.lay(&self.placed);
+        self.built = Some((revision, built.clone()));
+        built
+    }
+
+    /// The bodies with the feature of the card, computed again only when one of them has changed.
+    fn card_bodies(&mut self, d: &Document) -> Option<Built> {
+        let Some(card) = &self.card else {
+            self.preview = None;
+            return None;
+        };
+        // `d` is the project as it was when its bodies were made, which a key may have changed since.
+        let revision = self.built.as_ref()?.0;
+        let same = |p: &Preview| p.revision == revision && p.edit == card.edit && p.feature == card.feature;
+        let mut preview = match self.preview.take().filter(same) {
+            Some(kept) => kept,
+            None => {
+                let (edit, feature, next) = (card.edit, card.feature.clone(), card::candidate(d, card));
+                Preview { revision, edit, feature, built: self.compute(&next) }
+            }
+        };
+        preview.built.lay(&self.placed);
+        let built = preview.built.clone();
+        self.preview = Some(preview);
+        Some(built)
+    }
+
     /// A point of the sketch is held by the pointer.
     #[cfg(unix)]
     pub fn dragging(&self) -> bool {
@@ -210,10 +275,7 @@ impl App {
             }
         };
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        let mut bodies = d.recompute();
-        if let Ok(bodies) = &mut bodies {
-            self.design.lay_bodies(bodies);
-        }
+        let bodies = self.design.bodies(self.editor.revision, &d).laid;
         self.design_keys(ui.ctx(), &d, &bodies)?;
         self.design_bar(ui, &d, &bodies)?;
         self.design_panel(ui, &d, &bodies)?;
@@ -406,6 +468,153 @@ mod tests {
         assert_eq!(app.commit_bodies(&bodies).unwrap_err(), "All bodies hidden — show one before committing");
         assert_eq!(revision, app.editor.revision);
         assert_eq!(app.editor.design_doc()?.encode(), d.encode());
+        Ok(())
+    }
+
+    fn frame(app: &mut App) {
+        let _ = Context::default().run(Default::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| app.design_ui(ui, None).unwrap());
+        });
+    }
+
+    /// A box of 20 by 10 by 5, and one of 10 by 10 by 10 that it overlaps.
+    fn two_boxes() -> Document {
+        let mut d = Document::default();
+        let mut other = Feature { width: 10., height: 10., ..Default::default() };
+        other.plane.origin = [10., 0., 2.];
+        let pad = |sketch_ref, distance| Feature { kind: Kind::Extrude, sketch_ref, distance, ..Default::default() };
+        d.recipe.features =
+            vec![Feature { width: 20., height: 10., ..Default::default() }, pad(0, 5.), other, pad(2, 10.)];
+        d
+    }
+
+    #[test]
+    fn a_frame_without_changes_computes_no_body() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let d = two_boxes();
+        app.editor.commit_design(&d)?;
+        let frames = |app: &mut App, more: usize, what: &str| {
+            let before = app.design.computed;
+            frame(app);
+            assert_eq!(app.design.computed - before, more, "{what}");
+            let shapes = app.design.shapes.clone().unwrap();
+            frame(app);
+            assert_eq!(app.design.computed - before, more, "{what}, once more");
+            assert!(Arc::ptr_eq(&shapes, app.design.shapes.as_ref().unwrap()), "{what}: faces read again");
+            shapes.len()
+        };
+        assert_eq!(frames(&mut app, 1, "the first frame"), 2);
+        let cut =
+            Feature { kind: Kind::Cut, target_body: 0, cut_offset: 2., cut_keep_lower: true, ..Default::default() };
+        app.design.card = Some(card::Card { feature: cut, edit: None });
+        assert_eq!(frames(&mut app, 1, "a card opens"), 3);
+        app.design.card.as_mut().unwrap().feature.cut_offset = 3.;
+        assert_eq!(frames(&mut app, 1, "its number changes"), 3);
+        app.design.placed = vec![Some(glam::DAffine3::from_rotation_x(1.))];
+        assert_eq!(frames(&mut app, 0, "a body is placed"), 3);
+        // One that can not be built is not tried again either.
+        app.design.card.as_mut().unwrap().feature.target_body = 7;
+        assert_eq!(frames(&mut app, 1, "a step that fails"), 2);
+        app.design.card = None;
+        assert_eq!(frames(&mut app, 0, "the card closes"), 2);
+        app.editor.command("undo")?;
+        assert_eq!(frames(&mut app, 1, "undo"), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_key_that_changes_the_project_shows_in_the_next_frame() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        app.editor.commit_design(&two_boxes())?;
+        frame(&mut app);
+        app.design.row = Some(3);
+        let key = Event::Key {
+            key: Key::Delete,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let input = RawInput { events: vec![key], ..Default::default() };
+        let _ = Context::default().run(input, |ctx| {
+            CentralPanel::default().show(ctx, |ui| app.design_ui(ui, None).unwrap());
+        });
+        assert_eq!(app.editor.design_doc()?.recipe.features.len(), 3);
+        frame(&mut app);
+        assert_eq!(app.design.shapes.as_ref().unwrap().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_picked_face_or_edge_of_a_placed_body_is_the_one_that_changes() -> Result<(), String> {
+        use glam::DVec3 as W;
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let mut d = two_boxes();
+        d.recipe.features.truncate(2);
+        app.editor.commit_design(&d)?;
+        frame(&mut app);
+        // On its end at x = 10, so that the 20 stand up.
+        let faces = |app: &App| app.design.shapes.as_ref().unwrap()[0].1.faces.clone();
+        let end = faces(&app).iter().position(|f| f.normal.is_some_and(|n| n[0] > 0.9)).unwrap();
+        app.design.solid = pick::Solid::Face(0, end);
+        app.place_on_face();
+        frame(&mut app);
+        let (body, topology) = app.design.shapes.as_ref().unwrap()[0].clone();
+        let [low, high] = body.bounds();
+        assert!(low[2].abs() < 1e-9 && (high[2] - 20.).abs() < 1e-9, "{low:?} {high:?}");
+        // The numbers belong to the faces that are seen: each lies in the plane it tells of.
+        for (n, face) in topology.faces.iter().enumerate() {
+            let (at, normal) = (W::from(face.centroid), W::from(face.normal.unwrap()));
+            for &t in &face.triangles {
+                assert_eq!(topology.face_of[t], n);
+                assert!(
+                    body.triangles[t]
+                        .iter()
+                        .all(|&i| (W::from(body.vertices[i as usize]) - at).dot(normal).abs() < 1e-9)
+                );
+            }
+        }
+        for edge in &topology.edges {
+            assert!(edge.points.iter().all(|&p| body.vertices.iter().any(|&v| W::from(v).distance(p.into()) < 1e-9)));
+        }
+        // The face that was on top is a side now. Pushing it by 2 mm makes that way 2 mm longer.
+        let old_top = topology.faces.iter().position(|f| {
+            (W::from(f.normal.unwrap()).x.abs() - 1.).abs() < 1e-9 && {
+                let raw = &app.design.built.as_ref().unwrap().1.bodies;
+                raw.as_ref().as_ref().unwrap()[0].topology().faces[topology.face_of[f.triangles[0]]].normal.unwrap()[2]
+                    > 0.9
+            }
+        });
+        let face = old_top.unwrap();
+        app.design.solid = pick::Solid::Face(0, face);
+        let d = app.editor.design_doc()?;
+        let built = app.design.bodies(app.editor.revision, &d);
+        app.open_card(&d, &built.laid, Kind::Extrude);
+        app.design.card.as_mut().unwrap().feature.distance = 2.;
+        app.confirm_card(&d)?;
+        frame(&mut app);
+        let grown = app.design.shapes.as_ref().unwrap()[0].0.clone();
+        assert!((grown.volume - 1400.).abs() < 1e-6, "{}", grown.volume);
+        let size = |b: &Body| W::from(b.bounds()[1]) - W::from(b.bounds()[0]);
+        assert!((size(&grown) - size(&body)).distance(W::X * 2.) < 1e-9, "{} {}", size(&body), size(&grown));
+        // An edge that ran up through the 5 mm is rounded where it was picked.
+        let edge = 4;
+        let picked = app.design.shapes.as_ref().unwrap()[0].1.edges[edge].points.clone();
+        app.design.solid = pick::Solid::Edge(0, vec![edge]);
+        let d = app.editor.design_doc()?;
+        let built = app.design.bodies(app.editor.revision, &d);
+        app.open_card(&d, &built.laid, Kind::Fillet);
+        app.confirm_card(&d)?;
+        frame(&mut app);
+        let round = app.design.shapes.as_ref().unwrap()[0].0.clone();
+        let far = |p: [f64; 3]| round.vertices.iter().map(|&v| W::from(v).distance(p.into())).fold(f64::MAX, f64::min);
+        for &p in &grown.vertices {
+            let on = picked.iter().any(|&q| W::from(p).distance(q.into()) < 1e-6);
+            assert_eq!(far(p) > 0.5, on, "{p:?}");
+        }
         Ok(())
     }
 }

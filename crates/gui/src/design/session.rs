@@ -757,6 +757,15 @@ impl Design {
         Ok(true)
     }
 
+    /// Lets go of what the armed tool holds: its numbers name entities that may be gone.
+    pub(super) fn drop_op(&mut self) {
+        if self.session.mode.edits() {
+            self.selection.clear();
+        }
+        self.session.op = Default::default();
+        self.session.pulling = false;
+    }
+
     pub(super) fn delete_picked(&mut self) {
         if self.selection.is_empty() {
             return;
@@ -765,6 +774,7 @@ impl Design {
         if let Some(f) = &mut self.draft {
             remove(f, &self.selection);
         }
+        self.drop_op();
         self.selection.clear();
         self.session.quotes.clear();
         self.cancel_entry();
@@ -797,6 +807,7 @@ impl Design {
     pub(super) fn undo_sketch(&mut self) {
         if let Some(f) = self.session.undo.pop() {
             self.draft = Some(f);
+            self.drop_op();
             self.selection.clear();
             self.session.quotes.clear();
             self.session.points.clear();

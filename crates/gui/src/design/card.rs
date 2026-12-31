@@ -144,16 +144,14 @@ impl App {
     }
 
     /// The bodies with the card's feature, while it can be built.
-    pub(super) fn card_preview(&mut self, d: &Document) -> Option<Vec<Body>> {
-        let card = self.design.card.as_ref()?;
-        match candidate(d, card).recompute() {
-            Ok(bodies) => Some(bodies),
-            Err(e) => {
-                let text = self.tr(e);
-                self.design.fail(text);
-                None
-            }
+    pub(super) fn card_preview(&mut self, d: &Document) -> Option<Built> {
+        let built = self.design.card_bodies(d)?;
+        if let Err(e) = &*built.bodies {
+            let text = self.tr(e);
+            self.design.fail(text);
+            return None;
         }
+        Some(built)
     }
 
     pub(super) fn confirm_card(&mut self, d: &Document) -> Result<(), String> {
@@ -176,13 +174,7 @@ impl App {
     pub(super) fn card_rows(&mut self, ui: &mut Ui, d: &Document) {
         let Some(mut card) = self.design.card.take() else { return };
         // The bodies that the card's step starts from.
-        let mut before = d.clone();
-        before.recipe.features.truncate(card.edit.unwrap_or(before.recipe.features.len()));
-        let count = if matches!(card.feature.kind, Kind::Boolean | Kind::Cut) {
-            before.recompute().map_or(0, |b| b.len())
-        } else {
-            0
-        };
+        let count = d.bodies_before(card.edit.unwrap_or(d.recipe.features.len()));
         let editing = card.edit.is_some();
         let f = &mut card.feature;
         let mut changed = false;
@@ -205,7 +197,7 @@ impl App {
                 ui.label(app.tr(label));
                 let c = crate::controls::ComboBox::from_id_salt(label)
                     .width(320.)
-                    .show_index(ui, now, names.len(), |i| names[i].clone())
+                    .show_index(ui, now, names.len(), |i| names.get(i).cloned().unwrap_or_default())
                     .changed();
                 ui.end_row();
                 c

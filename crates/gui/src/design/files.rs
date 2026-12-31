@@ -81,14 +81,43 @@ fn read(path: &Path) -> Result<Vec<Import>, String> {
     }
 }
 
-impl Design {
+impl Built {
     /// Moves the bodies that were laid on a face.
-    pub(super) fn lay_bodies(&self, bodies: &mut [Body]) {
-        for (i, body) in bodies.iter_mut().enumerate() {
-            if let Some(Some(by)) = self.placed.get(i) {
-                moved(body, *by);
+    pub(super) fn lay(&mut self, placed: &[Option<DAffine3>]) {
+        if self.placed == placed {
+            return;
+        }
+        self.placed = placed.to_vec();
+        self.laid = self.bodies.clone();
+        if let Ok(bodies) = &*self.bodies
+            && placed.iter().any(Option::is_some)
+        {
+            let mut bodies = bodies.clone();
+            for (body, by) in bodies.iter_mut().zip(placed) {
+                if let Some(by) = by {
+                    moved(body, *by);
+                }
+            }
+            self.laid = Arc::new(Ok(bodies));
+        }
+    }
+
+    /// The bodies as they lie, with the faces and edges of the bodies as they were made: the
+    /// features know them by those numbers.
+    pub(super) fn shapes(&self) -> Vec<(Body, orca_cad::Topology)> {
+        let (Ok(bodies), Ok(laid)) = (&*self.bodies, &*self.laid) else { return vec![] };
+        let mut shapes: Vec<_> = laid.iter().cloned().zip(bodies.iter().map(Body::topology)).collect();
+        for ((_, topology), by) in shapes.iter_mut().zip(&self.placed) {
+            let Some(by) = by else { continue };
+            for face in &mut topology.faces {
+                face.normal = face.normal.map(|n| by.transform_vector3(n.into()).to_array());
+                face.centroid = by.transform_point3(face.centroid.into()).to_array();
+            }
+            for p in topology.edges.iter_mut().flat_map(|e| &mut e.points) {
+                *p = by.transform_point3((*p).into()).to_array();
             }
         }
+        shapes
     }
 }
 

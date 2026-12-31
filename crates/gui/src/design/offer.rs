@@ -302,7 +302,8 @@ impl App {
             if mode == Mode::Polygon {
                 self.design.polygon.0 = id.strip_prefix("sk_poly_").and_then(|n| n.parse().ok()).unwrap_or(6);
             }
-            self.design.tool(mode);
+            let result = self.design.tool(mode);
+            self.design_report(result);
         } else if let Some(kind) = feature_of(id) {
             self.open_card(d, bodies, kind);
             if let Some(card) = &mut self.design.card {

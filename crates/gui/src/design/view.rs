@@ -314,12 +314,12 @@ impl App {
             ui.ctx().request_repaint();
         }
         let screen = Screen { rect, m: camera.matrix(size) };
-        let mut preview = self.card_preview(d);
-        if let Some(bodies) = &mut preview {
-            self.design.lay_bodies(bodies);
-        }
+        let preview = self.card_preview(d);
         let alpha = if preview.is_some() { 0.75 } else { 1. };
-        let shapes = self.design_shapes(preview, bodies);
+        // Not computed from `d` here: a key may have changed the project in this frame.
+        let made = self.design.built.as_ref().map(|(_, built)| built.clone());
+        let Some(shown) = preview.or(made) else { return Ok(()) };
+        let shapes = self.design_shapes(&shown);
         let taken = self.design_pointer(ui, &response, &screen, d, &shapes)?;
         let camera = &mut self.design.view.camera;
         if !taken && response.dragged() {
@@ -357,7 +357,7 @@ impl App {
         self.solid_lines(&painter, &screen, &shapes);
         self.design_overlays(&painter, &screen, d, &response);
         self.design_navigator(ui, rect);
-        self.design_status(ui, rect, d);
+        self.design_status(ui, rect, d, bodies.as_ref().is_ok_and(|b| !b.is_empty()));
         self.design_banner(ui, rect, d);
         self.design_entry(ui, &screen)?;
         self.design_menu(&response, d, bodies)
@@ -372,7 +372,7 @@ impl App {
         std::mem::swap(&mut self.camera, &mut self.design.view.camera);
     }
 
-    fn design_status(&mut self, ui: &mut Ui, rect: Rect, d: &Document) {
+    fn design_status(&mut self, ui: &mut Ui, rect: Rect, d: &Document, solid: bool) {
         let mut text = self.design.status.clone();
         if let Some(f) = &self.design.draft {
             let mode = self.design.session.mode;
@@ -402,7 +402,7 @@ impl App {
             } else {
                 self.tr("No solid yet — select a sketch and right-click it to Extrude.")
             };
-            if !d.recipe.features.is_empty() && d.recompute().is_ok_and(|b| !b.is_empty()) {
+            if !d.recipe.features.is_empty() && solid {
                 return;
             }
         }
@@ -831,8 +831,8 @@ fn badge(p: &Painter, at: Pos2, kind: Constraint, color: Color32) {
 
 impl App {
     /// The bodies with their faces and edges, read again only when they change.
-    fn design_shapes(&mut self, preview: Option<Vec<Body>>, bodies: &Result<Vec<Body>, &'static str>) -> Shapes {
-        let list: &[Body] = preview.as_deref().or(bodies.as_deref().ok()).unwrap_or_default();
+    fn design_shapes(&mut self, built: &Built) -> Shapes {
+        let list: &[Body] = built.laid.as_deref().unwrap_or_default();
         // A rebuilt body has other faces and edges: what was picked on it is gone.
         if let Some(shapes) = &self.design.shapes
             && shapes.len() == list.len()
@@ -842,7 +842,7 @@ impl App {
         }
         self.design.solid = Default::default();
         self.design.hover = Default::default();
-        let shapes: Shapes = std::sync::Arc::new(list.iter().map(|b| (b.clone(), b.topology())).collect());
+        let shapes: Shapes = Arc::new(built.shapes());
         self.design.shapes = Some(shapes.clone());
         shapes
     }

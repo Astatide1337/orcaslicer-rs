@@ -605,7 +605,7 @@ mod tests {
     fn open(mode: Mode, entities: Vec<SketchEntity>) -> Design {
         let mut d = Design::default();
         d.open_sketch(Feature { entities, ..Default::default() }, None);
-        d.tool(mode);
+        d.tool(mode).unwrap();
         d
     }
 
@@ -632,7 +632,7 @@ mod tests {
         let mut d = open(Mode::Trim, vec![line([0., 0.], [10., 0.]), line([6., -5.], [6., 5.])]);
         click(&mut d, 8., 0.);
         assert!(near(entities(&d)[0].p1, [6., 0.]));
-        d.tool(Mode::Extend);
+        d.tool(Mode::Extend).unwrap();
         d.undo_sketch();
         assert!(near(entities(&d)[0].p1, [10., 0.]));
         let mut d = open(Mode::Extend, vec![line([0., 0.], [4., 0.]), line([6., -5.], [6., 5.])]);
@@ -718,5 +718,89 @@ mod tests {
         d.accept_entry().unwrap();
         let e = entities(&d);
         assert!((V::from(e[0].p0).distance(e[1].p0.into()) - 7.).abs() < 1e-6, "{e:?}");
+    }
+
+    #[test]
+    fn undo_and_delete_let_go_of_what_the_tool_holds() {
+        let two = || vec![line([0., 0.], [10., 0.])];
+        let armed = |mode| {
+            let mut d = open(Mode::Line, two());
+            d.place([0., 10.], 0.1);
+            d.place([0., 0.], 0.1);
+            d.cancel_entry();
+            d.tool(mode).unwrap();
+            // The newer line: undo and delete take it away.
+            click(&mut d, 0., 5.);
+            assert!(mode == Mode::Dimension || d.session.op.step(mode) == 1, "{mode:?}");
+            d.session.pulling = true;
+            d
+        };
+        for mode in [Mode::Fillet, Mode::Chamfer, Mode::Offset, Mode::Mirror, Mode::Move, Mode::Array, Mode::Dimension]
+        {
+            for take in [Design::undo_sketch, Design::delete_picked] {
+                let mut d = armed(mode);
+                if mode == Mode::Dimension {
+                    d.cancel_entry();
+                    d.session.op.point = Some((1, Role::P0));
+                    d.selection = vec![1];
+                }
+                take(&mut d);
+                assert_eq!((entities(&d).len(), d.session.op.step(mode), d.session.pulling), (1, 0, false), "{mode:?}");
+                click(&mut d, 5., 0.);
+                d.confirm_op().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn another_tool_applies_the_ready_one_and_starts_afresh() {
+        let mut d = open(Mode::Rotate, vec![line([1., 0.], [3., 0.])]);
+        click(&mut d, 2.5, 0.);
+        d.session.op.value = std::f64::consts::FRAC_PI_2;
+        d.tool(Mode::Scale).unwrap();
+        assert!(near(entities(&d)[0].p1, [2., 1.]), "{:?}", entities(&d));
+        assert_eq!((d.session.mode, d.selection.len(), d.session.op.value), (Mode::Scale, 0, 0.));
+        click(&mut d, 2., 0.5);
+        assert_eq!(d.session.op.value, 2.);
+        // What was typed counts, also when the field is still open.
+        d.edit_op(false);
+        d.session.entry.as_mut().unwrap().text = "3".into();
+        d.tool(Mode::Line).unwrap();
+        assert!(near(entities(&d)[0].p1, [2., 3.]) && d.session.entry.is_none(), "{:?}", entities(&d));
+        // A pick that is not ready is dropped.
+        let mut d = open(Mode::Fillet, square_corner());
+        click(&mut d, 5., 0.);
+        d.tool(Mode::Chamfer).unwrap();
+        assert_eq!((entities(&d).len(), d.session.op.step(Mode::Chamfer)), (2, 0));
+        // One that can not be applied is reported, and dropped too.
+        let mut d = open(Mode::Fillet, square_corner());
+        click(&mut d, 5., 0.);
+        click(&mut d, 0., 5.);
+        d.session.op.value = 50.;
+        assert!(d.tool(Mode::Line).is_err());
+        assert_eq!((d.session.mode, d.session.op.step(Mode::Fillet)), (Mode::Line, 0));
+    }
+
+    #[test]
+    fn a_rectangle_with_rounded_corners_is_extruded() {
+        let mut d = open(Mode::Rect, vec![]);
+        d.place([0., 0.], 0.1);
+        d.place([30., 20.], 0.1);
+        d.cancel_entry();
+        let corners = [([15., 0.], [30., 10.]), ([0., 10.], [15., 20.])];
+        for (n, ([ax, ay], [bx, by])) in corners.into_iter().enumerate() {
+            d.tool(Mode::Fillet).unwrap();
+            click(&mut d, ax, ay);
+            click(&mut d, bx, by);
+            d.accept_op(false, 4.).unwrap();
+            let mut doc = Document::default();
+            doc.recipe.features = vec![
+                d.draft.clone().unwrap(),
+                Feature { kind: Kind::Extrude, sketch_ref: 0, distance: 5., ..Default::default() },
+            ];
+            let volume = doc.recompute().unwrap()[0].volume;
+            let right = 5. * (600. - (n + 1) as f64 * 16. * (1. - FRAC_PI_4));
+            assert!((volume - right).abs() < 1e-3, "{volume}, not {right}");
+        }
     }
 }
