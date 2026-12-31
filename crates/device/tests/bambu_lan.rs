@@ -163,7 +163,9 @@ fn native_bambu_session_over_loopback() {
     assert_eq!(print["bed_leveling"], true);
     let name = print["url"].as_str().unwrap().strip_prefix("file:///sdcard/").unwrap();
     assert_eq!(fs::read(printer_dir.join(name)).unwrap(), bytes);
-    assert_eq!(fs::read_to_string(printer_dir.join("reused")).unwrap(), "true\ntrue\n");
+    // Python ends its lines with \r\n on Windows.
+    let reused = fs::read_to_string(printer_dir.join("reused")).unwrap();
+    assert_eq!(reused.lines().collect::<Vec<_>>(), ["true", "true"]);
 
     fs::write(printer_dir.join("slow"), "").unwrap();
     fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(32 * 1024 * 1024).unwrap();

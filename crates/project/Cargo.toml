@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cxx.workspace = true
 libjpeg-turbo-rs = "0.10.2"
 qoi = { version = "0.4", features = ["reference"] }
 glam = "0.30"

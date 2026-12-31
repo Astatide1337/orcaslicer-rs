@@ -144,7 +144,7 @@ impl Boundary {
             }
             true
         });
-        orca_geometry::libstdcxx_sort::sort(&mut hits, |h| (p - h.p).norm_squared().to_bits());
+        orca_geometry::cxx_sort::sort(&mut hits, |h| (p - h.p).norm_squared().to_bits());
         hits
     }
     fn extend(&self, hits: &mut Vec<Hit>, line: Line, r: f32) {

@@ -50,8 +50,15 @@ fn cover(ctx: &Context, path: &Path) -> Option<TextureHandle> {
     None
 }
 pub(crate) fn open_path(path: &Path) -> Result<(), String> {
-    let absolute = path.canonicalize().map_err(|e| e.to_string())?;
-    let mut child = std::process::Command::new("xdg-open").arg(absolute).spawn().map_err(|e| e.to_string())?;
+    let absolute = crate::files::absolute(path).map_err(|e| e.to_string())?;
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut child = std::process::Command::new(program).arg(absolute).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

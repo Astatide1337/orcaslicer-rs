@@ -180,8 +180,7 @@ pub fn stitch(lines: &[ExtrusionLine], width: Coord, scale: Scale) -> Vec<Extrus
                 'search: for y in (from.y - dist) / dist..=(from.y + dist) / dist {
                     for x in (from.x - dist) / dist..=(from.x + dist) / dist {
                         let Some(cell) = grid.get(&(x, y)) else { continue };
-                        // libstdc++ inserts equivalent multimap keys at the front.
-                        for &(idx, k, p) in cell.iter().rev() {
+                        for &(idx, k, p) in orca_cxx::equal_range(cell) {
                             let mut d = length(from, p);
                             if d > dist {
                                 continue;

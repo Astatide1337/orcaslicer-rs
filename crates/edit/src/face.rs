@@ -1,5 +1,5 @@
 //! LayOnFace.cpp and GLGizmoFlatten.cpp. Uses the same Eigen rounding as CLI inspection.
-use orca_geometry::{BoundingBoxf3, Scale, Transformation, Vec3d, convex_hull_xy, libstdcxx_sort};
+use orca_geometry::{BoundingBoxf3, Scale, Transformation, Vec3d, convex_hull_xy, cxx_sort};
 use orca_mesh::{HullMergeRequired, IndexedTriangleSet, its_convex_hull};
 use orca_model::ModelObject;
 fn sub(a: Vec3d, b: Vec3d) -> Vec3d {
@@ -180,7 +180,7 @@ pub fn instance_planes(o: &ModelObject, instance: Transformation) -> Result<Vec<
         }
     }
     let mut order: Vec<_> = (0..faces.len()).rev().collect();
-    libstdcxx_sort::sort(&mut order, |&i| faces[i].as_ref().unwrap().area.to_bits());
+    cxx_sort::sort(&mut order, |&i| faces[i].as_ref().unwrap().area.to_bits());
     Ok(order.into_iter().rev().map(|i| faces[i].take().unwrap()).collect())
 }
 

@@ -59,8 +59,7 @@ impl Layout {
                 *tools.entry(id).or_insert(0) += 1;
             }
             used.push(cats);
-            // libstdc++ traverses the small unordered_map in reverse insertion order.
-            for (cat, d) in current.into_iter().rev() {
+            for (cat, d) in orca_cxx::hash_order(current, |(cat, _)| orca_cxx::hash::int(cat) as usize) {
                 let k = bands.iter().position(|b| b.category == cat).unwrap_or_else(|| {
                     bands.push(Band {
                         category: cat,

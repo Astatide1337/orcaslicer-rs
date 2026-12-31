@@ -386,7 +386,7 @@ impl App {
         };
         match self.write_published(&path, selection) {
             Ok(()) => {
-                self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.clone()));
+                self.desktop.remember(&crate::files::absolute(&path).unwrap_or_else(|_| path.clone()));
                 self.notices.exported(&path);
             }
             Err(e) => {

@@ -1,6 +1,12 @@
-// libstdc++ introsort. Equivalent endpoint sites can have different source
-// indices, so the permutation before unique is observable.
+// libstdc++ introsort, or that of libc++ for macOS. Equivalent endpoint sites
+// can have different source indices, so the permutation before unique is
+// observable.
+use orca_clipper2::cxx_sort::{LIBRARY, Library, llvm};
+
 pub fn sort<T: Copy + Ord>(a: &mut [T]) {
+    if LIBRARY == Library::Llvm {
+        return llvm::sort(a, &mut |x, y| x < y);
+    }
     if a.is_empty() {
         return;
     }

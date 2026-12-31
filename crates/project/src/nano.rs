@@ -539,6 +539,10 @@ pub(super) fn parse(doc: &Document<'_>, path: &Path) -> Option<Model> {
 }
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
 fn adjacent_arcs_share_the_emitted_endpoint() {
     let paths = path_curves("M13.84,50.354a19.7,19.7,0,0,0,13.883,5.79A19.944,19.944,0,0,0,41.858,22.182Z").unwrap();
     let curves = &paths[0];

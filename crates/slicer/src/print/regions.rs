@@ -4,7 +4,7 @@ use super::{PrintSettings, Result};
 use orca_config::DynamicConfig;
 use orca_config::enums::FuzzySkinType;
 use orca_config::static_config::{PrintRegionConfig, StaticConfig};
-use orca_geometry::libstdcxx_sort::sort;
+use orca_geometry::cxx_sort::sort;
 use orca_geometry::{EPSILON, Transformation, Vec3f};
 use orca_mesh::IndexedTriangleSet;
 use orca_model::{LayerConfigRanges, Model, ModelObject, ModelVolume, ModelVolumeType, ObjectId};

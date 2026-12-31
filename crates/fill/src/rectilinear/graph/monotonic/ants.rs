@@ -1,7 +1,7 @@
 //! Ant colony search in chain_monotonic_regions. The low bit of a route
 //! entry selects the flipped orientation of its region.
 use super::*;
-use crate::random::Random;
+use orca_cxx::random::{Engine, Mt19937_64 as Random};
 #[derive(Clone, Copy, Default)]
 struct Edge {
     length: f32,
@@ -39,7 +39,7 @@ pub(super) fn order(g: &Graph, regions: &[Region], scale: Scale) -> Vec<usize> {
             let start = if greedy {
                 2 * queue.pop().unwrap()
             } else {
-                2 * queue.swap_remove(rng.index(queue.len())) + usize::from(rng.draw() > u64::MAX / 2)
+                2 * queue.swap_remove(rng.below(queue.len())) + usize::from(rng.draw() > u64::MAX / 2)
             };
             path.push(start);
             let mut total = cost(start);

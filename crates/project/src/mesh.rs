@@ -3,13 +3,18 @@ use super::*;
 use orca_mesh::{TriangleMesh, obj};
 use std::io::Write;
 
+/// The name of an object from its path. The original cuts after the last DIR_SEPARATOR, so on Windows a path with
+/// forward slashes stays whole.
+pub fn object_name(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    path.rsplit(std::path::MAIN_SEPARATOR).next().unwrap().to_owned()
+}
 pub fn add_imported_mesh(model: &mut Model, path: &Path, name: Option<&str>, mesh: TriangleMesh) -> Result<()> {
     if mesh.its().indices().is_empty() {
         return Err(bad());
     }
     let index = model.objects.len();
-    let name =
-        name.map(str::to_owned).unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    let name = name.map(str::to_owned).unwrap_or_else(|| object_name(path));
     let object = model.add_object();
     object.name = name.clone();
     object.input_file = path.to_string_lossy().into_owned();

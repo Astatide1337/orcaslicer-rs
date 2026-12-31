@@ -185,7 +185,7 @@ fn minkowski_difference(mut fixed: Polygon, moving: &Polygon) -> Polygon {
     }
     // libnest2d sorts both sets of edges together. Collinear edges
     // can have different lengths, so their order affects the optimizer.
-    libstdcxx_sort::sort_by(&mut edges, |&a, &b| {
+    cxx_sort::sort_by(&mut edges, |&a, &b| {
         let half = |d: Point| d.y < 0 || (d.y == 0 && d.x < 0);
         half(a).cmp(&half(b)).then_with(|| cross_sign(b, a).cmp(&0)).is_lt()
     });
@@ -665,7 +665,7 @@ pub fn arrange(
             }
         }
     }
-    libstdcxx_sort::sort_by(&mut order, |&i, &j| {
+    cxx_sort::sort_by(&mut order, |&i, &j| {
         let (a, b) = (&items[i], &items[j]);
         if a.priority != b.priority {
             return a.priority > b.priority;
