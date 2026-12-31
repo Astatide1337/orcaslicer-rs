@@ -301,7 +301,7 @@ impl App {
         let date = path.metadata().and_then(|m| m.modified()).ok().map(chrono::DateTime::<chrono::Local>::from);
         let (card, _) = ui.allocate_exact_size(vec2(184., 229.), Sense::hover());
         let art = Rect::from_min_size(card.min, Vec2::splat(184.));
-        let hovered = ui.rect_contains_pointer(card);
+        let hovered = ui.ctx().pointer_hover_pos().is_some_and(|pos| card.intersect(ui.clip_rect()).contains(pos));
         let r = ui.interact(art, Id::new(("recent project", path)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &name));
         let hover = hovered || r.has_focus();
@@ -355,7 +355,7 @@ impl App {
         if r.clicked() {
             self.request(files::Next::Open(path.into()), ui.ctx());
         }
-        let r = r.on_hover_text(path.display().to_string());
+        let r = r.on_hover_text_at_pointer(path.display().to_string());
         r.context_menu(|ui| {
             if ui.button(self.tr("Remove")).clicked() {
                 remove = true;
