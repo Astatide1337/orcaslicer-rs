@@ -12,6 +12,8 @@ pub(super) struct State {
     framed: bool,
     drawn: Option<std::sync::Arc<crate::render::View>>,
     of: (u64, u64, bool),
+    /// The bodies in the picture.
+    bodies: usize,
     /// Counts what changes the picture without changing the project.
     pub stamp: u64,
     /// The box around the bodies on show, for the fitted view.
@@ -155,33 +157,32 @@ fn loop_of(f: &Feature) -> Option<Vec<[f64; 2]>> {
 }
 
 /// The bodies as triangles, and the lines where their faces turn.
-fn surfaces(bodies: &[Body], shown: &[bool], alpha: f32) -> (Vec<crate::render::DesignFace>, Vec<[Vec3; 2]>) {
-    let (mut faces, mut edges) = (vec![], vec![]);
-    for (n, body) in bodies.iter().enumerate() {
+/// `design_selection_color`
+const SELECTION: Color32 = Color32::from_rgb(51, 217, 255);
+
+fn surfaces(
+    bodies: &[(Body, orca_cad::Topology)],
+    shown: &[bool],
+    alpha: f32,
+    picked: &pick::Solid,
+) -> Vec<crate::render::DesignFace> {
+    let mut faces = vec![];
+    for (n, (body, topology)) in bodies.iter().enumerate() {
         if !shown.get(n).copied().unwrap_or(true) {
             continue;
         }
         let color = Vec3::from_array(BODIES[n % BODIES.len()]);
-        let mut sides = std::collections::HashMap::<[u32; 2], Vec3>::new();
-        for t in &body.triangles {
-            let corners = t.map(|i| W::from(body.vertices[i as usize]).as_vec3());
-            faces.push((corners, color, alpha));
-            let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize_or_zero();
-            for k in 0..3 {
-                let (a, b) = (t[k], t[(k + 1) % 3]);
-                match sides.remove(&[a.min(b), a.max(b)]) {
-                    Some(other) if other.dot(normal) < 0.87 => {
-                        edges.push([a, b].map(|i| W::from(body.vertices[i as usize]).as_vec3()));
-                    }
-                    Some(_) => {}
-                    None => {
-                        sides.insert([a.min(b), a.max(b)], normal);
-                    }
-                }
-            }
+        for (i, t) in body.triangles.iter().enumerate() {
+            let lit = match *picked {
+                pick::Solid::Body(b) => b == n,
+                pick::Solid::Face(b, f) => b == n && topology.face_of[i] == f,
+                _ => false,
+            };
+            let color = if lit { Vec3::new(0.20, 0.85, 1.) } else { color };
+            faces.push((t.map(|i| W::from(body.vertices[i as usize]).as_vec3()), color, alpha));
         }
     }
-    (faces, edges)
+    faces
 }
 
 struct Screen {
@@ -313,7 +314,10 @@ impl App {
             ui.ctx().request_repaint();
         }
         let screen = Screen { rect, m: camera.matrix(size) };
-        let taken = self.design_pointer(ui, &response, &screen, d)?;
+        let preview = self.card_preview(d);
+        let alpha = if preview.is_some() { 0.75 } else { 1. };
+        let shapes = self.design_shapes(preview, bodies);
+        let taken = self.design_pointer(ui, &response, &screen, d, &shapes)?;
         let camera = &mut self.design.view.camera;
         if !taken && response.dragged() {
             camera.drag(&response, &mut self.desktop);
@@ -322,23 +326,18 @@ impl App {
         camera.scroll(ui, &response, 0.2 * fit, &self.desktop);
         let screen = Screen { rect, m: camera.matrix(size) };
 
-        let preview = self.card_preview(d);
-        let shown = preview.as_ref().or(bodies.as_ref().ok());
-        let (faces, edges) = shown.map_or_else(Default::default, |b| {
-            surfaces(b, &self.design.body_visible, if preview.is_some() { 0.75 } else { 1. })
-        });
-        self.design.view.shown = faces
-            .iter()
-            .flat_map(|f| f.0)
-            .fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(low, high)| (low.min(p), high.max(p)))));
+        let picked = self.design.solid.clone();
+        let faces = surfaces(&shapes, &self.design.body_visible, alpha, &picked);
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         if let Some(rs) = rs {
             let key = (self.editor.revision, self.design.view.stamp, !self.design.bed_hidden);
             let state = &mut self.design.view;
-            if state.drawn.is_none() || state.of != key {
+            let which = std::sync::Arc::as_ptr(&shapes) as usize;
+            if state.drawn.is_none() || state.of != key || state.bodies != which {
                 state.drawn =
                     Some(std::sync::Arc::new(crate::render::View::design(rs, &self.editor.scene, key.2, &faces)));
                 state.of = key;
+                state.bodies = which;
             }
             if let Some(view) = &state.drawn {
                 let shown = crate::render::Shown { grid: true, axes: false, overhangs: None };
@@ -346,9 +345,7 @@ impl App {
             }
         }
         let painter = ui.painter_at(rect);
-        for edge in edges {
-            painter.line_segment(edge.map(|p| screen.at(p)), Stroke::new(1., Color32::from_black_alpha(150)));
-        }
+        self.solid_lines(&painter, &screen, &shapes);
         self.design_overlays(&painter, &screen, d, &response);
         self.design_navigator(ui, rect);
         self.design_status(ui, rect, d);
@@ -431,12 +428,27 @@ impl App {
     }
 
     /// The pointer on the canvas. True when it is not the camera's.
-    fn design_pointer(&mut self, ui: &Ui, r: &Response, screen: &Screen, d: &Document) -> Result<bool, String> {
+    fn design_pointer(
+        &mut self,
+        ui: &Ui,
+        r: &Response,
+        screen: &Screen,
+        d: &Document,
+        shapes: &[(Body, orca_cad::Topology)],
+    ) -> Result<bool, String> {
         let pointer = r.interact_pointer_pos().or(r.hover_pos());
+        if self.design.draft.is_none() && self.design.card.is_none() {
+            self.pick_solid(ui, r, screen, shapes);
+        }
         if self.design.session.choosing {
             if r.clicked()
                 && let Some(p) = pointer
             {
+                // A flat face is a plane to sketch on, and it beats the planes behind it.
+                if self.design.solid.body().is_some() {
+                    self.sketch_on_face(d);
+                    return Ok(false);
+                }
                 let half = self.plane_half();
                 let squares = base_squares(self.design_origin(d), half);
                 let (a, b) = screen.ray(p);
@@ -572,7 +584,10 @@ impl App {
             self.reference_planes(painter, screen, centre, r);
         }
         let Some(f) = self.design.draft.clone() else { return };
-        screen.draw(painter, &f.plane, &f, Stroke::new(1.5, ORANGE), Some(Color32::from_white_alpha(20)));
+        // An empty sketch has no outline; without entities `outlines` draws the old default shapes.
+        if !f.entities.is_empty() || !f.profile.points.is_empty() || !f.imported_regions.is_empty() {
+            screen.draw(painter, &f.plane, &f, Stroke::new(1.5, ORANGE), Some(Color32::from_white_alpha(20)));
+        }
         let at = |p: [f64; 2]| screen.at(world(&f.plane, p));
         for &i in &self.design.selection {
             if let Some((points, _)) = outlines(&f).get(i) {
@@ -790,6 +805,184 @@ fn badge(p: &Painter, at: Pos2, kind: Constraint, color: Color32) {
                 _ => "•",
             };
             p.text(at, Align2::CENTER_CENTER, word, FontId::proportional(12.), color);
+        }
+    }
+}
+
+impl App {
+    /// The bodies with their faces and edges, read again only when they change.
+    fn design_shapes(&mut self, preview: Option<Vec<Body>>, bodies: &Result<Vec<Body>, &'static str>) -> Shapes {
+        let list: &[Body] = preview.as_deref().or(bodies.as_deref().ok()).unwrap_or_default();
+        // A rebuilt body has other faces and edges: what was picked on it is gone.
+        if let Some(shapes) = &self.design.shapes
+            && shapes.len() == list.len()
+            && shapes.iter().zip(list).all(|(a, b)| a.0.vertices == b.vertices && a.0.triangles == b.triangles)
+        {
+            return shapes.clone();
+        }
+        self.design.solid = Default::default();
+        self.design.hover = Default::default();
+        let shapes: Shapes = std::sync::Arc::new(list.iter().map(|b| (b.clone(), b.topology())).collect());
+        self.design.shapes = Some(shapes.clone());
+        shapes
+    }
+
+    /// Hover and click on the solids.
+    fn pick_solid(&mut self, ui: &Ui, r: &Response, screen: &Screen, shapes: &[(Body, orca_cad::Topology)]) {
+        let under = |p: Pos2| pick::resolve(shapes, &self.design.body_visible, screen.ray(p), p, |q| screen.at(q));
+        self.design.hover = r.hover_pos().map(under).unwrap_or_default();
+        // The right button offers for what is under it.
+        let secondary = r.secondary_clicked();
+        if !(r.clicked() || secondary) {
+            return;
+        }
+        let Some(p) = r.interact_pointer_pos() else { return };
+        let hit = under(p);
+        if secondary && (hit == pick::Solid::None || hit.body() == self.design.solid.body()) {
+            return;
+        }
+        let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+        let was = self.design.solid != pick::Solid::None;
+        self.design.solid = self.design.solid.click(hit, add);
+        self.design.view.stamp += 1;
+        self.design.body_row = self.design.solid.body();
+        if self.design.body_row.is_some() {
+            self.design.row = None;
+            self.design.failed = false;
+            let text = self.picked_status(shapes);
+            self.design.say(text);
+        } else if was {
+            let text = self.tr("Nothing selected");
+            self.design.say(text);
+        }
+    }
+
+    /// The line that says what got picked and what the next click does.
+    fn picked_status(&self, shapes: &[(Body, orca_cad::Topology)]) -> String {
+        let tagged = shapes.len() > 1;
+        let line = |plain: &str, with: &str, body: usize| {
+            if tagged { self.tr(with).replacen("%d", &(body + 1).to_string(), 1) } else { self.tr(plain) }
+        };
+        match &self.design.solid {
+            pick::Solid::None => self.tr("Nothing selected"),
+            pick::Solid::Body(b) => line(
+                "Whole body selected — right-click for what applies to it",
+                "Body %d selected (whole body) — right-click for what applies to it",
+                *b,
+            ),
+            pick::Solid::Vertex(b, _) => line(
+                "Vertex selected — click again for the whole body",
+                "Body %d: vertex selected — click again for the whole body",
+                *b,
+            ),
+            pick::Solid::Face(b, f) => line(
+                "Face %d selected — right-click to push/pull it, or click again for the whole body",
+                "Body %d: face %d selected — right-click to push/pull it, or click again for the whole body",
+                *b,
+            )
+            .replace("%d", &f.to_string()),
+            pick::Solid::Edge(b, set) if set.len() > 1 => {
+                let (one, many) = (
+                    "%zu edge selected — Shift+click adds or removes one, Fillet/Chamfer dresses them all",
+                    "%zu edges selected — Shift+click adds or removes one, Fillet/Chamfer dresses them all",
+                );
+                let text = self.cat.plural(one, many, set.len() as u32).replace("%zu", &set.len().to_string());
+                if tagged {
+                    format!("{}: {text}", self.tr("Body %d").replace("%d", &(b + 1).to_string()))
+                } else {
+                    text
+                }
+            }
+            pick::Solid::Edge(b, set) => line(
+                "Edge %d selected — Shift+click to add edges, or click again for the whole body",
+                "Body %d: edge %d selected — Shift+click to add edges, or click again for the whole body",
+                *b,
+            )
+            .replace("%d", &set.last().copied().unwrap_or(0).to_string()),
+        }
+    }
+
+    /// Starts a sketch on the picked face, when it is flat.
+    pub(super) fn sketch_on_face(&mut self, d: &Document) -> bool {
+        let pick::Solid::Face(b, f) = self.design.solid else {
+            let text = self.tr("That face is not flat — click a flat face or a reference plane");
+            self.design.say(text);
+            return false;
+        };
+        let Some(plane) = self.design.shapes.as_ref().and_then(|s| s.get(b)?.1.plane(f)) else {
+            let text = self.tr("That face is not flat — click a flat face or a reference plane");
+            self.design.say(text);
+            return false;
+        };
+        let name = format!("{} {}", self.tr("Sketch"), d.recipe.features.len() + 1);
+        let mut on = self.tr("Picked face");
+        if self.design.shapes.as_ref().is_some_and(|s| s.len() > 1) {
+            on = self.tr("Picked face (Body %d)").replace("%d", &(b + 1).to_string());
+        }
+        self.design.open_sketch(Feature { name, plane, ..Default::default() }, None);
+        self.design.session.face = Some(on.clone());
+        let text = self.tr("Sketch plane: %s — pick a tool").replace("%s", &on);
+        self.design.say(text);
+        self.design.view.stamp += 1;
+        true
+    }
+
+    /// The dark edges of the bodies, and the highlight of what is picked and hovered.
+    fn solid_lines(&self, painter: &Painter, screen: &Screen, shapes: &[(Body, orca_cad::Topology)]) {
+        let (a, b) = screen.ray(screen.rect.center());
+        let toward = a - b;
+        let dark = Color32::from_rgba_unmultiplied(20, 23, 28, 217);
+        for (n, (body, topology)) in shapes.iter().enumerate() {
+            if !self.design.body_visible.get(n).copied().unwrap_or(true) {
+                continue;
+            }
+            // An edge shows while one of the faces that meet in it looks at the eye.
+            let mut front = std::collections::HashSet::new();
+            for (i, t) in body.triangles.iter().enumerate() {
+                let [a, b, c] = t.map(|i| W::from(body.vertices[i as usize]).as_vec3());
+                if (b - a).cross(c - a).dot(toward) > 0. {
+                    front.insert(topology.face_of[i]);
+                }
+            }
+            for edge in topology.edges.iter().filter(|e| e.faces.iter().any(|f| front.contains(f))) {
+                let points = edge.points.iter().map(|&p| screen.at(W::from(p).as_vec3())).collect();
+                painter.add(Shape::line(points, Stroke::new(2., dark)));
+            }
+        }
+        // `quiet` is the promise under the pointer; the other one is the selection.
+        let draw = |of: &pick::Solid, quiet: bool| {
+            let Some((_, topology)) = of.body().and_then(|b| shapes.get(b)) else { return };
+            let line = |n: usize, width: f32, color: Color32| {
+                if let Some(e) = topology.edges.get(n) {
+                    let points = e.points.iter().map(|&p| screen.at(W::from(p).as_vec3())).collect();
+                    painter.add(Shape::line(points, Stroke::new(width, color)));
+                }
+            };
+            let of_face = |f: usize| (0..topology.edges.len()).filter(move |&n| topology.edges[n].faces.contains(&f));
+            let outline = |edges: &mut dyn Iterator<Item = usize>| {
+                for n in edges {
+                    if !quiet {
+                        line(n, 4.5, Color32::from_rgb(13, 15, 20));
+                    }
+                    line(n, if quiet { 2. } else { 2.5 }, SELECTION);
+                }
+            };
+            match of {
+                pick::Solid::None => {}
+                pick::Solid::Body(_) => outline(&mut (0..topology.edges.len())),
+                pick::Solid::Face(_, f) => outline(&mut of_face(*f)),
+                pick::Solid::Edge(_, set) => set.iter().for_each(|&n| line(n, 4., SELECTION)),
+                pick::Solid::Vertex(_, p) => {
+                    let at = screen.at(W::from(*p).as_vec3());
+                    painter.rect_filled(Rect::from_center_size(at, Vec2::splat(9.)), 0., SELECTION);
+                }
+            }
+        };
+        if self.design.draft.is_none() {
+            if self.design.hover != self.design.solid {
+                draw(&self.design.hover, true);
+            }
+            draw(&self.design.solid, false);
         }
     }
 }

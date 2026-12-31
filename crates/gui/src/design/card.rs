@@ -76,7 +76,15 @@ impl App {
             name: format!("{} {}", self.cat.context("Design", title(kind)), d.recipe.features.len() + 1),
             ..Default::default()
         };
-        if matches!(kind, Kind::Extrude | Kind::Revolve) {
+        let picked = self.design.solid.clone();
+        if kind == Kind::Extrude
+            && let pick::Solid::Face(body, face) = picked
+        {
+            // Push/pull: the face is the profile, and it grows its own body.
+            f.extrude_src_face = face as i32;
+            f.target_body = body as i32;
+            f.mode = BooleanMode::Add;
+        } else if matches!(kind, Kind::Extrude | Kind::Revolve) {
             let sketch = self
                 .design
                 .row
@@ -100,6 +108,12 @@ impl App {
             f.target_body = self.design.body_row.filter(|&i| i < count).unwrap_or(count - 1) as i32;
             f.dressup_size = 2.;
             f.mirror_keep_original = true;
+            if let pick::Solid::Edge(_, set) = &picked
+                && matches!(kind, Kind::Fillet | Kind::Chamfer)
+            {
+                f.dressup_edges = set.iter().map(|&n| n as i32).collect();
+                f.dressup_edge = set.last().map_or(-1, |&n| n as i32);
+            }
         }
         self.design.card = Some(Card { feature: f, edit: None });
         self.design.view.stamp += 1;
@@ -139,7 +153,10 @@ impl App {
         let Some(mut card) = self.design.card.take() else { return };
         let f = &mut card.feature;
         let mut changed = false;
-        if matches!(f.kind, Kind::Extrude | Kind::Revolve) {
+        if f.kind == Kind::Extrude && f.extrude_src_face >= 0 {
+            ui.label(self.tr("Face %d (push/pull)").replace("%d", &f.extrude_src_face.to_string()));
+            ui.add_space(14.);
+        } else if matches!(f.kind, Kind::Extrude | Kind::Revolve) {
             let name = d.recipe.features.get(f.sketch_ref as usize).map_or("—", |s| s.name.as_str());
             ui.label(self.tr("Sketch: ") + name);
             ui.add_space(14.);
@@ -209,9 +226,23 @@ impl App {
                         f.kind = if kind == 1 { Kind::Chamfer } else { Kind::Fillet };
                         changed = true;
                     }
+                    let edges = f.dressup_edges.len();
+                    ui.label(self.tr("Edge"));
+                    ui.label(match edges {
+                        0 => self.tr("(no edge picked — group below)"),
+                        1 => self.tr("Edge %d").replace("%d", &f.dressup_edge.to_string()),
+                        n => self.cat.plural("%zu edge", "%zu edges", n as u32).replace("%zu", &n.to_string()),
+                    });
+                    ui.end_row();
                     let groups = ["Top", "Bottom", "Lateral", "All"].map(|s| self.tr(s));
                     let mut group = f.face_group as usize;
-                    if pick(self, ui, "Edges", &groups, &mut group) {
+                    ui.label(self.tr("Edges"));
+                    let combo = crate::controls::ComboBox::from_id_salt("Edges").width(320.);
+                    let chosen = ui.add_enabled_ui(edges == 0, |ui| {
+                        combo.show_index(ui, &mut group, groups.len(), |i| groups[i].clone()).changed()
+                    });
+                    ui.end_row();
+                    if chosen.inner {
                         f.face_group = [FaceGroup::Top, FaceGroup::Bottom, FaceGroup::Lateral, FaceGroup::All][group];
                         changed = true;
                     }

@@ -277,7 +277,9 @@ impl Document {
 }
 mod mass;
 mod solid;
+mod topology;
 pub use solid::Body;
+pub use topology::{Edge, Face, Topology};
 pub mod import;
 pub mod inference;
 mod prism;

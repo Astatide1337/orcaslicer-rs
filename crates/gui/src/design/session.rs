@@ -129,6 +129,8 @@ pub(super) struct Session {
     /// The planes are up and one is to be clicked.
     pub choosing: bool,
     pub construction: bool,
+    /// What the card calls the face that the sketch is on.
+    pub face: Option<String>,
     /// The feature that is edited, and not a new one.
     pub index: Option<usize>,
     pub quotes: Vec<Quote>,

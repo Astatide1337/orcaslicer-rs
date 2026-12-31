@@ -66,6 +66,17 @@ impl App {
         r.tip(tip.clone()).clicked() && on
     }
 
+    /// Sketch: on the picked face when it is flat, else wait for a click.
+    pub(super) fn new_sketch(&mut self, d: &Document) {
+        let flat = matches!(self.design.solid, pick::Solid::Face(b, f)
+            if self.design.shapes.as_ref().and_then(|s| s.get(b)?.1.plane(f)).is_some());
+        if flat && self.design.draft.is_none() && self.design.card.is_none() {
+            self.sketch_on_face(d);
+        } else {
+            self.design.choose_plane();
+        }
+    }
+
     pub(super) fn sketch_on(&mut self, d: &Document, base: usize) {
         let mut plane: SketchPlane = planes::plane(base);
         plane.origin = self.design_origin(d);
@@ -184,6 +195,8 @@ impl App {
             } else if !self.design.selection.is_empty() {
                 self.design.selection.clear();
             } else {
+                self.design.solid = Default::default();
+                self.design.view.stamp += 1;
                 self.cancel();
                 self.design.row = None;
                 self.design.body_row = None;
@@ -217,7 +230,7 @@ impl App {
             return Ok(());
         }
         if pressed(Key::S, Modifiers::SHIFT) {
-            self.design.choose_plane();
+            self.new_sketch(d);
         }
         for (key, kind) in [
             (Key::E, Kind::Extrude),
@@ -284,7 +297,7 @@ impl App {
             self.sketch_bar(ui);
         } else {
             if self.design_button(ui, "design_new_sketch", 40., 34., true, "Create a new sketch") {
-                self.design.choose_plane();
+                self.new_sketch(d);
             }
             bar_separator(ui);
             for (icon, tip) in [
@@ -413,10 +426,11 @@ impl App {
     fn cards(&mut self, ui: &mut Ui, d: &Document, bodies: &Result<Vec<Body>, &'static str>) -> Result<(), String> {
         if let Some(f) = self.design.draft.clone() {
             self.card(ui, "design_sketch", f.name.clone(), |app, ui| {
-                let number = app.design.session.index.unwrap_or(d.recipe.features.len());
-                let plane = d_plane(&f.plane);
-                let _ = number;
-                ui.label(app.tr("Sketch plane: %s.\nPick a tool, or press Menu for the list.").replace("%s", plane));
+                let plane = match &app.design.session.face {
+                    Some(face) => face.clone(),
+                    None => d_plane(&f.plane).to_owned(),
+                };
+                ui.label(app.tr("Sketch plane: %s.\nPick a tool, or press Menu for the list.").replace("%s", &plane));
                 Ok(())
             })?;
             let title = self.tr("Constraints (%d)").replace("%d", &f.entity_constraints.len().to_string());
@@ -665,6 +679,8 @@ impl App {
                     if r.clicked() {
                         self.design.row = Some(i);
                         self.design.body_row = None;
+                        self.design.solid = Default::default();
+                        self.design.view.stamp += 1;
                     }
                     if r.double_clicked() {
                         chosen = Some((i, Do::Edit));
@@ -779,6 +795,8 @@ impl App {
                         if ui.selectable_label(app.design.body_row == Some(i), name).clicked() {
                             app.design.body_row = Some(i);
                             app.design.row = None;
+                            app.design.solid = pick::Solid::Body(i);
+                            app.design.view.stamp += 1;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if app.design_button(ui, "design_delete", 20., 15., true, "Delete Body") {

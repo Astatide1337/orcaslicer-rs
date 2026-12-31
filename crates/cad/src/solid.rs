@@ -105,6 +105,25 @@ pub(super) fn fused_walls(lengths: &[usize], upper: &[[u32; 3]], lower: &[[u32; 
     out
 }
 
+/// The corners of the one loop that the lines make, in the order of the first
+/// line. The solver leaves joints apart by rounding, so they meet within a hair.
+fn chain(edges: &[&SketchEntity]) -> Option<Vec<V>> {
+    if edges.iter().any(|e| e.kind != EntityType::Line) {
+        return None;
+    }
+    let near = |a: V, b: V| a.distance(b) < 1e-6;
+    let mut left: Vec<(V, V)> = edges.iter().skip(1).map(|e| (e.p0.into(), e.p1.into())).collect();
+    let first = edges.first()?;
+    let (start, mut end) = (V::from(first.p0), V::from(first.p1));
+    let mut ring = vec![start];
+    while !left.is_empty() {
+        let k = left.iter().position(|&(a, b)| near(a, end) || near(b, end))?;
+        let (a, b) = left.remove(k);
+        ring.push(end);
+        end = if near(a, end) { b } else { a };
+    }
+    near(start, end).then_some(ring)
+}
 impl Section {
     fn circle(center: V, r: f64) -> Result<Self> {
         if !center.is_finite() || !r.is_finite() || r <= 0. {
@@ -124,12 +143,7 @@ impl Section {
             {
                 return Self::circle(e.center.into(), e.radius);
             }
-            for (i, e) in edges.iter().enumerate() {
-                if e.kind != EntityType::Line || e.p1 != edges[(i + 1) % edges.len()].p0 {
-                    return Err("Expected one circle or an ordered closed line loop");
-                }
-            }
-            edges.into_iter().map(|e| e.p0.into()).collect()
+            chain(&edges).ok_or("Expected one circle or an ordered closed line loop")?
         } else if !f.profile.points.is_empty() {
             f.profile.points.iter().copied().map(V::from).collect()
         } else if f.shape == SketchShape::Circle {
@@ -200,7 +214,7 @@ impl Section {
     }
 }
 impl Body {
-    fn build(sk: &Feature, op: &Feature) -> Result<Self> {
+    pub(crate) fn build(sk: &Feature, op: &Feature) -> Result<Self> {
         if let Some(body) = prism::regions(sk, op)? {
             return Ok(body);
         }
@@ -369,7 +383,7 @@ impl Document {
         makers
     }
     pub fn recompute(&self) -> Result<Vec<Body>> {
-        let mut bodies = Vec::new();
+        let mut bodies: Vec<Body> = Vec::new();
         let features = self.recipe.evaluated()?;
         for (i, f) in features.iter().enumerate() {
             if !f.enabled {
@@ -377,6 +391,19 @@ impl Document {
             }
             match f.kind {
                 CadFeatureType::Sketch => continue,
+                CadFeatureType::Extrude if f.extrude_src_face >= 0 => {
+                    let index = if f.target_body < 0 {
+                        bodies.len().checked_sub(1).ok_or("Feature needs a body")?
+                    } else {
+                        f.target_body as usize
+                    };
+                    let next = bodies.get(index).ok_or("Invalid body index")?.push_pull(f)?;
+                    if f.mode == BooleanMode::New {
+                        bodies.push(next);
+                    } else {
+                        bodies[index] = next;
+                    }
+                }
                 CadFeatureType::Extrude | CadFeatureType::Revolve => {
                     if f.mode != BooleanMode::New {
                         return Err("Boolean operations require the solid kernel");

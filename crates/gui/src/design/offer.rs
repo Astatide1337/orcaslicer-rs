@@ -6,6 +6,11 @@ use session::Mode;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Picked {
     Nothing = 0,
+    FacePlanar = 1,
+    FaceCurved = 2,
+    EdgeStraight = 4,
+    EdgeRound = 5,
+    Vertex = 6,
     Body = 7,
     SketchProfile = 14,
     SketchNothing = 15,
@@ -116,6 +121,20 @@ impl App {
                 _ => Picked::TwoEntities,
             };
         }
+        let shape = |b: usize| self.design.shapes.as_ref()?.get(b);
+        match &self.design.solid {
+            pick::Solid::Face(b, f) => {
+                let flat = shape(*b).is_some_and(|s| s.1.plane(*f).is_some());
+                return if flat { Picked::FacePlanar } else { Picked::FaceCurved };
+            }
+            pick::Solid::Edge(b, set) => {
+                let edge = set.last().and_then(|&n| shape(*b)?.1.edges.get(n));
+                let straight = edge.is_none_or(|e| pick::is_straight(&e.points));
+                return if straight { Picked::EdgeStraight } else { Picked::EdgeRound };
+            }
+            pick::Solid::Vertex(..) => return Picked::Vertex,
+            pick::Solid::Body(_) | pick::Solid::None => {}
+        }
         if self.design.row.is_some() {
             Picked::SketchProfile
         } else if self.design.body_row.is_some_and(|i| i < bodies) {
@@ -123,6 +142,21 @@ impl App {
         } else {
             Picked::Nothing
         }
+    }
+
+    fn solid_header(&self, picked: Picked) -> String {
+        let body = self.tr("Body %d").replace("%d", &(self.design.solid.body().unwrap_or(0) + 1).to_string());
+        let (text, number) = match &self.design.solid {
+            pick::Solid::Face(_, f) => ("Flat face %d of %s", Some(*f)),
+            pick::Solid::Edge(_, set) if picked == Picked::EdgeRound => ("Circular edge %d of %s", set.last().copied()),
+            pick::Solid::Edge(_, set) => ("Straight edge %d of %s", set.last().copied()),
+            _ => ("Vertex of %s", None),
+        };
+        let mut text = self.tr(text);
+        if let Some(n) = number {
+            text = text.replace("%d", &n.to_string());
+        }
+        text.replace("%s", &body)
     }
 
     pub(super) fn design_menu(
@@ -149,6 +183,9 @@ impl App {
                 Picked::Body => {
                     let name = self.tr("Body %d").replace("%d", &(self.design.body_row.unwrap_or(0) + 1).to_string());
                     self.tr("%s — solid body").replace("%s", &name)
+                }
+                Picked::FacePlanar | Picked::FaceCurved | Picked::EdgeStraight | Picked::EdgeRound | Picked::Vertex => {
+                    self.solid_header(picked)
                 }
                 Picked::SketchProfile => self.tr("Sketch profile"),
                 Picked::SketchNothing => self.tr("Sketch — nothing selected"),
@@ -243,7 +280,7 @@ impl App {
             }
         } else {
             match id {
-                "sketch" => self.design.choose_plane(),
+                "sketch" => self.new_sketch(d),
                 "sk_text" => self.open_design_text(d)?,
                 "sk_svg" => self.import_svg(d)?,
                 "sk_construct" => {

@@ -5,6 +5,7 @@ mod arrow;
 mod card;
 mod offer;
 mod panel;
+mod pick;
 mod planes;
 mod session;
 mod text;
@@ -13,6 +14,9 @@ mod view;
 use orca_cad::{Body, CadFeatureType as Kind, Document, EntityType, Feature, SketchEntity, SketchShape};
 use std::collections::BTreeSet;
 pub const RECIPE: &str = "Metadata/orca_cad.bin";
+
+/// The bodies on show, each with its faces and edges.
+type Shapes = std::sync::Arc<Vec<(Body, orca_cad::Topology)>>;
 
 #[derive(Default)]
 pub struct Design {
@@ -34,6 +38,11 @@ pub struct Design {
     hidden: BTreeSet<usize>,
     row: Option<usize>,
     body_row: Option<usize>,
+    /// The face, edge or corner that is picked on a solid, and the one under the pointer.
+    solid: pick::Solid,
+    hover: pick::Solid,
+    /// The bodies on show with their faces and edges.
+    shapes: Option<Shapes>,
     body_visible: Vec<bool>,
     text: Option<text::Text>,
     variable: Option<panel::Variable>,
@@ -43,6 +52,8 @@ impl Design {
     pub(super) fn reset_body_view(&mut self) {
         self.body_visible.clear();
         self.body_row = None;
+        self.solid = Default::default();
+        self.hover = Default::default();
         self.row = None;
         self.hidden.clear();
         self.card = None;
