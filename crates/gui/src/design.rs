@@ -4,6 +4,7 @@ use super::*;
 mod arrow;
 mod card;
 mod offer;
+mod op;
 mod panel;
 mod pick;
 mod planes;
@@ -38,6 +39,8 @@ pub struct Design {
     hidden: BTreeSet<usize>,
     row: Option<usize>,
     body_row: Option<usize>,
+    /// Sides of the next polygon (0 is the hexagon), and whether it is measured to its flats.
+    polygon: (u32, bool),
     /// The face, edge or corner that is picked on a solid, and the one under the pointer.
     solid: pick::Solid,
     hover: pick::Solid,

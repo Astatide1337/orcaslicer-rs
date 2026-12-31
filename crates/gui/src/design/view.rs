@@ -367,7 +367,7 @@ impl App {
         let mut text = self.design.status.clone();
         if let Some(f) = &self.design.draft {
             let mode = self.design.session.mode;
-            let step = self.design.session.points.len();
+            let step = if mode.edits() { self.design.session.op.step(mode) } else { self.design.session.points.len() };
             let picks = self.design.selection.len();
             if !self.design.failed {
                 text = if mode == Mode::Select && picks > 0 {
@@ -381,7 +381,7 @@ impl App {
                 } else {
                     self.tr(mode.prompt(step, picks))
                 };
-                if mode != Mode::Select {
+                if mode != Mode::Select && step == 0 && picks == 0 {
                     text += &self.tr("  ·  Esc goes back to Select");
                 }
             }
@@ -515,6 +515,10 @@ impl App {
             }
             return Ok(false);
         }
+        if mode.edits() {
+            self.op_pointer(ui, r, screen, &plane, at, tolerance);
+            return Ok(self.design.session.pulling);
+        }
         if r.secondary_clicked() {
             if !self.design.finish_chain() {
                 self.design.session.points.clear();
@@ -629,6 +633,7 @@ impl App {
                 painter.galley(place.min + vec2(4., 2.), galley, Color32::WHITE);
             }
         }
+        self.op_overlay(painter, screen, &f);
         // The shape that the next click would make.
         if let Some(p) = r.hover_pos()
             && let Some(cursor) = screen.on(&f.plane, p)
@@ -637,8 +642,10 @@ impl App {
             let mut points = self.design.session.points.clone();
             points.push(cursor);
             let mode = self.design.session.mode;
-            let shape =
-                session::shape(mode, &points, 0).or_else(|| session::shape(Mode::Line, &points[points.len() - 2..], 0));
+            let (sides, around) = self.design.polygon;
+            let with = session::With { sides, around, last: f.entities.last() };
+            let shape = session::shape(mode, &points, 0, &with)
+                .or_else(|| session::shape(Mode::Line, &points[points.len() - 2..], 0, &with));
             if let Some((entities, _)) = shape {
                 let ghost = Feature { entities, ..Default::default() };
                 screen.draw(painter, &f.plane, &ghost, Stroke::new(1.5, ORANGE), None);
@@ -694,7 +701,11 @@ impl App {
     fn design_entry(&mut self, ui: &mut Ui, screen: &Screen) -> Result<(), String> {
         let Some(f) = self.design.draft.clone() else { return Ok(()) };
         let Some(entry) = &self.design.session.entry else { return Ok(()) };
+        let mode = self.design.session.mode;
+        let tip = self.design.session.op.handle(mode, &f).map(|(_, tip)| tip.to_array());
         let (title, place) = match &entry.target {
+            Target::Op => (op::Op::title(mode), tip),
+            Target::Count => ("Copies", tip),
             Target::Quote(q) => (q.title(), quote_place(&f, *q)),
             Target::Constraint(defs) => {
                 let kind = defs.first().map(|d| d.kind);
@@ -983,6 +994,91 @@ impl App {
                 draw(&self.design.hover, true);
             }
             draw(&self.design.solid, false);
+        }
+    }
+}
+
+/// The colour of what an editing tool would draw.
+const GHOST: Color32 = Color32::from_rgb(77, 224, 168);
+
+/// Where the number of the armed tool stands, and the count of an array.
+fn op_labels(design: &Design, f: &Feature, screen: &Screen) -> Vec<(Rect, String, bool)> {
+    let mode = design.session.mode;
+    let op = &design.session.op;
+    let Some((from, tip)) = op.handle(mode, f) else { return vec![] };
+    let place = |p: glam::DVec2| screen.at(world(&f.plane, p.to_array()));
+    let value = match mode {
+        Mode::Rotate | Mode::PolarArray => format!("{:.1}°", op.shown(mode)),
+        Mode::Scale => format!("{:.2}×", op.shown(mode)),
+        _ => format!("{:.2} mm", op.shown(mode).abs()),
+    };
+    let size = |text: &str| vec2(9. * text.chars().count() as f32 + 8., 20.);
+    let at = place(tip) + vec2(0., -22.);
+    let mut out = vec![(Rect::from_center_size(at, size(&value)), value, false)];
+    if matches!(mode, Mode::Array | Mode::PolarArray) {
+        let text = format!("× {}", op.count);
+        out.push((Rect::from_center_size(place(from) + vec2(0., 24.), size(&text)), text, true));
+    }
+    out
+}
+
+impl App {
+    /// The pointer while an editing tool is armed.
+    fn op_pointer(
+        &mut self,
+        ui: &Ui,
+        r: &Response,
+        screen: &Screen,
+        plane: &SketchPlane,
+        at: [f64; 2],
+        tolerance: f64,
+    ) {
+        let mode = self.design.session.mode;
+        let Some(f) = self.design.draft.clone() else { return };
+        if r.drag_started_by(PointerButton::Primary)
+            && let Some(from) = ui.input(|i| i.pointer.press_origin()).and_then(|p| screen.on(plane, p))
+            && let Some((_, tip)) = self.design.session.op.handle(mode, &f)
+        {
+            self.design.session.pulling = tip.distance(from.into()) <= 2.5 * tolerance;
+        }
+        if self.design.session.pulling {
+            self.design.session.op.drag(mode, &f, at.into());
+            if r.drag_stopped() {
+                self.design.session.pulling = false;
+            }
+            return;
+        }
+        if !r.clicked() {
+            return;
+        }
+        let label = r
+            .interact_pointer_pos()
+            .and_then(|p| op_labels(&self.design, &f, screen).into_iter().find(|l| l.0.contains(p)));
+        if let Some((_, _, count)) = label {
+            self.design.edit_op(count);
+            return;
+        }
+        let hit = inference::snap(&f.entities, at, tolerance, false).and_then(|s| s.entity);
+        self.design.failed = false;
+        let result = self.design.op_click(at, hit, tolerance);
+        self.design_report(result);
+    }
+
+    /// The preview, the arrow and the numbers of the armed tool.
+    fn op_overlay(&self, painter: &Painter, screen: &Screen, f: &Feature) {
+        let mode = self.design.session.mode;
+        let entities = self.design.session.op.ghost(mode, f);
+        if !entities.is_empty() {
+            let ghost = Feature { entities, ..Default::default() };
+            screen.draw(painter, &f.plane, &ghost, Stroke::new(1.5, GHOST.gamma_multiply(0.7)), None);
+        }
+        let Some((from, tip)) = self.design.session.op.handle(mode, f) else { return };
+        let [from, tip] = [from, tip].map(|p| screen.at(world(&f.plane, p.to_array())));
+        painter.arrow(from, tip - from, Stroke::new(1.5, GHOST));
+        painter.circle_filled(tip, 4., GHOST);
+        for (rect, text, _) in op_labels(&self.design, f, screen) {
+            painter.rect_filled(rect, 2., Color32::from_black_alpha(150));
+            painter.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(look::TEXT), GHOST);
         }
     }
 }

@@ -72,6 +72,27 @@ fn mode_of(id: &str) -> Option<Mode> {
         "sk_spline" => Mode::Spline,
         "sk_polygon" => Mode::Polygon,
         "sk_point_t" => Mode::Point,
+        "sk_rect_oblique" => Mode::ObliqueRect,
+        "sk_rect_rounded" => Mode::RoundedRect,
+        "sk_circle_2pt" => Mode::TwoPointCircle,
+        "sk_circle_3pt" => Mode::ThreePointCircle,
+        "sk_arc_tangent" => Mode::TangentArc,
+        "sk_arc_center" => Mode::CenterArc,
+        "sk_slot_arc" => Mode::ArcSlot,
+        "sk_ellipse_arc" => Mode::EllipseArc,
+        "sk_trim" => Mode::Trim,
+        "sk_extend" => Mode::Extend,
+        "sk_fillet" => Mode::Fillet,
+        "sk_chamfer" => Mode::Chamfer,
+        "sk_offset" => Mode::Offset,
+        "sk_mirror" => Mode::Mirror,
+        "sk_move" => Mode::Move,
+        "sk_rotate" => Mode::Rotate,
+        "sk_scale" => Mode::Scale,
+        "sk_array" => Mode::Array,
+        "sk_array_polar" => Mode::PolarArray,
+        "sk_dimension" => Mode::Dimension,
+        "sk_poly_3" | "sk_poly_4" | "sk_poly_5" | "sk_poly_8" | "sk_poly_12" => Mode::Polygon,
         _ => return None,
     })
 }
@@ -96,7 +117,12 @@ fn works(id: &str) -> bool {
         || feature_of(id).is_some()
         || matches!(
             id,
-            "sketch"
+            "sk_poly_inscribed"
+                | "sk_poly_circumscribed"
+                | "sk_length"
+                | "sk_radius"
+                | "sk_angdist"
+                | "sketch"
                 | "sk_text"
                 | "sk_svg"
                 | "sk_construct"
@@ -270,6 +296,9 @@ impl App {
 
     fn run_verb(&mut self, id: &str, d: &Document, bodies: &Result<Vec<Body>, &'static str>) -> Result<(), String> {
         if let Some(mode) = mode_of(id) {
+            if mode == Mode::Polygon {
+                self.design.polygon.0 = id.strip_prefix("sk_poly_").and_then(|n| n.parse().ok()).unwrap_or(6);
+            }
             self.design.tool(mode);
         } else if let Some(kind) = feature_of(id) {
             self.open_card(d, bodies, kind);
@@ -287,6 +316,12 @@ impl App {
                     self.design.toggle_construction();
                 }
                 "sk_delete" => self.design.delete_picked(),
+                "sk_poly_inscribed" => self.design.polygon.1 = false,
+                "sk_poly_circumscribed" => self.design.polygon.1 = true,
+                "sk_length" | "sk_radius" | "sk_angdist" => {
+                    let result = self.design.edit_value();
+                    self.design_report(result);
+                }
                 "edit_feature" => self.edit_feature(d),
                 "constrain" => self.edit_feature(d),
                 "delete" => self.delete_feature(d)?,
@@ -306,7 +341,7 @@ mod tests {
     fn the_verbs_that_work_are_in_the_table() {
         let all: Vec<Verb> = verbs().collect();
         assert_eq!(all.len(), include_str!("offer.tsv").lines().count());
-        assert_eq!(all.iter().filter(|v| mode_of(v.id).is_some()).count(), 11);
+        assert_eq!(all.iter().filter(|v| mode_of(v.id).is_some()).count(), 36);
         for id in ["sketch", "extrude", "sk_text", "sk_svg", "sk_delete", "delete_body"] {
             assert!(all.iter().any(|v| v.id == id && works(v.id)), "{id}");
         }

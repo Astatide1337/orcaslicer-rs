@@ -180,6 +180,11 @@ impl App {
             if self.design.draft.is_some() && self.design.finish_chain() {
                 return Ok(());
             }
+            if self.design.draft.is_some() && self.design.session.op.ready(self.design.session.mode) {
+                let result = self.design.confirm_op();
+                self.design_report(result);
+                return Ok(());
+            }
             if self.design.draft.is_some() || self.design.card.is_some() {
                 return self.confirm(d);
             }
@@ -190,6 +195,9 @@ impl App {
                 self.design.cancel_entry();
             } else if !self.design.session.points.is_empty() {
                 self.design.session.points.clear();
+            } else if self.design.session.op.step(self.design.session.mode) > 0 {
+                self.design.session.op = Default::default();
+                self.design.selection.clear();
             } else if self.design.draft.is_some() && self.design.session.mode != Mode::Select {
                 self.design.tool(Mode::Select);
             } else if !self.design.selection.is_empty() {
@@ -219,6 +227,10 @@ impl App {
             }
             if pressed(Key::G, Modifiers::NONE) {
                 self.design.tool(Mode::Polygon);
+            }
+            if pressed(Key::V, Modifiers::NONE) {
+                let result = self.design.edit_value();
+                self.design_report(result);
             }
             if pressed(Key::Q, Modifiers::NONE) {
                 self.design.toggle_construction();
