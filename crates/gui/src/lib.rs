@@ -425,7 +425,9 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
-        if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip") && self.job.is_some() {
+        if matches!(id, "new_project" | "open_project" | "import_model" | "import_zip" | "add_plate")
+            && self.job.is_some()
+        {
             return false;
         }
         if matches!(id, "import_model" | "import_zip") && self.preview.external() {
@@ -577,6 +579,7 @@ impl App {
                 let plates =
                     if id == "slice_all" { 0..scene.plates.plates.len() } else { scene.current..scene.current + 1 };
                 job.inputs = plates.filter_map(|i| Some((i + 1, job::Input::new(scene, i)?))).collect();
+                job.labels = job::labels(scene);
                 self.job = Some(job);
                 self.message.clear();
             }
@@ -917,6 +920,11 @@ impl App {
                             }
                             model.plates_custom_gcodes.append(&mut patterns);
                             output.inputs = std::mem::take(&mut job.inputs);
+                            output.labels = std::mem::take(&mut job.labels);
+                            output.all &= job::complete(&self.editor.scene, &output);
+                            if let Err(e) = output.relabel(job::labels(&self.editor.scene)) {
+                                self.message = e;
+                            }
                             if !output.all
                                 && let Some(((revision, _), old)) = self.output.take()
                                 && revision == job.revision.0

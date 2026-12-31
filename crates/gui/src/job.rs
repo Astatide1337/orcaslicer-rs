@@ -3,12 +3,12 @@
 mod archive;
 mod input;
 use crate::{preview::plates::Card, scene::Scene};
-pub use input::Input;
+pub use input::{Input, complete, labels};
 use orca_gcode_viewer::Preview;
 use orca_project::{Project, SaveStrategy, store_bbs_3mf};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     io::{BufRead, BufReader},
@@ -122,6 +122,8 @@ pub struct Output {
     seams: BTreeMap<usize, f32>,
     /// What each plate was sliced from.
     pub inputs: BTreeMap<usize, Input>,
+    /// What the archives call the plates.
+    pub labels: input::Labels,
     /// What the plate toolbar shows of each plate.
     cards: BTreeMap<usize, Card>,
     /// The toolpaths of the selected plate, until Preview takes them.
@@ -146,6 +148,7 @@ impl Output {
             towers: vec![],
             seams: Default::default(),
             inputs: Default::default(),
+            labels: Default::default(),
             cards: Default::default(),
             preview: Default::default(),
         }
@@ -231,6 +234,23 @@ impl Output {
         self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
         self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
     }
+    /// Writes new names of plates into the archives. The G-code stays as it is.
+    pub fn relabel(&mut self, labels: input::Labels) -> Result<(), String> {
+        if self.labels == labels {
+            return Ok(());
+        }
+        let plates = self.finished();
+        let packages: BTreeSet<_> = plates
+            .iter()
+            .map(|p| self.path(p - 1).with_file_name("sliced.gcode.3mf"))
+            .filter(|p| p.is_file())
+            .collect();
+        for package in packages {
+            archive::relabel(&package, &labels)?;
+        }
+        self.labels = labels;
+        Ok(())
+    }
     /// Give the upload worker an independent handle at byte zero, even when the
     /// user starts another slice immediately after clicking Print.
     pub fn upload(
@@ -315,6 +335,7 @@ pub struct Job {
     pub revision: (u64, usize),
     /// The plates it slices, by number.
     pub inputs: BTreeMap<usize, Input>,
+    pub labels: input::Labels,
     pub events: mpsc::Receiver<Event>,
     pub progress: Option<(usize, u32, String)>,
     control: Arc<Mutex<Control>>,
@@ -575,7 +596,15 @@ impl Job {
             let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
             let _ = tx.send(Event::Done(Box::new(result)));
         });
-        Self { revision, inputs: Default::default(), events, progress: None, control, worker: Some(worker) }
+        Self {
+            revision,
+            inputs: Default::default(),
+            labels: Default::default(),
+            events,
+            progress: None,
+            control,
+            worker: Some(worker),
+        }
     }
 }
 
@@ -716,6 +745,16 @@ mod tests {
         };
         assert_eq!(kept(&mut app, &|s| s.model.objects[0].name = "Renamed".into()), [true, true]);
         assert_eq!(kept(&mut app, &|s| s.plates.plates[1].locked = true), [true, true]);
+        assert_eq!(kept(&mut app, &|s| s.plates.plates[1].name = "Other".into()), [true, true]);
+        assert_eq!(app.output.as_ref().unwrap().1.labels[1], ("Other".into(), true));
+        let named = orca_config::Value::String("; {plate_name}".into());
+        app.editor.scene.config.set("machine_start_gcode", named).unwrap();
+        assert_eq!(kept(&mut app, &|s| s.plates.plates[1].name = "Printed".into()), [true, false]);
+        // A plate that comes after the start of "Slice all" has no result.
+        let mut out = Output::new(tempfile::tempdir().unwrap(), vec![1], true);
+        assert!(!input::complete(&app.editor.scene, &out));
+        out.plates.push(2);
+        assert!(input::complete(&app.editor.scene, &out));
         let shift = |s: &mut Scene, o: usize| {
             let t = &mut s.model.objects[o].instances[0].transform;
             let [x, y, z] = t.offset();
@@ -789,6 +828,7 @@ mod tests {
         app.job = Some(Job {
             revision: (app.editor.revision, 0),
             inputs: Default::default(),
+            labels: Default::default(),
             events,
             progress: None,
             control: Default::default(),
@@ -819,6 +859,7 @@ mod tests {
         let job = Job {
             revision: (app.editor.revision, 0),
             inputs: Default::default(),
+            labels: Default::default(),
             events,
             progress: None,
             control: Default::default(),

@@ -188,6 +188,51 @@ fn settings(old: &str, plate: usize, all: bool) -> Result<(String, bool), String
     Ok((new + "</config>\n", found))
 }
 
+/// Gives the plates of an archive new names and lock states.
+pub(super) fn relabel(package: &Path, labels: &[(String, bool)]) -> Result<(), String> {
+    let mut source = ZipArchive::new(File::open(package).map_err(text)?).map_err(text)?;
+    let folder = package.parent().ok_or("Broken sliced archive")?;
+    let mut file = tempfile::NamedTempFile::new_in(folder).map_err(text)?;
+    let mut target = ZipWriter::new(file.as_file_mut());
+    for i in 0..source.len() {
+        let entry = source.by_index_raw(i).map_err(text)?;
+        if entry.name().map_err(text)? != SETTINGS {
+            target.raw_copy_file(entry).map_err(text)?;
+            continue;
+        }
+        drop(entry);
+        let mut old = String::new();
+        source.by_index(i).map_err(text)?.read_to_string(&mut old).map_err(text)?;
+        let mut new = String::new();
+        let mut label = None;
+        // The number comes before the name.
+        for line in old.split_inclusive('\n') {
+            let value = |key: &str| line.split_once(&format!("key=\"{key}\" value=\""));
+            if line.contains("<plate>") {
+                label = None;
+            }
+            if let Some((_, rest)) = value("plater_id") {
+                let number = rest.split('"').next().and_then(|n| n.parse::<usize>().ok());
+                label = number.and_then(|n| labels.get(n.checked_sub(1)?));
+            }
+            let changed = label.and_then(|(name, locked)| {
+                let (key, text) = match (value("plater_name"), value("locked")) {
+                    (Some((head, _)), _) => (head, format!("plater_name\" value=\"{}", orca_project::escape(name))),
+                    (_, Some((head, _))) => (head, format!("locked\" value=\"{locked}")),
+                    _ => return None,
+                };
+                Some(format!("{key}key=\"{text}\"/>\n"))
+            });
+            new += changed.as_deref().unwrap_or(line);
+        }
+        target.start_file(SETTINGS, SimpleFileOptions::default()).map_err(text)?;
+        target.write_all(new.as_bytes()).map_err(text)?;
+    }
+    target.finish().map_err(text)?;
+    file.persist(package).map_err(text)?;
+    Ok(())
+}
+
 fn slice_info(old: &str, plate: usize) -> Result<(String, bool), String> {
     let (blocks, rest) = split(old, "plate")?;
     let (head, _) = rest.split_once("</config>").ok_or("Broken sliced archive")?;
@@ -238,7 +283,7 @@ fn cover_links(old: &str, covers: &[(u8, String, &str)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Scope, selected};
+    use super::{Scope, relabel, selected};
     use orca_project::{LoadStrategy, Plate, Project, SaveStrategy, Sliced, load_bbs_3mf, store_bbs_3mf};
     use std::{fs, io::Read, path::Path};
 
@@ -300,6 +345,13 @@ mod tests {
         assert_eq!(of("plater_name"), ["first", "a <plate> & \"b\"", "empty"]);
         assert_eq!(of("gcode_file"), ["", "Metadata/plate_2.gcode", ""]);
         assert!(project.model.objects.is_empty());
+
+        relabel(&all, &["new".into(), "<b> & \"c\"".into(), "empty".into()].map(|name| (name, false))).unwrap();
+        selected(&all, &mut fs::File::create(&one).unwrap(), 2, Scope::Plate, None).unwrap();
+        let project = load_bbs_3mf(&one, LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG).unwrap();
+        let names: Vec<_> = project.plates.iter().map(|p| p.settings["plater_name"].as_str()).collect();
+        assert_eq!(names, ["new", "<b> & \"c\"", "empty"]);
+        assert_eq!(read(&one, "Metadata/plate_2.gcode"), "; plate 2\n");
     }
 
     #[test]

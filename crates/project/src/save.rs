@@ -26,7 +26,7 @@ pub(crate) const SLICE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </config>
 "#;
 pub(crate) const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-pub(crate) fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 // xml_escape_double_quotes_attribute_value preserves whitespace through XML normalization.
