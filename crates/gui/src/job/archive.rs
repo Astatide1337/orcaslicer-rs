@@ -229,6 +229,8 @@ pub(super) fn relabel(package: &Path, labels: &[(String, bool)]) -> Result<(), S
         target.write_all(new.as_bytes()).map_err(text)?;
     }
     target.finish().map_err(text)?;
+    // Windows does not replace an open file.
+    drop(source);
     file.persist(package).map_err(text)?;
     Ok(())
 }
