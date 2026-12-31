@@ -77,7 +77,7 @@ impl Updates {
 }
 
 impl App {
-    fn edited_presets(&self) -> bool {
+    pub(super) fn edited_presets(&self) -> bool {
         self.settings
             .bundle
             .as_ref()

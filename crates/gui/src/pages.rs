@@ -64,6 +64,7 @@ impl App {
             ui.add_space(20.);
             ui.strong(self.tr("Recent"));
             ui.separator();
+            self.cloud_menu(ui);
             ui.hyperlink_to("OrcaCloud", "https://cloud.orcaslicer.com");
             ui.hyperlink_to("Wiki", "https://orcaslicer.com/wiki");
         });

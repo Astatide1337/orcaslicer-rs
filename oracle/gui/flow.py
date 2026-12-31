@@ -109,7 +109,8 @@ def drive():
         raise RuntimeError(f'{name} is missing the control {label!r}')
 
     output = Path(sys.argv[1]).resolve()
-    vendor_flow = bool(os.environ.get("ORCA_GUI_VENDOR_UPDATE"))
+    cloud_flow = bool(os.environ.get("ORCA_GUI_CLOUD_ACCOUNT"))
+    vendor_flow = os.environ.get("ORCA_GUI_VENDOR_UPDATE")
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
@@ -125,7 +126,7 @@ def drive():
         env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
         env.pop('WAYLAND_DISPLAY', None)
         # Other desktop flows use a refused loopback port for automatic OTA requests.
-        env['ORCA_PROFILE_UPDATE_URL'] = 'http://127.0.0.1:1/profile' 
+        env['ORCA_PROFILE_UPDATE_URL'] = 'http://127.0.0.1:1/profile'
         if os.environ.get('ORCA_GUI_ARCHIVE'):
             cube = root / 'multi.gcode.3mf'
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
@@ -330,6 +331,7 @@ def drive():
                 (system / name).symlink_to(resources / name)
             manifest = json.loads((resources / f'{library}.json').read_text())
             manifest['version'] = '99.00.00.01'
+            manifest['force_update'] = '1' if vendor_flow == 'forced' else '0'
             archive_path = root / 'vendor.zip'
             with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr(f'{library}.json', json.dumps(manifest))
@@ -376,6 +378,71 @@ def drive():
             vendor_server = ThreadingHTTPServer(('127.0.0.1', 0), Vendor)
             threading.Thread(target=vendor_server.serve_forever, daemon=True).start()
             env['ORCA_PROFILE_UPDATE_URL'] = f'http://127.0.0.1:{vendor_server.server_port}/profile'
+        if cloud_flow:
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from urllib.parse import parse_qs, urlencode, urlsplit
+            from urllib.request import urlopen
+
+            data = root / 'OrcaSlicer'
+            system = data / 'system'
+            system.mkdir(parents=True)
+            profiles = cube.parents[2] / 'resources/profiles'
+            for name in ('BBL', 'BBL.json', 'OrcaFilamentLibrary', 'OrcaFilamentLibrary.json'):
+                (system / name).symlink_to(profiles / name)
+            profile_id = 'b4305663-eae9-47bb-a73f-782d689abdff'
+            remote = {'id': profile_id, 'name': 'Cloud draft', 'updated_time': 21,
+                      'content': {'name': 'Cloud draft', 'type': 'print', 'version': '2.5.5.0',
+                                  'inherits': '0.20mm Standard @BBL A1', 'wall_loops': '4'}}
+
+            class Cloud(BaseHTTPRequestHandler):
+                def answer(self, body, code=200):
+                    body = json.dumps(body).encode()
+                    self.send_response(code)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def do_POST(self):
+                    payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                    requests.append((self.path, payload))
+                    if self.path == '/auth/v1/token?grant_type=pkce':
+                        assert payload['auth_code'] == 'test-code' and len(payload['code_verifier']) == 43
+                        self.answer({'access_token': 'test-access', 'refresh_token': 'test-refresh',
+                                     'user': {'id': 'test-user', 'user_metadata': {'username': 'CloudTester'}}})
+                    elif self.path == '/auth/v1/logout?scope=local':
+                        assert self.headers['Authorization'] == 'Bearer test-access'
+                        self.answer({})
+                    else:
+                        self.answer({}, 404)
+
+                def do_GET(self):
+                    requests.append((self.path, {}))
+                    if self.path == '/api/v1/sync/pull':
+                        assert self.headers['Authorization'] == 'Bearer test-access'
+                        self.answer({'upserts': [remote], 'next_cursor': 21})
+                    elif self.path == '/api/v1/sync/pull?cursor=21':
+                        self.answer({'next_cursor': 21})
+                    else:
+                        self.answer({}, 404)
+
+                def log_message(self, *args):
+                    pass
+
+            cloud_server = ThreadingHTTPServer(('127.0.0.1', 0), Cloud)
+            threading.Thread(target=cloud_server.serve_forever, daemon=True).start()
+            endpoint = f'http://127.0.0.1:{cloud_server.server_port}'
+            (data / 'OrcaSlicer.conf').write_text(json.dumps({
+                'app': {'version': '2.5.5', 'orca_api_url': endpoint, 'orca_auth_url': endpoint,
+                        'use_encrypted_token_file': True, 'sync_user_preset': True},
+                'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
+                            'filament': 'Bambu PLA Basic @BBL A1'},
+            }))
+            browser = root / 'browser'
+            browser.write_text('#!/bin/sh\nprintf "%s\n" "$1" > "$ORCA_TEST_BROWSER_URL"\n')
+            browser.chmod(0o700)
+            browser_url = root / 'browser-url'
+            env.update(BROWSER=str(browser), ORCA_TEST_BROWSER_URL=str(browser_url), ORCA_LOOPBACK_PORT='0')
         download_server = None
         opened = cube
         if archive_import:
@@ -496,27 +563,59 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if cloud_flow:
+                click(67, 43)  # Home
+                click_label('cloud-home', 'Login', '170x280+0+65')
+                click_label('cloud-login', 'GitHub', '680x450+300+170')
+                until(lambda: browser_url.exists() and browser_url.stat().st_size > 0)
+                auth = urlsplit(browser_url.read_text().strip())
+                assert f'{auth.scheme}://{auth.netloc}' == endpoint and auth.path == '/auth/v1/authorize'
+                query = parse_qs(auth.query)
+                assert query['provider'] == ['github'] and query['code_challenge_method'] == ['s256']
+                with urlopen(query['redirect_to'][0] + '?' +
+                             urlencode({'state': query['state'][0], 'code': 'test-code'}), timeout=10) as response:
+                    assert response.status == 200
+                synced = data / 'user/test-user/process/Cloud draft.json'
+                token = data / 'orca_refresh_token.sec'
+                until(synced.exists)
+                assert json.loads(synced.read_text())['wall_loops'] == '4'
+                assert token.stat().st_mode & 0o777 == 0o600
+                flush(1)
+                click_label('cloud-signed-in', 'CloudTester', '180x280+0+65')
+                click_label('cloud-account-menu', 'Log Out', '280x360+0+65')
+                capture('cloud-sign-out')
+                click(586, 419)  # Yes
+                until(lambda: not token.exists())
+                assert any(path.startswith('/auth/v1/logout') for path, _ in requests)
+                assert synced.exists()
+                flush(.5)
+                capture('cloud-signed-out')
+                cloud_server.shutdown()
+                print('Cloud desktop flow signed in via loopback, synced a preset, and signed out')
+                return
             if vendor_flow:
                 until(lambda: any(path == '/archive' for path, _ in requests))
-                def open_vendor_notice():
-                    try:
-                        click_label('vendor-update-notice', 'More', '1275x810+0+0')
-                        return True
-                    except RuntimeError:
-                        return False
+                if vendor_flow != 'forced':
+                    def open_vendor_notice():
+                        try:
+                            click_label('vendor-update-notice', 'More', '1275x810+0+0')
+                            return True
+                        except RuntimeError:
+                            return False
 
-                until(open_vendor_notice)
-                capture('vendor-update-offer')
-                click(373, 513)  # OK
+                    until(open_vendor_notice)
+                    capture('vendor-update-offer')
+                    click(373, 513)  # OK
                 active = system / f'{library}.json'
                 until(lambda: not active.is_symlink()
                       and json.loads(active.read_text())['version'] == manifest['version'])
                 assert user_file.read_text() == local
                 assert ('/profile', {'vendor': ['BBL'], 'orca_version': ['2.5.5']}) in requests
                 assert ('/profile', {'vendor': [library], 'orca_version': ['2.5.5']}) in requests
+                flush(.7)
                 capture('vendor-update-installed')
                 vendor_server.shutdown()
-                print('Vendor desktop flow installed the loopback archive and preserved the user preset')
+                print(f'Vendor desktop flow ({vendor_flow}) installed the loopback archive and preserved the user preset')
                 return
             if archive_import:
                 capture('archive-preview')
