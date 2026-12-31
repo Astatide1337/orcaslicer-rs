@@ -154,7 +154,7 @@ impl Operation {
             Self::Assemble { .. } => Some("gizmo_assembly"),
             Self::Text(_) => Some("gizmo_emboss"),
             Self::Svg(_) => Some("svg"),
-            Self::Ears { .. } => Some("gizmo_brim_ears"),
+            Self::Ears(_) => Some("gizmo_brim_ears"),
             Self::Window(g) => Some(g.id),
         }
     }
@@ -169,7 +169,7 @@ pub(super) enum Operation {
     Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
     Text(Box<TextTool>),
     Window(Box<gizmo::Gizmo>),
-    Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2], selected: Vec<usize> },
+    Ears(ears::Tool),
     Svg(Box<SvgTool>),
 }
 
@@ -226,13 +226,12 @@ impl Operation {
                     return Err("Missing first layer width".into());
                 };
                 let width = if width.percent { width.value * nozzle / 100. } else { width.value };
-                Self::Ears {
+                Self::Ears(ears::Tool {
                     radius: ((8. * width) as f32).clamp(0.1, 100.),
                     detection: 1.,
                     angle: 125.,
-                    xy: obj.bounding_box_exact().center()[..2].try_into().unwrap(),
                     selected: vec![],
-                }
+                })
             }
             _ => return Err("Unknown tool".into()),
         })
@@ -294,25 +293,7 @@ impl Operation {
             Self::Text(_) | Self::Svg(_) => unreachable!(),
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Window(g) => return g.apply(s),
-            Self::Ears { radius, detection, angle, xy, .. } => {
-                if choice == 2 {
-                    let pos =
-                        obj.instances[0].transform.inverse().transform_point([xy[0], xy[1], 0.]).map(|x| x as f32);
-                    if !orca_edit::add_brim_ear(obj, orca_model::BrimPoint { pos, head_front_radius: *radius }) {
-                        return Err("Point already exists".into());
-                    }
-                    return Ok(());
-                }
-                if choice >= 3 {
-                    obj.brim_points.remove(choice - 3);
-                    return Ok(());
-                }
-                if choice == 0 {
-                    obj.brim_points.clear();
-                } else {
-                    orca_edit::auto_brim_ears(obj, 0, *detection, *angle, *radius, crate::edit_worker::progress)?;
-                }
-            }
+            Self::Ears(_) => {}
         }
         Ok(())
     }
@@ -383,7 +364,7 @@ impl App {
         }
     }
     pub(super) fn begin_operation(&mut self, id: &'static str) {
-        self.prepare.ear_drag = None;
+        self.prepare.ears = Default::default();
         if id == "gizmo_emboss" {
             if !self.close_text() {
                 self.open_text(None, None);
@@ -420,7 +401,7 @@ impl App {
         if self.prepare.window().is_some() {
             return;
         }
-        let Some((i, mut revision, mut op)) = self.prepare.operation.take() else {
+        let Some((i, revision, mut op)) = self.prepare.operation.take() else {
             return;
         };
         if let Operation::Text(tool) = &mut op {
@@ -438,24 +419,18 @@ impl App {
             }
             return;
         }
-        if revision != self.editor.revision {
-            // The ears stay open over undo, and which of them were selected is not known any more.
-            let scene = &self.editor.scene;
-            let Operation::Ears { selected, .. } = &mut op else { return };
-            if scene.selected.len() != 1 || !scene.selected.contains(&i) {
-                return;
+        if let Operation::Ears(_) = op {
+            self.prepare.operation = Some((i, revision, op));
+            if !self.ears_panel(ctx) {
+                self.prepare.operation = None;
             }
-            selected.clear();
-            self.prepare.ear_drag = None;
-            revision = self.editor.revision;
+            return;
+        }
+        if revision != self.editor.revision {
+            return;
         }
         let mut selected = None;
         let mut closed = false;
-        let ears = matches!(op, Operation::Ears { .. });
-        if let Operation::Ears { radius, detection, angle, selected: ears, .. } = &mut op {
-            let anchor = self.tool_anchor(ctx.available_rect());
-            (selected, closed) = self.ears_panel(ctx, anchor, i, [radius, angle, detection], ears.len());
-        }
         let tr = |label| self.cat.tr(label).to_owned();
         let controls = |ui: &mut Ui| {
             match &mut op {
@@ -504,21 +479,13 @@ impl App {
                 }
                 Operation::Window(_) => unreachable!(),
                 Operation::Svg(_) => unreachable!(),
-                Operation::Ears { .. } => (),
+                Operation::Ears(_) => unreachable!(),
             }
             closed = ui.button(tr("Cancel")).clicked();
         };
-        let dismiss = if ears {
-            ctx.input(|i| i.key_pressed(Key::Escape))
-        } else {
-            Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
-        };
-        if selected == Some(ears::REMOVE_SELECTED) {
-            // The tool stays open.
-            self.prepare.operation = Some((i, revision, op));
-            self.delete_selected_ears();
-        } else if let Some(choice) = selected {
-            if matches!(op, Operation::Boolean) || (ears && choice == 1) {
+        let dismiss = Modal::new(Id::new("object tool")).show(ctx, controls).should_close();
+        if let Some(choice) = selected {
+            if matches!(op, Operation::Boolean) {
                 self.run_edit(ctx, move |s| op.apply(s, i, choice));
             } else if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
                 self.message = e;
@@ -626,7 +593,7 @@ mod tests {
         let mut e = Editor::default();
         e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
         let bounds = e.scene.model.bounding_box_exact();
-        for (tool, choice) in [("gizmo_cut", 0), ("gizmo_flatten", 0), ("gizmo_brim_ears", 1)] {
+        for (tool, choice) in [("gizmo_cut", 0), ("gizmo_flatten", 0)] {
             let op = Operation::new(tool, &e.scene, 0)?;
             e.edit(|s| op.apply(s, 0, choice))?;
             let objects = &e.scene.model.objects;
@@ -637,12 +604,10 @@ mod tests {
                         assert!((obj.bounding_box_exact().size()[2] - bounds.size()[2] / 2.).abs() < 1e-4);
                     }
                 }
-                "gizmo_flatten" => assert!(objects[0].bounding_box_exact().min[2].abs() < 1e-5),
-                _ => assert!(!objects[0].brim_points.is_empty()),
+                _ => assert!(objects[0].bounding_box_exact().min[2].abs() < 1e-5),
             }
             e.command("undo")?;
             assert_eq!(e.scene.model.bounding_box_exact(), bounds);
-            assert!(e.scene.model.objects[0].brim_points.is_empty());
         }
         Ok(())
     }
@@ -659,22 +624,6 @@ mod tests {
         assert_eq!(emboss_position(&s, &camera), [50., 50., 0.]);
         camera.view("view_front");
         assert_eq!(emboss_position(&s, &camera), [50., 50., 0.]);
-    }
-
-    #[test]
-    fn manual_ears() -> Result<(), String> {
-        let mut e = Editor::default();
-        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
-        let op = Operation::new("gizmo_brim_ears", &e.scene, 0)?;
-        e.edit(|s| op.apply(s, 0, 2))?;
-        assert!(e.edit(|s| op.apply(s, 0, 2)).is_err());
-        e.edit(|s| op.apply(s, 0, 3))?;
-        assert!(e.scene.model.objects[0].brim_points.is_empty());
-        e.command("undo")?;
-        assert_eq!(e.scene.model.objects[0].brim_points.len(), 1);
-        e.command("undo")?;
-        assert!(e.scene.model.objects[0].brim_points.is_empty());
-        Ok(())
     }
 
     #[test]

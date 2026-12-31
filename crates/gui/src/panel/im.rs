@@ -10,7 +10,7 @@ pub(crate) const FONT: f32 = 18.;
 /// `ImGui::GetFrameHeight`
 pub(crate) const FRAME: f32 = FONT + 2. * PAD.y;
 /// `1.5 * slider_icon_width`: the box behind a slider.
-pub(crate) const NUMBER: f32 = 45.;
+pub(crate) const NUMBER: f32 = 52.;
 /// `ImGuiWrapper::COL_WARNING`
 pub(crate) const WARNING: Color32 = Color32::from_rgb(241, 117, 78);
 
@@ -28,45 +28,50 @@ pub(crate) struct Im<'a> {
     /// The right end of the content in the last frame.
     right: f32,
     rules: Vec<f32>,
+    /// `ImGuiStyleVar_ItemSpacing`
+    pub space: f32,
 }
 
 /// What a slider has to tell: `get_last_slider_status`.
-#[derive(Clone, Copy, Default)]
 pub(crate) struct Slide {
+    pub r: Response,
     pub changed: bool,
-    pub started: bool,
     pub stopped: bool,
 }
 
 /// Shows a panel with its left edge at `anchor`, moved left as far as the canvas needs.
 pub(crate) fn show<R>(ctx: &Context, id: &str, anchor: Pos2, canvas: Rect, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
-    super::show(ctx, id, anchor, canvas, |ui| {
-        let start = ui.cursor().min;
-        let key = Id::new(id).with("width");
-        let width: Option<f32> = ui.data(|d| d.get_temp(key));
-        let mut im = Im {
-            window: start - MARGIN,
-            at: start,
-            before: start,
-            row: [0.; 2],
-            last: [0.; 2],
-            far: start,
-            right: start.x + width.unwrap_or_default(),
-            rules: vec![],
-            ui,
-        };
-        let out = add(&mut im);
-        let (far, rules) = (im.far, im.rules);
-        for y in rules {
-            rule(ui, Rangef::new(start.x, far.x), y);
-        }
-        ui.allocate_rect(Rect::from_min_max(start, far), Sense::hover());
-        if width != Some(far.x - start.x) {
-            ui.data_mut(|d| d.insert_temp(key, far.x - start.x));
-            ui.ctx().request_repaint();
-        }
-        out
-    })
+    super::show(ctx, id, anchor, canvas, |ui| lay(ui, id, add))
+}
+
+/// Lays out what is within the margins of a window.
+fn lay<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
+    let start = ui.cursor().min;
+    let key = Id::new(id).with("width");
+    let width: Option<f32> = ui.data(|d| d.get_temp(key));
+    let mut im = Im {
+        window: start - MARGIN,
+        at: start,
+        before: start,
+        row: [0.; 2],
+        last: [0.; 2],
+        far: start,
+        right: start.x + width.unwrap_or_default(),
+        rules: vec![],
+        space: SPACE,
+        ui,
+    };
+    let out = add(&mut im);
+    let (far, rules) = (im.far, im.rules);
+    for y in rules {
+        rule(ui, Rangef::new(start.x, far.x), y);
+    }
+    ui.allocate_rect(Rect::from_min_max(start, far), Sense::hover());
+    if width != Some(far.x - start.x) {
+        ui.data_mut(|d| d.insert_temp(key, far.x - start.x));
+        ui.ctx().request_repaint();
+    }
+    out
 }
 
 impl Im<'_> {
@@ -76,15 +81,15 @@ impl Im<'_> {
         let lower = base.map_or(0., |base| (self.row[1] - base).max(0.));
         let height = self.row[0].max(size.y + lower);
         self.before = pos2(self.at.x + size.x, self.at.y);
-        self.at = pos2(self.window.x + MARGIN.x, (self.at.y + height + SPACE).floor());
-        self.far = self.far.max(pos2(self.before.x, self.at.y - SPACE));
+        self.at = pos2(self.window.x + MARGIN.x, (self.at.y + height + self.space).floor());
+        self.far = self.far.max(pos2(self.before.x, self.at.y - self.space));
         self.last = [height, self.row[1].max(base.unwrap_or_default())];
         self.row = [0.; 2];
         rect
     }
     /// `ImGui::SameLine`: back to the row before, at an offset from the window or behind the last item.
     pub fn same_line(&mut self, offset: f32) {
-        let x = if offset == 0. { self.before.x + SPACE } else { self.window.x + offset };
+        let x = if offset == 0. { self.before.x + self.space } else { self.window.x + offset };
         self.at = pos2(x, self.before.y);
         self.row = self.last;
     }
@@ -154,6 +159,78 @@ impl Im<'_> {
     pub fn separator(&mut self) {
         self.rules.push(self.at.y);
         self.item(Vec2::ZERO, None);
+    }
+    /// A warning over a row of a height that offers to put it right. True once that is clicked.
+    pub fn repair(&mut self, warning: &str, high: f32, offer: &str) -> bool {
+        self.wrapped(warning, self.available(), WARNING);
+        self.dummy(vec2(FONT * 1.8, high));
+        self.same_line(0.);
+        self.link(offer).clicked()
+    }
+    /// `ImGui::TreeNodeEx` with `SpanAvailWidth` and `FramePadding`. Tells whether it is open.
+    pub fn tree(&mut self, text: &str) -> bool {
+        let row = self.item(vec2(FONT + self.width(text) + 2. * PAD.x, FRAME), Some(PAD.y));
+        let place = row.with_max_x(self.right.max(row.right()));
+        let id = self.ui.id().with((text, "tree"));
+        let r = self.ui.interact(place, id, Sense::click());
+        let mut open: bool = self.ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        if r.clicked() {
+            open = !open;
+            self.ui.data_mut(|d| d.insert_temp(id, open));
+        }
+        if r.hovered() {
+            // `ImGuiCol_HeaderHovered` of ImGui's dark colours, which no style replaces
+            let blue = Color32::from_rgba_unmultiplied(66, 150, 250, 204);
+            self.ui.painter().rect_filled(place, 2., blue);
+        }
+        // `RenderArrow` at 0.7 of its size
+        let tip = 0.28 * FONT * vec2(0.75, 0.866);
+        let middle = row.min + PAD + vec2(FONT * 0.5, FONT * 0.5);
+        let arrow = if open {
+            [vec2(0., tip.x), vec2(-tip.y, -tip.x), vec2(tip.y, -tip.x)]
+        } else {
+            [vec2(tip.x, 0.), vec2(-tip.x, tip.y), vec2(-tip.x, -tip.y)]
+        };
+        let ink = ink(Look::of(self.ui));
+        self.ui.painter().add(Shape::convex_polygon(arrow.map(|v| middle + v).into(), ink, Stroke::NONE));
+        self.paint(Rect::from_min_size(row.min + vec2(FONT + 2. * PAD.x, PAD.y), vec2(0., FONT)), text, ink);
+        r.widget_info(|| WidgetInfo::selected(WidgetType::CollapsingHeader, true, open, text));
+        open
+    }
+    /// `GLGizmoMmuSegmentation::draw_color_button`: the number of a filament on its colour, and at the corner the
+    /// colour that takes its place.
+    pub fn swatch(&mut self, id: &str, number: u8, colour: Color32, other: Color32, active: bool) -> Response {
+        let place = self.item(Vec2::splat(27.), Some(0.));
+        let r = self.ui.interact(place, self.ui.id().with((id, number)), Sense::click());
+        let line = if active { TEAL } else { Look::of(self.ui).pick(0xD9D9D9, 0x595959) };
+        let painter = self.ui.painter();
+        painter.rect_filled(place.shrink(4.), 1., colour);
+        let (inset, round, wide) = if active { (0., 5., 2.) } else { (3., 3., 1.) };
+        painter.rect_stroke(place.shrink(inset), round, Stroke::new(wide, line), StrokeKind::Inside);
+        let light = 0.299 * f32::from(colour.r()) + 0.587 * f32::from(colour.g()) + 0.114 * f32::from(colour.b());
+        let ink = if light < 0.51 * 255. { Color32::WHITE } else { Color32::BLACK };
+        painter.text(place.center(), Align2::CENTER_CENTER, number, FontId::proportional(TEXT), ink);
+        if colour != other {
+            let corner = place.right_top() + vec2(-3., 3.);
+            painter.circle_filled(corner, 6., line);
+            painter.circle_filled(corner, 5., other);
+        }
+        r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, number.to_string()));
+        r
+    }
+    /// A popup that a click on `r` opens below its middle.
+    pub fn popup(&self, r: &Response, add: impl FnOnce(&mut Im<'_>)) {
+        let frame = Frame::new().fill(Look::of(self.ui).panel).corner_radius(8).stroke(Stroke::new(2., TEAL));
+        let frame = frame.inner_margin(Margin::symmetric(MARGIN.x as i8 - 2, MARGIN.y as i8 - 2));
+        let below = Popup::menu(r).align(RectAlign::BOTTOM).gap(8.).frame(frame);
+        below.show(|ui| {
+            style(ui);
+            lay(ui, "popup", |im| {
+                add(im);
+                // ImGui still keeps the spacing below the last row when a popup comes up.
+                im.far.y += SPACE;
+            });
+        });
     }
     pub fn button(&mut self, text: &str, on: bool) -> Response {
         let place = self.item(vec2(self.width(text), FONT) + 2. * PAD, Some(PAD.y));
@@ -246,7 +323,7 @@ impl Im<'_> {
         let was: bool = self.ui.data(|d| d.get_temp(id)).unwrap_or_default();
         self.ui.data_mut(|d| d.insert_temp(id, held));
         r.widget_info(|| WidgetInfo::slider(true, f64::from(*value), ""));
-        Slide { changed: *value != before, started: held && !was, stopped: was && !held }
+        Slide { r, changed: *value != before, stopped: was && !held }
     }
     /// `ImGui::BBLDragFloat`: a click opens the number for typing.
     pub fn drag(&mut self, id: &str, value: &mut f32, wide: f32, decimals: usize, unit: &str) -> bool {
@@ -272,7 +349,7 @@ impl Im<'_> {
     /// `GLGizmoUtils::begin_right_aligned_buttons`
     pub fn right_aligned<'t>(&mut self, texts: impl IntoIterator<Item = &'t str>) {
         let sizes: Vec<f32> = texts.into_iter().map(|t| self.width(t) + 2. * PAD.x).collect();
-        let total = sizes.iter().sum::<f32>() + SPACE * sizes.len().saturating_sub(1) as f32;
+        let total = sizes.iter().sum::<f32>() + self.space * sizes.len().saturating_sub(1) as f32;
         self.at.x += (self.available() - total).max(0.);
     }
 }

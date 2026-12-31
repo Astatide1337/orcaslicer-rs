@@ -633,9 +633,10 @@ pub(crate) fn inside(quad: &[Pos2; 4], p: Pos2) -> bool {
 }
 /// A picture on a plane in the scene. The corners start at its upper left.
 fn plane_image(ui: &Ui, image: &Image<'_>, corners: [Pos2; 4]) {
-    let side = corners[0].distance(corners[1]).max(corners[1].distance(corners[2])).clamp(8., 128.);
+    let side = corners[0].distance(corners[1]).max(corners[1].distance(corners[2])).clamp(8., 256.);
     // Few sizes, as each is a texture of its own
     let side = (side / 16.).ceil() * 16.;
+    let image = image.clone().fit_to_exact_size(Vec2::splat(side));
     let Ok(load::TexturePoll::Ready { texture }) = image.load_for_size(ui.ctx(), Vec2::splat(side)) else { return };
     let mut mesh = Mesh::with_texture(texture.id);
     for (pos, uv) in corners.into_iter().zip([pos2(0., 0.), pos2(1., 0.), pos2(1., 1.), pos2(0., 1.)]) {

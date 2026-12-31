@@ -43,7 +43,7 @@ impl App {
             cam.fit(what, size, scene);
         }
         self.previous_size = Some(size);
-        let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears { .. })));
+        let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears(_))));
         if !ears
             && self.prepare.window().is_none()
             && self.prepare.brush.is_none()
@@ -80,7 +80,10 @@ impl App {
             && !held
             && !cut
             && self.prepare.start.is_none()
-            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
+            && (r.dragged_by(PointerButton::Middle)
+                || self.prepare.brush.as_ref().is_none_or(|b| b.stroke.is_none())
+                    && !(ears && self.prepare.ears.busy())
+                    && r.dragged())
         {
             cam.drag(r, &mut self.desktop);
         }
@@ -90,6 +93,8 @@ impl App {
         };
         if wheel {
             self.brush_wheel(ui);
+        } else if ears && r.hovered() && ui.input(|i| i.modifiers.command) {
+            self.ear_wheel(ui);
         } else {
             self.camera.scroll(ui, r, 0.2 * fit, &self.desktop);
         }
@@ -99,7 +104,9 @@ impl App {
             !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, r, m);
         let quiet = !ears && self.prepare.brush.is_none() && self.prepare.window().is_none();
         let ghost = ghost || quiet && self.prepare.menu.over;
-        let tool = self.prepare.brush.is_some() || self.prepare.window().is_some_and(|g| g.id == "gizmo_cut");
+        let tool = self.prepare.brush.is_some()
+            || ears && self.prepare.ears.removed
+            || self.prepare.window().is_some_and(|g| g.id == "gizmo_cut");
         if !tool && r.secondary_clicked() {
             self.prepare.context = r.interact_pointer_pos().map(|pos| {
                 let p = (pos - rect.center()) / rect.size();
@@ -109,18 +116,23 @@ impl App {
         if !tool && let Some(target) = self.prepare.context {
             self.context_menu(r, target);
         }
+        let faces = if ears { self.ear_faces(m) } else { vec![] };
         let scene = &mut self.editor.scene;
         if let Some(brush) = &mut self.prepare.brush {
-            if !r.dragged() || r.drag_started() {
-                brush.previous = None;
+            // A press on the object starts a stroke. One beside it or with Ctrl moves the view instead.
+            let (pressed, down, moved, keys, secondary) = ui.input(|i| {
+                let p = &i.pointer;
+                let secondary = p.secondary_down() || p.secondary_pressed();
+                (p.any_pressed(), p.primary_down() || secondary, p.is_moving(), i.modifiers, secondary)
+            });
+            if pressed {
+                brush.start = r.interact_pointer_pos();
             }
-            if ui.input(|i| i.pointer.any_pressed()) {
-                brush.start = ui.input(|i| i.pointer.interact_pos());
-            }
-            if (r.clicked()
-                || r.secondary_clicked()
-                || r.dragged_by(PointerButton::Primary)
-                || r.dragged_by(PointerButton::Secondary))
+            let paints = !secondary || brush.channel != Some(orca_edit::PaintChannel::Colour);
+            let begins = pressed && r.is_pointer_button_down_on() && brush.stroke.is_none() && paints;
+            if !down && !pressed || keys.command {
+                (brush.stroke, brush.previous) = (None, None);
+            } else if (begins || moved && brush.stroke.is_some())
                 && let Some(pos) = r.interact_pointer_pos()
             {
                 // A vertical or horizontal brush stays on the line where the button went down.
@@ -130,20 +142,20 @@ impl App {
                     _ => pos,
                 };
                 let p = (pos - rect.center()) / rect.size();
-                if let Some(hit) = painting::section_hit(scene, m, V2::new(2. * p.x, -2. * p.y), brush.section)
-                    && scene.selected.contains(&hit.object)
-                {
-                    let erase = ui.input(|i| i.modifiers.shift);
-                    let secondary = r.secondary_clicked() || r.dragged_by(PointerButton::Secondary);
-                    if let Err(e) = self.editor.stroke(r.dragged(), |s| brush.apply(s, hit, erase, secondary)) {
-                        self.message = e;
-                        brush.previous = None;
-                    } else {
-                        brush.previous = r.dragged().then_some(hit);
+                let only = scene.active_instance();
+                let hit = painting::section_hit(scene, m, V2::new(2. * p.x, -2. * p.y), brush.section, only);
+                brush.previous = brush.previous.filter(|_| hit.is_some());
+                if let Some(hit) = hit {
+                    let secondary = *brush.stroke.get_or_insert(secondary);
+                    match self.editor.stroke(true, |s| brush.apply(s, hit, keys.shift, secondary)) {
+                        Ok(_) => brush.previous = Some(hit),
+                        Err(e) => {
+                            self.message = e;
+                            brush.previous = None;
+                        }
                     }
-                } else {
-                    brush.previous = None;
                 }
+                brush.stroke = brush.stroke.filter(|_| down);
             }
         } else if !ghost
             && !ears
@@ -199,6 +211,9 @@ impl App {
         let section = self.prepare.brush.as_ref().and_then(|b| b.section).or_else(|| self.view_section());
         let shown = self.shown_parts();
         let scene = &mut self.editor.scene;
+        let only = scene.active_instance().filter(|_| ears || self.prepare.brush.is_some());
+        let copies: usize = scene.model.objects.iter().map(|o| o.instances.len()).sum();
+        self.notices.hiding(only.is_some() && copies > 1, &self.cat);
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         // A tool that is being dragged leaves them as they are until it lets go.
         let settled = self.notices.clearance(self.editor.revision, scene.current);
@@ -208,27 +223,24 @@ impl App {
         if let Some(rs) = rs {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
-            if self.view.as_ref().is_none_or(|v| v.revision != revision || v.plate != scene.current) {
+            if self.view.as_ref().is_none_or(|v| (v.revision, v.plate, v.only) != (revision, scene.current, only)) {
                 self.view = Some(Arc::new(render::View::build_scene(
                     rs,
                     preview.unwrap_or(scene),
                     revision,
                     false,
                     self.prepare.brush.as_ref(),
-                    render::PrepareView { wireframe: self.prepare.wireframe, axes: shown.axes, focus },
+                    render::PrepareView { wireframe: self.prepare.wireframe, axes: shown.axes, focus, only },
                 )));
             }
             if let Some(view) = &self.view {
                 let free =
                     !ears && self.tool.is_none() && self.prepare.window().is_none() && self.prepare.brush.is_none();
                 let lines = if free { selection_box(scene) } else { vec![] };
-                view.paint(rs, ui.painter(), rect, m, render::Extra { section, shown, lines: &lines });
+                view.paint(rs, ui.painter(), rect, m, render::Extra { section, shown, lines: &lines, faces: &faces });
             }
         }
-        self.prepare.menu.over = false;
-        if quiet {
-            self.prepare.menu.over = self.plate_icons(ui, r, m);
-        }
+        self.prepare.menu.over = self.plate_icons(ui, r, m);
         let scene = &mut self.editor.scene;
         let project = |p| {
             let q = m.project_point3(p);

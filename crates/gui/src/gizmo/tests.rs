@@ -357,7 +357,8 @@ fn reference_controls_and_selection_rules() {
     assert!(app.gizmo_enabled("gizmo_mesh_boolean"));
     assert!(app.gizmo_enabled("gizmo_assembly"));
     app.editor.scene.selected.clear();
-    assert!(tools().all(|t| !app.gizmo_enabled(t.0)));
+    // The text tool needs no selection.
+    assert!(tools().all(|t| app.gizmo_enabled(t.0) == (t.0 == "gizmo_emboss")));
 }
 
 #[test]

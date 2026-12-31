@@ -258,11 +258,6 @@ pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) 
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add).inner
 }
 
-/// `bbl_slider_float_style` with the `BBLDragFloat` behind it.
-pub(crate) fn slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize) -> bool {
-    gauge(ui, value, range, decimals, [130., 52.], "")
-}
-
 /// A slider and its field of the given widths, with a unit behind the number.
 pub(crate) fn gauge(
     ui: &mut Ui,

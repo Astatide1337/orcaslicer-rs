@@ -900,7 +900,6 @@ impl Design {
         let hit = inference::snap(&f.entities, at, tolerance, false)
             .filter(|s| matches!(s.kind, inference::Kind::Endpoint | inference::Kind::Center));
         self.session.grabbed = hit.and_then(|s| Some((s.entity?, s.role)));
-        if self.session.grabbed.is_some() {}
     }
 
     /// Drags the grabbed point; the solver pulls the rest along.

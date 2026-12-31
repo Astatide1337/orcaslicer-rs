@@ -31,7 +31,7 @@ pub(super) struct Prepare {
     pub wireframe: bool,
     pub dial: Option<Box<dial::Dial>>,
     pub pending: Option<edit_worker::Pending>,
-    pub ear_drag: Option<ears::Drag>,
+    pub ears: ears::Ears,
     /// The object under the right click that opened the menu, and where it was hit.
     pub clicked: Option<(usize, operations::Spot)>,
     pub operation: Option<(usize, u64, operations::Operation)>,

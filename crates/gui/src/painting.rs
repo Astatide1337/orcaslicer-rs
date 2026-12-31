@@ -31,6 +31,8 @@ pub(super) struct Brush {
     pub overhang: Option<f32>,
     /// Where the button went down, for the vertical and horizontal brush.
     pub start: Option<Pos2>,
+    /// While a button paints: whether it is the right one.
+    pub stroke: Option<bool>,
     textures: Box<[Texture; 8]>,
     options: orca_edit::texture::Options,
     library: texture_library::Library,
@@ -66,14 +68,23 @@ pub(super) fn facets_mut(v: &mut ModelVolume, channel: PaintChannel) -> &mut Fac
     }
 }
 pub(super) fn hit(scene: &scene::Scene, m: Mat4, p: V2) -> Option<Hit> {
-    section_hit(scene, m, p, None)
+    section_hit(scene, m, p, None, None)
 }
-pub(super) fn section_hit(scene: &scene::Scene, m: Mat4, p: V2, section: Option<Section>) -> Option<Hit> {
+pub(super) fn section_hit(
+    scene: &scene::Scene,
+    m: Mat4,
+    p: V2,
+    section: Option<Section>,
+    only: Option<(usize, usize)>,
+) -> Option<Hit> {
     let mut nearest = 1.;
     let mut found = None;
     let inverse = m.inverse();
     for (object, o) in scene.model.objects.iter().enumerate() {
         for (instance, inst) in o.instances.iter().enumerate() {
+            if only.is_some_and(|only| only != (object, instance)) {
+                continue;
+            }
             for (volume, v) in o.volumes.iter().enumerate().filter(|(_, v)| v.is_model_part()) {
                 let transform = inst.transform.compose(v.transform);
                 for (facet, f) in v.mesh.indices().iter().enumerate() {
@@ -134,6 +145,7 @@ impl Brush {
             split: true,
             overhang: None,
             start: None,
+            stroke: None,
             textures: Box::default(),
             options: Default::default(),
             library: Default::default(),
@@ -179,8 +191,9 @@ impl Brush {
         };
         let state = if erase {
             0
-        } else if secondary && !matches!(self.channel, Some(PaintChannel::Colour)) {
-            2
+        } else if secondary {
+            // `get_right_button_state_type`
+            if matches!(self.channel, Some(PaintChannel::Support | PaintChannel::Seam)) { 2 } else { 0 }
         } else {
             self.state
         };
@@ -755,7 +768,8 @@ mod tests {
         let matrix = cam.matrix(V2::splat(400.));
         let p = V2::new(-0.2, 0.07);
         let front = hit(&e.scene, matrix, p).unwrap();
-        let back = section_hit(&e.scene, matrix, p, Section::new(&e.scene.model.objects[0], Vec3::Z, 0.5)).unwrap();
+        let back =
+            section_hit(&e.scene, matrix, p, Section::new(&e.scene.model.objects[0], Vec3::Z, 0.5), None).unwrap();
         assert!((front.world.z - back.world.z - 20.).abs() < 0.001);
         let end = hit(&e.scene, matrix, V2::new(0.2, 0.07)).unwrap();
         for split in [true, false] {

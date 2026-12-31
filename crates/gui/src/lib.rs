@@ -1247,18 +1247,19 @@ impl App {
                 if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
                     continue;
                 }
+                // Escape closes the open tool alone.
                 if id == "deselect_all"
-                    && (Popup::is_any_open(ctx) || self.prepare.operation.is_some() || self.prepare.brush.is_some())
+                    && (Popup::is_any_open(ctx)
+                        || self.tool.is_some()
+                        || self.prepare.operation.is_some()
+                        || self.prepare.brush.is_some())
                 {
                     continue;
                 }
                 if id == "toggle_auto_drop" && !self.prepare.object_focus {
                     continue;
                 }
-                // The key of the text tool also makes a text on the bare bed, unlike its icon.
-                let bare_text =
-                    id == "gizmo_emboss" && !self.home && !self.preview.active && self.editor.scene.selected.is_empty();
-                if !bare_text && !self.enabled(id) {
+                if !self.enabled(id) {
                     continue;
                 }
                 let Some(key) = prepare::shortcut(chord) else { continue };
@@ -1271,7 +1272,9 @@ impl App {
                     })
                 }) {
                     if key==Key::Tab {ctx.memory_mut(|m|m.move_focus(FocusDirection::None));}
-                    if id == "delete_selected" && self.delete_selected_ears() {
+                    if id == "delete_selected" && self.delete_selected_ears()
+                        || id == "select_all" && self.select_all_ears()
+                    {
                         break;
                     }
                     if let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation

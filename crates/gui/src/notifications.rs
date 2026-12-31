@@ -147,6 +147,8 @@ pub(super) struct Manager {
     checked: Option<(Instant, Vec<Drive>)>,
     pub tips: hints::Tips,
     standing: Option<(u64, String)>,
+    /// Whether a tool hides the other objects.
+    hiding: bool,
     info: object_info::Info,
     live: live::Check,
     refusal: Option<live::Key>,
@@ -252,6 +254,17 @@ impl Manager {
             self.warn(text.clone());
         }
         self.standing = next;
+    }
+    /// `EWarning::SomethingNotShown`
+    pub fn hiding(&mut self, on: bool, cat: &Language) {
+        if self.hiding != on {
+            self.hiding = on;
+            let text = cat.tr("Only the object being edited is visible.");
+            self.items.retain(|n| n.text != text);
+            if on {
+                self.warn(text.into());
+            }
+        }
     }
     /// `Plater::config_change_notification`, which every change of a setting and of a plate calls.
     pub fn print_sequence(&mut self, sequence: Option<PrintSequence>, cat: &Language) {

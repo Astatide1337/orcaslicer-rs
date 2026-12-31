@@ -1,7 +1,6 @@
 //! GLGizmoAlignment.cpp and GLGizmoBrimEars.cpp.
-use orca_geometry::{BoundingBoxf3, Scale, Vec3d, cxx_sort, diff_ex, douglas_peucker, union_ex_pair};
-use orca_mesh::slicer::{MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex};
-use orca_model::{BrimPoint, Model, ModelObject, ModelVolumeType};
+use orca_geometry::{BoundingBoxf3, ExPolygon, Scale, Vec3d, cxx_sort, douglas_peucker};
+use orca_model::{BrimPoint, Model, ModelObject};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alignment {
@@ -102,37 +101,25 @@ pub fn auto_brim_ears(
     detection: f32,
     max_angle: f32,
     radius: f32,
-    mut progress: impl FnMut(usize, usize) -> bool,
+    progress: impl FnMut(usize, usize) -> bool,
+) -> Result<usize, &'static str> {
+    let layer = crate::first_layer(obj, index, progress)?;
+    add_corner_ears(obj, index, layer, [detection, max_angle, radius])
+}
+
+/// `GLGizmoBrimEars::auto_generate`: ears at the corners of the first layer. Says how many there are more.
+pub fn add_corner_ears(
+    obj: &mut ModelObject,
+    index: usize,
+    layer: Vec<ExPolygon>,
+    [detection, max_angle, radius]: [f32; 3],
 ) -> Result<usize, &'static str> {
     let instance = obj.instances.get(index).ok_or("missing instance")?.transform;
-    let (mut solid, mut negative) = (vec![], vec![]);
-    for (i, v) in obj.volumes.iter().enumerate() {
-        if !progress(i, obj.volumes.len()) {
-            return Err("brim ears cancelled");
-        }
-        let dst = match v.kind {
-            ModelVolumeType::ModelPart => &mut solid,
-            ModelVolumeType::NegativeVolume => &mut negative,
-            _ => continue,
-        };
-        let trafo = instance.compose(v.transform);
-        let params = MeshSlicingParamsEx {
-            base: MeshSlicingParams { trafo, ..Default::default() },
-            closing_radius: 0.1,
-            extra_offset: 0.05,
-            resolution: 0.01,
-        };
-        let layer = slice_mesh_ex(&v.mesh, &[0.1], params).remove(0);
-        *dst = union_ex_pair(dst, &layer);
-    }
-    if !progress(obj.volumes.len(), obj.volumes.len()) {
-        return Err("brim ears cancelled");
-    }
     let inverse = instance.inverse();
     let threshold = (180. - max_angle) as f64 * std::f64::consts::PI / 180.;
     let before = obj.brim_points.len();
     let s = Scale::Standard;
-    for ex in diff_ex(&solid, &negative) {
+    for ex in layer {
         for (i, mut poly) in std::iter::once(ex.contour).chain(ex.holes).enumerate() {
             if i > 0 {
                 poly.points.reverse();

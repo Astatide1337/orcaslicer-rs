@@ -470,11 +470,17 @@ impl Gizmo {
 impl App {
     pub(super) fn gizmo_enabled(&self, id: &str) -> bool {
         let s = &self.editor.scene;
-        if self.home || self.preview.active || s.calibration.is_some() || s.selected.is_empty() {
+        if self.home || self.preview.active || s.calibration.is_some() {
             return false;
+        }
+        // Without a selection it makes a text on the bed.
+        if id == "gizmo_emboss" {
+            return true;
         }
         let Some(o) = s.selected.first().and_then(|i| s.model.objects.get(*i)) else { return false };
         let single = s.selected.len() == 1 && o.instances.len() == 1;
+        // `Selection::is_single_full_instance`
+        let whole = single || s.selected.len() == 1 && o.instances.iter().filter(|c| s.picks(c.id)).count() == 1;
         let volumes = || {
             s.selected
                 .iter()
@@ -486,8 +492,8 @@ impl App {
         };
         match id {
             "gizmo_move" | "gizmo_rotate" | "gizmo_scale" => true,
-            "gizmo_flatten" | "gizmo_brim_ears" | "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin"
-            | "gizmo_displacement" | "gizmo_emboss" | "svg" => single,
+            "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin" | "gizmo_displacement" => whole,
+            "gizmo_flatten" | "gizmo_brim_ears" | "svg" => single,
             "gizmo_cut" => {
                 // Simple mode only hides the icon: the key still opens the tool.
                 single
@@ -496,7 +502,7 @@ impl App {
                         && o.volumes[0].cut_info.as_ref().is_some_and(|c| c.connector_type == 1))
             }
             "gizmo_mmu_segmentation" => {
-                single && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
+                whole && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
             }
             "gizmo_mesh_boolean" => single && o.volumes.len() > 1,
             "gizmo_measure" => volumes() > 0,

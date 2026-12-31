@@ -105,13 +105,15 @@ fn plate_vertices(
         side if side >= 600. => 20.,
         _ => 10.,
     };
+    // 1 is the chosen plate, and 2 its grid alone, without the bed.
+    let chosen = if current { 2. - f32::from(model) } else { 0. };
     for [x, y] in triangles {
         let u = (x - min[0]) * w.recip();
         let v = 1. - (y - min[1]) * h.recip();
-        // In place of a colour: the lines of the grid from the origin, and whether the plate is chosen
+        // In place of a colour: the lines of the grid from the origin, and how the plate is drawn
         let [dx, dy] = [x - plate.origin[0] as f32, y - plate.origin[1] as f32].map(|v| v / step);
         let mode = if artwork.is_some_and(|a| a.area.is_none() && a.texture.is_some()) { 1. } else { 1.1 };
-        data.push([x, y, -0.04, dx, dy, f32::from(current && model), mode, u, v]);
+        data.push([x, y, -0.04, dx, dy, chosen, mode, u, v]);
     }
     let contour = excluded_area(&shapes.excluded, plate);
     if contour.points.len() >= 3 {
@@ -119,7 +121,7 @@ fn plate_vertices(
             orca_geometry::triangulate_expolygons_2f(&[ExPolygon { contour, holes: vec![] }], false, plate.scale)
         {
             let [dx, dy] = [x - plate.origin[0] as f32, y - plate.origin[1] as f32].map(|v| v / step);
-            data.push([x, y, -0.03, dx, dy, f32::from(current && model), 1.28, 0.5, 0.5]);
+            data.push([x, y, -0.03, dx, dy, chosen, 1.28, 0.5, 0.5]);
         }
     }
     if let Some([left, low, right, high]) = artwork.filter(|a| a.texture.is_some()).and_then(|a| a.area) {
@@ -186,6 +188,8 @@ pub struct Extra<'a> {
     pub shown: Shown,
     /// Lines with the depth of the scene.
     pub lines: &'a [[Vec3; 2]],
+    /// Triangles that go over the parts, with their depth.
+    pub faces: &'a [Corner],
 }
 /// Uniform data of a part starts at multiples of this.
 const STEP: u64 = 256;
@@ -438,6 +442,7 @@ pub struct View {
     pub revision: u64,
     geometry: Geometry,
     pub plate: usize,
+    pub only: Option<(usize, usize)>,
     pub ghosts: Vec<(i32, orca_geometry::BoundingBoxf3)>,
 }
 #[derive(Default)]
@@ -445,6 +450,8 @@ pub(super) struct PrepareView {
     pub wireframe: bool,
     pub axes: bool,
     pub focus: bool,
+    /// `InstancesHider`: the one copy that a tool shows, without what is below the plate
+    pub only: Option<(usize, usize)>,
 }
 
 pub(super) fn focused_instance(scene: &Scene, object: usize, instance: usize) -> bool {
@@ -467,7 +474,7 @@ impl View {
             revision,
             bed_only,
             brush,
-            PrepareView { wireframe, axes: show_axes, focus: false },
+            PrepareView { wireframe, axes: show_axes, focus: false, only: None },
         )
     }
     /// The Design canvas: the current plate, when it shows, and the bodies of the recipe.
@@ -519,11 +526,10 @@ impl View {
             if (bed_only || options.focus) && i != scene.current {
                 continue;
             }
-            // While painting the original draws the bare plate, without the model of the bed.
-            let model = brush.is_none_or(|b| b.channel.is_none());
-            plate_vertices(&mut data, plate, shapes, scene.artwork.as_deref(), i == scene.current, model);
+            // `GLCanvas3D::is_bed_visible`: the bed would cover what is below the plate.
+            plate_vertices(&mut data, plate, shapes, scene.artwork.as_deref(), i == scene.current, brush.is_none());
         }
-        if options.axes {
+        if options.axes && brush.is_none() {
             axes(&mut data, [scene.plates.size[0], scene.plates.size[1]]);
         }
         let plates = data.len() as u32;
@@ -533,10 +539,17 @@ impl View {
         let colors = Filaments::new(scene);
         for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
             for (instance, inst) in o.instances.iter().enumerate() {
-                if options.focus && !focused_instance(scene, i, instance) {
+                if options.focus && !focused_instance(scene, i, instance)
+                    || options.only.is_some_and(|only| only != (i, instance))
+                {
                     continue;
                 }
                 for vol in &o.volumes {
+                    let filaments = brush.is_none_or(|b| matches!(b.channel, Some(PaintChannel::Colour)));
+                    // `toggle_model_objects_visibility`
+                    if !vol.is_model_part() && brush.is_some_and(|b| filaments || b.channel.is_none()) {
+                        continue;
+                    }
                     let selected = scene.selected.contains(&i)
                         && (scene.focus().is_none() || scene.picks(vol.id) || scene.picks(inst.id));
                     let usual = if vol.is_model_part() {
@@ -556,7 +569,13 @@ impl View {
                         && brush.and_then(|b| b.channel).is_some_and(|c| !matches!(c, PaintChannel::Colour))
                         && scene.selected.contains(&i);
                     let usual = if neutral { [0.8, 0.8, 0.8, 1.] } else { usual };
-                    let selected = selected && !neutral;
+                    // The colour tool leaves the colours of the ghost as they are without it.
+                    let ghost = if filaments && selected {
+                        brighten(Vec3::from_slice(&usual))
+                    } else {
+                        Vec3::from_slice(&usual)
+                    };
+                    let selected = selected && brush.is_none();
                     let shown = |[r, g, b, a]: [f32; 4]| {
                         let (rgb, a) = if printable { (Vec3::new(r, g, b), a) } else { (Vec3::ZERO, 0.5) };
                         (if selected { brighten(rgb) } else { rgb }, a)
@@ -567,18 +586,30 @@ impl View {
                     );
                     let place = place.transpose();
                     let turn = Mat3::from_mat4(place).inverse().transpose();
-                    let mut draw = |shape, (color, alpha): (Vec3, f32)| {
-                        let mode = if alpha < 1. { 4. + alpha } else { -f32::from(options.wireframe) };
+                    let mut push = |shape, color: Vec3, mode: f32| {
                         let turn = [turn.x_axis, turn.y_axis, turn.z_axis].map(|c| c.extend(0.));
-                        let list = if alpha < 1. { &mut clear } else { &mut solid };
+                        let list = if mode > 0. { &mut clear } else { &mut solid };
                         list.push((shape, Part { place, turn, color: color.extend(mode) }));
+                    };
+                    let mode = |alpha: f32| {
+                        // Below the plate goes away: `clip` in the shader
+                        let clip = options.only.is_some();
+                        match alpha < 1. {
+                            true if clip => 8. + alpha,
+                            true => 4. + alpha,
+                            false => -f32::from(options.wireframe) - 2. * f32::from(clip),
+                        }
                     };
                     let brush = brush.filter(|_| scene.selected.contains(&i));
                     let paint = match brush {
                         Some(b) => crate::painting::facets(vol, b.channel, b.slot),
                         None => &vol.mmu_segmentation_facets,
                     };
-                    let filaments = brush.is_none_or(|b| matches!(b.channel, Some(PaintChannel::Colour)));
+                    if brush.is_some() && vol.is_model_part() {
+                        // `_render_below_plate_volumes`
+                        push(shared.shape(device, &vol.mesh, None, Default::default), ghost, 6.5);
+                    }
+                    let mut draw = |shape, (color, alpha)| push(shape, color, mode(alpha));
                     if paint.is_empty() || !printable {
                         draw(shared.shape(device, &vol.mesh, None, Default::default), shown(usual));
                         continue;
@@ -606,17 +637,17 @@ impl View {
         let turn = shared.turn;
         shared.shapes.retain(|s| s.used + 4 > turn);
         let mut ghosts = vec![];
-        if !bed_only && brush.is_none() {
+        if !bed_only && options.only.is_none() {
             imex_and_towers(scene, &mut data, &mut ghosts);
             crate::clearance::draw(scene, &mut data);
         }
-        if let Some(section) = brush.and_then(|b| b.section) {
-            for o in &scene.model.objects {
-                for index in 0..o.instances.len() {
-                    for p in section.caps(o, index) {
-                        data.push([p.x, p.y, p.z, 0.25, 0.25, 0.25, 2., 0., 0.]);
-                    }
-                }
+        if let (Some(brush), Some((object, index))) = (brush, options.only) {
+            let o = &scene.model.objects[object];
+            for p in brush.section.map(|s| s.caps(o, index)).unwrap_or_default() {
+                data.push([p.x, p.y, p.z, 0.25, 0.25, 0.25, 2., 0., 0.]);
+            }
+            for p in crate::section::sunk_outline(o, index) {
+                data.push([p.x, p.y, p.z, 0.8, 0.3, 0., 1.4, 0., 0.]);
             }
         }
         let (parts, places): (Vec<_>, Vec<_>) = solid.into_iter().unzip();
@@ -646,6 +677,7 @@ impl View {
         Self {
             revision,
             plate: scene.current,
+            only: options.only,
             ghosts,
             geometry: Geometry { flat, counts, parts, places, projection, group, pipelines },
         }
@@ -658,7 +690,7 @@ impl View {
         m: Mat4,
         extra: Extra<'_>,
     ) {
-        let Extra { section, shown, lines } = extra;
+        let Extra { section, shown, lines, faces } = extra;
         // The rows of the projection are the axes of the view, with the scale of the window.
         let axis = |i: usize| m.row(i).truncate().normalize_or_zero();
         let (x, y) = (axis(0), axis(1));
@@ -680,10 +712,12 @@ impl View {
             let buffer = util::BufferInitDescriptor { label: None, contents, usage: BufferUsages::VERTEX };
             (rs.device.create_buffer_init(&buffer), corners.len() as u32)
         });
-        p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone(), lines)));
+        let faces = (!faces.is_empty())
+            .then(|| (rs.device.create_buffer_init(&vertices(bytemuck::cast_slice(faces))), faces.len() as u32));
+        p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone(), lines, faces)));
     }
 }
-type Corner = [f32; 9];
+pub(crate) type Corner = [f32; 9];
 /// A triangle of a body with its colour and opacity.
 pub(crate) type DesignFace = ([Vec3; 3], Vec3, f32);
 
@@ -827,7 +861,7 @@ fn ribbons_are_one_and_a_half_pixels_wide() {
 }
 
 /// The scene, and the lines over it with the number of their corners.
-struct Draw(std::sync::Arc<View>, Option<(Buffer, u32)>);
+struct Draw(std::sync::Arc<View>, Option<(Buffer, u32)>, Option<(Buffer, u32)>);
 impl CallbackTrait for Draw {
     fn paint(&self, _: egui::PaintCallbackInfo, pass: &mut RenderPass<'static>, _: &CallbackResources) {
         let g = &self.0.geometry;
@@ -856,7 +890,31 @@ impl CallbackTrait for Draw {
             pass.draw(0..*count, 0..1);
         }
         flat(pass, g.counts[0], g.counts[1]);
+        if let Some((buffer, count)) = &self.2 {
+            pass.set_pipeline(&g.pipelines[0]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
     }
+}
+
+/// `smooth_cylinder(16, …)` with a height of 0.2. The original gives `gouraud_light` no normals for it,
+/// which leaves the ambient light of 0.3 and the emission of 0.5. Faces that look away are left out.
+pub(crate) fn disc(m: Mat4, foot: Vec3, radius: f32, [r, g, b, alpha]: [f32; 4]) -> Vec<Corner> {
+    let up = Vec3::Z * 0.2;
+    let rim = |i: usize| {
+        let (sin, cos) = (i as f32 * std::f32::consts::TAU / 16.).sin_cos();
+        foot + Vec3::new(cos, sin, 0.) * radius
+    };
+    let sides = (0..16).flat_map(|i| {
+        let (a, b) = (rim(i), rim(i + 1));
+        [[a, b, b + up], [a, b + up, a + up], [foot, b, a], [foot + up, a + up, b + up]]
+    });
+    let faces = |t: &[Vec3; 3]| {
+        let [a, b, c] = t.map(|p| m.project_point3(p).truncate());
+        (b - a).perp_dot(c - a) > 0.
+    };
+    sides.filter(faces).flatten().map(|p| [p.x, p.y, p.z, r * 0.8, g * 0.8, b * 0.8, 4. + alpha, 0., 0.]).collect()
 }
 
 #[cfg(test)]

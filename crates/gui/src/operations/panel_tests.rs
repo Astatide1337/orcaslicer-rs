@@ -197,7 +197,7 @@ fn delete_takes_away_the_selected_ears_and_undo_keeps_the_tool() {
         b.app.editor.scene.model.objects[0].brim_points.push(ear);
     }
     b.app.begin_operation("gizmo_brim_ears");
-    let Some((_, _, Operation::Ears { selected, .. })) = &mut b.app.prepare.operation else { panic!() };
+    let Some((_, _, Operation::Ears(ears::Tool { selected, .. }))) = &mut b.app.prepare.operation else { panic!() };
     *selected = vec![0, 2];
     b.key(Key::Delete, Modifiers::NONE);
     let objects = &b.app.editor.scene.model.objects;
@@ -206,6 +206,18 @@ fn delete_takes_away_the_selected_ears_and_undo_keeps_the_tool() {
     b.undo();
     assert_eq!(b.app.editor.scene.model.objects[0].brim_points.len(), 3);
     assert_eq!(b.open(), Some("gizmo_brim_ears"));
+}
+
+#[test]
+fn the_corners_get_ears_in_one_edit() {
+    let mut b = Bench::new();
+    b.app.begin_operation("gizmo_brim_ears");
+    b.settle();
+    let ears = |b: &Bench| b.app.editor.scene.model.objects[0].brim_points.len();
+    b.press("Auto-generate");
+    assert_eq!(ears(&b), 4);
+    b.undo();
+    assert_eq!(ears(&b), 0);
 }
 
 #[test]
@@ -250,7 +262,9 @@ fn a_style_with_another_font_makes_the_letters_of_that_font_at_once() {
         let catalog = fonts::Catalog::discover(b.dir.path());
         let settings = &mut b.app.desktop.config.settings;
         settings["font"] = serde_json::json!({ "active_font": active.to_string() });
-        for (k, font) in [(1, "Ubuntu"), (2, "Hack")] {
+        // Windows groups the weights of a font apart.
+        let ubuntu = if cfg!(windows) { "Ubuntu Light" } else { "Ubuntu" };
+        for (k, font) in [(1, ubuntu), (2, "Hack")] {
             settings[format!("font:{k}")] = serde_json::json!({
                 "name": format!("Style {k}"), "descriptor": catalog.regular(font).unwrap().descriptor(),
                 "line_height": "10.000000", "depth": "1.000000",
@@ -540,4 +554,35 @@ fn a_drawing_without_its_file_keeps_a_name() {
     b.part_mut().name.clear();
     b.press("+");
     assert_eq!(b.part().name, "SVG shape");
+}
+
+#[test]
+fn a_press_on_the_object_paints_and_one_beside_it_turns_the_view() {
+    let mut b = Bench::new();
+    b.app.action("gizmo_fdm_supports", &b.ctx.clone());
+    b.settle();
+    let painted = |b: &Bench| !b.part().supported_facets.is_empty();
+    let [min, max] = b.bounds().map(DVec3::from);
+    let on = b.on_screen(((min + max) / 2.).with_z(max.z));
+    let aside = b.on_screen(max.with_z(0.)) + vec2(200., 0.);
+    let press = |pos, pressed| Bench::button(pos, PointerButton::Primary, pressed);
+    let view = b.app.camera.yaw;
+    b.frame(vec![Event::PointerMoved(on)]);
+    b.frame(vec![press(on, true)]);
+    assert!(painted(&b), "a press paints at once");
+    b.frame(vec![Event::PointerMoved(on + vec2(30., 0.))]);
+    b.frame(vec![Event::PointerMoved(aside)]);
+    b.frame(vec![press(aside, false)]);
+    b.settle();
+    assert_eq!(b.app.camera.yaw, view);
+    b.undo();
+    assert!(!painted(&b), "a stroke is one step");
+    b.frame(vec![Event::PointerMoved(aside)]);
+    b.frame(vec![press(aside, true)]);
+    for k in 1..5 {
+        b.frame(vec![Event::PointerMoved(aside.lerp(on, k as f32 / 4.))]);
+    }
+    b.frame(vec![press(on, false)]);
+    assert!(!painted(&b));
+    assert_ne!(b.app.camera.yaw, view);
 }
