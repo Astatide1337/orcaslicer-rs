@@ -177,7 +177,9 @@ impl Scene {
             }
             o.instances.truncate(count);
         }
-        self.focus = None;
+        // The original leaves the last of several copies selected.
+        let object = self.selected.first().and_then(|&i| self.model.objects.get(i));
+        self.focus = object.filter(|o| o.instances.len() > 1).and_then(|o| Some(o.instances.last()?.id));
         Ok(())
     }
 
@@ -276,12 +278,12 @@ impl App {
             match &mut dialog {
                 Dialog::Copies(count) => {
                     controls::title(ui, self.tr("Copies of the selected object"));
-                    ui.label(self.tr("Number of copies:"));
-                    let field = ui.add(DragValue::new(count).range(0..=1000));
-                    if ui.data_mut(|d| d.get_temp::<bool>(field.id).is_none()) {
-                        ui.data_mut(|d| d.insert_temp(field.id, true));
-                        field.request_focus();
-                    }
+                    ui.horizontal(|ui| {
+                        ui.label(self.tr("Number of copies:"));
+                        spin(ui, count);
+                    });
+                    ui.add_space(6.);
+                    ui.separator();
                 }
                 Dialog::Modifier(hide) => {
                     controls::title(ui, self.tr("Add Modifier"));
@@ -295,10 +297,16 @@ impl App {
                 }
             }
             controls::answers(ui, |ui| {
-                ok = controls::main(ui, true, self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Enter));
-                if matches!(dialog, Dialog::Copies(_)) && controls::other(ui, true, self.tr("Cancel")).clicked() {
-                    ui.close();
+                if matches!(dialog, Dialog::Copies(_)) {
+                    // The system dialog of the original: two plain buttons, the refusal first.
+                    if controls::other(ui, true, self.tr("Cancel")).clicked() {
+                        ui.close();
+                    }
+                    ok = controls::other(ui, true, self.tr("OK")).clicked();
+                } else {
+                    ok = controls::main(ui, true, self.tr("OK")).clicked();
                 }
+                ok |= ui.input(|i| i.key_pressed(Key::Enter));
             });
         });
         if let Dialog::Modifier(true) = dialog
@@ -318,6 +326,41 @@ impl App {
             self.prepare.list_dialog = Some(dialog);
         }
     }
+}
+
+/// The spin box of `wxGetNumberFromUser`: the number, selected on opening, and its two buttons.
+fn spin(ui: &mut Ui, value: &mut i32) {
+    let line = crate::look::Look::of(ui).line;
+    Frame::new().stroke(Stroke::new(1., line)).inner_margin(2).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        let id = ui.make_persistent_id("copies");
+        let typed = ui.data(|d| d.get_temp::<String>(id));
+        let mut text = typed.unwrap_or_else(|| value.to_string());
+        let edit = TextEdit::singleline(&mut text).id(id).frame(false).desired_width(40.).margin(vec2(6., 6.));
+        let field = ui.add(edit);
+        let mut keep = field.has_focus();
+        if field.changed() {
+            *value = text.trim().parse().unwrap_or(0).clamp(0, 1000);
+        }
+        // Not drawn in the pass before this one: the box has just opened.
+        let (seen, pass) = (id.with("seen"), ui.ctx().cumulative_pass_nr());
+        if !ui.is_sizing_pass() {
+            if ui.data(|d| d.get_temp::<u64>(seen)).is_none_or(|last| last + 1 < pass) {
+                controls::select_all(ui, &field, &text);
+            }
+            ui.data_mut(|d| d.insert_temp(seen, pass));
+        }
+        for (label, step) in [("−", -1), ("+", 1)] {
+            if ui.add(Button::new(label).frame(false).min_size(Vec2::splat(30.))).clicked() {
+                *value = (*value + step).clamp(0, 1000);
+                keep = false;
+            }
+        }
+        ui.data_mut(|d| match keep {
+            true => d.insert_temp(id, text),
+            false => d.remove::<String>(id),
+        });
+    });
 }
 
 #[cfg(test)]
@@ -357,6 +400,7 @@ mod tests {
         s.selected = [0].into();
         s.set_instances(3).unwrap();
         assert_eq!(s.model.objects[0].instances.len(), 3);
+        assert_eq!(s.focus(), Some(s.model.objects[0].instances[2].id));
         s.set_instances(1).unwrap();
         assert_eq!(s.model.objects[0].instances.len(), 1);
         assert!(s.can_convert(ConversionType::FromInch));

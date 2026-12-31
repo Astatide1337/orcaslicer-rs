@@ -197,11 +197,7 @@ impl App {
                     for &i in items.iter().filter(|_| open) {
                         ui.push_id(i, |ui| {
                             let o = &scene.model.objects[i];
-                            let label = if o.instances.len() > 1 {
-                                format!("{} (×{})", o.name, o.instances.len())
-                            } else {
-                                o.name.clone()
-                            };
+                            let label = o.name.clone();
                             let filament = o.config.int("extruder").unwrap_or(1).max(1);
                             let more =
                                 o.instances.len() > 1 || o.volumes.len() > 1 || !o.layer_config_ranges.is_empty();

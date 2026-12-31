@@ -656,21 +656,6 @@ impl Choices {
     ) -> Option<Option<ObjectId>> {
         let o = &s.model.objects[i];
         let mut focus = None;
-        if o.instances.len() > 1 {
-            for (k, inst) in o.instances.iter().enumerate() {
-                if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
-                    continue;
-                }
-                let name = cat.tr("Instance %d").replace("%d", &(k + 1).to_string());
-                let r = line(ui, 57., &name, s.picks(inst.id));
-                self.printable(&mut cell(ui, r.rect, PRINT), cat, i, Some(k), inst.printable);
-                if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
-                    *scope = fields::Scope::Object(o.id);
-                    focus = Some(Some(inst.id))
-                }
-                self.3.push(r);
-            }
-        }
         if o.volumes.len() > 1 {
             for (j, v) in o.volumes.iter().enumerate() {
                 if !rows::visible(o, j) {
@@ -707,7 +692,7 @@ impl Choices {
             }
         }
         if o.layer_config_ranges.is_empty() {
-            return focus;
+            return self.instances(ui, cat, plate, i, s, scope).or(focus);
         }
         // The "Layers" line and the ranges below it, like `ObjectDataViewModel`.
         let unfocused = s.focus().is_none();
@@ -737,6 +722,42 @@ impl Choices {
                 *scope = fields::Scope::Layer(o.id, n);
                 focus = Some(None);
             }
+        }
+        self.instances(ui, cat, plate, i, s, scope).or(focus)
+    }
+    /// The "Instances" line, which the original keeps below the parts and layers.
+    fn instances(
+        &mut self,
+        ui: &mut Ui,
+        cat: &Language,
+        plate: usize,
+        i: usize,
+        s: &Scene,
+        scope: &mut fields::Scope,
+    ) -> Option<Option<ObjectId>> {
+        let o = &s.model.objects[i];
+        if o.instances.len() < 2 {
+            return None;
+        }
+        let mut focus = None;
+        let root = line(ui, 57., cat.tr("Instances"), false);
+        let open = fold(ui, root.rect, 47., Id::new(("fold instances", o.id)));
+        if root.clicked() {
+            *scope = fields::Scope::Object(o.id);
+            focus = Some(None);
+        }
+        for (k, inst) in o.instances.iter().enumerate().filter(|_| open) {
+            if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
+                continue;
+            }
+            let name = cat.tr("Instance %d").replace("%d", &(k + 1).to_string());
+            let r = line(ui, 75., &name, s.picks(inst.id));
+            self.printable(&mut cell(ui, r.rect, PRINT), cat, i, Some(k), inst.printable);
+            if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
+                *scope = fields::Scope::Object(o.id);
+                focus = Some(Some(inst.id))
+            }
+            self.3.push(r);
         }
         focus
     }
