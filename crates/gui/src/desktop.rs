@@ -53,7 +53,7 @@ pub struct Desktop {
     pub about: bool,
     #[cfg(target_os = "linux")]
     pub integration: bool,
-    pub info: bool,
+    pub licence: bool,
     pub tab: usize,
     pub dirty: bool,
     owner: Option<EditorLock>,

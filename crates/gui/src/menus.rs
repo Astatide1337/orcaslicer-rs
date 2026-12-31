@@ -464,7 +464,10 @@ impl Menu<'_> {
         self.sub(ui, "Change Type", "", true, |m, ui| {
             for (label, kind) in TYPES {
                 let seam = kind == Kind::PreciseSeamCenter;
-                let now = m.state.kinds.iter().any(|&k| if seam { k.is_precise_seam_strong() || k.is_precise_seam_weak() } else { k == kind });
+                let now =
+                    m.state.kinds.iter().any(|&k| {
+                        if seam { k.is_precise_seam_strong() || k.is_precise_seam_weak() } else { k == kind }
+                    });
                 let shape = matches!(kind, Kind::SupportBlocker | Kind::SupportEnforcer) || seam;
                 if m.state.shaped && shape {
                     let label = m.app.tr(label);
@@ -591,9 +594,8 @@ impl App {
         let own = parts.first().copied().filter(|_| state.level == Level::Part);
         if let Some(v) = own {
             state.closed = crate::tree::closed(ui, v);
-            state.splits = [true, false].map(|objects| {
-                crate::object_rules::split(true, o.volumes.len(), v.mesh.is_splittable(), objects)
-            });
+            state.splits = [true, false]
+                .map(|objects| crate::object_rules::split(true, o.volumes.len(), v.mesh.is_splittable(), objects));
         }
         state.triangles = own.or(o.volumes.first()).map_or(0, |v| v.mesh.indices().len());
         let lo = o.layer_config_ranges.iter().last().map_or(0., |r| r.0[1]);
@@ -744,7 +746,10 @@ impl App {
 /// The box of a menu.
 pub(crate) fn menu_frame(ui: &Ui) -> Frame {
     let look = Look::of(ui);
-    Frame::new().fill(look.menu_fill()).stroke(Stroke::new(1., look.menu_border())).inner_margin(Margin::symmetric(0, 3))
+    Frame::new()
+        .fill(look.menu_fill())
+        .stroke(Stroke::new(1., look.menu_border()))
+        .inner_margin(Margin::symmetric(0, 3))
 }
 
 /// The mark of a checked entry: a box with a black outline, like the system's.

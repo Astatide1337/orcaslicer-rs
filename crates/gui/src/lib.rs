@@ -1,4 +1,5 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod about;
 mod arranging;
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
@@ -55,10 +56,10 @@ mod mode;
 mod modes_editor;
 mod navigator;
 mod notifications;
-mod object_ops;
 mod nozzle_cards;
 mod nozzle_warning;
 mod nozzles;
+mod object_ops;
 mod pages;
 mod plate_controls;
 mod purge_mode;
@@ -866,15 +867,14 @@ impl App {
         if self.menu_item(ui, "Check for Updates", "", "", true) {
             self.update_check();
         }
-        if self.menu_item(ui, "About OrcaSlicer", "", "", true) {
+        let about = self.tr("&About %s").replace('&', "").replace("%s", "Orca Slicer");
+        if self.menu_row(ui, &about, "", "", true).clicked() {
+            ui.close();
             self.desktop.about = true;
         }
         #[cfg(target_os = "linux")]
         if self.menu_item(ui, "Desktop Integration", "", "", true) {
             self.desktop.integration = true;
-        }
-        if self.menu_item(ui, "System Info", "", "", true) {
-            self.desktop.info = true;
         }
     }
     fn view_items(&mut self, ui: &mut Ui) {

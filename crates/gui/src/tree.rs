@@ -332,11 +332,7 @@ impl Scene {
                 o.layer_config_ranges.insert([lo, hi], cfg);
             }
             Action::SetRange(_, n, [lo, hi]) => {
-                if !lo.is_finite()
-                    || !hi.is_finite()
-                    || lo < 0.
-                    || hi < lo
-                {
+                if !lo.is_finite() || !hi.is_finite() || lo < 0. || hi < lo {
                     return Err("Invalid numeric.".into());
                 }
                 let old = std::mem::take(&mut o.layer_config_ranges);
@@ -485,9 +481,9 @@ fn shape_fields(ui: &mut Ui, cat: &Language, labels: &[&str], size: &mut [f64; 3
             form.texts[i] = ((size[i] * 1000.).round() / 1000.).to_string();
         }
     }
-    crate::controls::tick(ui, &mut form.save, cat.tr("Save these settings as default")).tip(cat.tr(
-        "If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown.",
-    ));
+    crate::controls::tick(ui, &mut form.save, cat.tr("Save these settings as default")).tip(
+        cat.tr("If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown."),
+    );
     crate::controls::tick(ui, &mut form.hide, cat.tr("Don't show again")).tip(cat.tr(
         "If enabled, shapes are added at their default size without asking. The dialog can be turned back on in Preferences.",
     ));
@@ -794,7 +790,8 @@ impl App {
         let icons = ["height_range_layer", "delete", "add"].map(|name| self.icon(name));
         let mut action = None;
         let look = crate::look::Look::of(ui);
-        let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., look.line)).inner_margin(Margin::symmetric(4, 6));
+        let frame =
+            Frame::new().fill(look.panel).stroke(Stroke::new(1., look.line)).inner_margin(Margin::symmetric(4, 6));
         TopBottomPanel::bottom("height range").frame(frame).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.;
@@ -985,7 +982,8 @@ impl App {
             None
         };
         let keep_paint = self.desktop.flag("keep_painting");
-        let modifier = matches!(a, Action::Shape(Some(Kind::ParameterModifier), ..) | Action::Import(Kind::ParameterModifier));
+        let modifier =
+            matches!(a, Action::Shape(Some(Kind::ParameterModifier), ..) | Action::Import(Kind::ParameterModifier));
         if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref(), keep_paint)) {
             self.message = self.tr(&e);
         } else {
@@ -1131,9 +1129,7 @@ mod tests {
             app.editor.scene.model.objects[0].volumes.iter().map(|v| v.mesh.indices().len()).collect::<Vec<_>>()
         };
         let apply = |app: &mut App| {
-            let _ = ctx.run(Default::default(), |ctx| {
-                app.tree_dialog(ctx, Choices::of(Action::Repair))
-            });
+            let _ = ctx.run(Default::default(), |ctx| app.tree_dialog(ctx, Choices::of(Action::Repair)));
             let start = std::time::Instant::now();
             while app.prepare.pending.is_some() {
                 let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));

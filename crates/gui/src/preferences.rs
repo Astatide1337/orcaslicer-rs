@@ -197,34 +197,7 @@ impl App {
                 self.desktop.integration = false;
             }
         }
-        if self.desktop.about {
-            let logo = self.icon("OrcaSlicer");
-            Window::new(self.tr("About OrcaSlicer")).open(&mut self.desktop.about).show(ctx, |ui| {
-                ui.set_max_width(480.);
-                if let Some(image) = logo {
-                    ui.add(image.fit_to_exact_size(vec2(80., 80.)));
-                }
-                ui.heading(concat!("OrcaSlicer ", env!("CARGO_PKG_VERSION")));
-                if ui.button(self.cat.tr("Copy version")).clicked() {
-                    ctx.copy_text(format!("{} {}", self.cat.tr("Version"), env!("CARGO_PKG_VERSION")));
-                }
-                ui.label(self.cat.tr("Orca Slicer is based on PrusaSlicer and BambuStudio"));
-                ui.label(self.cat.tr("Copyright(C) 2026 OrcaSlicer Pte Ltd All Rights Reserved"));
-                ui.hyperlink_to(
-                    self.cat.tr("GNU Affero General Public License, version 3"),
-                    "https://www.gnu.org/licenses/agpl-3.0.html",
-                );
-                ui.hyperlink("https://github.com/OrcaSlicer/OrcaSlicer");
-            });
-        }
-        if self.desktop.info {
-            Window::new(self.tr("System Info")).open(&mut self.desktop.info).show(ctx, |ui| {
-                ui.monospace(&self.desktop.system);
-                if ui.button(self.cat.tr("Copy to clipboard")).clicked() {
-                    ctx.copy_text(self.desktop.system.clone());
-                }
-            });
-        }
+        self.about_dialog(ctx);
         if !self.desktop.preferences {
             return;
         }

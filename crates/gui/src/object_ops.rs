@@ -248,14 +248,13 @@ impl App {
 
     fn replace_from(&mut self, folder: &Path) {
         let found = self.editor.scene.replacements(folder);
-        let mut status =
-            format!("{}{}\n\n", self.tr("Replaced with 3D files from directory:\n"), folder.display());
+        let mut status = format!("{}{}\n\n", self.tr("Replaced with 3D files from directory:\n"), folder.display());
         let cat = &self.cat;
         let result = self.editor.edit(|s| {
             for (i, j, name, new) in found {
-                let line = match new.and_then(|p| {
-                    s.replace_volume(i, j, &p).map_err(|_| "✖ Skipped %s: failed to replace.\n")
-                }) {
+                let line = match new
+                    .and_then(|p| s.replace_volume(i, j, &p).map_err(|_| "✖ Skipped %s: failed to replace.\n"))
+                {
                     Ok(()) => "✔ Replaced %s.\n",
                     Err(line) => line,
                 };
@@ -296,8 +295,7 @@ impl App {
                 }
             }
             controls::answers(ui, |ui| {
-                ok = controls::main(ui, true, self.tr("OK")).clicked()
-                    || ui.input(|i| i.key_pressed(Key::Enter));
+                ok = controls::main(ui, true, self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Enter));
                 if matches!(dialog, Dialog::Copies(_)) && controls::other(ui, true, self.tr("Cancel")).clicked() {
                     ui.close();
                 }
