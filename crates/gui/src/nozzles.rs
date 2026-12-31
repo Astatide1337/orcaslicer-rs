@@ -12,22 +12,28 @@ use std::collections::BTreeMap;
 type Counts = Vec<BTreeMap<Volume, i32>>;
 
 pub(super) fn counts(c: &DynamicConfig) -> Option<Counts> {
-    let max = c.ints("extruder_max_nozzle_count")?;
-    if !has_multi_nozzle_extruder(max) {
-        return None;
-    }
-    let types = c.enums("nozzle_volume_type")?;
+    has_multi_nozzle_extruder(c.ints("extruder_max_nozzle_count")?).then(|| seeded(c))
+}
+/// `seedExtruderNozzleStats`, for what the session has not set.
+fn seeded(c: &DynamicConfig) -> Counts {
+    let max = c.ints("extruder_max_nozzle_count").unwrap_or_default();
+    let types = c.enums("nozzle_volume_type").unwrap_or_default();
     let mut stats = get_extruder_nozzle_stats(c.strings("extruder_nozzle_stats").unwrap_or_default());
-    stats.resize_with(max.len(), Default::default);
+    stats.resize_with(c.floats("nozzle_diameter").map_or(max.len(), <[_]>::len), Default::default);
     for (i, row) in stats.iter_mut().enumerate() {
         if row.is_empty() {
             let t = types.get(i).and_then(|&x| Volume::from_i32(x)).unwrap_or(Volume::Standard);
             let t = if t == Volume::Hybrid { Volume::Standard } else { t };
-            let count = if max[i] == i32::MAX { 1 } else { max[i].max(1) };
+            let count = max.get(i).copied().filter(|n| *n != i32::MAX).unwrap_or(1).max(1);
             row.insert(t, count);
         }
     }
-    Some(stats)
+    stats
+}
+/// Every slice of the original knows how many nozzles each extruder has.
+pub(super) fn seed(c: &mut DynamicConfig) {
+    let stats = Value::Strings(save_extruder_nozzle_stats_to_string(&seeded(c)));
+    c.insert("extruder_nozzle_stats", stats);
 }
 impl App {
     pub(super) fn nozzle_controls(&mut self, ui: &mut Ui) {
@@ -96,5 +102,9 @@ mod tests {
         assert_eq!(seeded[1][&Volume::HighFlow], 1);
         c.insert("extruder_nozzle_stats", Value::Strings(save_extruder_nozzle_stats_to_string(&seeded)));
         assert_eq!(counts(&c).unwrap(), seeded);
+        let mut plain = DynamicConfig::default();
+        plain.insert("nozzle_diameter", Value::Floats(vec![0.4]));
+        seed(&mut plain);
+        assert_eq!(plain.strings("extruder_nozzle_stats").unwrap(), ["Standard#1"]);
     }
 }

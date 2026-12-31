@@ -301,7 +301,7 @@ pub enum Event {
     Lifecycle(String),
     Slicing,
     Progress(usize, u32, String),
-    Done(Result<Output, String>),
+    Done(Box<Result<Output, String>>),
 }
 pub struct Job {
     pub revision: (u64, usize),
@@ -402,6 +402,8 @@ fn slice(
         return Ok(output);
     }
     let path = dir.path().join("project.3mf");
+    let mut scene = scene.clone();
+    crate::nozzles::seed(&mut scene.config);
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
     let stdout = dir.path().join("stdout");
@@ -412,6 +414,7 @@ fn slice(
         save_new(&path, &serde_json::to_vec(&inventory).map_err(|e| e.to_string())?)?;
         command.env("ORCA_GUI_AMS_SLOTS", path);
     }
+    command.env("ORCA_GUI_THUMBNAIL_SIZES", scene.config.string("thumbnails").unwrap_or_default());
     let stderr = {
         let mut state = control.lock().unwrap();
         if state.cancelled {
@@ -558,7 +561,7 @@ impl Job {
                 }
             }
             let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
-            let _ = tx.send(Event::Done(result));
+            let _ = tx.send(Event::Done(Box::new(result)));
         });
         Self { revision, inputs: Default::default(), events, progress: None, control, worker: Some(worker) }
     }
@@ -782,7 +785,7 @@ mod tests {
         let (tx, events) = mpsc::channel();
         let output = Output::new(tempfile::tempdir().unwrap(), vec![1], false);
         let dir = output.dir.path().to_owned();
-        tx.send(Event::Done(Ok(output))).unwrap();
+        tx.send(Event::Done(Box::new(Ok(output)))).unwrap();
         let job = Job {
             revision: (app.editor.revision, 0),
             inputs: Default::default(),
