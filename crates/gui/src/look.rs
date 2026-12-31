@@ -251,28 +251,39 @@ pub fn list<R>(response: &Response, add: impl FnOnce(&mut Ui) -> R) -> Option<R>
 }
 /// `CheckBox`: a square of 15 with a tick.
 pub fn check(ui: &mut Ui, on: &mut bool) -> Response {
+    let mut state = Some(*on);
+    let response = check_all(ui, &mut state);
+    *on = state == Some(true);
+    response
+}
+/// A box for several others, with a dash while they differ. A click then ticks them all.
+pub fn check_all(ui: &mut Ui, state: &mut Option<bool>) -> Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::splat(18.), Sense::click());
     if response.clicked() {
-        *on = !*on;
+        *state = Some(*state != Some(true));
         response.mark_changed();
     }
+    let on = *state != Some(false);
     let look = Look::of(ui);
     let rect = Rect::from_center_size(rect.center(), Vec2::splat(15.));
-    let fill = if !*on {
+    let fill = if !on {
         look.panel
     } else if ui.is_enabled() {
         TEAL
     } else {
         look.track
     };
-    let line = if *on || response.hovered() { fill.lerp_to_gamma(TEAL, 0.5) } else { look.line };
+    let line = if on || response.hovered() { fill.lerp_to_gamma(TEAL, 0.5) } else { look.line };
     ui.painter().rect(rect, 1., fill, Stroke::new(1., line), StrokeKind::Inside);
-    if *on {
+    if state.is_none() {
+        let c = rect.center();
+        ui.painter().hline(c.x - 3.5..=c.x + 3.5, c.y, Stroke::new(1.4, Color32::WHITE));
+    } else if on {
         let c = rect.center();
         let points = vec![c + vec2(-3.5, 0.), c + vec2(-1., 2.5), c + vec2(3.5, -2.5)];
         ui.painter().add(Shape::line(points, Stroke::new(1.4, Color32::WHITE)));
     }
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, ""));
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, ""));
     response
 }
 /// `SwitchButton`: two words in a pill, one of them chosen.

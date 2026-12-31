@@ -357,11 +357,10 @@ impl App {
     pub(super) fn open_ams_sync(&mut self, trays: Vec<orca_device::Tray>) {
         if let Some(b) = &self.settings.bundle {
             if b.filaments.current_is_dirty() {
-                let dirty = b.filaments.dirty_options();
                 self.settings.profiles.modal = Some(crate::profiles::Dialog::Unsaved(
                     crate::profiles::AfterChanges::SyncAms(trays),
                     Kind::Filament,
-                    dirty.into_iter().collect(),
+                    crate::changes::Table::unsaved(b, &[Kind::Filament], &self.cat),
                 ));
                 return;
             }

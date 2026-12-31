@@ -45,7 +45,7 @@ impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
         let edit_icon = self.icon("edit");
-        let sign = self.icon("multi_extruder");
+        let signs = [self.icon("multi_extruder"), self.icon("extruder_sync")];
         let mut pictures = std::collections::HashMap::new();
         for (_, group, _) in settings::fields(self.settings.tab) {
             if !pictures.contains_key(group)
@@ -205,6 +205,7 @@ impl App {
         if show.is_some() {
             ui.ctx().request_repaint();
         }
+        let mut copy = false;
         if let Some(chosen) = chosen {
             // `update_extruder_switch_colors`
             const MARKED: [&str; 6] =
@@ -224,8 +225,16 @@ impl App {
             let page = self.settings.page;
             let own = || settings::fields(tab).filter(|f| f.0 == page && MARKED.contains(&page));
             let changed: Vec<_> = tags.iter().map(|tag| own().any(|f| differs(f.2, tag.column))).collect();
-            if let Some(tag) = tool_switch::show(ui, &tags, chosen, &changed, sign) {
-                self.settings.variant = tags[tag].column;
+            let copies = tool_switch::copies(c, kind, page, &tags[chosen]);
+            let hint = self.cat.tr(if copies {
+                "Synchronize the modification of parameters to the corresponding parameters of another extruder."
+            } else {
+                "Synchronization of different extruder drives or nozzle volume types is not supported."
+            });
+            match tool_switch::show(ui, &tags, chosen, &changed, signs, (hint, copies)) {
+                Some(tool_switch::Click::Tag(tag)) => self.settings.variant = tags[tag].column,
+                Some(tool_switch::Click::Copy) => copy = true,
+                None => {}
             }
         }
         let mut action = None;
@@ -392,6 +401,9 @@ impl App {
         }
         if let Some(action) = modes {
             self.change_modes(action);
+        }
+        if copy && let Some(chosen) = chosen {
+            self.copy_values(kind, &tags, chosen);
         }
     }
 }

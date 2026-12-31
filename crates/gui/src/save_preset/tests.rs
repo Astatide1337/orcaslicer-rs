@@ -123,7 +123,7 @@ fn own_preset_saves_directly_and_temperatures_warn() -> Result<()> {
     app.answer_temperatures(w, "Cancel")?;
     assert!(app.settings.profiles.modal.is_none());
     // Silenced, and a changed preset of the user's needs no new name.
-    let keys = BTreeSet::from(["nozzle_temperature_initial_layer".to_owned()]);
+    let keys = BTreeSet::new();
     let switch = crate::profiles::Switch { kind: Kind::Filament, name: "PLA".into(), physical: None, slot: 0 };
     app.request_save(Kind::Filament, Some((AfterChanges::Select(switch), keys)))?;
     assert!(app.settings.profiles.modal.is_none());

@@ -16,7 +16,7 @@ const MODIFIED: &str = " (modified)";
 /// First layer and other layer bed temperatures in the order of BedType.
 const BEDS: [&str; 6] = ["cool", "eng", "hot", "textured", "textured_cool", "supertack"];
 
-/// The preset change that waits for the save, with the options to keep.
+/// The preset change that waits for the save, with the options that are not saved.
 pub type Next = Option<(AfterChanges, BTreeSet<String>)>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -232,8 +232,9 @@ impl App {
         let coll = b.collection_mut(form.kind);
         let original = coll.selected()?.clone();
         if let Some((_, keys)) = &form.next {
-            let mut filtered = coll.find(&original.name).ok_or("Unknown preset")?.config.clone();
-            filtered.apply_only(&original.config, keys.iter().map(String::as_str), true)?;
+            let mut filtered = original.config.clone();
+            let saved = &coll.find(&original.name).ok_or("Unknown preset")?.config;
+            filtered.apply_only(saved, keys.iter().map(String::as_str), true)?;
             coll.edited.as_mut().unwrap().config = filtered;
         }
         if let Err(e) = self.settings.save_preset(&form) {

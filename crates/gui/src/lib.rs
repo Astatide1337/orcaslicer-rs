@@ -59,6 +59,7 @@ mod ramming;
 mod texture_import;
 mod texture_library;
 pub use links::is_link;
+mod changes;
 mod chooser;
 mod clearance;
 mod clone;
