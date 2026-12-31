@@ -4,7 +4,8 @@ use egui::{FontFamily, FontId, Id, Pos2, Sense, Stroke, StrokeKind, Vec2, Widget
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 204);
 const INK: Color32 = Color32::from_gray(242);
-const TEXT: f32 = 16.;
+/// An 18 pixel font of ImGui, which counts from the ascent to the descent of the letters.
+pub(super) const TEXT: f32 = 18. / 1.172;
 const ROW: f32 = 24.;
 const TEAL: Color32 = Color32::from_rgb(0, 150, 136);
 const OPTION_NAMES: [&str; 9] = [

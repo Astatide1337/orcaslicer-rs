@@ -79,8 +79,8 @@ pub(super) fn card(
     let paint = ui.painter().clone();
     paint.rect_filled(rect, 4., look.panel);
     let at = |x: f32, y: f32| rect.min + vec2(x, y);
-    let font = FontId::proportional(crate::look::TEXT);
-    let bold = crate::look::bold(ui, crate::look::TEXT);
+    let font = FontId::proportional(crate::look::CANVAS);
+    let bold = crate::look::bold(ui, crate::look::CANVAS);
 
     let bar = Rect::from_min_size(
         at(PADDING, HEIGHT - 11. * SCALE - 1.2 * LINE),
@@ -158,7 +158,7 @@ pub(super) fn card(
         let (page, pages) = tips.place();
         let line = format!("{page}/{pages}");
         let end = pos2(rect.right() - PADDING - 2. * BUTTON - 16. * SCALE, middle);
-        paint.text(end, Align2::RIGHT_CENTER, line, FontId::proportional(crate::look::TEXT), look.text);
+        paint.text(end, Align2::RIGHT_CENTER, line, FontId::proportional(crate::look::CANVAS), look.text);
         for (x, name, back) in
             [(351.5, "notification_arrow_left:white", true), (405.5, "notification_arrow_right:white", false)]
         {

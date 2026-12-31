@@ -72,7 +72,7 @@ impl App {
                 paint.add(Shape::convex_polygon(corners.map(place).to_vec(), marked, Stroke::NONE));
             }
             let word = self.cat.context("Camera View", face.0).to_owned();
-            let text = paint.layout_no_wrap(word, FontId::proportional(15.5), look.cube_text());
+            let text = paint.layout_no_wrap(word, FontId::proportional(crate::look::CANVAS), look.cube_text());
             let half = text.size() / 2.;
             plane_text(ui, &text, |v| {
                 let v = (v - half) / HALF;

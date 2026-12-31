@@ -96,7 +96,7 @@ impl Rail {
     }
     pub fn label(&self, ui: &mut Ui, i: usize, text: String, offset: f32) -> Response {
         let pos = self.at(i);
-        let font = FontId::proportional(16.);
+        let font = FontId::proportional(super::legend::TEXT);
         let galley = ui.painter().layout_no_wrap(text.clone(), font, BRAND_COLOR);
         let rect = if self.vertical {
             Rect::from_center_size(pos + vec2(-44., offset), vec2(62., 38.))
@@ -117,7 +117,7 @@ impl Rail {
                     rect.center() + vec2(0., if i == 0 { -9. } else { 9. }),
                     Align2::CENTER_CENTER,
                     line,
-                    FontId::proportional(16.),
+                    FontId::proportional(super::legend::TEXT),
                     BRAND_COLOR,
                 );
             }

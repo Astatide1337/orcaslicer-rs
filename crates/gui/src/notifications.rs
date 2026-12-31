@@ -87,8 +87,8 @@ struct Notice {
     action: Action,
     age: f32,
     revision: Option<u64>,
-    /// Only the first two lines are shown.
-    short: bool,
+    /// Shows two lines and a link to the rest: `m_multiline` is off.
+    short: Option<bool>,
     source: Source,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -110,6 +110,10 @@ impl Notice {
         let stays = duration == 0
             || matches!(self.action, Action::Export(_, Some(_)) | Action::Object(..) | Action::VendorUpdate);
         (!stays).then_some(duration as f32)
+    }
+    /// `PopNotification::init`: up to six lines are all shown at first.
+    fn is_short(&mut self, lines: usize) -> bool {
+        *self.short.get_or_insert(lines > 6)
     }
     fn opacity(&self) -> f32 {
         self.lifetime().map_or(1., |duration| (1. - (self.age - duration) / 2.).clamp(0., 1.))
@@ -139,7 +143,7 @@ impl Manager {
                 || (n.text == text && n.action == action)
                 || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
-        self.items.push(Notice { level, text, action, revision, age: 0., short: false, source });
+        self.items.push(Notice { level, text, action, revision, age: 0., short: None, source });
         self.items.sort_by_key(|n| n.level);
     }
     pub fn exported(&mut self, path: &Path) {
@@ -364,7 +368,6 @@ impl Manager {
         self.push(level, text.clone(), action.clone(), Some(revision));
         if let Some(n) = self.items.iter_mut().find(|n| n.text == text && n.action == action) {
             n.source = Source::Check;
-            n.short = n.level == Level::Error && !matches!(n.action, Action::Jump(_));
         }
     }
     /// Closing a notice does not make its plate printable.
@@ -499,8 +502,10 @@ impl App {
         let objects = &self.editor.scene.model.objects;
         let job = &self.job;
         let manager = &mut self.notices;
+        // The G-code window opens later than the card of the slicing progress and lies above it.
+        let progress = manager.items.iter().filter(|n| shown(n)).all(|n| n.level == Level::ProgressBar);
         Area::new("notifications".into())
-            .order(Order::Foreground)
+            .order(if preview && progress { Order::Middle } else { Order::Foreground })
             .movable(false)
             // `SLIDER_RIGHT_MARGIN` and `SLIDER_BOTTOM_MARGIN` in the preview
             .anchor(Align2::RIGHT_BOTTOM, if sliders { [-98.4, -38.4] } else { [-10., -10.] })
@@ -546,7 +551,7 @@ impl App {
                                 ui.spacing_mut().item_spacing.y = 0.;
                                 ui.spacing_mut().interact_size.y = 18.;
                                 for style in [TextStyle::Body, TextStyle::Button] {
-                                    let font = FontId::proportional(crate::look::TEXT);
+                                    let font = FontId::proportional(crate::look::CANVAS);
                                     ui.style_mut().text_styles.insert(style, font);
                                 }
                                 ui.horizontal_top(|ui| {
@@ -563,12 +568,12 @@ impl App {
                                             });
                                             ui.label(path.display().to_string());
                                         } else {
-                                            let few = if n.short { 2 } else { usize::MAX };
+                                            let few = if n.is_short(n.text.lines().count()) { 2 } else { usize::MAX };
                                             for line in n.text.lines().take(few) {
                                                 ui.label(RichText::new(cat.tr(line)).line_height(Some(18.)));
                                             }
-                                            if n.short && ui.link(cat.tr("More")).clicked() {
-                                                n.short = false;
+                                            if n.short == Some(true) && ui.link(cat.tr("More")).clicked() {
+                                                n.short = Some(false);
                                             }
                                         }
                                         match &n.action {
@@ -619,9 +624,9 @@ impl App {
                             if corner_button(ui, place, "×") {
                                 close = Some(i);
                             }
-                            if n.text.lines().count() > 3 && !n.short {
+                            if n.text.lines().count() > 3 && n.short != Some(true) {
                                 let place = Rect::from_min_size(rect.right_bottom() - vec2(26., 25.), Vec2::splat(16.));
-                                n.short = corner_button(ui, place, "–");
+                                n.short = corner_button(ui, place, "–").then_some(true).or(n.short);
                             }
                         });
                     }
@@ -637,6 +642,9 @@ impl App {
                     }
                 });
             });
+        if preview && progress {
+            ctx.move_to_top(LayerId::new(Order::Middle, "G-code".into()));
+        }
         if let Some(open) = fold {
             self.desktop.config.settings["app"]["show_hints"] = open.into();
         }
@@ -730,11 +738,11 @@ fn block(
     if n.source != Source::Project {
         words = format!("{}\n{words}", cat.tr(if serious { "Serious warning:" } else { "Error:" }));
     }
-    let font = FontId::proportional(crate::look::TEXT);
+    let font = FontId::proportional(crate::look::CANVAS);
     let mut job = text::LayoutJob::simple(words, font.clone(), Color32::WHITE, 450. - 90.);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
     let words = ui.fonts_mut(|f| f.layout_job(job.clone()));
-    let compact = n.short && words.rows.len() > 2;
+    let compact = n.is_short(words.rows.len());
     let more = cat.tr("More");
     let words = if compact {
         let width = ui.painter().layout_no_wrap(more.into(), font.clone(), Color32::WHITE).size().x;
@@ -775,7 +783,7 @@ fn block(
         ui.painter().galley(place, line, color);
         if r.clicked() {
             if compact {
-                n.short = false;
+                n.short = Some(false);
             } else {
                 clicked.jump = true;
             }
