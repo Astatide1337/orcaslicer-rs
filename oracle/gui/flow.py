@@ -1366,12 +1366,12 @@ def drive():
                 return
             if purge:
                 time.sleep(3)
-                click(140, 263)
+                click(*find('Purge mode'))
                 capture('purge')
-                click(770, 420)  # Fast
-                click(406, 510)
+                click(*find('Fast'))
+                click(*find_button('Confirm'))
                 flush(.6)
-                click(140, 263)
+                click(*find('Purge mode'))
                 capture('fast')
                 # The selected card has a tinted background.
                 assert max(pixels('4x4+850+470')) < 240 < min(pixels('4x4+600+470'))
@@ -1629,6 +1629,7 @@ def drive():
                 return
             if filament_flow:
                 def save_settings():
+                    flush(.6)  # Let the modal close before sending the shortcut.
                     control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
                     before = {p: p.stat().st_mtime_ns for p in root.glob('*.3mf')}
                     test.XTestFakeKeyEvent(display, control, 1, 0)
@@ -1667,42 +1668,49 @@ def drive():
                 print('Round plate of 200 mm saved with 72 points')
                 return
             if os.environ.get('ORCA_GUI_MIXED'):
-                side(61, 353)  # Add a physical filament
-                side(207, 374)
+                _, header = find('Filament')
+                click(386, header)  # Add a physical filament
+                click(*find('Add Mixed Filament'))
                 capture('mixed_open')
-                click(426, 507)
+                cancel, y = find_button('Cancel')
+                click(cancel + 110, y)  # OK
                 created = save_settings()
                 if (created['filament_is_mixed'][-1] != '1'
                         or created['filament_mixed_components'][-1] != '1,2'
                         or created['filament_mixed_sublayer_ratios'][-1] != '0.5000,0.5000'):
                     raise RuntimeError(('Wrong mixed filament defaults', created['filament_mixed_components']))
-                side(118, 374)  # Virtual filament swatch
-                click(422, 478)  # Gradient Effect
-                click(623, 455, count=2)  # Add a custom curve anchor
-                click(421, 561)  # Per-part gradient
+                _, title = find('Mixed Filament')
+                click(23, title + 34)  # Virtual filament swatch
+                click(*find('Gradient Effect'))
+                click(247, 409)  # Add a custom anchor on the selected curve
+                click(176, 524)  # Per-part gradient
                 capture('mixed_gradient')
-                click(428, 591)
+                cancel, y = find_button('Cancel')
+                click(cancel + 110, y)  # OK
                 edited = save_settings()
                 if (edited['filament_mixed_gradient_range'][-1] != '0.9000,0.1000'
                         or edited['filament_mixed_gradient_per_part'][-1] != '1'
                         or edited['filament_mixed_gradient_curve'][-1].count('|') != 2):
                     raise RuntimeError(('Wrong gradient settings', edited['filament_mixed_gradient_curve']))
-                side(118, 374)
-                click(563, 591)  # Delete mixed filament
+                _, title = find('Mixed Filament')
+                click(425, title)  # Remove all mixed filaments
                 capture('mixed_delete')
-                click(586, 430)
+                no, y = find_button('No')
+                click(no - 110, y)  # Yes
                 removed = save_settings()
                 if removed['filament_is_mixed'] != ['0', '0'] or len(removed['filament_colour']) != 2:
                     raise RuntimeError(('Mixed slot survived deletion', removed['filament_is_mixed']))
                 print('Mixed filament defaults, custom gradient and deletion saved')
                 return
             if os.environ.get('ORCA_GUI_DECOMPOSE'):
-                side(61, 353)
-                side(106, 374)
-                side(26, 395, 3)
-                side(79, 408)
+                _, header = find('Filament')
+                click(386, header)
+                click(386, header)
+                click(215, header + 46)
+                click(*find('Decompose Color'))
                 capture('decompose')
-                click(434, 503)
+                cancel, y = find_button('Cancel')
+                click(cancel - 44, y)  # OK
                 saved = save_settings()
                 actual = (saved['filament_mixed_components'][-1], saved['filament_mixed_sublayer_ratios'][-1],
                           saved['filament_colour'][-1])

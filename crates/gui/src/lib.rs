@@ -44,6 +44,7 @@ mod mcp;
 mod mesh_export;
 mod migrate;
 mod mixed_dialog;
+mod mixed_sidebar;
 mod mode;
 mod modes_editor;
 mod notifications;
@@ -1046,7 +1047,7 @@ impl App {
             && !self.settings.profiles.flush
             && self.settings.profiles.mix.is_none()
             && self.settings.profiles.decompose.is_none()
-            && self.settings.profiles.remove_mix.is_none()
+            && self.settings.profiles.question.is_none()
             && self.settings.pending.is_none()
             && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
