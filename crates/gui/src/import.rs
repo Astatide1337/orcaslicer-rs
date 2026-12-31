@@ -114,7 +114,7 @@ impl Batch {
                 continue;
             }
             let dir = tempfile::tempdir()?;
-            let mut count = 0;
+            let first = files.len();
             for (name, bytes) in project::model_archive_entries(source)? {
                 let member = Path::new(&name);
                 if !local(member) {
@@ -124,12 +124,13 @@ impl Batch {
                 std::fs::create_dir_all(p.parent().ok_or(io::ErrorKind::InvalidData)?)?;
                 std::fs::write(&p, bytes)?;
                 if model_file(&p) {
-                    count += 1;
-                    files.push((p, true));
+                    files.push((p, false));
                 }
             }
-            if count == 0 {
-                return Err(io::Error::other("No supported files found in the archive."));
+            match files.len() - first {
+                0 => return Err(io::Error::other("No supported files found in the archive.")),
+                1 => files[first].1 = true,
+                _ => {}
             }
             folders.push(dir);
         }
@@ -494,12 +495,25 @@ impl App {
             match &mut prompt {
                 Prompt::Computing(_) => unreachable!("handled before import controls"),
                 Prompt::Archive(batch) => {
-                    ui.heading(self.tr("Select files to import"));
+                    ui.heading(self.tr("Archive preview"));
+                    ui.set_min_width(360.);
+                    ui.strong(self.tr("filename"));
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
                         for (path, on) in &mut batch.files {
                             let name =
                                 batch.folders.iter().find_map(|dir| path.strip_prefix(dir.path()).ok()).unwrap_or(path);
                             ui.checkbox(on, name.to_string_lossy().as_ref());
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        for (checked, label) in [(true, "All"), (false, "None")] {
+                            if ui.button(self.tr(label)).clicked() {
+                                for (path, on) in &mut batch.files {
+                                    if batch.folders.iter().any(|dir| path.starts_with(dir.path())) {
+                                        *on = checked;
+                                    }
+                                }
+                            }
                         }
                     });
                 }
@@ -592,11 +606,15 @@ impl App {
                 }
             }
             ui.horizontal(|ui| {
-                let ok = if matches!(prompt, Prompt::Colors(_)) { "Confirm" } else { "OK" };
-                let confirm = ui.button(self.tr(ok));
+                let (ok, ready) = match &prompt {
+                    Prompt::Archive(batch) => ("Open", batch.files.iter().any(|(_, checked)| *checked)),
+                    Prompt::Colors(_) => ("Confirm", true),
+                    _ => ("OK", true),
+                };
+                let confirm = ui.add_enabled(ready, Button::new(self.tr(ok)));
                 if pending {
                     confirm.on_hover_text(&reminder);
-                } else if confirm.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                } else if ready && (confirm.clicked() || ui.input(|i| i.key_pressed(Key::Enter))) {
                     answer = Some(true);
                 }
                 ui.button(self.tr("Cancel")).clicked()
@@ -859,7 +877,11 @@ mod tests {
         let Some(Prompt::Archive(batch)) = &mut app.files.import else { panic!() };
         assert_eq!(batch.files.len(), 2);
         let dir = batch.folders[0].path().to_owned();
-        batch.files[0].1 = false;
+        assert!(batch.files.iter().all(|(_, on)| !on));
+        key(&mut app, &ctx, Key::Enter);
+        assert!(app.editor.scene.model.objects.is_empty());
+        let Some(Prompt::Archive(batch)) = &mut app.files.import else { panic!() };
+        batch.files[1].1 = true;
         key(&mut app, &ctx, Key::Enter);
         assert!(!dir.exists());
         assert_eq!(app.editor.scene.model.objects.len(), 1, "{}", app.message);

@@ -904,10 +904,10 @@ src/slic3r/GUI/DockPanel.cpp	107	na		Toolkit code with no behaviour of its own: 
 src/slic3r/GUI/DockPanel.hpp	57	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/DownloadProgressDialog.cpp	230	todo		
 src/slic3r/GUI/DownloadProgressDialog.hpp	66	todo		
-src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/DownloaderFileGet.cpp	454	todo		
-src/slic3r/GUI/DownloaderFileGet.hpp	45	todo		
+src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui/src/links.rs	oracle/app_config,oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/DownloaderFileGet.cpp	454	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/DownloaderFileGet.hpp	45	partial	crates/gui/src/links.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/DragCanvas.cpp	265	todo		
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
@@ -935,8 +935,8 @@ src/slic3r/GUI/FilamentMapPanel.cpp	773	partial	crates/gui/src/filament_grouping
 src/slic3r/GUI/FilamentMapPanel.hpp	131	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; manual and auto modes, nozzle-count setup link and live match replay open
 src/slic3r/GUI/FilamentPickerDialog.cpp	856	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FilamentPickerDialog.hpp	126	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/FileArchiveDialog.cpp	425	todo		
-src/slic3r/GUI/FileArchiveDialog.hpp	137	todo		
+src/slic3r/GUI/FileArchiveDialog.cpp	425	partial	crates/gui/src/import.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
+src/slic3r/GUI/FileArchiveDialog.hpp	137	partial	crates/gui/src/import.rs	oracle/gui/flow.py,cargo test --release -p orca-gui
 src/slic3r/GUI/FrameProfiler.cpp	157	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/FrameProfiler.hpp	66	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py; ORCA_GUI_RELOAD_GCODE=1 covers the belt marker and raw/designed views

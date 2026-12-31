@@ -115,6 +115,8 @@ def drive():
     rack_flow = bool(os.environ.get("ORCA_GUI_RACK"))
     assist_flow = bool(os.environ.get("ORCA_GUI_EXTERNAL_ASSIST"))
     object_details = bool(os.environ.get("ORCA_GUI_OBJECT_DETAILS"))
+    archive_import = bool(os.environ.get("ORCA_GUI_FILE_ARCHIVE"))
+    download_flow = os.environ.get("ORCA_GUI_MODEL_DOWNLOAD")
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -194,7 +196,8 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow or assist_flow or object_details:
+        if (grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow
+                or assist_flow or object_details or archive_import or download_flow):
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -223,7 +226,7 @@ def drive():
                 'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
                             'filament': 'Bambu PLA Basic @BBL A2L 0.4 nozzle'},
             }))
-        if object_details:
+        if object_details or archive_import or download_flow:
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD/details.3mf"\n')
@@ -311,7 +314,41 @@ def drive():
             chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
             chooser.chmod(0o755)
             env["PATH"] = f"{tools}:{env['PATH']}"
+        download_server = None
         opened = cube
+        if archive_import:
+            opened = root / 'models.zip'
+            with zipfile.ZipFile(opened, 'w') as archive:
+                archive.write(cube, 'alpha.obj')
+                archive.write(cube, 'sub/bravo.obj')
+        if download_flow:
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from threading import Event, Thread
+
+            download_started, finish_download = Event(), Event()
+            model_bytes = cube.read_bytes()
+
+            class ModelDownload(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    if self.path != '/fixture.obj':
+                        self.send_error(404)
+                        return
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(model_bytes)))
+                    self.end_headers()
+                    self.wfile.write(model_bytes[:64])
+                    self.wfile.flush()
+                    download_started.set()
+                    if finish_download.wait(30):
+                        self.wfile.write(model_bytes[64:])
+
+                def log_message(self, *args):
+                    pass
+
+            download_server = ThreadingHTTPServer(('127.0.0.1', 0), ModelDownload)
+            Thread(target=download_server.serve_forever, daemon=True).start()
+            opened = f'orcaslicer://open/?file=http://127.0.0.1:{download_server.server_port}/fixture.obj'
+            env['NO_PROXY'] = env['no_proxy'] = '127.0.0.1'
         if reload_flow:
             opened = root / 'belt.gcode'
             fixture = Path('crates/gcode-viewer/tests/offset.gcode').read_text()
@@ -397,6 +434,56 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if archive_import:
+                capture('archive-preview')
+                checkboxes = '14x34+460+393'
+                unchecked = pixels(checkboxes)
+                click(471, 442)  # All
+                assert pixels(checkboxes) != unchecked
+                capture('archive-all-selected')
+                click(509, 442)  # None
+                assert pixels(checkboxes) == unchecked
+                click(466, 420)  # sub/bravo.obj
+                capture('archive-member-selected')
+                click(477, 463)  # Open
+                flush(2)
+                ctrl('s')
+                saved = root / 'details.3mf'
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    settings = archive.read('Metadata/model_settings.config').decode()
+                assert 'bravo' in settings and 'alpha' not in settings, settings
+                print('Archive preview imported just the selected OBJ member')
+                return
+            if download_flow:
+                flush(1)
+                capture('download-confirm')
+                click(55, 149)  # Download
+                until(download_started.is_set)
+                flush(1)
+                capture('download-progress')
+                folder = root / 'OrcaSlicer/downloads'
+                file = folder / 'fixture.obj'
+                if download_flow == 'cancel':
+                    until(lambda: folder.exists() and any(folder.iterdir()))
+                    click(48, 292)  # Cancel
+                    finish_download.set()
+                    until(lambda: not any(folder.iterdir()))
+                    assert not file.exists()
+                    print('Cancel removed the partial model download')
+                    return
+                finish_download.set()
+                until(file.exists)
+                assert file.read_bytes() == cube.read_bytes()
+                flush(2)
+                ctrl('s')
+                saved = root / 'details.3mf'
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    settings = archive.read('Metadata/model_settings.config').decode()
+                assert 'fixture' in settings, settings
+                print('orcaslicer:// downloaded an OBJ over loopback and opened the model')
+                return
             if object_details:
                 click(85, 146, 3)
                 flush(.8)
@@ -2356,6 +2443,10 @@ def drive():
             if app.poll() is None:
                 app.terminate()
             app.wait()
+            if download_server:
+                finish_download.set()
+                download_server.shutdown()
+                download_server.server_close()
             if help_server:
                 help_server.shutdown()
                 help_server.server_close()
