@@ -179,15 +179,20 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
 }
 
 fn paint_menu_mark(ui: &Ui, mark: &str) {
-    if !mark.is_empty() {
-        let rect = ui.min_rect();
-        ui.painter().text(
-            rect.left_bottom() + vec2(12., -13.5),
-            Align2::CENTER_CENTER,
-            mark,
-            FontId::proportional(12.),
-            look::Look::of(ui).text,
-        );
+    let at = ui.min_rect().left_bottom() + vec2(12., -13.5);
+    let colour = look::Look::of(ui).text;
+    match mark {
+        "✓" => {
+            let path = [vec2(-4., 0.), vec2(-1., 3.), vec2(4., -3.)].map(|point| at + point);
+            ui.painter().add(Shape::line(path.to_vec(), Stroke::new(1.5, colour)));
+        }
+        "●" => {
+            ui.painter().circle_filled(at, 4., colour);
+        }
+        "○" => {
+            ui.painter().circle_stroke(at, 4., Stroke::new(1., colour));
+        }
+        _ => {}
     }
 }
 
@@ -977,7 +982,9 @@ impl App {
                 if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
                     continue;
                 }
-                if id == "deselect_all" && Popup::is_any_open(ctx) {
+                if id == "deselect_all"
+                    && (Popup::is_any_open(ctx) || self.prepare.operation.is_some() || self.prepare.brush.is_some())
+                {
                     continue;
                 }
                 if id == "toggle_auto_drop" && !self.prepare.object_focus {
