@@ -90,7 +90,7 @@ def drive():
     def capture(name):
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
-    def click_label(name, label, crop):
+    def click_label(name, label, crop, *, phrase=False, offset=0):
         capture(name)
         picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
                                            crop, '-resize', '200%', 'png:-'])
@@ -101,20 +101,26 @@ def drive():
             if len(word) == 12 and word[0] == '5':
                 lines.setdefault(tuple(word[1:5]), []).append(word)
         for line in lines.values():
-            if ' '.join(w[11] for w in line).lower() == label.lower():
-                _, left, top = crop.split('+')
-                x, y, width, height = map(int, line[0][6:10])
-                click(int(left) + x // 2 + width // 4, int(top) + y // 2 + height // 4)
-                return
+            target = label.lower().split()
+            actual = [w[11].lower() for w in line]
+            starts = range(len(line) - len(target) + 1) if phrase else [0] if actual == target else []
+            for index in starts:
+                if actual[index:index + len(target)] == target:
+                    _, left, top = crop.split('+')
+                    x, y, width, height = map(int, line[index][6:10])
+                    click(int(left) + x // 2 + width // 4 + offset, int(top) + y // 2 + height // 4)
+                    return
         raise RuntimeError(f'{name} is missing the control {label!r}')
 
     output = Path(sys.argv[1]).resolve()
     cloud_flow = bool(os.environ.get("ORCA_GUI_CLOUD_ACCOUNT"))
     vendor_flow = os.environ.get("ORCA_GUI_VENDOR_UPDATE")
+    bambu_lan = bool(os.environ.get("ORCA_GUI_BAMBU_LAN"))
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     print_all = bool(os.environ.get("ORCA_GUI_PRINT_ALL"))
     rack_flow = bool(os.environ.get("ORCA_GUI_RACK"))
+    fonts_flow = bool(os.environ.get("ORCA_GUI_EMBOSS_FONTS"))
     assist_flow = bool(os.environ.get("ORCA_GUI_EXTERNAL_ASSIST"))
     object_details = bool(os.environ.get("ORCA_GUI_OBJECT_DETAILS"))
     archive_import = bool(os.environ.get("ORCA_GUI_FILE_ARCHIVE"))
@@ -201,7 +207,7 @@ def drive():
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
         if (grouping or migrate or bundles or purge or reload_flow or print_all or rack_flow
-                or assist_flow or object_details or archive_import or download_flow):
+                or assist_flow or object_details or archive_import or download_flow or fonts_flow):
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -221,8 +227,8 @@ def drive():
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
                             'filament': 'Bambu PLA Basic @BBL A1'},
-            } if assist_flow else {
-                'app': {'version': '2.5.5'},
+            } if assist_flow or fonts_flow else {
+                'app': {'version': '2.5.5', **({'save_project_choise': 'no'} if fonts_flow else {})},
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
             } if bundles else {
@@ -234,6 +240,12 @@ def drive():
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD/details.3mf"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        if fonts_flow:
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\ncat "$PWD/emboss-path"\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
         if print_all:
@@ -484,8 +496,103 @@ def drive():
             fixture = fixture.replace('; belt_printer = 0', '; belt_printer = 1').replace(
                 '; CONFIG_BLOCK_END', '; CONFIG_BLOCK_END\n; belt_slice_rotation_angle = 45')
             opened.write_text(fixture)
+        native_printer = None
+        if bambu_lan:
+            from oracle.gui.bambu_lan import CODE, Printer
+            data = root / 'OrcaSlicer'
+            system = data / 'system'
+            system.mkdir(parents=True)
+            profiles = cube.parents[2] / 'resources/profiles'
+            for name in ('BBL', 'BBL.json', 'OrcaFilamentLibrary', 'OrcaFilamentLibrary.json'):
+                (system / name).symlink_to(profiles / name)
+            (data / 'OrcaSlicer.conf').write_text(json.dumps({
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A1 0.4 nozzle', 'process': '0.20mm Standard @BBL A1',
+                            'filament': 'Bambu PLA Basic @BBL A1'},
+            }))
+            native_printer = Printer(root / "native-printer", 2021, 8883, 990)
         app = subprocess.Popen([program, opened], env=env, cwd=root)
         try:
+            if native_printer:
+                def text(name, crop='1280x450+0+0'):
+                    capture(name)
+                    picture = subprocess.check_output(['convert', str(output / (name + '.png')), '-crop',
+                                                       crop, '-resize', '200%', 'png:-'])
+                    return subprocess.check_output(
+                        ['tesseract', 'stdin', 'stdout', '--psm', '11'], input=picture,
+                        stderr=subprocess.DEVNULL, env=dict(os.environ, OMP_THREAD_LIMIT='1')).decode()
+
+                until(lambda: 'Bambu Lab A1' in text('native-prepare', '344x320+0+0'))
+                click(1109, 44)
+                until(lambda: list(root.glob('orca-gui-*/sliced.gcode.3mf')))
+                until(lambda: 'Slice complete' in text('native-sliced', '470x165+810+655'))
+                click(415, 45)
+                until(lambda: 'Select Printer' in text('native-device'))
+                click_label('native-picker-button', 'Select Printer', '1280x180+0+0')
+                until(lambda: 'Loopback Bambu' in text('native-discovery'))
+                click_label('native-announcement', 'Loopback Bambu', '1280x500+0+0', phrase=True)
+                until(lambda: 'Access code' in text('native-pairing'))
+                click_label('native-code-input', 'Access code', '1280x600+0+0', offset=82)
+                # Xvfb runs without a window manager to set keyboard focus.
+                x.XDefaultRootWindow.restype = ctypes.c_ulong
+                ancestor, parent = ctypes.c_ulong(), ctypes.c_ulong()
+                children, count = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+                x.XQueryTree(display, ctypes.c_ulong(x.XDefaultRootWindow(display)),
+                             ctypes.byref(ancestor), ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count))
+                focused = False
+                for child in children[:count.value]:
+                    name = ctypes.c_char_p()
+                    x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                    if name.value == b'OrcaSlicer':
+                        x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                        focused = True
+                    if name:
+                        x.XFree(name)
+                    if focused:
+                        break
+                if children:
+                    x.XFree(children)
+                assert focused, "OrcaSlicer main window is missing"
+                flush(.2)
+                for digit in CODE:
+                    key(digit)
+                click_label('native-connect', 'Connect', '1280x600+0+0')
+
+                def status_visible():
+                    screen = text('native-status', '1280x570+0+0')
+                    return all(word in screen for word in ('Loopback Bambu', '54.5', '218.0', 'IDLE'))
+
+                until(status_visible)
+                found, = (data / 'bambu-lan').glob('*.json')
+                assert found.stat().st_mode & 0o777 == 0o600
+                assert json.loads(found.read_text())['code'] == CODE
+
+                def reports():
+                    return [json.loads(line) for line in (native_printer.root / "mqtt").read_text().splitlines()]
+
+                def uploaded():
+                    return list(native_printer.root.glob('*.3mf'))
+
+                click_label('native-print-button', 'Print', '140x170+0+306', phrase=True)
+                until(lambda: 'Send print job' in text('native-send-dialog', '470x150+18+83'))
+                click(99, 258)  # Send only
+                until(lambda: 'File uploaded' in text('native-sent'))
+                assert not any(packet.get('print', {}).get('command') == 'project_file' for packet in reports())
+
+                click_label('native-print-again', 'Print', '140x170+0+306', phrase=True)
+                until(lambda: 'Send print job' in text('native-print-dialog', '470x150+18+83'))
+                click(40, 258)  # Print
+                if 'Confirm' in text('native-confirmation'):
+                    click_label('native-confirm-button', 'Confirm', '900x650+100+50')
+                until(lambda: 'Printer accepted the print request' in text('native-accepted'))
+                expected, = root.glob('orca-gui-*/sliced.gcode.3mf')
+                assert len(uploaded()) == 2
+                assert all(path.read_bytes() == expected.read_bytes() for path in uploaded())
+                submitted, = [packet['print'] for packet in reports()
+                              if packet.get('print', {}).get('command') == 'project_file']
+                assert submitted['param'] == 'Metadata/plate_1.gcode'
+                print("Native Bambu Device displayed SSDP and MQTT status, then sent and printed the sliced archive over FTPS.")
+                return
             if device:
                 client, _ = listener.accept()
                 client.settimeout(10)
@@ -616,6 +723,165 @@ def drive():
                 capture('vendor-update-installed')
                 vendor_server.shutdown()
                 print(f'Vendor desktop flow ({vendor_flow}) installed the loopback archive and preserved the user preset')
+            if fonts_flow:
+                def write(value):
+                    for char in value:
+                        key('space' if char == ' ' else char)
+
+                def read_config():
+                    return json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text())
+
+                def locate(label, crop='580x660+340+75'):
+                    capture('emboss-controls')
+                    picture = subprocess.check_output(['convert', str(output / 'emboss-controls.png'),
+                                                       '-crop', crop, '-resize', '200%', 'png:-'])
+                    words = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '11', 'tsv'],
+                                                    input=picture, stderr=subprocess.DEVNULL).decode().splitlines()
+                    lines = {}
+                    for word in (row.split('\t') for row in words[1:]):
+                        if len(word) == 12 and word[0] == '5':
+                            lines.setdefault(tuple(word[1:5]), []).append(word)
+                    tokens = label.lower().split()
+                    for line in lines.values():
+                        for i in range(len(line) - len(tokens) + 1):
+                            if [w[11].lower() for w in line[i:i + len(tokens)]] == tokens:
+                                _, left, top = crop.split('+')
+                                x, y, width, height = map(int, line[i][6:10])
+                                return int(left) + x // 2 + width // 4, int(top) + y // 2 + height // 4
+                    raise RuntimeError(f'Cannot find {label!r} in emboss controls')
+
+                def press(label, dx=0, dy=0, **more):
+                    x, y = locate(label, **more)
+                    click(x + dx, y + dy)
+
+                def open_text():
+                    key('space')
+                    flush(.5)
+                    write('add text')
+                    key('Return')
+                    flush(1.5)
+
+                def pick_font(family, screenshot):
+                    x, y = locate('Font')
+                    click(x + 140, y)
+                    flush(.4)
+                    write(family.lower())
+                    flush(.6)
+                    capture(screenshot)
+                    crop = f'160x195+{x + 23}+{y + 37}'
+                    press(family, crop=crop)
+
+                open_text()
+                press('Text', dx=25, dy=46)
+                select_all()
+                write('sample')
+                pick_font('Liberation Sans', 'emboss-font-search')
+                font_x, font_y = locate('Font')
+                click(font_x + 328, font_y)  # Italic
+                click(font_x + 347, font_y)  # Bold
+                press('Save as new style')
+                select_all()
+                write('sample style')
+                press('OK')
+                until(lambda: read_config().get('font:6', {}).get('name') == 'sample style')
+                style = read_config()['font:6']
+                assert style['descriptor'] == 'Liberation Sans Bold Italic 10', style
+
+                press('Rename style')
+                select_all()
+                write('renamed style')
+                press('OK')
+                until(lambda: read_config()['font:6']['name'] == 'renamed style')
+                press('Cancel')
+                app.terminate()
+                app.wait(timeout=10)
+                app = subprocess.Popen([program, opened], env=env, cwd=root)
+                until(focus_main_window)
+                flush(1)
+                # A forced restart may offer to recover the disposable test cube.
+                try:
+                    locate('Unsaved projects')
+                except RuntimeError:
+                    pass
+                else:
+                    press('Discard')
+                    flush(1)
+                open_text()
+                locate('renamed style')
+                press('Remove style')
+                press('OK')
+                until(lambda: 'font:6' not in read_config())
+                press('Text', dx=25, dy=46)
+                select_all()
+                write('sample')
+
+                pick_font('Noto Sans CJK KR', 'emboss-collection-font')
+                press('Advanced')
+                collection_x, collection_y = locate('Collection')
+                click(collection_x + 88, collection_y)
+                click(collection_x + 60, collection_y + 46)  # Collection face 1.
+                capture('emboss-collection')
+                press('Apply')
+                flush(2)
+                saved = root / 'emboss.3mf'
+                (root / 'emboss-path').write_text(str(saved))
+                ctrl('s')
+                until(saved.exists)
+                with zipfile.ZipFile(saved) as archive:
+                    entries = {name: archive.read(name) for name in archive.namelist()}
+                settings = entries['Metadata/model_settings.config'].decode()
+                assert 'face_name="Noto Sans CJK KR"' in settings and 'collection="1"' in settings, settings
+                assert 'font_descriptor_type="wxFontDescriptor_Linux"' in settings, settings
+                (output / 'emboss.3mf').write_bytes(saved.read_bytes())
+
+                if reference := os.environ.get('ORCA_GUI_EMBOSS_REFERENCE'):
+                    rewritten = root / 'emboss-original.3mf'
+                    subprocess.run([reference, 'bbs', rewritten], input=str(saved) + '\n',
+                                   text=True, stdout=subprocess.DEVNULL, check=True)
+
+                    def font_fields(path):
+                        with zipfile.ZipFile(path) as archive:
+                            config = archive.read('Metadata/model_settings.config').decode()
+                        tag, = re.findall(r'<slic3rpe:text ([^>]+)>', config)
+                        return {key: html.unescape(value) for key, value in re.findall(r'(\w+)="([^"]*)"', tag)}
+
+                    assert font_fields(saved) == font_fields(rewritten)
+                    (root / 'emboss-path').write_text(str(rewritten))
+                    ctrl('o')
+                    flush(2)
+                    (root / 'emboss-path').write_text(str(root / 'emboss-reopened.3mf'))
+                    # Save As forces a fresh write from the document opened from C++.
+                    shift = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Shift_L'))
+                    test.XTestFakeKeyEvent(display, shift, 1, 0)
+                    ctrl('s')
+                    test.XTestFakeKeyEvent(display, shift, 0, 0)
+                    flush(.1)
+                    reopened = root / 'emboss-reopened.3mf'
+                    until(reopened.exists)
+                    assert font_fields(saved) == font_fields(reopened)
+                    print('Rust and original C++ preserved all text attributes in both 3MF directions')
+
+                missing = root / 'emboss-missing.3mf'
+                with zipfile.ZipFile(missing, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                    for name, data in entries.items():
+                        archive.writestr(name, data.replace(b'Noto Sans CJK KR', b'Unavailable Emboss Face')
+                                         if name == 'Metadata/model_settings.config' else data)
+                (root / 'emboss-path').write_text(str(missing))
+                ctrl('o')
+                flush(2)
+                press('sample', crop='250x130+0+115')  # Select the text part in the object tree.
+                open_text()
+                capture('emboss-font-missing')
+                picture = subprocess.check_output(['convert', str(output / 'emboss-font-missing.png'),
+                                                   '-crop', '376x45+451+330', '-resize', '300%',
+                                                   '-colorspace', 'gray', '-threshold', '85%', 'png:-'])
+                warning = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=picture,
+                                                  stderr=subprocess.DEVNULL).decode()
+                warning = ' '.join(warning.split()).replace('”', '"').replace('“', '"').replace('’', "'")
+                assert warning == ('Can\'t load exactly same font ("Unavailable Emboss Face"). '
+                                   'Application selected a similar one ("Sans"). '
+                                   'You have to specify font for enable edit text.'), warning
+                print('Emboss font previews, bold/italic, style save/rename/reload/delete, TTC face and missing-font warning checked')
                 return
             if archive_import:
                 capture('archive-preview')
@@ -2633,6 +2899,8 @@ def drive():
             if help_server:
                 help_server.shutdown()
                 help_server.server_close()
+            if native_printer:
+                native_printer.close()
             if moonraker:
                 moonraker.shutdown()
                 moonraker.server_close()

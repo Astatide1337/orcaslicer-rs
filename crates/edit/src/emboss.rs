@@ -1,6 +1,6 @@
 //! Emboss.cpp and NSVGUtils.cpp. Shape coordinates are integer font or drawing units.
-use orca_geometry::MultiPoint;
 use orca_geometry::{ExPolygon, Point, Polygon, Transformation, Vec3d, triangulation, union, union_ex};
+use orca_geometry::{Join, MultiPoint, offset_ex};
 use orca_mesh::IndexedTriangleSet;
 use usvg::tiny_skia_path::PathSegment;
 
@@ -181,9 +181,9 @@ impl Outline {
         if depth > 16 {
             return;
         }
-        let length = |p: P, q: P| f64::from((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
-        let long = (length(a, b) + length(b, c) + length(c, d)) as f32;
-        let short = length(a, d) as f32;
+        let length = |p: P, q: P| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+        let long = length(a, b) + length(b, c) + length(c, d);
+        let short = length(a, d);
         if long * long - short * short > self.flat * self.flat {
             let ab = mid(a, b);
             let bc = mid(b, c);
@@ -242,6 +242,72 @@ impl ttf_parser::OutlineBuilder for Outline {
         }
     }
 }
+// Emboss::heal_polygons cleans near-collinear vertices between its two unions.
+fn clean_glyph_ring(points: &mut Vec<Point>) {
+    const DISTANCE_SQUARED: f64 = 1.415 * 1.415;
+    let n = points.len();
+    if n < 3 {
+        points.clear();
+        return;
+    }
+    let mut next: Vec<_> = (0..n).map(|i| (i + 1) % n).collect();
+    let mut prev: Vec<_> = (0..n).map(|i| (i + n - 1) % n).collect();
+    let mut done = vec![false; n];
+    let close = |a: Point, b: Point| {
+        let (dx, dy) = ((a.x - b.x) as f64, (a.y - b.y) as f64);
+        dx * dx + dy * dy <= DISTANCE_SQUARED
+    };
+    let same_line = |a: Point, b: Point, c: Point| {
+        let coordinate = |p: Point| if (a.x - b.x).abs() > (a.y - b.y).abs() { p.x } else { p.y };
+        let [x, y, z] = [a, b, c].map(coordinate);
+        let (p, start, end) = if (x > y) == (x < z) {
+            (a, b, c)
+        } else if (y > x) == (y < z) {
+            (b, a, c)
+        } else {
+            (c, a, b)
+        };
+        let (a, b) = ((start.y - end.y) as f64, (end.x - start.x) as f64);
+        let cross = a * p.x as f64 + b * p.y as f64 - (a * start.x as f64 + b * start.y as f64);
+        cross * cross / (a * a + b * b) < DISTANCE_SQUARED
+    };
+    let mut len = n;
+    let mut i = 0;
+    while !done[i] && next[i] != prev[i] {
+        let (before, after) = (prev[i], next[i]);
+        let (a, b, c) = (points[before], points[i], points[after]);
+        let remove = if close(a, b) {
+            1
+        } else if close(a, c) {
+            2
+        } else {
+            usize::from(same_line(a, b, c))
+        };
+        if remove == 0 {
+            done[i] = true;
+            i = after;
+        } else {
+            let successor = if remove == 2 { next[after] } else { after };
+            next[before] = successor;
+            prev[successor] = before;
+            done[before] = false;
+            i = before;
+            len -= remove;
+        }
+    }
+    if len < 3 {
+        points.clear();
+    } else {
+        *points = (0..len)
+            .map(|_| {
+                let point = points[i];
+                i = next[i];
+                point
+            })
+            .collect();
+    }
+}
+
 #[derive(Debug)]
 pub struct Glyph {
     pub letter: char,
@@ -249,7 +315,11 @@ pub struct Glyph {
 }
 /// Emboss::get_text_shape_scale converts 1000 integer steps per font unit to mm.
 pub fn text_scale(data: &[u8], size_mm: f32) -> Result<f64, &'static str> {
-    let face = ttf_parser::Face::parse(data, 0).map_err(|_| "invalid font")?;
+    text_scale_at(data, size_mm, 0)
+}
+
+pub fn text_scale_at(data: &[u8], size_mm: f32, index: u32) -> Result<f64, &'static str> {
+    let face = ttf_parser::Face::parse(data, index).map_err(|_| "invalid font")?;
     Ok(f64::from(size_mm) / f64::from(face.units_per_em()) * 0.001)
 }
 
@@ -270,8 +340,8 @@ pub fn text_shapes(
     )
 }
 
-pub fn spacing_limit(data: &[u8]) -> Option<i32> {
-    ttf_parser::Face::parse(data, 0).ok().map(|face| i32::from(face.tables().hhea.ascender) / 2)
+pub fn spacing_limit_at(data: &[u8], index: u32) -> Option<i32> {
+    ttf_parser::Face::parse(data, index).ok().map(|face| i32::from(face.tables().hhea.ascender) / 2)
 }
 
 pub fn layout_text(
@@ -308,9 +378,26 @@ pub fn layout_text(
         if let Some(id) = face.glyph_index(if letter == '\t' { ' ' } else { letter }) {
             let mut path = Outline { rings: vec![], points: vec![], last: [0.; 2], flat };
             face.outline_glyph(id, &mut path);
-            shape = union_ex(&union(&path.rings));
+            let mut rings = union(&path.rings);
+            for ring in &mut rings {
+                clean_glyph_ring(&mut ring.points);
+            }
+            rings.retain(|ring| ring.points.len() >= 3);
+            shape = union_ex(&rings);
+            if let Some(boldness) = props.boldness.filter(|v| v.is_finite()) {
+                shape = union_ex(&offset_ex(
+                    &shape,
+                    (f64::from(boldness) / 0.001 / f64::from(size_mm)) as f32,
+                    Join::MITER,
+                ));
+            }
             for p in &mut shape {
                 for r in std::iter::once(&mut p.contour).chain(&mut p.holes) {
+                    if let Some(skew) = props.skew.filter(|v| v.is_finite()) {
+                        for point in &mut r.points {
+                            point.x += (point.y as f64 * f64::from(skew)).round() as i64;
+                        }
+                    }
                     r.translate(Point::new(cursor, baseline))
                 }
             }

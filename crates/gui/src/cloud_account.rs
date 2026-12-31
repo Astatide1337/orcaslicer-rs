@@ -93,6 +93,8 @@ pub(super) struct Account {
     deletes: DeleteQueue,
     pass: Option<Pass>,
     conflicts: std::collections::VecDeque<Conflict>,
+    too_large: Option<String>,
+    warned_size: bool,
     confirm_force: bool,
 }
 
@@ -325,6 +327,11 @@ impl App {
                         );
                         self.cloud_account.pulled = true;
                         self.cloud_account.conflicts.extend(pass.conflicts);
+                        if let Some(name) = pass.too_large.into_iter().next()
+                            && !std::mem::replace(&mut self.cloud_account.warned_size, true)
+                        {
+                            self.cloud_account.too_large = Some(name);
+                        }
                         if (report.saved + report.removed > 0 || pass.pushed)
                             && let Err(error) = self.reload_installed_presets(&config.data)
                         {
@@ -444,6 +451,16 @@ impl App {
                 self.cloud_account.logout = false;
             } else if response.inner.is_some() || response.should_close() {
                 self.cloud_account.logout = false;
+            }
+        } else if let Some(name) = &self.cloud_account.too_large {
+            let response = Modal::new(Id::new("cloud preset size")).show(ctx, |ui| {
+                ui.set_width(460.);
+                ui.heading(self.tr("Sync user presets"));
+                ui.label(self.tr("The preset \"%s\" is too large to sync to the cloud (exceeds 1MB). Please reduce the preset size by removing custom configurations or use it locally only.").replace("%s", name));
+                ui.button(self.tr("OK")).clicked()
+            });
+            if response.inner || response.should_close() {
+                self.cloud_account.too_large = None;
             }
         } else if self.cloud_account.events.is_none()
             && let Some(conflict) = self.cloud_account.conflicts.front()

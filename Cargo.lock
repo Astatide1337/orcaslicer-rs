@@ -2274,8 +2274,11 @@ dependencies = [
 name = "orca-device"
 version = "2.5.5"
 dependencies = [
+ "rustls",
  "serde",
  "serde_json",
+ "socket2",
+ "tempfile",
 ]
 
 [[package]]
@@ -2375,6 +2378,7 @@ dependencies = [
 name = "orca-gui"
 version = "2.5.5"
 dependencies = [
+ "ab_glyph",
  "base64",
  "bytemuck",
  "chrono",
@@ -2411,6 +2415,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ttf-parser",
  "ureq",
  "url",
  "wgpu",

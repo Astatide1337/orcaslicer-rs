@@ -33,6 +33,8 @@ pub struct Conflict {
 #[derive(Default)]
 pub struct DeleteQueue {
     retry: BTreeMap<PathBuf, (u32, Instant)>,
+    /// Refused uploads: `sync_info = hold` of the original, which is never written to disk.
+    held: BTreeMap<PathBuf, Draft>,
 }
 
 pub struct Pass {
@@ -40,6 +42,8 @@ pub struct Pass {
     pub complete: bool,
     pub pushed: bool,
     pub conflicts: Vec<Conflict>,
+    /// Presets over the size limit of the server.
+    pub too_large: Vec<String>,
 }
 
 impl Pass {
@@ -174,7 +178,11 @@ pub fn pending_drafts(bundle: &PresetBundle, root: &Path, account: &str) -> Resu
             let info = metadata(&path)?;
             let owner = field(&info, "user_id");
             if (owner.is_empty() || owner == account)
-                && (field(&info, "setting_id").is_empty() || matches!(field(&info, "sync_info"), "create" | "update"))
+                && match field(&info, "sync_info") {
+                    "create" | "update" => true,
+                    "" => field(&info, "setting_id").is_empty(),
+                    _ => false, // `will_not_sync` lasts until the preset is saved again.
+                }
             {
                 drafts.push(Draft { name: preset.name.clone(), saved: fs::read(&path)?, path, info, kind });
             }
@@ -254,11 +262,42 @@ impl Cloud {
     ) -> Result<Pass> {
         let cursor = sync_cursor(root);
         let mut conflicts = Vec::new();
-        let pushed = !initial && !drafts.is_empty();
+        let mut too_large = Vec::new();
+        let mut pushed = false;
         if !initial {
             for draft in drafts {
-                if let Some(conflict) = draft.push(self, token, account, None)? {
-                    conflicts.push(conflict);
+                if deletes
+                    .held
+                    .get(&draft.path)
+                    .is_some_and(|held| held.saved == draft.saved && held.info == draft.info)
+                {
+                    continue;
+                }
+                let error = match draft.push(self, token, account, None) {
+                    Ok(None) => {
+                        pushed = true;
+                        continue;
+                    }
+                    Ok(Some(conflict)) => {
+                        conflicts.push(conflict);
+                        continue;
+                    }
+                    Err(error) => error,
+                };
+                // One refused preset must not keep the others from syncing.
+                match error.downcast_ref::<CloudError>() {
+                    Some(CloudError::Http(401) | CloudError::Transport) => return Err(error),
+                    Some(CloudError::InvalidResponse) => {}
+                    Some(CloudError::Http(413)) => {
+                        let mut info = draft.info.clone();
+                        info.insert("sync_info".into(), "will_not_sync".into());
+                        store_info(&draft.path, &info)?;
+                        too_large.push(draft.name);
+                        pushed = true;
+                    }
+                    _ => {
+                        deletes.held.insert(draft.path.clone(), draft);
+                    }
                 }
             }
             deletes.run(self, token, account, root)?;
@@ -273,6 +312,9 @@ impl Cloud {
         if pull.next_cursor == 0 {
             pull.next_cursor = cursor;
         }
-        Ok(Pass { pull, complete: complete && conflicts.is_empty(), pushed, conflicts })
+        for conflict in &conflicts {
+            deletes.held.insert(conflict.draft.path.clone(), conflict.draft.clone());
+        }
+        Ok(Pass { pull, complete: complete && conflicts.is_empty(), pushed, conflicts, too_large })
     }
 }

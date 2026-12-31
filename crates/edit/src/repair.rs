@@ -1,10 +1,13 @@
-//! MeshRepair.cpp. Clean and orient a single shell, then check for intersections.
+//! MeshRepair.cpp. Separate intact shells and repair the damaged triangle soup.
 //! Reject shapes outside this path before replacing the original mesh.
 mod groups;
 mod hole;
 mod local;
 mod refine;
+mod region;
 mod shell;
+#[cfg(test)]
+mod tests;
 mod weld;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
 use std::collections::HashMap;
@@ -90,6 +93,7 @@ fn clean(mesh: &Mesh) -> Vec<Face> {
 
 fn orient(
     texture: bool,
+    cuts: &[(usize, usize)],
     faces: &mut [Face],
     verts: &[[f32; 3]],
     stats: &mut RepairStats,
@@ -103,16 +107,26 @@ fn orient(
     }
     let mut links = vec![vec![]; faces.len()];
     let mut border = vec![];
-    for edges in uses.values() {
+    for (&(a, b), edges) in &uses {
         match edges[..] {
             [(i, k)] => border.push((i, k)),
             [(i, k), (j, l)] => {
+                // A collinear flap still occupied this edge during the
+                // orientation vote, so these faces were not twins yet.
+                if cuts.contains(&(a, b)) || cuts.contains(&(b, a)) {
+                    continue;
+                }
                 let same = faces[i][k] == faces[j][l];
-                links[i].push((j, same));
-                links[j].push((i, same));
+                links[i].push((k, j, same));
+                links[j].push((l, i, same));
             }
             _ => return Err("non-manifold edge repair unavailable"),
         }
+    }
+    // The order of the area sum can decide a tied orientation vote.
+    // Visit edges in corner order and mark neighbors when enqueued.
+    for row in &mut links {
+        row.sort_unstable();
     }
     let mut stack = vec![];
     let mut flip = vec![None; faces.len()];
@@ -122,21 +136,29 @@ fn orient(
             continue;
         }
         if seed != 0 && !texture {
+            if !cuts.is_empty() {
+                return orient(texture, &[], faces, verts, stats);
+            }
             return Err("multiple shell repair unavailable");
         }
-        stack.push((seed, false));
-        while let Some((i, want)) = stack.pop() {
-            if let Some(old) = flip[i] {
-                if old != want {
-                    return Err("conflicting shell orientation");
-                }
-                continue;
-            }
-            flip[i] = Some(want);
+        flip[seed] = Some(false);
+        stack.push(seed);
+        while let Some(i) = stack.pop() {
+            let want = flip[i].unwrap();
             let (n, _) = plane(faces[i], verts);
             let area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
             vote += if want { -area } else { area };
-            stack.extend(links[i].iter().map(|&(j, same)| (j, want ^ same)));
+            for &(_, j, same) in &links[i] {
+                let next = want ^ same;
+                match flip[j] {
+                    Some(old) if old != next => return Err("conflicting shell orientation"),
+                    Some(_) => (),
+                    None => {
+                        flip[j] = Some(next);
+                        stack.push(j);
+                    }
+                }
+            }
         }
     }
     border.sort_unstable();
@@ -166,7 +188,7 @@ pub fn orient_texture_mesh(mesh: &Mesh) -> Option<Mesh> {
     if faces.is_empty() {
         return None;
     }
-    let border = orient(true, &mut faces, points, &mut RepairStats::default()).ok()?;
+    let border = orient(true, &[], &mut faces, points, &mut RepairStats::default()).ok()?;
     if border.len() <= 5000 {
         let cycles = hole::cycles(&border).ok()?;
         if cycles.iter().all(|cycle| cycle.len() <= 500) {
@@ -240,8 +262,9 @@ fn close_part(
     points: &[[f32; 3]],
     stats: &mut RepairStats,
     order: Option<&EdgeOrder>,
+    cuts: &[(usize, usize)],
 ) -> Result<(), &'static str> {
-    let mut border = orient(false, faces, points, stats)?;
+    let mut border = orient(false, cuts, faces, points, stats)?;
     if let Some(order) = order {
         // Splitting an edge leaves the other halfedge handles in place.
         border.sort_by_key(|&(a, b)| order.get(&(a.min(b), a.max(b))).copied().unwrap_or(usize::MAX));
@@ -282,7 +305,7 @@ pub fn repair_mesh(
     }
     // MeshRepair compacts in first-use order before orienting the soup.
     let mut points = compact(&soup, &mut faces);
-    close_part(&mut faces, &points, &mut stats, None)?;
+    close_part(&mut faces, &points, &mut stats, None, &[])?;
     let dirty = stats.modified
         || merged != 0
         || stats.removed_triangles > 0
@@ -292,9 +315,14 @@ pub fn repair_mesh(
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
     }
-    let reverse = shell::inward(&mut faces, &mut stats, &mut points, shell::tolerance(mesh), &mut progress)?
-        .ok_or("The mesh does not enclose any volume.")?;
-    if !progress(faces.len(), faces.len()) {
+    if dirty && !progress(60, 100) {
+        return Err("repair cancelled");
+    }
+    let reverse = shell::inward(&mut faces, &mut stats, &mut points, shell::tolerance(mesh), &[], |_, _| {
+        progress(if dirty { 60 } else { 10 }, 100)
+    })?
+    .ok_or("The mesh does not enclose any volume.")?;
+    if !progress(90, 100) || !progress(95, 100) {
         return Err("repair cancelled");
     }
     stats.modified = dirty || stats.fixed_intersections > 0 || reverse;

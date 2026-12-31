@@ -87,7 +87,9 @@ impl App {
     pub(super) fn vendor_update_tick(&mut self, ctx: &Context) {
         let Some(data) = self.settings.profiles.data.clone() else { return };
         let root = data.join("system");
+        // Edits made while the package installs stay until they are saved; then the presets reload.
         if let Some(recv) = &self.vendor_updates.installing
+            && !self.edited_presets()
             && let Ok(installed) = recv.try_recv()
         {
             self.vendor_updates.installing = None;
@@ -97,8 +99,8 @@ impl App {
             if installed.iter().any(|(_, _, result)| result.is_ok()) {
                 let reload = self.reload_installed_presets(&data);
                 if let Err(error) = reload {
+                    // Also reports unreadable user presets, which say nothing about the package.
                     self.desktop.log(&error.to_string());
-                    self.vendor_updates.incompatible = true;
                 }
             }
             for (vendor, version, result) in installed {
@@ -174,8 +176,10 @@ impl App {
 
     pub(super) fn reload_installed_presets(&mut self, data: &Path) -> orca_presets::Result<()> {
         let mut scene = self.editor.scene.clone();
-        self.settings.restore(data, &self.desktop.config, &mut scene)?;
-        self.refresh_profiles()
+        // Warnings come after the presets that could be read are in place.
+        let restored = self.settings.restore(data, &self.desktop.config, &mut scene);
+        self.refresh_profiles()?;
+        restored
     }
 
     pub(super) fn vendor_update_dialog(&mut self, ctx: &Context) {

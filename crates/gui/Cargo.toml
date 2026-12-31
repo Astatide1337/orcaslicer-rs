@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 md5 = "0.8"
+ab_glyph = "0.2"
+ttf-parser = "0.25.1"
 chrono = {version="0.4",default-features=false,features=["clock"]}
 orca-cad = { path = "../cad" }
 orca-device = { path = "../device" }
