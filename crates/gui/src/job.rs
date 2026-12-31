@@ -37,11 +37,19 @@ impl Scene {
         pictures: bool,
         bundle: Option<&orca_presets::PresetBundle>,
     ) -> Result<Vec<u8>, String> {
+        self.project_snapshot_with_strategy(pictures, bundle, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH)
+    }
+    pub(super) fn project_snapshot_with_strategy(
+        &self,
+        pictures: bool,
+        bundle: Option<&orca_presets::PresetBundle>,
+        strategy: SaveStrategy,
+    ) -> Result<Vec<u8>, String> {
         let mut p = self.saved(pictures)?;
         if let Some(bundle) = bundle {
             p.presets = bundle.project_embedded_presets().map_err(|e| e.to_string())?;
         }
-        store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
+        store_bbs_3mf(&p, strategy).map_err(|e| e.to_string())
     }
     /// The project as it is written into a file.
     pub fn saved(&self, pictures: bool) -> Result<Project, String> {

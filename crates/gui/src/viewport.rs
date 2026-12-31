@@ -57,6 +57,7 @@ impl App {
                 }
             });
         }
+        let focus = self.desktop.flag("focus_mode");
         let scene = &mut self.editor.scene;
         let [w, h, _] = scene.plates.size;
         let size = V2::new(rect.width(), rect.height());
@@ -153,8 +154,10 @@ impl App {
             let p = (pos - rect.center()) / rect.size();
             let keys = ui.input(|i| i.modifiers);
             let p = V2::new(2. * p.x, -2. * p.y);
-            let hit = painting::hit(scene, m, p);
+            let hit =
+                painting::hit(scene, m, p).filter(|h| !focus || render::focused_instance(scene, h.object, h.instance));
             if hit.is_none()
+                && !focus
                 && let Some(plate) = plate_at(scene, m, p)
             {
                 scene.current = plate;
@@ -199,14 +202,13 @@ impl App {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
             if self.view.as_ref().is_none_or(|v| v.revision != revision || v.plate != scene.current) {
-                self.view = Some(Arc::new(render::View::build(
+                self.view = Some(Arc::new(render::View::build_scene(
                     rs,
                     preview.unwrap_or(scene),
                     revision,
                     false,
-                    self.prepare.wireframe,
                     self.prepare.brush.as_ref(),
-                    shown.axes,
+                    render::PrepareView { wireframe: self.prepare.wireframe, axes: shown.axes, focus },
                 )));
             }
             if let Some(view) = &self.view {

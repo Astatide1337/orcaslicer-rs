@@ -21,8 +21,11 @@ pub struct Look {
 pub const TEXT: f32 = 44. / 3.;
 pub const TEAL: Color32 = Color32::from_rgb(0, 150, 136);
 pub const TITLE: Color32 = Color32::from_rgb(38, 46, 48);
-pub const TABS: Color32 = Color32::from_rgb(59, 68, 70);
-pub const GREY: Color32 = Color32::from_rgb(107, 107, 107);
+const GREY: Color32 = Color32::from_rgb(107, 107, 107);
+pub const TOPBAR_HOVER: Color32 = GREY;
+pub const TOPBAR_DISABLED: Color32 = Color32::from_gray(129);
+pub const TOPBAR_DIVIDER: Color32 = Color32::from_gray(200);
+pub const TOPBAR_CLOSE_HOVER: Color32 = Color32::RED;
 impl Look {
     pub fn new(dark: bool) -> Self {
         let pick = |light, dark_colour| choose(dark, light, dark_colour);
@@ -32,41 +35,138 @@ impl Look {
             line: pick(0xDBDBDB, 0x4A4A51),
             panel: pick(0xFFFFFF, 0x2D2D31),
             header: pick(0xF5F5F5, 0x36363B),
-            pane: pick(0xCECECE, 0x4C4C55),
-            canvas: pick(0xE7E7E7, 0x35353A),
+            pane: pick(0xCECECE, 0x54545B),
+            canvas: pick(0xE7E7E7, 0x54545A),
             hover: pick(0xEEEEEE, 0x4C4C55),
             track: pick(0xCECECE, 0x818183),
             dark,
         }
     }
-    pub fn pick(self, light: u32, dark: u32) -> Color32 {
+    fn pick(self, light: u32, dark: u32) -> Color32 {
         choose(self.dark, light, dark)
+    }
+    pub fn tabs(self) -> Color32 {
+        self.pick(0x3B4446, 0x2D2D30)
+    }
+    pub fn accent(self) -> Color32 {
+        self.pick(0x009688, 0x00675B)
+    }
+    pub fn toolbar(self) -> Color32 {
+        self.pick(0xFAFAFA, 0x36363B)
+    }
+    pub fn toolbar_icon(self, enabled: bool) -> Color32 {
+        if enabled { self.pick(0x2B3436, 0xB6B6B6) } else { self.pick(0xC8C8C8, 0x4C4C55) }
+    }
+    pub fn cube_face(self, hovered: bool) -> Color32 {
+        if hovered { self.pick(0xAED8D4, 0x2C6963) } else { self.pick(0xC4C4C4, 0x3B3B3B) }
+    }
+    pub fn cube_border(self) -> Color32 {
+        self.pick(0xB4B4B4, 0x505050)
+    }
+    pub fn cube_text(self) -> Color32 {
+        self.pick(0x333333, 0xE0E0E0)
+    }
+    pub fn table_selection(self) -> Color32 {
+        // wxDataViewCtrl's GTK row highlight.
+        self.pick(0x3584E4, 0x1B6ACB)
+    }
+    // GTK's Adwaita menu surfaces at 1×.
+    pub fn menu_fill(self) -> Color32 {
+        self.pick(0xFFFFFF, 0x2F2F2F)
+    }
+    pub fn menu_border(self) -> Color32 {
+        self.pick(0xCDC7C2, 0x1B1B1B)
+    }
+    pub fn menu_separator(self) -> Color32 {
+        self.pick(0xE6E6E6, 0x2A2A2A)
+    }
+    pub fn menu_disabled(self) -> Color32 {
+        self.pick(0x919596, 0x818183)
+    }
+    // web/include/global.css and web/homepage/css/home.css.
+    pub fn home_surface(self) -> Color32 {
+        self.pick(0xFEFFFF, 0x242428)
+    }
+    pub fn home_label(self) -> Color32 {
+        self.pick(0x363636, 0xB2B3B5)
+    }
+    pub fn home_disabled(self) -> Color32 {
+        self.pick(0xACACAC, 0x65656A)
+    }
+    pub fn home_selected(self) -> Color32 {
+        self.pick(0xBFE1DE, 0x223C3C)
+    }
+    pub fn home_focus(self) -> Color32 {
+        self.pick(0xE5F0EE, 0x283232)
+    }
+    pub fn home_accent(self) -> Color32 {
+        self.accent()
+    }
+    pub fn home_accent_hover(self) -> Color32 {
+        self.pick(0x26A69A, 0x008172)
+    }
+    pub fn home_button(self) -> Color32 {
+        self.pick(0xDFDFDF, 0x3E3E45)
+    }
+    pub fn home_button_hover(self) -> Color32 {
+        self.pick(0xD4D4D4, 0x4D4D54)
+    }
+    pub fn home_alert(self) -> Color32 {
+        self.pick(0xE14747, 0xE14747)
+    }
+    pub fn home_avatar(self) -> (Color32, Color32) {
+        (Color32::from_rgb(230, 235, 234), Color32::from_rgb(154, 165, 163))
+    }
+    // Widgets/Button.cpp, ButtonType::Choice.
+    pub fn choice_button(self, enabled: bool, primary: bool, hover: bool, focus: bool) -> (Color32, Color32, Color32) {
+        let (fill, text) = match (enabled, primary, hover) {
+            (false, _, _) => (self.home_button(), self.pick(0x6B6A6A, 0x909090)),
+            (_, true, true) => (self.home_accent_hover(), Color32::from_gray(254)),
+            (_, true, _) => (self.accent(), Color32::from_gray(254)),
+            (_, _, true) => (self.home_button_hover(), self.text),
+            _ => (self.home_button(), self.text),
+        };
+        let border = match (focus, primary) {
+            (true, true) => self.pick(0x00FFD4, 0x22BFB0),
+            (true, false) => self.accent(),
+            _ => fill,
+        };
+        (fill, text, border)
     }
     pub fn of(ui: &Ui) -> Self {
         Self::new(ui.visuals().dark_mode)
     }
     /// The controls of egui in the style of the original.
-    pub fn visuals(self, dark: bool) -> Visuals {
-        let mut v = if dark { Visuals::dark() } else { Visuals::light() };
-        v.selection.bg_fill = if dark { Color32::from_rgb(0, 103, 91) } else { TEAL };
+    pub fn visuals(self) -> Visuals {
+        let mut v = if self.dark { Visuals::dark() } else { Visuals::light() };
+        v.selection.bg_fill = self.accent();
         v.selection.stroke.color = Color32::WHITE;
         v.panel_fill = self.panel;
         v.window_fill = self.panel;
+        v.window_stroke.color = self.line;
         v.extreme_bg_color = self.panel;
-        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+        v.faint_bg_color = self.pick(0xF8F8F8, 0x36363C);
+        v.menu_corner_radius = CornerRadius::ZERO;
+        v.popup_shadow = eframe::egui::epaint::Shadow::NONE;
+        for (w, fill) in [
+            (&mut v.widgets.inactive, self.home_button()),
+            (&mut v.widgets.hovered, self.home_button_hover()),
+            (&mut v.widgets.active, self.home_button()),
+            (&mut v.widgets.open, self.home_button_hover()),
+        ] {
+            w.bg_fill = fill;
+            w.weak_bg_fill = fill;
+            w.bg_stroke.color = self.line;
             w.fg_stroke.color = self.text;
             w.corner_radius = CornerRadius::same(3);
         }
-        let pair = |light, dark_colour| if dark { dark_colour } else { light };
-        v.widgets.inactive.bg_fill = pair(Color32::from_rgb(223, 223, 223), Color32::from_rgb(62, 62, 69));
-        v.widgets.hovered.bg_fill = pair(Color32::from_rgb(212, 212, 212), Color32::from_rgb(77, 77, 84));
-        v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
-        v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
+        v.widgets.noninteractive.bg_fill = self.panel;
+        v.widgets.noninteractive.weak_bg_fill = self.panel;
         v.widgets.noninteractive.bg_stroke.color = self.line;
         v.widgets.noninteractive.fg_stroke.color = self.text;
-        v.hyperlink_color = pair(Color32::from_rgb(31, 142, 234), Color32::from_rgb(39, 120, 210));
-        v.error_fg_color = pair(Color32::from_rgb(208, 27, 27), Color32::from_rgb(187, 42, 58));
-        v.warn_fg_color = pair(Color32::from_rgb(255, 111, 0), Color32::from_rgb(209, 91, 0));
+        v.hyperlink_color = self.pick(0x1F8EEA, 0x2778D2);
+        v.error_fg_color = self.pick(0xD01B1B, 0xBB2A3A);
+        v.warn_fg_color = self.pick(0xFF6F00, 0xD15B00);
         v
     }
 }
@@ -224,10 +324,11 @@ pub fn pill(ui: &mut Ui, text: &str, width: f32, enabled: bool, round: [bool; 2]
         ne: if round[1] { 12 } else { 0 },
         se: if round[1] { 12 } else { 0 },
     };
+    let look = Look::of(ui);
     let fill = match (enabled, response.hovered()) {
         (false, _) => GREY,
-        (_, true) => Color32::from_rgb(38, 166, 154),
-        _ => TEAL,
+        (_, true) => look.home_accent_hover(),
+        _ => look.accent(),
     };
     ui.painter().rect_filled(rect, radius, fill);
     let colour = if enabled { Color32::WHITE } else { Color32::from_rgb(172, 172, 172) };

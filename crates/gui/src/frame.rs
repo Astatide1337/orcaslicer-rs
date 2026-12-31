@@ -1,39 +1,6 @@
 //! The window frame of the original: BBLTopbar, the tabs of Notebook and the two button pairs of MainFrame.
-use crate::look::{self, Look, TABS, TEAL, TITLE};
+use crate::look::{self, Look, TITLE, TOPBAR_CLOSE_HOVER, TOPBAR_DISABLED, TOPBAR_DIVIDER, TOPBAR_HOVER};
 use crate::*;
-
-const HOVER: Color32 = Color32::from_rgb(107, 107, 107);
-const EDIT: [&str; 9] =
-    ["undo", "redo", "cut", "copy", "paste", "delete_selected", "delete_all", "clone_selected", "select_all"];
-const GIZMOS: [&str; 12] = [
-    "gizmo_cut",
-    "gizmo_flatten",
-    "gizmo_brim_ears",
-    "gizmo_assembly",
-    "gizmo_mesh_boolean",
-    "gizmo_emboss",
-    "gizmo_measure",
-    "gizmo_displacement",
-    "gizmo_fdm_supports",
-    "gizmo_seam",
-    "gizmo_mmu_segmentation",
-    "gizmo_fuzzy_skin",
-];
-const VIEW: [&str; 13] = [
-    "view_default",
-    "view_top",
-    "view_bottom",
-    "view_front",
-    "view_rear",
-    "view_left",
-    "view_right",
-    "view_plate",
-    "show_labels",
-    "show_wireframe",
-    "show_collision_volumes",
-    "zoom_in",
-    "zoom_out",
-];
 
 /// macOS keeps the title bar of the system.
 pub const OWN_FRAME: bool = !cfg!(target_os = "macos");
@@ -64,7 +31,7 @@ impl App {
         let bar = TopBottomPanel::top("menu").exact_height(34.).show_separator_line(false);
         bar.frame(Frame::NONE.fill(TITLE)).show(ctx, |ui| self.title_bar(ui));
         let bar = TopBottomPanel::top("tabs").exact_height(43.).show_separator_line(false);
-        bar.frame(Frame::NONE.fill(TABS)).show(ctx, |ui| self.tab_bar(ui));
+        bar.frame(Frame::NONE.fill(Look::new(self.dark).tabs())).show(ctx, |ui| self.tab_bar(ui));
     }
     fn title_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -81,7 +48,7 @@ impl App {
             Some(path) => path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             None => self.tr("Untitled"),
         };
-        let name = if self.dirty() || self.files.project.is_none() { format!("*{name}") } else { name };
+        let name = if self.dirty() { format!("*{name}") } else { name };
         let font = FontId::proportional(12.);
         let middle = pos2(bar.center().x + 116., bar.center().y);
         ui.painter().text(middle, Align2::CENTER_CENTER, &name, font, Color32::WHITE);
@@ -90,13 +57,13 @@ impl App {
         ui.spacing_mut().item_spacing.x = 0.;
         ui.add_space(10.);
         let file = self.bar_button(ui, "topbar_file", Some("File"), true);
-        popup(&file, |ui| self.file_items(ui));
+        popup(&file, 260., |ui| self.file_items(ui));
         ui.add_space(4.);
         let menu = self.bar_button(ui, "topbar_dropdown", None, true);
-        popup(&menu, |ui| self.more_items(ui));
+        popup(&menu, 226., |ui| self.more_items(ui));
         ui.add_space(6.);
         let line = ui.cursor().left();
-        ui.painter().vline(line, bar.top() + 6.0..=bar.bottom() - 6., Stroke::new(1., Color32::from_gray(200)));
+        ui.painter().vline(line, bar.top() + 6.0..=bar.bottom() - 6., Stroke::new(1., TOPBAR_DIVIDER));
         ui.add_space(19.);
         for (id, icon, tip) in [
             ("save_project", "topbar_save", "Save Project"),
@@ -121,7 +88,7 @@ impl App {
         let icon = if on { "calib_sf" } else { "calib_sf_inactive" };
         let calibration = self.bar_button(ui, icon, Some("Calibration"), on);
         if on {
-            popup(&calibration, |ui| self.calibration_menu(ui));
+            popup(&calibration, 200., |ui| self.calibration_menu(ui));
         }
         if !OWN_FRAME {
             return;
@@ -136,7 +103,11 @@ impl App {
         ] {
             let (rect, r) = right.allocate_exact_size(vec2(30., bar.height()), Sense::click());
             if r.hovered() {
-                right.painter().rect_filled(rect, 0., if icon == "topbar_close" { Color32::RED } else { HOVER });
+                right.painter().rect_filled(
+                    rect,
+                    0.,
+                    if icon == "topbar_close" { TOPBAR_CLOSE_HOVER } else { TOPBAR_HOVER },
+                );
             }
             if let Some(image) = self.icon(icon) {
                 image.paint_at(&right, Rect::from_center_size(rect.center(), Vec2::splat(18.)));
@@ -150,15 +121,15 @@ impl App {
     /// A tool of `BBLTopbar`: a picture and maybe a word, teal while its list is open.
     fn bar_button(&mut self, ui: &mut Ui, icon: &str, word: Option<&str>, on: bool) -> Response {
         let word = word.map(|w| self.tr(w));
-        let colour = if on { Color32::WHITE } else { Color32::from_gray(129) };
+        let colour = if on { Color32::WHITE } else { TOPBAR_DISABLED };
         let text = word.as_ref().map(|w| ui.painter().layout_no_wrap(w.clone(), FontId::proportional(12.), colour));
         let width = 30. + text.as_ref().map_or(0., |t| t.size().x + 3.);
         let sense = if on { Sense::click() } else { Sense::hover() };
         let (rect, r) = ui.allocate_exact_size(vec2(width, 26.), sense);
         if Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r)) {
-            ui.painter().rect_filled(rect, 0., TEAL);
+            ui.painter().rect_filled(rect, 0., Look::of(ui).accent());
         } else if on && r.hovered() {
-            ui.painter().rect_filled(rect, 0., HOVER);
+            ui.painter().rect_filled(rect, 0., TOPBAR_HOVER);
         }
         let place = pos2(rect.left() + 13., rect.center().y);
         if let Some(image) = self.icon(icon) {
@@ -172,52 +143,110 @@ impl App {
         r
     }
     fn file_items(&mut self, ui: &mut Ui) {
-        self.items(ui, &["new_project", "open_project"]);
-        ui.menu_button(self.tr("Recent files"), |ui| {
-            for p in self.desktop.recent().into_iter().map(PathBuf::from) {
-                if ui.button(p.to_string_lossy()).clicked() {
+        if cfg!(target_os = "macos")
+            && self.menu_item(ui, "New Window", "", "", !self.desktop.flag("single_instance"))
+            && let Err(e) = std::env::current_exe().and_then(|path| std::process::Command::new(path).spawn())
+        {
+            self.message = e.to_string();
+        }
+        self.menu_action(ui, "new_project", "New Project", "", false);
+        self.menu_action(ui, "open_project", "Open Project", "menu_open", true);
+        let recent = self.desktop.recent();
+        submenu(ui, &self.tr("Recent files"), self.enabled("open_project") && !recent.is_empty(), |ui| {
+            for p in recent.into_iter().map(PathBuf::from) {
+                if self.menu_row(ui, &p.to_string_lossy(), "", "", true).clicked() {
                     ui.close();
                     self.request(files::Next::Open(p), ui.ctx());
                 }
             }
         });
-        self.items(ui, &["save_project", "save_project_as"]);
-        ui.separator();
-        self.items(ui, &["publish_3mf"]);
-        ui.separator();
-        ui.menu_button(self.tr("Import"), |ui| self.import_items(ui));
-        ui.menu_button(self.tr("Export"), |ui| self.export_items(ui));
-        ui.separator();
-        self.items(ui, &["quit"]);
+        self.menu_action(ui, "save_project", "Save Project", "menu_save", false);
+        self.menu_action(ui, "save_project_as", "Save Project as", "menu_save", true);
+        menu_separator(ui);
+        self.menu_action(ui, "publish_3mf", "Publish 3MF", "menu_publish", true);
+        menu_separator(ui);
+        submenu(ui, &self.tr("Import"), true, |ui| self.import_items(ui));
+        submenu(ui, &self.tr("Export"), true, |ui| self.export_items(ui));
+        menu_separator(ui);
+        self.menu_action(ui, "quit", "Quit", "menu_exit", false);
     }
     fn more_items(&mut self, ui: &mut Ui) {
-        ui.menu_button(self.cat.context("Menu", "Edit").to_owned(), |ui| {
-            self.items(ui, &EDIT);
-            ui.separator();
-            self.items(ui, &GIZMOS);
-        });
-        ui.menu_button(self.tr("View"), |ui| {
-            self.items(ui, &VIEW);
-            self.view_items(ui);
-        });
-        self.items(ui, &["preferences"]);
-        ui.separator();
-        if self.desktop.flag("enable_speed_dial") {
-            self.items(ui, &["speed_dial"]);
-            ui.separator();
-        }
-        if self.settings.bundle.is_some() && ui.button(self.tr("Preset Bundle")).clicked() {
-            ui.close();
+        let edit = self.cat.context("Menu", "Edit").to_owned();
+        submenu(ui, &edit, true, |ui| self.edit_items(ui));
+        submenu(ui, &self.tr("View"), true, |ui| self.view_items(ui));
+        self.menu_action(ui, "preferences", "Preferences", "", false);
+        menu_separator(ui);
+        self.menu_action(ui, "speed_dial", "Open Speed Dial", "", false);
+        menu_separator(ui);
+        if self.menu_item(ui, "Preset Bundle", "", "", self.settings.bundle.is_some()) {
             self.open_bundles();
         }
-        ui.menu_button(self.tr("Physical Printer"), |ui| self.printer_buttons(ui));
-        ui.separator();
-        if ui.button(self.tr("Plugins")).clicked() {
-            self.open_plugins();
-            ui.close();
+        let account = self.cloud_name().is_some() && !self.desktop.flag("stealth_mode");
+        if self.menu_item(ui, "Sync Presets", "", "", account) {
+            self.notices.regular("Syncing presets from cloud\u{2026}".into());
+            self.cloud_sync(ui.ctx());
         }
-        ui.separator();
-        ui.menu_button(self.tr("Help"), |ui| self.help_items(ui));
+        menu_separator(ui);
+        if self.menu_item(ui, "Plugins", "", "", true) {
+            self.open_plugins();
+        }
+        menu_separator(ui);
+        submenu(ui, &self.tr("Help"), true, |ui| self.help_items(ui));
+    }
+    fn edit_items(&mut self, ui: &mut Ui) {
+        for (id, label, icon) in [
+            ("undo", "Undo", "menu_undo"),
+            ("redo", "Redo", "menu_redo"),
+            ("", "", ""),
+            ("cut", "Cut", "menu_cut"),
+            ("copy", "Copy", "menu_copy"),
+            ("paste", "Paste", "menu_paste"),
+            ("delete_selected", "Delete Selected", "menu_remove"),
+            ("delete_all", "Delete All", "menu_remove"),
+            ("", "", ""),
+            ("clone_selected", "Clone Selected", "menu_remove"),
+            ("", "", ""),
+            ("duplicate_plate", "Duplicate Current Plate", "menu_remove"),
+            ("", "", ""),
+            ("select_all", "Select All", ""),
+            ("deselect_all", "Deselect All", ""),
+        ] {
+            if id.is_empty() {
+                menu_separator(ui);
+            } else {
+                self.menu_action(ui, id, label, icon, false);
+            }
+        }
+    }
+    pub(super) fn menu_action(&mut self, ui: &mut Ui, id: &'static str, label: &str, icon: &str, dots: bool) {
+        let label = self.tr(label);
+        let label = if dots { format!("{label}...") } else { label };
+        let key = menu_shortcut(id);
+        if self.menu_row(ui, &label, &key, icon, self.enabled(id)).clicked() {
+            ui.close();
+            self.action(id, ui.ctx());
+        }
+    }
+    pub(super) fn menu_item(&mut self, ui: &mut Ui, label: &str, key: &str, icon: &str, on: bool) -> bool {
+        let label = label.strip_suffix("...").map_or_else(|| self.tr(label), |label| format!("{}...", self.tr(label)));
+        if self.menu_row(ui, &label, key, icon, on).clicked() {
+            ui.close();
+            true
+        } else {
+            false
+        }
+    }
+    pub(super) fn menu_row(&mut self, ui: &mut Ui, label: &str, key: &str, icon: &str, on: bool) -> Response {
+        let (rect, response) = menu_label(ui, label, key, on);
+        if !icon.is_empty()
+            && let Some(image) = self.icon(&format!("{icon}:white"))
+        {
+            let look = Look::of(ui);
+            image
+                .tint(if on { look.soft } else { look.menu_disabled() })
+                .paint_at(ui, Rect::from_center_size(rect.left_center() + vec2(12., 0.), Vec2::splat(16.)));
+        }
+        response
     }
     fn tab_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -240,9 +269,9 @@ impl App {
             left += width;
             let r = ui.interact(rect, Id::new(("tab", name)), Sense::click());
             if name == current {
-                ui.painter().rect_filled(rect, 0., TEAL);
+                ui.painter().rect_filled(rect, 0., Look::of(ui).accent());
             } else if r.hovered() {
-                ui.painter().rect_filled(rect, 0., HOVER);
+                ui.painter().rect_filled(rect, 0., TOPBAR_HOVER);
             }
             let word = self.tr(name);
             let mut text = ui.painter().layout_no_wrap(word.clone(), FontId::proportional(14.5), Color32::WHITE);
@@ -261,7 +290,7 @@ impl App {
                 self.open_tab(name, &ctx);
             }
         }
-        if self.home && self.pages.selected.is_none() {
+        if self.home && matches!(self.pages.selected, None | Some("Home")) {
             return;
         }
         let mut right = ui.new_child(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
@@ -289,7 +318,7 @@ impl App {
         }
         ui.add_space(2.);
         let list = look::pill(ui, "", 24., true, [true, false]);
-        popup(&list, |ui| {
+        popup(&list, 200., |ui| {
             for id in kinds {
                 let word = PRINT.iter().find(|p| p.0 == id).unwrap().2;
                 if ui.button(self.tr(word)).clicked() {
@@ -309,7 +338,7 @@ impl App {
         }
         ui.add_space(2.);
         let list = look::pill(ui, "", 24., true, [true, false]);
-        popup(&list, |ui| {
+        popup(&list, 200., |ui| {
             for (all, word) in [(true, "Slice all"), (false, "Slice plate")] {
                 if ui.button(self.tr(word)).clicked() {
                     self.buttons.slice_all = all;
@@ -359,17 +388,74 @@ fn pill_width(ui: &Ui, word: &str) -> f32 {
     let text = ui.painter().layout_no_wrap(word.into(), FontId::proportional(look::TEXT), Color32::WHITE);
     (text.size().x + 30.).max(107.)
 }
+pub(super) fn menu_shortcut(id: &str) -> String {
+    let key = shortcuts().find(|row| row.0 == id).map_or("", |row| row.2);
+    match id {
+        "deselect_all" => "Esc".into(),
+        _ if key == "SPACE" => "Space".into(),
+        _ => key.replace("Ctrl+Shift+", "Shift+Ctrl+").replace("DELETE", "Del"),
+    }
+}
+
+fn menu_style(ui: &mut Ui, width: f32) {
+    ui.set_min_width(width);
+    ui.spacing_mut().item_spacing.y = 0.;
+    ui.spacing_mut().interact_size.y = 27.;
+    ui.spacing_mut().button_padding = vec2(8., 2.);
+}
+
+fn menu_label(ui: &mut Ui, label: &str, key: &str, on: bool) -> (Rect, Response) {
+    let look = Look::of(ui);
+    let colour = if on { look.text } else { look.menu_disabled() };
+    let font = FontId::proportional(look::TEXT);
+    let label_galley = ui.painter().layout_no_wrap(label.into(), font.clone(), colour);
+    let key_galley = ui.painter().layout_no_wrap(key.into(), font, look.menu_disabled());
+    let text_width = label_galley.size().x + if key.is_empty() { 0. } else { key_galley.size().x + 20. };
+    let width = ui.min_rect().width().max(40. + text_width);
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 27.), if on { Sense::click() } else { Sense::hover() });
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, label));
+    if on && (r.hovered() || r.has_focus()) {
+        ui.painter().rect_filled(rect, 0., look.hover);
+    }
+    let at = |x, height| pos2(x, rect.center().y - height / 2.);
+    ui.painter().galley(at(rect.left() + 26., label_galley.size().y), label_galley, colour);
+    ui.painter().galley(
+        at(rect.right() - 8. - key_galley.size().x, key_galley.size().y),
+        key_galley,
+        look.menu_disabled(),
+    );
+    (rect, r)
+}
+
+fn submenu(ui: &mut Ui, label: &str, on: bool, add: impl FnOnce(&mut Ui)) {
+    let (rect, response) = menu_label(ui, label, "", on);
+    let look = Look::of(ui);
+    let middle = rect.right_center() - vec2(10., 0.);
+    let points = [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)].map(|d| middle + d);
+    ui.painter().add(Shape::line(points.to_vec(), Stroke::new(1.5, if on { look.text } else { look.menu_disabled() })));
+    if on {
+        eframe::egui::containers::menu::SubMenu::new().show(ui, &response, |ui| {
+            menu_style(ui, 225.);
+            add(ui);
+        });
+    }
+}
+
+pub(super) fn menu_separator(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.min_rect().width(), 1.), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1., Look::of(ui).menu_separator()));
+}
+
 /// A list below a button.
-pub fn popup(button: &Response, add: impl FnOnce(&mut Ui)) {
-    Popup::menu(button).show(|ui| {
-        let look = Look::of(ui);
-        ui.set_min_width(200.);
-        ui.style_mut().spacing.button_padding = vec2(8., 4.);
-        let hovered = &mut ui.visuals_mut().widgets;
-        for w in [&mut hovered.hovered, &mut hovered.active, &mut hovered.open] {
-            w.weak_bg_fill = look.hover;
-        }
-        add(ui)
+fn popup(button: &Response, width: f32, add: impl FnOnce(&mut Ui)) {
+    let look = Look::new(button.ctx.style().visuals.dark_mode);
+    let frame = Frame::new()
+        .fill(look.menu_fill())
+        .stroke(Stroke::new(1., look.menu_border()))
+        .inner_margin(Margin::symmetric(0, 3));
+    Popup::menu(button).gap(2.).frame(frame).show(|ui| {
+        menu_style(ui, width);
+        add(ui);
     });
 }
 /// The edges of a window without the frame of the system.

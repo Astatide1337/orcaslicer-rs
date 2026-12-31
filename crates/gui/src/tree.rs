@@ -483,7 +483,7 @@ pub(super) fn line(ui: &mut Ui, left: f32, text: &str, chosen: bool) -> Response
     let look = crate::look::Look::of(ui);
     let mut ink = look.text;
     if chosen {
-        ui.painter().rect_filled(rect, 0., Color32::from_rgb(0x35, 0x84, 0xE4));
+        ui.painter().rect_filled(rect, 0., crate::look::Look::of(ui).table_selection());
         ink = Color32::WHITE;
     }
     let font = FontId::proportional(40. / 3.);

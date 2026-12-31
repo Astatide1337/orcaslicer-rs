@@ -53,19 +53,20 @@ enum Action {
 
 impl App {
     pub fn help_menu(&mut self, ui: &mut Ui) {
-        if ui.button(self.tr("Migrate Filament Presets")).clicked() {
+        if self.menu_item(ui, "Migrate Filament Presets", "", "", true) {
             self.check_filament_migration(true);
             ui.close();
         }
-        if ui.button(self.tr(TITLE)).clicked() {
+        frame::menu_separator(ui);
+        if self.menu_item(ui, TITLE, "", "", true) {
             self.open_troubleshoot(ui.ctx());
             ui.close();
         }
-        if ui.button(self.tr("Open Network Test")).clicked() {
+        if self.menu_item(ui, "Open Network Test", "", "", true) {
             self.open_network_test();
             ui.close();
         }
-        if ui.button(self.tr("Benchmark 3D Scene")).clicked() {
+        if self.menu_item(ui, "Benchmark 3D Scene", "", "", true) {
             self.start_benchmark();
             ui.close();
         }
@@ -260,20 +261,18 @@ impl App {
         let Some(prompt) = self.help.pending.take() else { return };
         let mut answer = None;
         let mut cancel = false;
-        let modal = Modal::new(Id::new("troubleshoot-confirm")).show(ctx, |ui| {
+        let modal = release_dialogs::message_dialog(ctx, "troubleshoot-confirm", 380.).show(ctx, |ui| {
             ui.set_width(360.);
             match prompt {
                 Prompt::Save(_) => {
                     ui.heading(format!("OrcaSlicer - {}", self.tr("Save")));
                     ui.label(self.tr(UNSAVED));
                     ui.label(self.tr(REVIEW));
-                    ui.horizontal(|ui| {
-                        answer = release_dialogs::confirmation_buttons(ui, &self.tr("Yes"), &self.tr("No"));
-                        if ui.button(self.tr("Cancel")).clicked() {
-                            answer = Some(false);
-                            cancel = true;
-                        }
-                    });
+                    let buttons = [(&*self.tr("Yes"), true), (&*self.tr("No"), true), (&*self.tr("Cancel"), true)];
+                    if let Some(choice) = release_dialogs::dialog_buttons(ui, &buttons, 0) {
+                        answer = Some(choice == 0);
+                        cancel = choice == 2;
+                    }
                 }
                 Prompt::Restart => {
                     ui.heading(self.tr(RESTART));
@@ -288,7 +287,7 @@ impl App {
                     };
                     ui.heading("OrcaSlicer");
                     ui.label(self.tr(text));
-                    if ui.button(self.tr("OK")).clicked() {
+                    if release_dialogs::dialog_buttons(ui, &[(&self.tr("OK"), true)], 0).is_some() {
                         answer = Some(true);
                     }
                 }
