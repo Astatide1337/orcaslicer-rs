@@ -77,7 +77,8 @@ impl TextTool {
         if config.name.is_empty() {
             config.name = "font_name".into();
         }
-        emboss::Settings { config, font: self.font.clone(), depth: self.depth, surface: self.surface }
+        let source = emboss::Source::Text { config, font: self.font.clone() };
+        emboss::Settings { source, depth: self.depth, surface: self.surface }
     }
 
     /// Reads the volume, `set_volume_by_selection`. `false` when it is no text.
@@ -85,20 +86,18 @@ impl TextTool {
         let Some((i, j)) = emboss::find(scene, self.volume) else { return false };
         let o = &scene.model.objects[i];
         let v = &o.volumes[j];
-        let Some(settings) = emboss::settings_of(v, &self.font) else { return false };
+        let Some(config) = &v.text_configuration else { return false };
+        let shape = v.emboss_shape.as_ref();
         let name = self.layout.metadata.as_ref().map(|c| c.name.clone());
-        if self.text != settings.config.text
-            || name.as_deref() != Some(&settings.config.name)
-            || self.revision != revision
-        {
-            self.layout.load(&settings.config);
+        if self.text != config.text || name.as_deref() != Some(&config.name) || self.revision != revision {
+            self.layout.load(config);
         }
-        self.text.clone_from(&settings.config.text);
-        self.size = settings.config.size_in_mm;
-        self.depth = settings.depth;
-        self.surface = settings.surface;
+        self.text.clone_from(&config.text);
+        self.size = config.size_in_mm;
+        self.depth = shape.map_or(1., |s| s.depth);
+        self.surface = shape.is_some_and(|s| s.use_surface);
         self.angle = emboss::angle(o.instances[0].transform.compose(v.transform));
-        self.distance = if settings.surface { None } else { emboss::distance(scene, i, j) };
+        self.distance = if self.surface { None } else { emboss::distance(scene, i, j) };
         self.revision = revision;
         true
     }
@@ -152,7 +151,7 @@ fn input_font(ctx: &Context, path: &Path, index: u32) -> Option<FontFamily> {
 }
 
 /// A name at the left of a row, orange when its value is not the style's.
-fn named(ui: &mut Ui, width: f32, name: &str, modified: bool) {
+pub(super) fn named(ui: &mut Ui, width: f32, name: &str, modified: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(width - ui.spacing().item_spacing.x, 28.), Sense::hover());
     let look = Look::of(ui);
     let ink = match (ui.is_enabled(), modified) {
@@ -164,7 +163,7 @@ fn named(ui: &mut Ui, width: f32, name: &str, modified: bool) {
 }
 
 /// A slider of an advanced row: the value in the middle of a box, or a field to type it.
-fn bar(
+pub(super) fn bar(
     ui: &mut Ui,
     id: &'static str,
     typing: &mut Option<&'static str>,
@@ -204,7 +203,7 @@ fn bar(
 }
 
 impl App {
-    fn icon_button(&mut self, ui: &mut Ui, name: &str, enabled: bool, on: bool, tip: &str) -> bool {
+    pub(super) fn icon_button(&mut self, ui: &mut Ui, name: &str, enabled: bool, on: bool, tip: &str) -> bool {
         let look = Look::of(ui);
         let tint = match (enabled, on) {
             (false, _) => look.soft.gamma_multiply(0.6),
@@ -298,7 +297,7 @@ impl App {
                 self.advanced_rows(ui, tool, kept.as_ref(), only, &mut asked);
                 if !only {
                     panel::separator(ui);
-                    self.operation_row(ui, kind, &mut asked);
+                    self.operation_row(ui, kind, &mut asked.kind);
                 }
             });
             panel::separator(ui);
@@ -327,7 +326,9 @@ impl App {
         }
         let escaped = !asking && ctx.input(|i| i.key_pressed(Key::Escape));
         if asked.face_camera {
-            self.face_camera(tool);
+            self.face_camera(tool.volume);
+            tool.load(&self.editor.scene, self.editor.revision);
+            asked.rebuild |= tool.surface;
         }
         if asked.rebuild || asked.kind.is_some() {
             self.rebuild_text(tool, asked.kind.unwrap_or(kind));
@@ -407,22 +408,8 @@ impl App {
             return;
         }
         let (id, settings) = (tool.volume, tool.settings());
-        let turned = tool.angle;
-        let lifted = tool.distance;
-        let result = self.editor.edit(|s| {
-            let (i, j) = emboss::find(s, id).ok_or("No editable volume")?;
-            let o = &mut s.model.objects[i];
-            let world = o.instances[0].transform.compose(o.volumes[j].transform);
-            emboss::turn(&mut o.volumes[j].transform, turned - emboss::angle(world));
-            if !settings.surface {
-                let now = emboss::distance(s, i, j);
-                let by = f64::from(lifted.unwrap_or(0.) - now.unwrap_or(0.));
-                if by.abs() > 1e-4 {
-                    emboss::lift(&mut s.model.objects[i].volumes[j].transform, by);
-                }
-            }
-            emboss::update(s, id, kind, &settings)
-        });
+        let (turned, lifted) = (tool.angle, tool.distance);
+        let result = self.editor.edit(|s| emboss::remake(s, id, kind, &settings, turned, lifted));
         match result {
             Ok(()) => {
                 tool.revision = self.editor.revision;
@@ -436,11 +423,11 @@ impl App {
         }
     }
 
-    fn face_camera(&mut self, tool: &mut TextTool) {
+    /// Turns the volume to look at the camera, about its own origin.
+    pub(super) fn face_camera(&mut self, id: ObjectId) {
         let eye = self.camera.rotation().transpose().transform_vector3(glam::Vec3::Z).as_dvec3();
         let up = self.camera.rotation().transpose().transform_vector3(glam::Vec3::Y).as_dvec3();
         let upright = !self.emboss_fonts.free;
-        let id = tool.volume;
         let result = self.editor.edit(|s| {
             let (i, j) = emboss::find(s, id).ok_or("No editable volume")?;
             let o = &mut s.model.objects[i];
@@ -460,13 +447,6 @@ impl App {
         });
         if let Err(e) = result {
             self.message = e;
-            return;
-        }
-        tool.load(&self.editor.scene, self.editor.revision);
-        let kind =
-            emboss::find(&self.editor.scene, id).map(|(i, j)| self.editor.scene.model.objects[i].volumes[j].kind);
-        if let Some(kind) = kind.filter(|_| tool.surface) {
-            self.rebuild_text(tool, kind);
         }
         self.view = None;
     }
@@ -995,7 +975,7 @@ impl App {
     }
 
     /// `draw_model_type`
-    fn operation_row(&mut self, ui: &mut Ui, kind: Kind, asked: &mut Asked) {
+    pub(super) fn operation_row(&mut self, ui: &mut Ui, kind: Kind, asked: &mut Option<Kind>) {
         let mut chosen = kind;
         ui.horizontal(|ui| {
             named(ui, INPUT, &self.tr("Operation"), false);
@@ -1012,7 +992,7 @@ impl App {
             }
         });
         if chosen != kind {
-            asked.kind = Some(chosen);
+            *asked = Some(chosen);
         }
     }
 
@@ -1171,7 +1151,7 @@ impl App {
 }
 
 /// A number with the buttons of `ImGui::InputFloat`.
-fn stepper(ui: &mut Ui, value: &mut f32, [step, fast]: [f32; 2], places: usize, unit: &str) -> bool {
+pub(super) fn stepper(ui: &mut Ui, value: &mut f32, [step, fast]: [f32; 2], places: usize, unit: &str) -> bool {
     let field =
         DragValue::new(value).speed(0.).fixed_decimals(places).suffix(format!(" {unit}")).update_while_editing(false);
     let mut changed = ui.add_sized([104., 28.], field).changed();

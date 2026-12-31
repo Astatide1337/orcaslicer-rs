@@ -4,17 +4,34 @@ use glam::{DMat3, DVec3};
 use orca_geometry::Transformation;
 use orca_mesh::IndexedTriangleSet;
 use orca_model::{EmbossShape, ModelVolumeType, ObjectId, TextConfiguration};
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The text of a new volume, `default_text` of GLGizmoEmboss.cpp.
 pub(super) const DEFAULT_TEXT: &str = "Embossed text";
 
-/// Everything that shapes a text volume.
+/// Millimetres in one step of an SVG shape at its own size: a thousandth of a pixel of 96 to the inch.
+const SVG_UNIT: f64 = 25.4 / 96_000.;
+
+/// What the outlines come from.
+#[derive(Clone)]
+pub(super) enum Source {
+    Text {
+        config: TextConfiguration,
+        font: PathBuf,
+    },
+    /// The drawing, where it was read from, and how many times its own width and height it is.
+    Svg {
+        path: PathBuf,
+        data: Arc<[u8]>,
+        factor: [f64; 2],
+    },
+}
+
+/// Everything that shapes a text or SVG volume.
 #[derive(Clone)]
 pub(super) struct Settings {
-    pub config: TextConfiguration,
-    pub font: std::path::PathBuf,
+    pub source: Source,
     pub depth: f64,
     pub surface: bool,
 }
@@ -23,27 +40,75 @@ pub(super) fn find(scene: &Scene, id: ObjectId) -> Option<(usize, usize)> {
     scene.model.objects.iter().enumerate().find_map(|(i, o)| Some((i, o.volumes.iter().position(|v| v.id == id)?)))
 }
 
-/// The volume with the text, around the origin of its alignment, and what is stored with it.
+/// The outlines of a drawing around their middle.
+pub(super) fn svg_outlines(data: &[u8]) -> Result<Vec<orca_geometry::ExPolygon>, String> {
+    let paths = orca_edit::emboss::svg_polygons(data, 1000., 0.1, |_| crate::edit_worker::progress(0, 0))?;
+    let mut paths = orca_geometry::union_ex(&paths);
+    let points = || paths.iter().flat_map(|p| &p.contour.points);
+    let range =
+        |axis: fn(&orca_geometry::Point) -> i64| Some((points().map(axis).min()? + points().map(axis).max()?) / 2);
+    let (Some(x), Some(y)) = (range(|p| p.x), range(|p| p.y)) else { return Err("No filled outlines".into()) };
+    for p in &mut paths {
+        for ring in std::iter::once(&mut p.contour).chain(&mut p.holes) {
+            for point in &mut ring.points {
+                (point.x, point.y) = (point.x - x, point.y - y);
+            }
+        }
+    }
+    Ok(paths)
+}
+
+/// The width and height a drawing has at its own size, in millimetres.
+pub(super) fn svg_size(data: &[u8]) -> Result<[f64; 2], String> {
+    let paths = svg_outlines(data)?;
+    let points = || paths.iter().flat_map(|p| &p.contour.points);
+    let span = |axis: fn(&orca_geometry::Point) -> i64| {
+        (points().map(axis).max().unwrap_or(0) - points().map(axis).min().unwrap_or(0)) as f64 * SVG_UNIT
+    };
+    Ok([span(|p| p.x), span(|p| p.y)])
+}
+
+/// The outlines of the letters around the origin of their alignment, and millimetres per step.
+fn outlines(source: &Source) -> Result<(Vec<orca_geometry::ExPolygon>, f64), String> {
+    match source {
+        Source::Text { config, font } => {
+            let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
+            let glyphs = orca_edit::emboss::layout_text(
+                &bytes,
+                &config.text,
+                config.size_in_mm,
+                &config.properties,
+                crate::edit_worker::progress,
+            )?;
+            let paths = glyphs.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
+            if paths.is_empty() {
+                return Err("No printable characters".into());
+            }
+            let index = config.properties.collection_number.unwrap_or(0);
+            Ok((paths, orca_edit::emboss::text_scale_at(&bytes, config.size_in_mm, index)?))
+        }
+        Source::Svg { data, factor, .. } => {
+            let mut paths = svg_outlines(data)?;
+            let tall = factor[1] / factor[0];
+            for p in &mut paths {
+                for ring in std::iter::once(&mut p.contour).chain(&mut p.holes) {
+                    for point in &mut ring.points {
+                        point.y = (point.y as f64 * tall).round() as i64;
+                    }
+                }
+            }
+            Ok((paths, SVG_UNIT * factor[0]))
+        }
+    }
+}
+
+/// The volume, and what is stored with it.
 fn shape(
     settings: &Settings,
     base: &IndexedTriangleSet,
     negative: bool,
 ) -> Result<(IndexedTriangleSet, EmbossShape), String> {
-    let bytes = std::fs::read(&settings.font).map_err(|e| e.to_string())?;
-    let config = &settings.config;
-    let glyphs = orca_edit::emboss::layout_text(
-        &bytes,
-        &config.text,
-        config.size_in_mm,
-        &config.properties,
-        crate::edit_worker::progress,
-    )?;
-    let paths = glyphs.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
-    if paths.is_empty() {
-        return Err("No printable characters".into());
-    }
-    let index = config.properties.collection_number.unwrap_or(0);
-    let scale = orca_edit::emboss::text_scale_at(&bytes, config.size_in_mm, index)?;
+    let (paths, scale) = outlines(&settings.source)?;
     let mesh = if settings.surface {
         if base.indices().is_empty() {
             return Err("No base mesh".into());
@@ -155,12 +220,24 @@ pub(super) fn top(scene: &Scene, i: usize) -> (DVec3, DVec3) {
 }
 
 fn name(settings: &Settings) -> String {
-    settings.config.text.clone()
+    match &settings.source {
+        Source::Text { config, .. } => config.text.clone(),
+        Source::Svg { path, .. } => path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+    }
 }
 
-fn set(v: &mut orca_model::ModelVolume, settings: &Settings, stored: EmbossShape) {
+fn set(v: &mut orca_model::ModelVolume, settings: &Settings, mut stored: EmbossShape) {
     v.name = name(settings);
-    v.text_configuration = Some(settings.config.clone());
+    match &settings.source {
+        Source::Text { config, .. } => v.text_configuration = Some(config.clone()),
+        Source::Svg { path, data, .. } => {
+            stored.svg_file = Some(orca_model::SvgFile {
+                path: path.to_string_lossy().into_owned(),
+                path_in_3mf: format!("3D/emboss-{}.svg", v.id.0),
+                file_data: Some(data.clone()),
+            });
+        }
+    }
     v.emboss_shape = Some(stored);
 }
 
@@ -233,6 +310,28 @@ pub(super) fn update(
     Ok(())
 }
 
+/// `update` after turning the volume to `angle` and moving it to `distance` above the surface.
+pub(super) fn remake(
+    scene: &mut Scene,
+    id: ObjectId,
+    kind: ModelVolumeType,
+    settings: &Settings,
+    degrees: f32,
+    above: Option<f32>,
+) -> Result<(), String> {
+    let (i, j) = find(scene, id).ok_or("No editable volume")?;
+    let o = &mut scene.model.objects[i];
+    let world = o.instances[0].transform.compose(o.volumes[j].transform);
+    turn(&mut o.volumes[j].transform, degrees - angle(world));
+    if !settings.surface {
+        let by = f64::from(above.unwrap_or(0.) - distance(scene, i, j).unwrap_or(0.));
+        if by.abs() > 1e-4 {
+            lift(&mut scene.model.objects[i].volumes[j].transform, by);
+        }
+    }
+    update(scene, id, kind, settings)
+}
+
 /// Removes a text whose letters were all taken out, `GLGizmoEmboss::close`.
 pub(super) fn remove(scene: &mut Scene, id: ObjectId) -> Result<(), String> {
     let (i, j) = find(scene, id).ok_or("No editable volume")?;
@@ -246,22 +345,12 @@ pub(super) fn remove(scene: &mut Scene, id: ObjectId) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn settings_of(v: &orca_model::ModelVolume, font: &Path) -> Option<Settings> {
-    let config = v.text_configuration.clone()?;
-    let shape = v.emboss_shape.as_ref();
-    Some(Settings {
-        config,
-        font: font.to_owned(),
-        depth: shape.map_or(1., |s| s.depth),
-        surface: shape.is_some_and(|s| s.use_surface),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::scene::Editor;
     use eframe::egui::{FontDefinitions, FontFamily};
+    use std::path::Path;
 
     fn font() -> tempfile::NamedTempFile {
         let fonts = FontDefinitions::default();
@@ -272,7 +361,7 @@ mod tests {
 
     fn settings(font: &Path, text: &str, depth: f64, surface: bool) -> Settings {
         let config = TextConfiguration { text: text.into(), size_in_mm: 5., ..Default::default() };
-        Settings { config, font: font.into(), depth, surface }
+        Settings { source: Source::Text { config, font: font.into() }, depth, surface }
     }
 
     fn cube() -> Result<Editor, String> {
@@ -318,8 +407,10 @@ mod tests {
         let font = font();
         let styled = |text: &str| {
             let mut s = settings(font.path(), text, 1., true);
-            s.config.properties.char_gap = Some(31);
-            s.config.properties.line_gap = Some(-81);
+            if let Source::Text { config, .. } = &mut s.source {
+                config.properties.char_gap = Some(31);
+                config.properties.line_gap = Some(-81);
+            }
             s
         };
         let id = part(&mut e, ModelVolumeType::ModelPart, &styled("Hi"))?;
@@ -412,6 +503,40 @@ mod tests {
         lift(volume, 0.5);
         assert!((angle(*volume) - 30.).abs() < 1e-3);
         assert!((distance(&e.scene, 0, 1).unwrap() - 0.5).abs() < 1e-4);
+        Ok(())
+    }
+
+    fn corner(factor: [f64; 2], surface: bool) -> Settings {
+        let data =
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><path d="M0 0L24 0L12 16Z"/></svg>"#;
+        let source = Source::Svg { path: "corner.svg".into(), data: data.to_vec().into(), factor };
+        Settings { source, depth: 1., surface }
+    }
+
+    #[test]
+    fn an_edited_svg_keeps_its_drawing_over_a_reload() -> Result<(), String> {
+        let mut e = cube()?;
+        let id = part(&mut e, ModelVolumeType::ModelPart, &corner([1., 1.], true))?;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("svg.3mf");
+        crate::job::save_new(&path, &e.scene.project()?)?;
+        let mut copy = Editor::default();
+        copy.load(&path)?;
+        let v = &copy.scene.model.objects[0].volumes[1];
+        let stored = v.emboss_shape.as_ref().unwrap();
+        let data = stored.svg_file.as_ref().unwrap().file_data.clone().unwrap();
+        assert!(stored.use_surface && v.name == "corner");
+        assert_eq!(svg_size(&data)?.map(|v| (v * 1000.).round()), [6350., 4233.]);
+        let id = if v.id == id { id } else { v.id };
+        let mut wide = corner([4., 2.], false);
+        wide.depth = 2.;
+        copy.edit(|s| update(s, id, ModelVolumeType::NegativeVolume, &wide))?;
+        let v = &copy.scene.model.objects[0].volumes[1];
+        assert_eq!((v.id, v.kind), (id, ModelVolumeType::NegativeVolume));
+        let (lo, hi) = v.mesh.bounds();
+        assert!((hi[0] - lo[0] - 25.4).abs() < 0.01 && (hi[1] - lo[1] - 8.467).abs() < 0.01, "{lo:?} {hi:?}");
+        copy.command("undo")?;
+        assert!(copy.scene.model.objects[0].volumes[1].is_model_part());
         Ok(())
     }
 }

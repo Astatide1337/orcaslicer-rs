@@ -17,9 +17,11 @@ pub(super) struct FontTools {
     prompt: Option<styles::Prompt>,
     /// The lock that keeps a text upright is open.
     free: bool,
+    /// Stands in for the file chooser of "Add SVG" in tests.
+    pub(crate) chosen_drawing: Option<fn() -> Option<PathBuf>>,
 }
 
-use svg::Svg;
+pub(crate) use svg::SvgTool;
 
 #[derive(Default)]
 pub(super) struct Layout {
@@ -147,7 +149,8 @@ impl Operation {
             Self::Face(_) => Some("gizmo_flatten"),
             Self::Boolean => Some("gizmo_mesh_boolean"),
             Self::Assemble { .. } => Some("gizmo_assembly"),
-            Self::Text(_) | Self::Svg(_) => Some("gizmo_emboss"),
+            Self::Text(_) => Some("gizmo_emboss"),
+            Self::Svg(_) => Some("svg"),
             Self::Ears { .. } => Some("gizmo_brim_ears"),
             Self::Window(g) => Some(g.id),
         }
@@ -160,11 +163,7 @@ pub(super) enum Operation {
     Text(Box<TextTool>),
     Window(Box<gizmo::Gizmo>),
     Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2] },
-    Svg(Box<Svg>),
-}
-
-fn has_emboss_base(o: &orca_model::ModelObject, target: Option<usize>) -> bool {
-    o.volumes.iter().enumerate().any(|(j, v)| Some(j) != target && v.is_model_part())
+    Svg(Box<SvgTool>),
 }
 
 // EmbossJob.cpp CreateObjectJob projects the viewport center onto the bed.
@@ -207,7 +206,6 @@ impl Operation {
                 Self::Face(faces)
             }
             id if gizmo::window(id) => Self::Window(Box::new(gizmo::Gizmo::new(id, s, i).ok_or("No editable volume")?)),
-            "svg" => Self::Svg(Box::default()),
             "gizmo_brim_ears" => {
                 let nozzle = s
                     .config
@@ -230,23 +228,6 @@ impl Operation {
             }
             _ => return Err("Unknown tool".into()),
         })
-    }
-    fn create_object(&self, s: &mut Scene, position: [f64; 3]) -> Result<(), String> {
-        let i = s.model.objects.len();
-        s.model.add_object().add_instance(Default::default());
-        if let Err(e) = self.apply(s, i, 0) {
-            s.model.objects.pop();
-            return Err(e);
-        }
-        let object = &mut s.model.objects[i];
-        object.name = object.volumes[0].name.clone();
-        object.center_around_origin(false);
-        object.instances[0].transform.set_offset(position);
-        object.ensure_on_bed(false);
-        s.start_assembly();
-        s.selected = [i].into();
-        s.focus = None;
-        Ok(())
     }
     fn apply(&self, s: &mut Scene, i: usize, choice: usize) -> Result<(), String> {
         if let Self::Assemble { planes, selected } = self {
@@ -302,10 +283,9 @@ impl Operation {
         let obj = &mut s.model.objects[i];
         match self {
             Self::Assemble { .. } | Self::Boolean => unreachable!(),
-            Self::Text(_) => unreachable!(),
+            Self::Text(_) | Self::Svg(_) => unreachable!(),
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Window(g) => return g.apply(s),
-            Self::Svg(settings) => settings.apply(obj)?,
             Self::Ears { radius, detection, angle, xy } => {
                 if choice == 2 {
                     let pos =
@@ -383,22 +363,15 @@ impl App {
                 self.editor.scene.selected.clear();
                 self.begin_standalone_emboss(text);
             }
-            (Some(kind), false) => {
-                if let Some(i) = object {
-                    let negative = kind == orca_model::ModelVolumeType::NegativeVolume;
-                    let tool = Svg { negative, ..Default::default() };
-                    self.prepare.operation = Some((i, self.editor.revision, Operation::Svg(Box::new(tool))));
-                }
-            }
+            (Some(kind), false) => self.choose_svg(object, kind, at),
         }
     }
     // Reserve the next object index only in the dialog. Cancel leaves the scene untouched.
     pub(super) fn begin_standalone_emboss(&mut self, text: bool) {
-        let i = self.editor.scene.model.objects.len();
         if text {
             self.open_text(None, None);
         } else {
-            self.prepare.operation = Some((i, self.editor.revision, Operation::Svg(Box::default())));
+            self.choose_svg(None, orca_model::ModelVolumeType::ModelPart, None);
         }
     }
     pub(super) fn begin_operation(&mut self, id: &'static str) {
@@ -406,6 +379,15 @@ impl App {
         if id == "gizmo_emboss" {
             if !self.close_text() {
                 self.open_text(None, None);
+            }
+            return;
+        }
+        if id == "svg" {
+            self.edit_svg();
+            // The speed dial and the menus ask for a drawing when none is chosen.
+            if self.prepare.operation.is_none() {
+                let object = self.editor.scene.selected.first().copied();
+                self.choose_svg(object, orca_model::ModelVolumeType::ModelPart, None);
             }
             return;
         }
@@ -442,10 +424,15 @@ impl App {
             }
             return;
         }
+        if let Operation::Svg(tool) = &mut op {
+            if self.svg_panel(ctx, tool) {
+                self.prepare.operation = Some((i, self.editor.revision, op));
+            }
+            return;
+        }
         if revision != self.editor.revision {
             return;
         }
-        let standalone = i == self.editor.scene.model.objects.len();
         let mut selected = None;
         let mut closed = false;
         let ears = matches!(op, Operation::Ears { .. });
@@ -500,11 +487,7 @@ impl App {
                     });
                 }
                 Operation::Window(_) => unreachable!(),
-                Operation::Svg(settings) => {
-                    if settings.controls(ui, self.editor.scene.model.objects.get(i), &mut self.message, &self.cat) {
-                        selected = Some(0);
-                    }
-                }
+                Operation::Svg(_) => unreachable!(),
                 Operation::Ears { .. } => (),
             }
             closed = ui.button(tr("Cancel")).clicked();
@@ -515,10 +498,7 @@ impl App {
             Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
         };
         if let Some(choice) = selected {
-            if standalone {
-                let position = emboss_position(&self.editor.scene, &self.camera);
-                self.run_edit(ctx, move |s| op.create_object(s, position));
-            } else if matches!(op, Operation::Svg(_) | Operation::Boolean) || (ears && choice == 1) {
+            if matches!(op, Operation::Boolean) || (ears && choice == 1) {
                 self.run_edit(ctx, move |s| op.apply(s, i, choice));
             } else if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
                 self.message = e;
@@ -662,60 +642,9 @@ mod tests {
     }
 
     #[test]
-    fn standalone_emboss_creates_one_editable_part_on_the_bed() -> Result<(), String> {
-        let mut e = Editor::default();
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(),br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path d="M0 0L96 0L96 96L0 96Z"/></svg>"#).unwrap();
-        {
-            let op = Operation::Svg(Box::new(Svg { file: file.path().into(), ..Default::default() }));
-            e.edit(|s| op.create_object(s, [88., 100., 0.]))?;
-            assert_eq!(e.scene.selected, [0].into());
-            let o = &e.scene.model.objects[0];
-            assert_eq!(o.volumes.len(), 1);
-            assert!(o.volumes[0].is_model_part());
-            let b = o.bounding_box_exact();
-            assert_eq!(b.min[2], 0.);
-            assert_eq!(b.max[2], 1.);
-            assert_eq!(b.center(), [88., 100., 0.5]);
-            let tmp = tempfile::tempdir().unwrap();
-            let path = tmp.path().join("emboss.3mf");
-            std::fs::write(&path, e.scene.project_bytes(true)?).unwrap();
-            let mut reopened = Editor::default();
-            reopened.load_project(&path, false)?;
-            let v = &reopened.scene.model.objects[0].volumes[0];
-            let shape = v.emboss_shape.as_ref().unwrap();
-            let Operation::Svg(mut svg) = op else { unreachable!() };
-            assert!(shape.svg_file.as_ref().unwrap().file_data.is_some());
-            svg.target = Some(0);
-            svg.depth = 2.;
-            let edit = Operation::Svg(svg);
-            reopened.edit(|s| edit.apply(s, 0, 0))?;
-            let bounds = reopened.scene.model.objects[0].bounding_box_exact();
-            assert_eq!(bounds.min[2], 0.);
-            assert_eq!(bounds.max[2], 2.);
-            e.command("undo")?;
-            assert!(e.scene.model.objects.is_empty());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn svg_and_manual_ears() -> Result<(), String> {
+    fn manual_ears() -> Result<(), String> {
         let mut e = Editor::default();
         e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(),br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path d="M0 0L96 0L96 96L0 96Z"/></svg>"#).unwrap();
-        for negative in [false, true] {
-            let op =
-                Operation::Svg(Box::new(Svg { file: file.path().into(), scale: 50., negative, ..Default::default() }));
-            e.edit(|s| op.apply(s, 0, 0))?;
-            let part = &e.scene.model.objects[0].volumes[1];
-            assert_eq!(part.is_model_part(), !negative);
-            let (min, max) = part.mesh.bounds();
-            assert!((max[0] - min[0] - 12.7).abs() < 0.001);
-            e.command("undo")?;
-            assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
-        }
         let op = Operation::new("gizmo_brim_ears", &e.scene, 0)?;
         e.edit(|s| op.apply(s, 0, 2))?;
         assert!(e.edit(|s| op.apply(s, 0, 2)).is_err());
@@ -743,6 +672,23 @@ mod tests {
         assert_eq!(create.at, Some((glam::DVec3::new(1., 2., 3.), glam::DVec3::Y)));
         assert!(app.close_text());
         assert_eq!(app.editor.scene.model.objects[0].volumes.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn an_added_svg_is_as_large_as_the_drawing_and_can_be_edited() -> Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("square.svg");
+        std::fs::write(&file, br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path d="M0 0L96 0L96 96L0 96Z"/></svg>"#).unwrap();
+        let mut app = App::new(dir.path());
+        app.add_svg(file, None, orca_model::ModelVolumeType::ModelPart, None)?;
+        let o = &app.editor.scene.model.objects[0];
+        assert_eq!((o.name.as_str(), o.volumes.len()), ("square", 1));
+        assert_eq!(o.bounding_box_exact().size().map(|v| (v * 100.).round()), [2540., 2540., 1000.]);
+        assert!(matches!(app.prepare.operation, Some((_, _, Operation::Svg(_)))));
+        app.prepare.operation = None;
+        app.edit_svg();
+        assert!(matches!(app.prepare.operation, Some((_, _, Operation::Svg(_)))));
         Ok(())
     }
 }
