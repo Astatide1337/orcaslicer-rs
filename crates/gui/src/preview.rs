@@ -548,9 +548,7 @@ impl App {
         }
         if !tab.current_for(&self.editor) {
             if self.job.is_none()
-                && ui
-                    .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(self.cat.tr("Slice plate")))
-                    .clicked()
+                && ui.add_enabled(self.enabled("slice_plate"), Button::new(self.cat.tr("Slice plate"))).clicked()
             {
                 self.action("slice_plate", ui.ctx());
             }

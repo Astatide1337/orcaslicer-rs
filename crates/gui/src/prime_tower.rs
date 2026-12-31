@@ -56,6 +56,32 @@ impl Tower {
         (self.low, self.high) = (low.xy().as_dvec2().into(), high.xy().as_dvec2().into());
         self.real = Some(shape.clone());
     }
+    /// The original tests the bounding box of the sliced tower against the printable polygon.
+    pub(super) fn real_outside(&self, at: Vec3, plate: &orca_plates::PartPlate) -> bool {
+        use orca_geometry::{BoundingBox, Point, Safety, diff_clipped, union_ex};
+        let Some(shape) = &self.real else { return false };
+        let place = self.place(at);
+        let mut bounds = BoundingBox::default();
+        for &p in shape.iter().flatten() {
+            let p = place.transform_point3(p);
+            bounds.merge(Point::new_scale(plate.scale, p.x.into(), p.y.into()));
+        }
+        let volume = &plate.volume;
+        if volume.extruders.is_empty() {
+            return !diff_clipped(
+                &[bounds.polygon()],
+                std::slice::from_ref(&volume.polygon),
+                Safety::None,
+                plate.scale,
+            )
+            .is_empty();
+        }
+        let areas: Vec<_> = volume.extruders.iter().map(|e| e.polygon.clone()).collect();
+        union_ex(&areas).first().is_none_or(|area| {
+            !diff_clipped(&[bounds.polygon()], std::slice::from_ref(&area.contour), Safety::None, plate.scale)
+                .is_empty()
+        })
+    }
     fn place(&self, at: Vec3) -> Mat4 {
         Mat4::from_translation(at) * Mat4::from_rotation_z(self.angle)
     }

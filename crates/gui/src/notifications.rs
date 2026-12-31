@@ -4,9 +4,9 @@ use super::{
     *,
 };
 use crate::look::{Look, TEAL};
-use orca_slicer::print::{Print, validate::Target};
 use std::time::{Duration, Instant};
 pub(super) mod hints;
+mod live;
 mod object_info;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,6 +52,20 @@ enum Action {
     /// About the selection: the errors of its mesh and whether it can be repaired.
     Object(String, bool),
     VendorUpdate,
+    Flush,
+    Regroup,
+    PlaPetgWiki,
+}
+impl Action {
+    fn link(&self, cat: &Language, objects: &[orca_model::ModelObject]) -> Option<String> {
+        Some(match self {
+            Self::Jump(jump) => jump.text(cat, objects),
+            Self::Flush => cat.tr("Flushing Volume").into(),
+            Self::Regroup => cat.tr("Click here to regroup").into(),
+            Self::PlaPetgWiki => cat.tr("Click Wiki for help.").into(),
+            _ => return None,
+        })
+    }
 }
 impl Jump {
     fn text(&self, cat: &Language, objects: &[orca_model::ModelObject]) -> String {
@@ -97,6 +111,8 @@ pub(super) struct Manager {
     pub tips: hints::Tips,
     standing: Option<(u64, String)>,
     info: object_info::Info,
+    live: live::Check,
+    refusal: Option<live::Key>,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
@@ -214,6 +230,9 @@ impl Manager {
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
         self.push(Level::ProgressBar, "Slice complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {
+            if self.items.iter().any(|n| n.check && n.revision == Some(revision) && n.text.trim() == line) {
+                continue;
+            }
             let object = s.model.objects.iter().position(|o| !o.name.is_empty() && line.contains(&o.name));
             let lower = line.to_ascii_lowercase();
             let layer = lower.split_once("layer ").and_then(|(_, v)| {
@@ -239,44 +258,31 @@ impl Manager {
         }
     }
     /// What the checks before slicing say about a plate.
-    pub fn issue(&mut self, revision: u64, text: String, jump: Jump, warning: bool) {
-        let action = if jump == Jump::default() { Action::None } else { Action::Jump(jump) };
-        self.push(if warning { Level::Warning } else { Level::Error }, text.clone(), action, Some(revision));
-        self.items.iter_mut().filter(|n| n.text == text).for_each(|n| n.check = true);
+    fn issue(&mut self, revision: u64, text: String, action: Action, level: Level) {
+        self.push(level, text.clone(), action.clone(), Some(revision));
+        if let Some(n) = self.items.iter_mut().find(|n| n.text == text && n.action == action) {
+            n.check = true;
+            n.short = n.level == Level::Error && !matches!(n.action, Action::Jump(_));
+        }
     }
-    /// A check found an error in this state of the project.
-    pub fn refused(&self, revision: u64) -> bool {
-        self.items.iter().any(|n| n.check && n.level == Level::Error && n.revision == Some(revision))
+    /// Closing a notice does not make its plate printable.
+    pub fn refused(&self, revision: u64, plate: usize) -> bool {
+        self.refusal.is_some_and(|key| (key.revision, key.plate) == (revision, plate))
+    }
+    pub fn clearance(&self, revision: u64, plate: usize) -> Option<&clearance::Settled> {
+        self.live.for_plate(revision, plate)?.clearance.as_ref()
+    }
+    pub fn mixed_broken(&self, revision: u64, plate: usize) -> bool {
+        self.live.mixed_broken(revision, plate)
+    }
+    pub fn postprocess(&mut self, text: String, revision: u64) {
+        self.push(Level::Warning, text, Action::None, Some(revision));
     }
     pub fn failed(&mut self, text: String, revision: u64) {
         self.push(Level::Error, text, Action::None, Some(revision));
     }
 }
-pub(super) fn validate(s: &scene::Scene) -> Result<Vec<(String, Jump)>, (String, Jump)> {
-    if let Some((setting, message)) = s.config.validate(false).into_iter().next() {
-        return Err((message, Jump { setting, ..Default::default() }));
-    }
-    // Multi-plate CLI jobs transform each plate to local coordinates first.
-    if s.plates.plates.len() != 1 {
-        return Ok(vec![]);
-    }
-    let mut print = Print::default();
-    print.apply(s.model.clone(), s.config.clone()).map_err(|e| (e.to_string(), Jump::default()))?;
-    print.settings.is_bbl_printer = s.config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab"));
-    let report = print.validate();
-    let target = |issue: orca_slicer::print::validate::Issue| {
-        let object = match issue.object {
-            Some(Target::Model(i) | Target::Instance(i, _)) => Some(i),
-            Some(Target::Print(i)) => s.model.objects.iter().position(|o| o.id == print.objects[i].model.id),
-            None => None,
-        };
-        (issue.message, Jump { setting: issue.opt_key.into(), object, layer: None })
-    };
-    if let Some(error) = report.error {
-        return Err(target(error));
-    }
-    Ok(report.warnings.into_iter().map(target).collect())
-}
+
 impl App {
     fn jump(&mut self, j: Jump) {
         self.home = false;
@@ -424,8 +430,11 @@ impl App {
                                                     action = n.action.clone();
                                                 }
                                             }
-                                            Action::Jump(jump) => {
-                                                if ui.link(jump.text(cat, objects)).clicked() {
+                                            Action::Jump(_) | Action::Flush | Action::Regroup | Action::PlaPetgWiki => {
+                                                if n.action
+                                                    .link(cat, objects)
+                                                    .is_some_and(|label| ui.link(label).clicked())
+                                                {
                                                     action = n.action.clone();
                                                 }
                                             }
@@ -505,6 +514,21 @@ impl App {
         match action {
             Action::Jump(j) => self.jump(j),
             Action::VendorUpdate => self.vendor_updates.dialog = true,
+            Action::Flush => self.settings.profiles.flush = true,
+            Action::Regroup => self.open_plate_grouping(),
+            Action::PlaPetgWiki => {
+                let region = if self.desktop.config.settings["app"]["language"]
+                    .as_str()
+                    .is_some_and(|lang| lang.starts_with("zh"))
+                {
+                    "zh"
+                } else {
+                    "en"
+                };
+                ctx.open_url(OpenUrl::new_tab(format!(
+                    "https://wiki.bambulab.com/{region}/filament-acc/filament/h2d-pla-and-petg-mutual-support"
+                )));
+            }
             Action::Export(path, _) => {
                 if let Some(dir) = path.parent()
                     && let Err(e) = pages::open_path(dir)
@@ -532,7 +556,7 @@ struct Clicked {
 fn block(
     ui: &mut Ui,
     cat: &Language,
-    n: &Notice,
+    n: &mut Notice,
     [sign, cross, crossed]: &[Option<Image<'static>>; 3],
     objects: &[orca_model::ModelObject],
 ) -> Clicked {
@@ -544,12 +568,19 @@ fn block(
     let font = FontId::proportional(crate::look::TEXT);
     let mut job = text::LayoutJob::simple(words, font.clone(), Color32::WHITE, 450. - 90.);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(LINE));
-    let words = ui.fonts_mut(|f| f.layout_job(job));
-    let link = match &n.action {
-        Action::Jump(jump) => Some(jump.text(cat, objects)),
-        _ => None,
+    let words = ui.fonts_mut(|f| f.layout_job(job.clone()));
+    let compact = n.short && words.rows.len() > 2;
+    let more = cat.tr("More");
+    let words = if compact {
+        let width = ui.painter().layout_no_wrap(more.into(), font.clone(), Color32::WHITE).size().x;
+        job.wrap.max_rows = 2;
+        job.wrap.max_width -= width + 8.;
+        ui.fonts_mut(|f| f.layout_job(job))
+    } else {
+        words
     };
-    let rows = words.rows.len() + usize::from(link.is_some());
+    let link = if compact { Some(more.into()) } else { n.action.link(cat, objects) };
+    let rows = words.rows.len() + usize::from(!compact && link.is_some());
     let height = rows as f32 * LINE;
     let (rect, _) = ui.allocate_exact_size(vec2(450., height.max(2. * LINE) + LINE), Sense::hover());
     ui.painter().rect_filled(rect, 4., fill);
@@ -561,7 +592,11 @@ fn block(
     ui.painter().galley(top, words.clone(), Color32::WHITE);
     let mut clicked = Clicked::default();
     if let Some(link) = link {
-        let place = top + vec2(0., words.rows.len() as f32 * LINE);
+        let place = if compact {
+            top + vec2(words.rows[1].rect().right() + 4., LINE)
+        } else {
+            top + vec2(0., words.rows.len() as f32 * LINE)
+        };
         let line = ui.painter().layout_no_wrap(link.clone(), font, Color32::PLACEHOLDER);
         let r = ui.interact(Rect::from_min_size(place, line.size()).expand(3.), ui.id().with("jump"), Sense::click());
         let green = if r.hovered() { 68 } else { 43 };
@@ -569,7 +604,13 @@ fn block(
         ui.painter().hline(place.x..=place.x + line.size().x, place.y + line.size().y - 2., Stroke::new(1., color));
         ui.painter().galley(place, line, color);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, &link));
-        clicked.jump = r.clicked();
+        if r.clicked() {
+            if compact {
+                n.short = false;
+            } else {
+                clicked.jump = true;
+            }
+        }
     }
     let place = Rect::from_center_size(pos2(rect.right() - 18., rect.center().y), Vec2::splat(32.));
     let r = ui.interact(place, ui.id().with("close"), Sense::click());
@@ -595,21 +636,6 @@ fn corner_button(ui: &mut Ui, place: Rect, sign: &str) -> bool {
     }
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, sign));
     r.clicked()
-}
-#[test]
-fn blocking_validation_opens_the_offending_setting() {
-    let mut app = App::new(Path::new("."));
-    app.editor.scene.config.set("layer_height", orca_config::Value::Float(0.)).unwrap();
-    let expected = app.editor.scene.config.validate(false);
-    let job = job::Job::start(app.editor.scene.clone(), 0, PathBuf::new(), false);
-    let job::Event::Issue(text, jump, false) = job.events.recv().unwrap() else {
-        panic!("invalid config reached slicer")
-    };
-    assert_eq!(text, expected["layer_height"]);
-    app.jump(jump);
-    assert_eq!(app.settings.query, "layer_height");
-    assert_eq!(app.settings.page, "Quality");
-    assert!(app.settings.focus_search);
 }
 #[test]
 fn warning_and_export_lifetime() {

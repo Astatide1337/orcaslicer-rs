@@ -305,7 +305,7 @@ impl Output {
     }
 }
 pub enum Event {
-    Issue(String, crate::notifications::Jump, bool),
+    Postprocess(String),
     Lifecycle(String),
     Slicing,
     Progress(usize, u32, String),
@@ -334,7 +334,7 @@ fn progress(line: &str) -> Option<Event> {
 
 fn slice(
     scene: Scene,
-    exe: &Path,
+    mut command: Command,
     tx: &mpsc::Sender<Event>,
     all: bool,
     inventory: Option<orca_slicer::print::grouping::AmsSlots>,
@@ -373,7 +373,7 @@ fn slice(
             })?;
             check()?;
             for warning in got.postprocess {
-                let _ = tx.send(Event::Issue(warning, Default::default(), true));
+                let _ = tx.send(Event::Postprocess(warning));
             }
             if plates.is_empty() {
                 project.config = got.config;
@@ -415,7 +415,6 @@ fn slice(
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
     let stdout = dir.path().join("stdout");
-    let mut command = Command::new(exe);
     command.env_remove("ORCA_GUI_AMS_SLOTS");
     if let Some(inventory) = inventory {
         let path = dir.path().join("ams-slots.json");
@@ -466,7 +465,7 @@ fn slice(
             towers.extend(plate.parse().ok().zip(serde_json::from_str(shape).ok()));
         } else if let Some(warning) = line.strip_prefix("ORCA_POSTPROCESS ").and_then(|s| serde_json::from_str(s).ok())
         {
-            let _ = tx.send(Event::Issue(warning, Default::default(), true));
+            let _ = tx.send(Event::Postprocess(warning));
         } else if let Some(details) = line.strip_prefix("ORCA_FILENAME ")
             && let Ok((plate, name)) = serde_json::from_str::<(usize, Result<String, String>)>(details)
         {
@@ -543,7 +542,7 @@ impl Job {
     }
     #[cfg(test)]
     pub fn start(scene: Scene, revision: u64, exe: PathBuf, all: bool) -> Self {
-        Self::with_inventory(scene, revision, exe, all, None, String::new())
+        Self::with_inventory(scene, revision, exe, all, None, String::new(), false)
     }
 
     pub fn with_inventory(
@@ -553,26 +552,18 @@ impl Job {
         all: bool,
         inventory: Option<orca_slicer::print::grouping::AmsSlots>,
         filename_base: String,
+        allow_mixed_temperatures: bool,
     ) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
         let control = Arc::new(Mutex::new(Control::default()));
         let handle = control.clone();
         let worker = std::thread::spawn(move || {
-            if scene.calibration.is_none() {
-                match crate::notifications::validate(&scene) {
-                    Ok(warnings) => {
-                        for (text, jump) in warnings {
-                            let _ = tx.send(Event::Issue(text, jump, true));
-                        }
-                    }
-                    Err((text, jump)) => {
-                        let _ = tx.send(Event::Issue(text, jump, false));
-                        return;
-                    }
-                }
+            let mut command = Command::new(exe);
+            if allow_mixed_temperatures {
+                command.arg("--allow-mix-temp");
             }
-            let result = slice(scene, &exe, &tx, all, inventory, &filename_base, &handle);
+            let result = slice(scene, command, &tx, all, inventory, &filename_base, &handle);
             let _ = tx.send(Event::Done(Box::new(result)));
         });
         Self { revision, inputs: Default::default(), events, progress: None, control, worker: Some(worker) }
@@ -842,7 +833,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            slice(scene, Path::new("unused"), &tx, false, None, "", &control).err().as_deref(),
+            slice(scene, Command::new("unused"), &tx, false, None, "", &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }
@@ -852,7 +843,7 @@ mod tests {
         let (tx, _) = mpsc::channel();
         let control = Mutex::new(Control { cancelled: true, child: None });
         assert_eq!(
-            slice(Scene::default(), Path::new("unused"), &tx, false, None, "", &control).err().as_deref(),
+            slice(Scene::default(), Command::new("unused"), &tx, false, None, "", &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }

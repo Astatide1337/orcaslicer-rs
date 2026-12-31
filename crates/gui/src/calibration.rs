@@ -1152,6 +1152,7 @@ mod tests {
                 false,
                 None,
                 case.into(),
+                false,
             );
             assert!(matches!(job.events.recv().unwrap(), job::Event::Slicing));
             let mut stages = vec![];
