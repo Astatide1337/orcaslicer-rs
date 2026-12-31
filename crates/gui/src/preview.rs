@@ -4,7 +4,10 @@ pub mod plates;
 mod shells;
 use super::*;
 use glam::Mat4;
-use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
+use orca_gcode_viewer::{
+    Kind, Preview, View, render as gpu,
+    widget::{self, Controls},
+};
 
 /// `GCodeViewer::m_settings_ids`: the presets that a file was sliced with.
 fn preset_names(c: &orca_config::DynamicConfig, data: &Preview) -> Vec<(String, String)> {
@@ -35,6 +38,8 @@ pub(super) struct Tab {
     plate: usize,
     revision: Option<u64>,
     failed_plate: Option<(u64, usize)>,
+    /// The state and plate where only a command at a layer was added, so that the old toolpaths stay.
+    stale: Option<(u64, usize)>,
     /// The state and plate shown without toolpaths.
     blank: Option<(u64, usize)>,
     /// Objects behind the toolpaths, until they are on the graphics card.
@@ -307,13 +312,11 @@ impl Tab {
             return Err("No moves".into());
         }
         let mut shells = Vec::new();
-        let mut has_template = false;
-        let mut read_only = true;
+        // A file that was opened on its own has no layers to add something to.
+        let mut plate_info = widget::Plate { sequential: true, ..Default::default() };
         if let Some(e) = editor {
             let scene = &e.scene;
-            has_template = scene.config.string("template_custom_gcode").is_some_and(|s| !s.is_empty());
-            read_only =
-                scene.config.get("print_sequence").and_then(|v| v.serialize().ok()).as_deref() == Some("by object");
+            plate_info = layer_commands(scene);
             data.set_commands(&scene.model.plates_custom_gcodes.get(&(plate - 1)).cloned().unwrap_or_default());
             shells = shells::build(scene, plate - 1);
         }
@@ -338,8 +341,7 @@ impl Tab {
         self.blank = None;
         self.standalone = standalone;
         self.controls.ids = self.standalone.as_ref().map(|scene| preset_names(&scene.config, &data));
-        self.controls.has_template = has_template;
-        self.controls.read_only = read_only;
+        self.controls.plate = plate_info;
         let mut tools = data.vertices.iter().filter(|v| v.kind == Kind::Extrude).map(|v| v.tool);
         let first = tools.next();
         let multi = tools.any(|t| Some(t) != first);
@@ -535,6 +537,24 @@ impl Tab {
     }
 }
 
+/// `Preview::update_layers_slider_mode`
+fn layer_commands(scene: &scene::Scene) -> widget::Plate {
+    let config = &scene.config;
+    let text = |key| config.string(key).unwrap_or_default().to_owned();
+    let filaments = config.strings("filament_colour").unwrap_or_default().to_vec();
+    let objects = scene.objects_on_plate();
+    let objects = objects.iter().filter_map(|&i| scene.model.objects.get(i));
+    let used: std::collections::BTreeSet<_> =
+        objects.flat_map(|o| o.volumes.iter().flat_map(|v| v.get_extruders(&o.config))).collect();
+    let several = filaments.len() > 1;
+    widget::Plate {
+        codes: ["machine_pause_gcode", "template_custom_gcode"].map(text),
+        only: used.first().filter(|_| several).map(|&n| n as u32),
+        can_change: (!several || used.len() < 2) && config.bool("spiral_mode") != Some(true),
+        sequential: config.get("print_sequence").and_then(|v| v.serialize().ok()).as_deref() == Some("by object"),
+        filaments,
+    }
+}
 impl App {
     /// The plates as the strip shows them.
     pub(super) fn plate_items(&self) -> Vec<plates::Item> {
@@ -656,9 +676,11 @@ impl App {
         {
             self.message = e;
         }
-        if !tab.current_for(&self.editor) && (tab.blank != Some(key) || tab.listed != key.0) {
+        let kept = tab.stale == Some(key);
+        if !tab.current_for(&self.editor) && (!kept && tab.blank != Some(key) || tab.listed != key.0) {
             let out = self.output.as_ref().filter(|(rev, _)| rev.0 == key.0).map(|(_, out)| out);
-            if let Err(e) = tab.show_unsliced(out, &self.editor) {
+            let done = if kept { tab.list_plates(out, &self.editor) } else { tab.show_unsliced(out, &self.editor) };
+            if let Err(e) = done {
                 self.message = e;
             }
         }
@@ -731,7 +753,7 @@ impl App {
                 let info = s.model.plates_custom_gcodes.entry(s.current).or_default();
                 // Keep commands outside the displayed layer range and original Z precision.
                 for (layer, tick) in &before {
-                    if !tab.data.ticks.contains_key(layer)
+                    if tab.data.ticks.get(layer) != Some(tick)
                         && let Some(i) = info
                             .gcodes
                             .iter()
@@ -741,7 +763,7 @@ impl App {
                     }
                 }
                 for (layer, tick) in &tab.data.ticks {
-                    if !before.contains_key(layer) {
+                    if before.get(layer) != Some(tick) {
                         info.gcodes.push(tick.clone());
                     }
                 }
@@ -750,7 +772,10 @@ impl App {
                 Ok(())
             });
             match result {
-                Ok(()) => self.action("slice_plate", ui.ctx()),
+                Ok(()) => {
+                    tab.stale = Some((self.editor.revision, self.editor.scene.current));
+                    tab.controls.plate = layer_commands(&self.editor.scene);
+                }
                 Err(e) => {
                     tab.data.ticks = before;
                     self.message = e;
@@ -910,7 +935,7 @@ mod tests {
     fn standalone_scrub() {
         let mut app = App::new(Path::new("."));
         app.load(Path::new("../gcode-viewer/tests/small.gcode"));
-        assert!(app.preview.external() && app.preview.controls.read_only, "{}", app.message);
+        assert!(app.preview.external() && app.preview.controls.plate.sequential, "{}", app.message);
         let ctx = Context::default();
         let mut key = |key| {
             let events = [true, false]

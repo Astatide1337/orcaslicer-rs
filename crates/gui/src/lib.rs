@@ -443,10 +443,20 @@ impl App {
         });
         self.files.notices.extend(notices);
         if let Some(model) = geometry {
+            // `Plater::load_project` empties the plate first and takes the name of any file.
+            if !self.reset_project() {
+                return false;
+            }
             if let Err(error) = self.open_archive_geometry(path, model) {
                 self.message = error;
                 return false;
             }
+            if !self.desktop.is_backup(path) {
+                self.files.project = Some(path.into());
+                self.desktop.remember(&files::absolute(path).unwrap_or_else(|_| path.into()));
+            }
+            self.camera.select_view("view_plate", &mut self.desktop);
+            self.fit = Some(camera::Fit::Plates);
             return true;
         }
         match loaded {
