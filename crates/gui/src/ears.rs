@@ -1,5 +1,6 @@
 use super::*;
 use crate::operations::Operation;
+use crate::panel::im::{self, Im};
 
 /// The choice of the panel that takes away the selected ears.
 pub(super) const REMOVE_SELECTED: usize = usize::MAX;
@@ -155,69 +156,70 @@ impl App {
         let mut choice = None;
         let mut done = false;
         let canvas = ctx.content_rect();
-        crate::panel::show(ctx, "ears_panel", anchor, canvas, |ui| {
-            let row = |ui: &mut Ui, name: String, value: &mut f32, range| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(130., 24.), Sense::hover());
-                    let font = FontId::proportional(crate::panel::TEXT);
-                    let ink = crate::look::Look::of(ui).text;
-                    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, font, ink);
-                    crate::panel::slider(ui, value, range, 1);
-                });
+        let names = ["Brim ear radius", "Max angle", "Detection radius", "Create", "Remove"].map(|t| self.tr(t));
+        im::show(ctx, "ears_panel", anchor, canvas, |im| {
+            let caption = im.widest(names.iter().map(String::as_str)) + 28.;
+            const SLIDER: f32 = 188.;
+            let row = |im: &mut Im<'_>, name: &str, value: &mut f32, range| {
+                im.align();
+                im.text(name);
+                im.same_line(caption);
+                im.slider(name, value, range, SLIDER);
+                im.same_line(caption + SLIDER + 8.);
+                im.drag(name, value, im::NUMBER, 1, "");
             };
-            row(ui, self.tr("Brim ear radius"), radius, 0.1..=100.);
-            crate::panel::separator(ui);
-            row(ui, self.tr("Max angle"), angle, 0.0..=180.);
-            row(ui, self.tr("Detection radius"), detection, 0.0..=100.);
-            crate::panel::separator(ui);
+            row(im, &names[0], radius, 0.1..=100.);
+            im.separator();
+            row(im, &names[1], angle, 0.0..=180.);
+            row(im, &names[2], detection, 0.0..=100.);
+            im.separator();
+            im.align();
+            im.text(&names[3]);
+            im.same_line(caption);
+            let auto = im.button(&self.tr("Auto-generate"), true);
+            crate::panel::tip(&auto, canvas, &self.tr("Generate brim ears using Max angle and Detection radius"));
+            if auto.clicked() {
+                choice = Some(1);
+            }
+            im.align();
+            im.text(&names[4]);
+            im.same_line(caption);
+            if im.button(&self.tr("Selected"), selected > 0).clicked() {
+                choice = Some(REMOVE_SELECTED);
+            }
+            im.same_line(0.);
             let points = !self.editor.scene.model.objects[object].brim_points.is_empty();
-            let name = |ui: &mut Ui, text: String| {
-                ui.allocate_ui_with_layout(vec2(130., 24.), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_width(130.);
-                    ui.label(text);
-                });
-            };
-            ui.horizontal(|ui| {
-                name(ui, self.tr("Create"));
-                if ui.button(self.tr("Auto-generate")).clicked() {
-                    choice = Some(1);
-                }
-            });
-            ui.horizontal(|ui| {
-                name(ui, self.tr("Remove"));
-                if ui.add_enabled(selected > 0, Button::new(self.tr("Selected"))).clicked() {
-                    choice = Some(REMOVE_SELECTED);
-                }
-                if ui.add_enabled(points, Button::new(self.tr("All"))).clicked() {
-                    choice = Some(0);
-                }
-            });
-            crate::panel::separator(ui);
-            let width = ui.min_rect().width();
-            let icon = self.icon("toolbar_tooltip");
-            ui.horizontal(|ui| {
-                crate::panel::help(ui, icon, &[]);
-                done = crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
-            });
-            self.brim_type_warning(ui, object);
+            if im.button(&self.tr("All"), points).clicked() {
+                choice = Some(0);
+            }
+            im.separator();
+            let rows = [
+                (self.tr("Left mouse button"), self.tr("Add or Select")),
+                (self.tr("Right mouse button"), self.tr("Remove")),
+                (format!("Ctrl+{}", self.tr("Mouse wheel")), names[0].clone()),
+            ];
+            im.help(self.icon("toolbar_tooltip"), &rows);
+            im.same_line(0.);
+            let text = self.tr("Done");
+            im.right_aligned([text.as_str()]);
+            done = im.button(&text, true).clicked();
+            self.brim_type_warning(im, object);
         });
         (choice, done)
     }
 
-    fn brim_type_warning(&mut self, ui: &mut Ui, object: usize) {
+    fn brim_type_warning(&mut self, im: &mut Im<'_>, object: usize) {
         let own = &self.editor.scene.model.objects[object].config;
         let now = own.get("brim_type").or_else(|| self.editor.scene.config.get("brim_type"));
         if now.and_then(|v| v.serialize().ok()).as_deref() == Some("painted") {
             return;
         }
-        crate::panel::separator(ui);
-        ui.set_max_width(ui.min_rect().width());
+        im.separator();
         let warning = self.tr("Warning: The brim type is not set to \"painted\", the brim ears will not take effect!");
-        let colour = ui.visuals().warn_fg_color;
-        ui.add(Label::new(RichText::new(warning).color(colour)).wrap());
-        let link = self.tr("Set the brim type of this object to \"painted\"");
-        let link = RichText::new(link).color(crate::look::TEAL).underline();
-        if ui.add(Label::new(link).sense(Sense::click()).wrap()).clicked() {
+        im.wrapped(&warning, im.available(), im::WARNING);
+        im.dummy(vec2(im::FONT * 1.8, 0.));
+        im.same_line(0.);
+        if im.link(&self.tr("Set the brim type of this object to \"painted\"")).clicked() {
             let result = self.editor.edit(|s| {
                 let value = orca_config::Value::Enum(orca_config::enums::BrimType::Painted as i32);
                 s.model.objects[object].config.insert("brim_type", value);

@@ -3,6 +3,8 @@
 use crate::look::{self, Look, TEAL};
 use eframe::egui::*;
 
+pub(crate) mod im;
+
 /// The text of ImGui's panels.
 pub(crate) const TEXT: f32 = look::CANVAS;
 
@@ -71,7 +73,17 @@ pub(crate) fn typing(ctx: &Context) -> bool {
 }
 /// `ImGui::BBLInputDouble` in a box of 24. Gives the number once it is typed.
 pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, Option<f64>) {
-    let shown = format!("{value:.2}");
+    number_in(ui, rect, id, value, Format { decimals: 2, unit: "", centred: false })
+}
+struct Format<'a> {
+    decimals: usize,
+    /// Written behind the number.
+    unit: &'a str,
+    centred: bool,
+}
+fn number_in(ui: &mut Ui, rect: Rect, id: Id, value: f64, format: Format<'_>) -> (Response, Option<f64>) {
+    let Format { decimals, unit, centred } = format;
+    let shown = format!("{value:.decimals$}{unit}");
     let kept = ui.data(|d| d.get_temp::<String>(id)).filter(|_| ui.memory(|m| m.has_focus(id)));
     let mut text = kept.unwrap_or_else(|| shown.clone());
     if ui.memory(|m| m.has_focus(id)) {
@@ -90,6 +102,7 @@ pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, 
     }
     let edit = TextEdit::singleline(&mut text).id(id).frame(false).margin(Margin::symmetric(4, 3));
     let edit = edit.font(FontId::proportional(TEXT)).vertical_align(Align::Center);
+    let edit = if centred { edit.horizontal_align(Align::Center) } else { edit };
     let r = ui.put(rect, edit.desired_width(rect.width()));
     if r.gained_focus() {
         crate::controls::select_all(ui, &r, &text);
@@ -97,7 +110,7 @@ pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, 
     let line = if r.has_focus() || r.hovered() { TEAL } else { border() };
     ui.painter().rect_stroke(rect, 2., Stroke::new(1., line), StrokeKind::Inside);
     let typed = r.lost_focus() && text != shown && !ui.input(|i| i.key_pressed(Key::Escape));
-    let next = if typed { calculate(&text, value) } else { None };
+    let next = if typed { calculate(text.trim_end().trim_end_matches(unit), value) } else { None };
     ui.data_mut(|d| d.insert_temp(id, text));
     (r, next)
 }
@@ -163,7 +176,11 @@ pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usi
 pub(crate) fn tick(ui: &mut Ui, at: Pos2, on: &mut bool, text: &str) -> Response {
     let square = 18.72;
     let size = vec2(square + 4. + width(ui, text), 24.);
-    let mut r = ui.allocate_rect(Rect::from_min_size(at, size), Sense::click());
+    tick_in(ui, Rect::from_min_size(at, size), square, on, text)
+}
+fn tick_in(ui: &mut Ui, place: Rect, square: f32, on: &mut bool, text: &str) -> Response {
+    let at = place.min;
+    let mut r = ui.allocate_rect(place, Sense::click());
     if r.clicked() {
         *on = !*on;
         r.mark_changed();

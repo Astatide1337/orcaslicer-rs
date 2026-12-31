@@ -1,0 +1,316 @@
+//! Lays a panel out line by line as ImGui does, so that the code of a tool can follow that of the original.
+//! The panels here push a `FramePadding` of 6 by 4 on top of `push_toolbar_style`.
+use super::*;
+
+const PAD: Vec2 = vec2(6., 4.);
+const SPACE: f32 = 10.;
+const MARGIN: Vec2 = vec2(20., 10.);
+/// `ImGui::GetFontSize`
+pub(crate) const FONT: f32 = 18.;
+/// `ImGui::GetFrameHeight`
+pub(crate) const FRAME: f32 = FONT + 2. * PAD.y;
+/// `1.5 * slider_icon_width`: the box behind a slider.
+pub(crate) const NUMBER: f32 = 45.;
+/// `ImGuiWrapper::COL_WARNING`
+pub(crate) const WARNING: Color32 = Color32::from_rgb(241, 117, 78);
+
+pub(crate) struct Im<'a> {
+    pub ui: &'a mut Ui,
+    /// The left top corner of the window. Offsets count from here.
+    window: Pos2,
+    /// `CursorPos` and `CursorPosPrevLine`
+    pub at: Pos2,
+    before: Pos2,
+    /// The height and the base line of the row so far, and those of the last one.
+    row: [f32; 2],
+    last: [f32; 2],
+    far: Pos2,
+    /// The right end of the content in the last frame.
+    right: f32,
+    rules: Vec<f32>,
+}
+
+/// What a slider has to tell: `get_last_slider_status`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Slide {
+    pub changed: bool,
+    pub started: bool,
+    pub stopped: bool,
+}
+
+/// Shows a panel with its left edge at `anchor`, moved left as far as the canvas needs.
+pub(crate) fn show<R>(ctx: &Context, id: &str, anchor: Pos2, canvas: Rect, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
+    super::show(ctx, id, anchor, canvas, |ui| {
+        let start = ui.cursor().min;
+        let key = Id::new(id).with("width");
+        let width: Option<f32> = ui.data(|d| d.get_temp(key));
+        let mut im = Im {
+            window: start - MARGIN,
+            at: start,
+            before: start,
+            row: [0.; 2],
+            last: [0.; 2],
+            far: start,
+            right: start.x + width.unwrap_or_default(),
+            rules: vec![],
+            ui,
+        };
+        let out = add(&mut im);
+        let (far, rules) = (im.far, im.rules);
+        for y in rules {
+            rule(ui, Rangef::new(start.x, far.x), y);
+        }
+        ui.allocate_rect(Rect::from_min_max(start, far), Sense::hover());
+        if width != Some(far.x - start.x) {
+            ui.data_mut(|d| d.insert_temp(key, far.x - start.x));
+            ui.ctx().request_repaint();
+        }
+        out
+    })
+}
+
+impl Im<'_> {
+    /// `ImGui::ItemSize`: puts an item at the cursor and goes on to the next row.
+    fn item(&mut self, size: Vec2, base: Option<f32>) -> Rect {
+        let rect = Rect::from_min_size(self.at, size);
+        let lower = base.map_or(0., |base| (self.row[1] - base).max(0.));
+        let height = self.row[0].max(size.y + lower);
+        self.before = pos2(self.at.x + size.x, self.at.y);
+        self.at = pos2(self.window.x + MARGIN.x, (self.at.y + height + SPACE).floor());
+        self.far = self.far.max(pos2(self.before.x, self.at.y - SPACE));
+        self.last = [height, self.row[1].max(base.unwrap_or_default())];
+        self.row = [0.; 2];
+        rect
+    }
+    /// `ImGui::SameLine`: back to the row before, at an offset from the window or behind the last item.
+    pub fn same_line(&mut self, offset: f32) {
+        let x = if offset == 0. { self.before.x + SPACE } else { self.window.x + offset };
+        self.at = pos2(x, self.before.y);
+        self.row = self.last;
+    }
+    /// `ImGui::SameLine` with a gap of its own behind the last item.
+    pub fn same_line_after(&mut self, gap: f32) {
+        self.at = pos2(self.before.x + gap, self.before.y);
+        self.row = self.last;
+    }
+    /// `ImGui::AlignTextToFramePadding`
+    pub fn align(&mut self) {
+        self.row = [self.row[0].max(FRAME), self.row[1].max(PAD.y)];
+    }
+    pub fn dummy(&mut self, size: Vec2) -> Rect {
+        self.item(size, None)
+    }
+    /// The offset of the cursor from the window.
+    pub fn x(&self) -> f32 {
+        self.at.x - self.window.x
+    }
+    pub fn width(&self, text: &str) -> f32 {
+        width(self.ui, text)
+    }
+    /// The widest of some texts.
+    pub fn widest<'t>(&self, texts: impl IntoIterator<Item = &'t str>) -> f32 {
+        texts.into_iter().map(|t| self.width(t)).fold(0., f32::max)
+    }
+    /// What is left of the row, by the width of the last frame.
+    pub fn available(&self) -> f32 {
+        (self.right - self.at.x).max(0.)
+    }
+    pub fn text(&mut self, text: &str) -> Response {
+        let ink = ink(Look::of(self.ui));
+        self.coloured(text, ink)
+    }
+    pub fn coloured(&mut self, text: &str, colour: Color32) -> Response {
+        let size = vec2(self.width(text), FONT);
+        let base = self.row[1];
+        let place = self.item(size, Some(0.)).translate(vec2(0., base));
+        let place = Rect::from_min_size(place.min, size);
+        self.paint(place, text, colour);
+        self.ui.interact(place, self.ui.id().with((text, "text")), Sense::hover())
+    }
+    fn paint(&self, place: Rect, text: &str, colour: Color32) {
+        let font = FontId::proportional(TEXT);
+        self.ui.painter().text(place.left_center(), Align2::LEFT_CENTER, text, font, colour);
+    }
+    /// `ImGuiWrapper::text_wrapped`
+    pub fn wrapped(&mut self, text: &str, wide: f32, colour: Color32) {
+        let galley = self.ui.fonts_mut(|f| f.layout(text.into(), FontId::proportional(TEXT), colour, wide.max(1.)));
+        let rows = galley.rows.len() as f32;
+        let place = self.item(vec2(galley.size().x.round(), FONT * rows), Some(0.));
+        self.ui.painter().galley(place.min, galley, colour);
+    }
+    /// A line of bold text in the colour of a link, with a line under it.
+    pub fn link(&mut self, text: &str) -> Response {
+        let teal = TEAL;
+        let font = FontId::new(TEXT, FontFamily::Name("bold".into()));
+        let known = self.ui.fonts_mut(|f| f.definitions().families.contains_key(&font.family));
+        let font = if known { font } else { FontId::proportional(TEXT) };
+        let galley = self.ui.painter().layout_no_wrap(text.into(), font, teal);
+        let place = self.item(vec2(galley.size().x.round(), FONT), Some(0.));
+        self.ui.painter().galley(place.left_top(), galley, teal);
+        self.ui.painter().hline(place.x_range(), place.bottom() - 2., Stroke::new(1., teal));
+        let r = self.ui.interact(place, self.ui.id().with(text), Sense::click());
+        r.on_hover_cursor(CursorIcon::PointingHand)
+    }
+    pub fn separator(&mut self) {
+        self.rules.push(self.at.y);
+        self.item(Vec2::ZERO, None);
+    }
+    pub fn button(&mut self, text: &str, on: bool) -> Response {
+        let place = self.item(vec2(self.width(text), FONT) + 2. * PAD, Some(PAD.y));
+        self.button_in(place, text, on, false)
+    }
+    /// A button in the teal of `GLGizmoUtils::push_orca_button_style`.
+    pub fn primary(&mut self, text: &str, on: bool) -> Response {
+        let place = self.item(vec2(self.width(text), FONT) + 2. * PAD, Some(PAD.y));
+        self.button_in(place, text, on, true)
+    }
+    fn button_in(&mut self, place: Rect, text: &str, on: bool, teal: bool) -> Response {
+        let look = Look::of(self.ui);
+        let sense = if on { Sense::click() } else { Sense::hover() };
+        let r = self.ui.interact(place, self.ui.id().with((text, "button")), sense);
+        let (over, down) = (on && r.hovered(), r.is_pointer_button_down_on());
+        let (fill, ink) = if teal {
+            let fill = match (down, over) {
+                (true, _) => 0x00776C,
+                (_, true) => 0x00B5A4,
+                _ => 0x009688,
+            };
+            (look.pick(fill, fill), Color32::WHITE)
+        } else {
+            let fill = match (down, over) {
+                (true, _) => look.pick(0xACACAC, 0x49494E),
+                (_, true) => look.pick(0xEEEEEE, 0x49494E),
+                _ => look.pick(0xFFFFFF, 0x3E3E45),
+            };
+            (fill, ink(look))
+        };
+        // `disabled_begin` halves what is drawn.
+        let share = if on { 1. } else { 0.5 };
+        let painter = self.ui.painter();
+        painter.rect_filled(place, 2., fill.gamma_multiply(share));
+        if !teal {
+            let line = Stroke::new(1., border().gamma_multiply(share));
+            painter.rect_stroke(place, 2., line, StrokeKind::Inside);
+        }
+        let width = self.width(text);
+        let inner = Rect::from_center_size(place.center(), vec2(width, FONT));
+        self.paint(inner, text, ink.gamma_multiply(share));
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, text));
+        r
+    }
+    /// `ImGuiWrapper::glyph_button`, for the tools that a panel offers.
+    pub fn choice(&mut self, icon: Option<Image<'static>>, name: &str, active: bool) -> Response {
+        let place = self.item(Vec2::splat(FRAME), None);
+        let r = self.ui.interact(place, self.ui.id().with((name, "choice")), Sense::click());
+        let teal = |share| TEAL.gamma_multiply(share);
+        let painter = self.ui.painter();
+        if active {
+            painter.rect(place, 3., teal(0.25), Stroke::new(1., TEAL), StrokeKind::Inside);
+        } else if r.hovered() {
+            painter.rect_filled(place, 3., Color32::from_gray(153).gamma_multiply(0.2));
+        }
+        if let Some(icon) = icon {
+            icon.paint_at(self.ui, Rect::from_center_size(place.center(), Vec2::splat(FONT)));
+        }
+        r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, name));
+        r
+    }
+    /// `ImGuiWrapper::bbl_checkbox`
+    pub fn check(&mut self, text: &str, on: &mut bool) -> Response {
+        let square = FRAME * 0.78;
+        let place = self.item(vec2(square + 4. + self.width(text), FRAME), Some(PAD.y));
+        tick_in(self.ui, place, square, on, text)
+    }
+    /// `ImGuiWrapper::bbl_slider_float_style`, which keeps the value within its range.
+    pub fn slider(&mut self, id: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, wide: f32) -> Slide {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let id = self.ui.id().with((id, "slider"));
+        let r = self.ui.interact(place, id, Sense::click_and_drag());
+        let (low, high) = (*range.start(), *range.end());
+        // The handle is 10 wide and stays 2 from the ends.
+        let track = Rangef::new(place.left() + 7., place.right() - 7.);
+        let before = *value;
+        let held = r.is_pointer_button_down_on();
+        if let (true, Some(at)) = (held, r.interact_pointer_pos()) {
+            *value = low + ((at.x - track.min) / track.span()).clamp(0., 1.) * (high - low);
+        }
+        *value = value.clamp(low, high);
+        let x = track.min + (*value - low) / (high - low).max(f32::EPSILON) * track.span();
+        let y = place.center().y;
+        let painter = self.ui.painter();
+        let foot = vec![pos2(x, y + 2.), pos2(x + 5., place.bottom()), pos2(x - 5., place.bottom())];
+        painter.add(Shape::convex_polygon(foot, TEAL, Stroke::NONE));
+        let line = |to| Rect::from_min_max(pos2(place.left(), y - 2.), pos2(to, y));
+        painter.rect_filled(line(place.right()), 0., Color32::from_gray(207));
+        painter.rect_filled(line(x), 0., TEAL);
+        let was: bool = self.ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        self.ui.data_mut(|d| d.insert_temp(id, held));
+        r.widget_info(|| WidgetInfo::slider(true, f64::from(*value), ""));
+        Slide { changed: *value != before, started: held && !was, stopped: was && !held }
+    }
+    /// `ImGui::BBLDragFloat`: a click opens the number for typing.
+    pub fn drag(&mut self, id: &str, value: &mut f32, wide: f32, decimals: usize, unit: &str) -> bool {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let id = self.ui.id().with((id, "number"));
+        let (_, next) = number_in(self.ui, place, id, f64::from(*value), Format { decimals, unit, centred: true });
+        if let Some(v) = next {
+            *value = v as f32;
+        }
+        next.is_some()
+    }
+    /// A list in `push_combo_style`.
+    pub fn combo(&mut self, id: &str, wide: f32, rows: &[String], now: usize) -> Option<usize> {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        combo(self.ui, place, id, rows, now).1
+    }
+    /// `GLGizmoUtils::render_tooltip_button`
+    pub fn help(&mut self, icon: Option<Image<'static>>, rows: &[(String, String)]) {
+        let place = self.item(Vec2::splat(21.), None);
+        let r = self.ui.interact(place, self.ui.id().with("help"), Sense::hover());
+        help_at(self.ui, place, r, icon, rows);
+    }
+    /// `GLGizmoUtils::begin_right_aligned_buttons`
+    pub fn right_aligned<'t>(&mut self, texts: impl IntoIterator<Item = &'t str>) {
+        let sizes: Vec<f32> = texts.into_iter().map(|t| self.width(t) + 2. * PAD.x).collect();
+        let total = sizes.iter().sum::<f32>() + SPACE * sizes.len().saturating_sub(1) as f32;
+        self.at.x += (self.available() - total).max(0.);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_placed_as_imgui_places_them() {
+        let ctx = Context::default();
+        let mut got = vec![];
+        for _ in 0..3 {
+            got.clear();
+            let _ = ctx.run(RawInput::default(), |ctx| {
+                show(ctx, "test", pos2(10., 30.), ctx.content_rect(), |im| {
+                    let start = im.at;
+                    im.align();
+                    im.text("Name");
+                    im.same_line(120.);
+                    got.push(im.at - start);
+                    im.drag("number", &mut 1., 60., 2, "");
+                    got.push(im.at - start);
+                    im.separator();
+                    got.push(im.at - start);
+                    im.help(None, &[]);
+                    im.same_line(0.);
+                    got.push(im.at - start);
+                    im.right_aligned(["Done"]);
+                    let left = im.at.x;
+                    im.button("Done", true);
+                    // The button ends where the widest row does.
+                    assert!(im.before.x - start.x <= 160.01 && im.before.x > left, "{:?}", im.before - start);
+                    got.push(im.at - start);
+                });
+            });
+        }
+        let near = [vec2(100., 0.), vec2(0., 36.), vec2(0., 46.), vec2(31., 46.), vec2(0., 82.)];
+        assert_eq!(got, near);
+    }
+}
