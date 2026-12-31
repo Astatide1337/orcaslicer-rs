@@ -90,6 +90,36 @@ def drive():
     def capture(name):
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
+    def find(words, which=0):
+        """Where the window shows these words, read from an enlarged picture of it."""
+        capture('find')
+        big = str(output / 'find-big.png')
+        subprocess.run(['convert', str(output / 'find.png'), '-resize', '300%', big], check=True,
+                       stderr=subprocess.DEVNULL)
+        table = subprocess.check_output(['tesseract', big, 'stdout', '--psm', '11', 'tsv'], text=True,
+                                        stderr=subprocess.DEVNULL)
+        rows = [r.split('\t') for r in table.splitlines()[1:]]
+        rows = [r for r in rows if len(r) == 12 and r[11].strip()]
+        wanted, found = words.split(), []
+        for i in range(len(rows) - len(wanted) + 1):
+            part = rows[i:i + len(wanted)]
+            if [r[11] for r in part] == wanted:
+                left, top = int(part[0][6]), int(part[0][7])
+                right = int(part[-1][6]) + int(part[-1][8])
+                found.append(((left + right) // 6, (top + int(part[0][9]) // 2) // 3))
+        if len(found) <= which:
+            raise RuntimeError(f'{words!r} is not on the screen')
+        return found[which]
+
+    def find_button(word):
+        """The lowest place that shows the word alone: the button under a window."""
+        places = []
+        while True:
+            try:
+                places.append(find(word, len(places)))
+            except RuntimeError:
+                return max(places, key=lambda place: place[1])
+
     output = Path(sys.argv[1]).resolve()
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
@@ -1469,6 +1499,31 @@ def drive():
                 flush(.5)
                 capture('refused')
                 print('Preset saved as', name)
+                return
+            if os.environ.get('ORCA_GUI_TEMPLATE'):
+                side(121, 265)
+                side(146, 286)
+                time.sleep(1)
+                capture('dialog')
+                click(*find('Create Printer'))  # the radio button, under the title of the window
+                vendor = find('Vendor')
+                click(vendor[0] + 120, vendor[1])
+                for char in 'local':
+                    key(char)
+                click(*find('PLA template'))  # the OCR misreads Generic
+                click(*find('process template'))
+                capture('chosen')
+                click(*find_button('Create'))
+                presets = root / 'OrcaSlicer/user/default'
+                saved = presets / 'process/base/process template @local Bambu Lab A1 0.4 nozzle.json'
+                until(saved.is_file)
+                time.sleep(1)
+                capture('created')
+                data = json.loads(saved.read_text())
+                assert data['wall_loops'] == '2' and data['top_shell_layers'] == '5', data
+                assert data['compatible_printers'] == ['local Bambu Lab A1 0.4 nozzle'], data
+                assert list(presets.glob('filament/base/Generic PLA template @local*.json'))
+                print('Created a printer and its presets from the templates')
                 return
             if os.environ.get('ORCA_GUI_PRESETS'):
                 for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):

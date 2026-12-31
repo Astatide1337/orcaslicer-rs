@@ -636,3 +636,11 @@ The window warns of filaments that resources/info/nozzle_incompatibles.json list
 nozzle, in the words of `PartPlate::check_compatible_of_nozzle_and_filament`. The command line says
 nothing, as the original's does. A closed warning returns after the next change to the project. Run
 `ORCA_GUI_NOZZLE=1 python3 oracle/gui/flow.py OUTPUT`.
+
+"Create Printer/Nozzle" starts, as the original does, with "Create from Template": the chosen
+filament templates and the process template of resources/profiles_template become presets of the new
+printer, with the process values of `generate_process_presets_data` for its nozzle. "Create Filament"
+has no templates in the original either. Open: the original's second page also lists the presets of
+the chosen printer with check boxes under "Create Based on Current Printer", and offers to overwrite
+presets of the same name. Run `ORCA_GUI_TEMPLATE=1 python3 oracle/gui/flow.py OUTPUT` with the
+release resources.

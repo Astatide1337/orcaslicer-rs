@@ -44,6 +44,9 @@ struct Create {
     nozzle: f64,
     existing: bool,
     bed: Option<[f64; 3]>,
+    /// "Create from Template", in place of "Create Based on Current Printer".
+    from_template: bool,
+    templates: Option<Box<template::Templates>>,
 }
 impl Create {
     fn new(b: &PresetBundle, kind: Kind) -> Result<Self> {
@@ -64,6 +67,8 @@ impl Create {
             nozzle: c.floats("nozzle_diameter").and_then(|v| v.first()).copied().unwrap_or(0.4),
             existing: machine,
             bed: None,
+            from_template: false,
+            templates: None,
         })
     }
     fn name(&self, b: &PresetBundle) -> Result<String> {
@@ -121,7 +126,9 @@ impl Create {
         // A detached printer needs process and filament templates of its own
         // when the selected profiles only support the original machine.
         let mut pending = vec![];
-        if self.kind == Kind::Machine {
+        if let Some(templates) = self.templates.as_ref().filter(|_| self.from_template) {
+            pending = templates.presets(&name, self.nozzle)?;
+        } else if self.kind == Kind::Machine {
             let mut target = p.clone();
             target.vendor = None;
             target.name = name.clone();
@@ -310,7 +317,14 @@ impl App {
     }
     pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
-        match Create::new(b, kind) {
+        let form = Create::new(b, kind).and_then(|mut form| {
+            if kind == Kind::Machine {
+                form.templates = Some(Box::new(template::Templates::load(&self.root)?));
+                form.from_template = true;
+            }
+            Ok(form)
+        });
+        match form {
             Ok(form) => self.settings.profiles.tools.open(Page::Create(form)),
             Err(e) => self.message = e.to_string(),
         }
@@ -464,6 +478,16 @@ impl Page {
                         ui.end_row();
                     }
                 });
+                if let Some(templates) = &mut f.templates {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("Presets"));
+                        ui.radio_value(&mut f.from_template, true, tr("Create from Template"));
+                        ui.radio_value(&mut f.from_template, false, tr("Create Based on Current Printer"));
+                    });
+                    if f.from_template {
+                        templates.draw(ui, cat);
+                    }
+                }
                 let name = f.name(b);
                 if let Ok(n) = &name {
                     ui.strong(n);
@@ -755,5 +779,6 @@ impl App {
     }
 }
 
+mod template;
 #[cfg(test)]
 pub(crate) mod tests;
