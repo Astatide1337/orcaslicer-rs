@@ -513,7 +513,9 @@ fn slice_plate(
         eprintln!("ORCA_LIFECYCLE GCodeExportFinished");
     }
     let bed = check::bed(print, &export);
-    if bed.error_code != 0 {
+    if interactive && std::env::var_os("ORCA_GUI_CHECKS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        eprintln!("ORCA_SLICE_CHECK {}", json!([number, check::preview(print, &export, &bed)]));
+    } else if bed.error_code != 0 {
         let code = bed.error_code;
         let of = if code & 0b11100 > 0 { "the" } else { "multi extruder" };
         run.log_error(&format!(

@@ -727,7 +727,7 @@ impl App {
             && self.editor.scene.calibration.is_none()
             && self.compatible_monitor().is_some_and(|m| m.live && !m.submitted)
             && self.output.as_ref().is_some_and(|((revision, _), out)| {
-                *revision == self.editor.revision && out.all && out.contains(self.editor.scene.current)
+                *revision == self.editor.revision && out.all_ready() && out.ready(self.editor.scene.current)
             })
     }
 
