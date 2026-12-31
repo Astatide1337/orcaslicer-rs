@@ -289,6 +289,10 @@ fn monitor(
             if let Err(error) = config.persist() {
                 let _ = events.send(Event::Notice(error));
             }
+            // Asked for while the window showed the printer offline.
+            for request in requests.try_iter() {
+                refuse(request, events);
+            }
             online.store(true, Ordering::Release);
             backoff = Duration::from_secs(1);
             let _ = events.send(Event::Online);
@@ -305,18 +309,20 @@ fn monitor(
         let until = Instant::now() + delay;
         loop {
             match requests.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok(Request::Print(..)) => {
-                    let _ = events.send(Event::TransferFinished(Err(
-                        "Uploaded, but the printer went offline before printing.".into(),
-                    )));
-                }
-                Ok(Request::Publish(..)) => {}
+                Ok(request) => refuse(request, events),
                 Err(mpsc::RecvTimeoutError::Timeout) if !blocked => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => return,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
         }
         backoff = (backoff * 2).min(Duration::from_secs(30));
+    }
+}
+
+fn refuse(request: Request, events: &mpsc::Sender<Event>) {
+    if let Request::Print(..) = request {
+        let error = "Uploaded, but the printer went offline before printing.";
+        let _ = events.send(Event::TransferFinished(Err(error.into())));
     }
 }
 
@@ -429,6 +435,9 @@ fn developer_mode(value: &Value) -> Option<&'static str> {
                 if text.contains("developer mode")
                     || text.contains("signat")
                     || text.contains("unsigned")
+                    // "mqtt message verify failed", as users of current firmware report it
+                    || text.contains("verify failed")
+                    || text.contains("verification failed")
                     || text.contains("authorization")
                     || text.contains("not authorized")
                 {

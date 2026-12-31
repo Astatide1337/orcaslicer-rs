@@ -16,8 +16,13 @@ pub(super) fn upload(
     // A config belongs to one transfer. Sharing its TLS cache across the
     // control/data streams lets the data channel resume the control session.
     let settings = tls::config(pin.clone());
-    let mut control =
-        BufReader::new(tls::open((config.ip, config.ports.ftps).into(), &config.serial, settings.clone(), &pin)?);
+    let control = tls::open((config.ip, config.ports.ftps).into(), &config.serial, settings.clone())?;
+    // Status came from this printer before, so its certificate is known.
+    if !pin.exists() {
+        return Err(tls::CHANGED.into());
+    }
+    tls::keep(&control, &pin)?;
+    let mut control = BufReader::new(control);
     expect(reply(&mut control)?, &[220])?;
     let user = command(&mut control, "USER bblp")?;
     if user.0 == 331 {
@@ -57,7 +62,8 @@ pub(super) fn upload(
     let socket = tls::connect((config.ip, port).into())?;
     send(&mut control, &format!("STOR {remote}"))?;
     let transfer = (|| {
-        let mut data = tls::handshake(socket, &config.serial, settings, &pin)?;
+        let mut data = tls::handshake(socket, &config.serial, settings)?;
+        tls::keep(&data, &pin)?;
         expect(reply(&mut control)?, &[125, 150])?;
         let mut file = BufReader::with_capacity(65536, file);
         let mut sent = 0;
@@ -87,6 +93,8 @@ pub(super) fn upload(
         let _ = command(&mut control, &format!("DELE {remote}"));
         return Err(error);
     }
+    // The printer may still be writing a large file to its card.
+    let _ = control.get_ref().sock.set_read_timeout(Some(std::time::Duration::from_secs(60)));
     expect(reply(&mut control)?, &[226, 250])?;
     if let Err(error) = check_cancel(cancel) {
         let _ = send(&mut control, &format!("DELE {remote}"));

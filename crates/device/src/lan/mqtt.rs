@@ -23,7 +23,7 @@ impl Broker {
         let addr = (config.ip, config.ports.mqtt).into();
         let pin = config.pin();
         // Start fresh on each reconnect so every MQTT connection checks the current leaf.
-        let stream = tls::open(addr, &config.serial, tls::config(pin.clone()), &pin)?;
+        let stream = tls::open(addr, &config.serial, tls::config(pin.clone()))?;
         let mut mqtt = Self {
             stream,
             pending: Vec::new(),
@@ -39,7 +39,7 @@ impl Broker {
         field(&mut login, &config.code)?;
         mqtt.write(0x10, &login).map_err(|_| tls::offline(addr))?;
         match mqtt.read().map_err(|_| tls::offline(addr))? {
-            Some((0x20, body)) if body == [0, 0] => {}
+            Some((0x20, body)) if body == [0, 0] => tls::keep(&mqtt.stream, &pin)?,
             Some((0x20, body)) if matches!(body.as_slice(), [0, 4 | 5]) => {
                 return Err(BAD_CODE.into());
             }

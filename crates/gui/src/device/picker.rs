@@ -126,6 +126,7 @@ impl App {
             }
             if let Some(draft) = &mut bambu.draft {
                 ui.label(self.cat.tr("Use the serial number and LAN access code shown on the printer."));
+                ui.label(self.cat.tr("The first connection trusts the certificate of the printer at this address."));
                 Grid::new("LAN printer fields").show(ui, |ui| {
                     for (label, value) in [
                         ("IP address", &mut draft.ip),

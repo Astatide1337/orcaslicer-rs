@@ -90,10 +90,14 @@ fn native_bambu_session_over_loopback() {
         code: "wrong".into(),
     };
     let saved = dir.path().join("saved");
+    // Another printer at a mistyped address. Its certificate must not be taken for the one of this printer.
+    fs::write(printer_dir.join("rotate"), "").unwrap();
     let (mut denied, _) = Session::connect(printer.clone(), saved.clone(), ports).unwrap();
     assert!(offline(&mut denied).contains("rejected the access code"));
     assert!(Printer::saved(&saved).is_empty());
+    assert!(!saved.join(format!("{}.der", printer.serial)).exists());
     drop(denied);
+    fs::remove_file(printer_dir.join("rotate")).unwrap();
 
     printer.code = "82465931".into();
     let (mut session, reports) = Session::connect(printer.clone(), saved.clone(), ports).unwrap();

@@ -187,7 +187,7 @@ class Printer:
                 elif "print" in request:
                     report = {"print": {**request["print"], "result": "success"}}
                     if self.mark("reject"):
-                        report["print"].update(result="fail", reason="invalid_signature")
+                        report["print"].update(result="fail", reason="mqtt message verify failed")
                 else:
                     continue
                 send(secure, 0x30, field(REPORT) + json.dumps(report).encode())

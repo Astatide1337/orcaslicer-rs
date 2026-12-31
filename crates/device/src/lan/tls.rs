@@ -76,8 +76,8 @@ pub(super) fn config(pin: PathBuf) -> Arc<ClientConfig> {
     )
 }
 
-pub(super) fn open(addr: SocketAddr, serial: &str, config: Arc<ClientConfig>, pin: &Path) -> Result<Stream, String> {
-    handshake(connect(addr)?, serial, config, pin)
+pub(super) fn open(addr: SocketAddr, serial: &str, config: Arc<ClientConfig>) -> Result<Stream, String> {
+    handshake(connect(addr)?, serial, config)
 }
 
 pub(super) fn connect(addr: SocketAddr) -> Result<TcpStream, String> {
@@ -87,12 +87,7 @@ pub(super) fn connect(addr: SocketAddr) -> Result<TcpStream, String> {
     Ok(socket)
 }
 
-pub(super) fn handshake(
-    mut socket: TcpStream,
-    serial: &str,
-    config: Arc<ClientConfig>,
-    pin: &Path,
-) -> Result<Stream, String> {
+pub(super) fn handshake(mut socket: TcpStream, serial: &str, config: Arc<ClientConfig>) -> Result<Stream, String> {
     let name = ServerName::try_from(serial.to_owned()).map_err(|_| "Invalid printer serial number.")?;
     let mut session = ClientConnection::new(config, name).map_err(|_| "Could not initialize printer TLS.")?;
     while session.is_handshaking() {
@@ -108,11 +103,15 @@ pub(super) fn handshake(
             }
         })?;
     }
-    // The handshake verifies possession of the corresponding private key. Persist
-    // the first leaf atomically, before any credentials are sent. A concurrent
-    // first connection must agree with the winner.
-    let leaf =
-        session.peer_certificates().and_then(|chain| chain.first()).ok_or("Printer did not present a certificate.")?;
+    Ok(StreamOwned::new(session, socket))
+}
+
+/// Remembers the certificate of a printer that accepted the access code. Before that it may be another device at a
+/// mistyped address, and its certificate would lock out the real printer. A concurrent first connection must agree
+/// with the winner. Every later connection has to show the same one.
+pub(super) fn keep(stream: &Stream, pin: &Path) -> Result<(), String> {
+    let chain = stream.conn.peer_certificates();
+    let leaf = chain.and_then(|chain| chain.first()).ok_or("Printer did not present a certificate.")?;
     match fs::read(pin) {
         Ok(saved) if saved == leaf.as_ref() => {}
         Ok(_) => return Err(CHANGED.into()),
@@ -124,7 +123,7 @@ pub(super) fn handshake(
         }
         Err(_) => return Err("Could not read the saved printer certificate.".into()),
     }
-    Ok(StreamOwned::new(session, socket))
+    Ok(())
 }
 
 pub(super) fn offline(addr: SocketAddr) -> String {
