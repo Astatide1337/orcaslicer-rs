@@ -236,10 +236,12 @@ impl App {
     pub(super) fn grouping_popup(&mut self, ctx: &Context, button: &Response) {
         let id = Id::new("filament group popup");
         let now = ctx.input(|i| i.time);
-        let left: Option<f64> = ctx.data(|d| d.get_temp(id));
-        let over = ctx.pointer_hover_pos().is_some_and(|at| button.rect.contains(at));
-        if !(over || left.is_some_and(|t| now - t < 0.3)) || !self.groups_filaments() || self.grouping.is_some() {
-            ctx.data_mut(|d| d.remove::<f64>(id));
+        // When the pointer was last on one of them, and where the popup was.
+        let shown: Option<(f64, Rect)> = ctx.data(|d| d.get_temp(id));
+        let on = |rect: Rect| ctx.pointer_hover_pos().is_some_and(|at| rect.contains(at));
+        let over = on(button.rect) || shown.is_some_and(|s| on(s.1));
+        if !(over || shown.is_some_and(|s| now - s.0 < 0.3)) || !self.groups_filaments() || self.grouping.is_some() {
+            ctx.data_mut(|d| d.remove::<(f64, Rect)>(id));
             return;
         }
         let (synced, switch) = self.grouping_printer();
@@ -247,7 +249,7 @@ impl App {
         let scene = &self.editor.scene;
         let mode = scene.plates.plates[scene.current].get_real_filament_map_mode(&scene.config).0;
         // The printer that told its filaments is gone.
-        let mut chosen = (left.is_none() && mode == Mode::AutoForMatch && !synced).then_some(Mode::AutoForFlush);
+        let mut chosen = (shown.is_none() && mode == Mode::AutoForMatch && !synced).then_some(Mode::AutoForFlush);
         let mut smart = scene.config.bool("enable_filament_dynamic_map").unwrap_or(false);
         let before = smart;
         let look = look::Look::new(self.dark);
@@ -301,9 +303,8 @@ impl App {
                 });
             });
         });
-        let inside = ctx.pointer_hover_pos().is_some_and(|at| area.response.rect.contains(at));
-        let since = if over || inside { now } else { left.unwrap_or(now) };
-        ctx.data_mut(|d| d.insert_temp(id, since));
+        let last = shown.filter(|_| !over).map_or(now, |s| s.0);
+        ctx.data_mut(|d| d.insert_temp(id, (last, area.response.rect)));
         ctx.request_repaint_after_secs(0.1);
         if chosen.is_none() && smart == before {
             return;

@@ -80,7 +80,7 @@ struct Part {
         return vec4f(light, 1.);
     }
     if (v.bed <= 0. || v.bed > 1.3) { return vec4f(v.color, 1.); }
-    if (v.bed > 1.2) {
+    if (v.bed > 1.2 && v.bed < 1.27) {
         if (tex.a < 0.01) { discard; }
         return vec4f(tex.rgb / tex.a, tex.a);
     }
@@ -94,6 +94,11 @@ struct Part {
         mix(vec3f(0.5294, 0.5451, 0.5333), vec3f(0.298, 0.298, 0.3333), dark),
         chosen,
     );
+    if (v.bed > 1.2) {
+        // `PartPlate::render_exclude_area`, with the grid above it.
+        let area = mix(vec4f(0.6, 0.6, 0.6, 0.3), vec4f(0.9, 0.86, 0.82, 0.7), chosen);
+        return mix(area, vec4f(lines, 1.), max(cover.x, cover.y) * camera.up.w);
+    }
     let ground = select(plate, tex.rgb + plate * (1. - tex.a), v.bed < 1.05);
     return vec4f(mix(ground, lines, grid * camera.up.w), 1.);
 }

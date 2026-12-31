@@ -200,7 +200,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add_space(13.);
                 ui.spacing_mut().item_spacing.x = 0.;
-                for &slot in row {
+                for (column, &slot) in row.iter().enumerate() {
+                    // The last column reaches the edge.
+                    let width = if column > 0 { width + 10. } else { width };
                     let b = self.settings.bundle.as_ref().unwrap();
                     let name = names.get(slot).map_or("Default", String::as_str);
                     let coll = b.collection(Kind::Filament);
