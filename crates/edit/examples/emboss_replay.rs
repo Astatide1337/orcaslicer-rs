@@ -123,12 +123,26 @@ fn main() {
         println!("{}", replay(&line.unwrap()));
     }
 }
-#[test]
-fn reference_emboss() {
-    let input = include_str!("../../../oracle/edit/emboss.txt");
-    let expected = include_str!("../../../oracle/edit/emboss_expected.txt");
+#[cfg(test)]
+fn compare(input: &str, expected: &str) {
     assert_eq!(input.lines().count(), expected.lines().count());
     for (line, answer) in input.lines().zip(expected.lines()) {
         assert_eq!(replay(line), answer, "{line}");
     }
+}
+#[test]
+fn reference_emboss() {
+    compare(include_str!("../../../oracle/edit/emboss.txt"), include_str!("../../../oracle/edit/emboss_expected.txt"));
+}
+/// The original answers these alike with glibc 2.39 and 2.44, whose sines and cosines round differently.
+#[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
+fn reference_drawings() {
+    compare(
+        include_str!("../../../oracle/edit/drawings.txt"),
+        include_str!("../../../oracle/edit/drawings_expected.txt"),
+    );
 }
