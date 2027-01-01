@@ -905,12 +905,11 @@ impl App {
             "gizmo_rotate" => self.toggle_tool(Tool::Rotate),
             "gizmo_scale" => self.toggle_tool(Tool::Scale),
             "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
-            key if key.starts_with("view_") => {
-                self.camera.select_view(key, &mut self.desktop);
-                if key == "view_plate" {
-                    self.fit = Some(camera::Fit::Bed);
-                }
+            "view_default" => {
+                self.camera.select_view("view_plate", &mut self.desktop);
+                self.fit = Some(camera::Fit::Bed);
             }
+            key if key.starts_with("view_") => self.camera.select_view(key, &mut self.desktop),
             "reload_from_disk" => self.reload_from_disk(),
             _ if self.before_delete(id) => {}
             _ => self.edit_command(id),
@@ -1602,7 +1601,8 @@ fn projection_follows_camera_preferences_and_manual_overrides() {
     assert!(!app.camera.perspective);
     assert!(!app.desktop.flag("use_perspective_camera"));
     assert!(app.desktop.dirty);
-    app.action("view_plate", &ctx);
+    app.action("view_default", &ctx);
+    assert_eq!((app.camera.yaw, app.camera.zenith, app.fit), (0., 45., Some(camera::Fit::Bed)));
     assert!(app.camera.perspective);
     assert!(app.desktop.flag("use_perspective_camera"));
     app.command("view_toggle_perspective", "", &ctx);
