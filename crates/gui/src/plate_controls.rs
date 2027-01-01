@@ -310,8 +310,11 @@ impl App {
             }
             leave = ui.button(self.cat.tr("Return")).clicked();
         });
-        if ui.input(|i| i.key_pressed(Key::Escape)) && a.measure.take().is_none() {
-            leave = true;
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            leave = a.measure.is_none();
+            if !a.measure.as_mut().is_some_and(|tool| tool.escape_measure()) {
+                a.measure = None;
+            }
         }
         if leave {
             *a = Assembly::default();
@@ -331,6 +334,7 @@ impl App {
             let p = (pos - rect.center()) / rect.size();
             let hit = gizmo::pick(s, m, V2::new(2. * p.x, -2. * p.y));
             if let Some(tool) = &mut a.measure {
+                tool.measure_point(ui.input(|i| i.modifiers.shift));
                 if let Some(h) = hit
                     && s.selected.contains(&h.object)
                     && let Err(e) = tool.select(s, h)
@@ -355,19 +359,18 @@ impl App {
             }
             self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, Default::default());
         }
-        if let Some(tool) = &mut a.measure {
+        if let Some(mut tool) = a.measure.take() {
             tool.draw_picks(&ui.painter_at(rect), |p| {
                 let v = m.project_point3(glam::DVec3::from(p).as_vec3());
                 rect.center() + vec2(v.x, -v.y) * rect.size() * 0.5
             });
-            let mut open = true;
-            Window::new(self.cat.tr("Measure")).open(&mut open).show(ui.ctx(), |ui| {
-                if let Err(e) = tool.controls(ui, s) {
-                    self.message = e;
-                }
+            let anchor = self.tool_anchor(rect);
+            tool.measure_units(self.desktop.flag("use_inches"));
+            let done = crate::panel::im::show(ui.ctx(), "assembly_view_measure", anchor, rect, |im| {
+                self.measure_panel(im, &mut tool)
             });
-            if !open {
-                a.measure = None;
+            if !done {
+                self.prepare.panels.projection.measure = Some(tool);
             }
         }
     }

@@ -77,6 +77,16 @@ pub(super) fn section_hit(
     section: Option<Section>,
     only: Option<(usize, usize)>,
 ) -> Option<Hit> {
+    hit_volumes(scene, m, p, section, only, false)
+}
+pub(super) fn hit_volumes(
+    scene: &scene::Scene,
+    m: Mat4,
+    p: V2,
+    section: Option<Section>,
+    only: Option<(usize, usize)>,
+    modifiers: bool,
+) -> Option<Hit> {
     let mut nearest = 1.;
     let mut found = None;
     let inverse = m.inverse();
@@ -85,7 +95,7 @@ pub(super) fn section_hit(
             if only.is_some_and(|only| only != (object, instance)) {
                 continue;
             }
-            for (volume, v) in o.volumes.iter().enumerate().filter(|(_, v)| v.is_model_part()) {
+            for (volume, v) in o.volumes.iter().enumerate().filter(|(_, v)| modifiers || v.is_model_part()) {
                 let transform = inst.transform.compose(v.transform);
                 for (facet, f) in v.mesh.indices().iter().enumerate() {
                     let [a, b, c] = f

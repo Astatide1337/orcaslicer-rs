@@ -341,6 +341,12 @@ pub fn simplify(
     progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<f32, &'static str> {
     let (mesh, error) = simplify_mesh(&volume.mesh, target, max_error, progress)?;
+    apply_simplified_mesh(volume, mesh.into(), keep_paint);
+    Ok(error)
+}
+
+/// Installs the mesh shown in the simplify preview and remaps the original painting.
+pub fn apply_simplified_mesh(volume: &mut ModelVolume, mesh: std::sync::Arc<Mesh>, keep_paint: bool) {
     for paint in [
         &mut volume.supported_facets,
         &mut volume.seam_facets,
@@ -354,8 +360,7 @@ pub fn simplify(
         };
     }
     volume.texture_displacement_facets = Default::default();
-    volume.mesh = mesh.into();
+    volume.mesh = mesh;
     volume.loaded_stats = None;
     volume.id = ObjectId::allocate(14);
-    Ok(error)
 }

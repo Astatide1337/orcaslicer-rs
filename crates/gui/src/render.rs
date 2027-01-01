@@ -448,6 +448,7 @@ pub struct View {
 #[derive(Default)]
 pub(super) struct PrepareView {
     pub wireframe: bool,
+    pub preview_wireframe: Option<usize>,
     pub axes: bool,
     pub focus: bool,
     /// `InstancesHider`: the one copy that a tool shows, without what is below the plate
@@ -474,7 +475,7 @@ impl View {
             revision,
             bed_only,
             brush,
-            PrepareView { wireframe, axes: show_axes, focus: false, only: None },
+            PrepareView { wireframe, axes: show_axes, focus: false, only: None, preview_wireframe: None },
         )
     }
     /// The Design canvas: the current plate, when it shows, and the bodies of the recipe.
@@ -544,7 +545,7 @@ impl View {
                 {
                     continue;
                 }
-                for vol in &o.volumes {
+                for (volume, vol) in o.volumes.iter().enumerate() {
                     let filaments = brush.is_none_or(|b| matches!(b.channel, Some(PaintChannel::Colour)));
                     // `toggle_model_objects_visibility`
                     if !vol.is_model_part() && brush.is_some_and(|b| filaments || b.channel.is_none()) {
@@ -597,7 +598,11 @@ impl View {
                         match alpha < 1. {
                             true if clip => 8. + alpha,
                             true => 4. + alpha,
-                            false => -f32::from(options.wireframe) - 2. * f32::from(clip),
+                            false => {
+                                let wireframe = options.wireframe
+                                    || options.preview_wireframe == Some(volume) && scene.selected.contains(&i);
+                                -f32::from(wireframe) - 2. * f32::from(clip)
+                            }
                         }
                     };
                     let brush = brush.filter(|_| scene.selected.contains(&i));

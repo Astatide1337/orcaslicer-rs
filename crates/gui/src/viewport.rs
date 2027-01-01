@@ -210,10 +210,16 @@ impl App {
         let tool = self.editor.dragging();
         let section = self.prepare.brush.as_ref().and_then(|b| b.section).or_else(|| self.view_section());
         let shown = self.shown_parts();
+        let window = self.prepare.window();
+        let boolean = window.is_some_and(|g| g.id == "gizmo_mesh_boolean");
+        let preview_wireframe = window.and_then(|g| g.simplify_wireframe());
         let scene = &mut self.editor.scene;
-        let only = scene.active_instance().filter(|_| ears || self.prepare.brush.is_some());
+        let only = scene.active_instance().filter(|_| ears || self.prepare.brush.is_some() || boolean);
         let copies: usize = scene.model.objects.iter().map(|o| o.instances.len()).sum();
         self.notices.hiding(only.is_some() && copies > 1, &self.cat);
+        if !boolean {
+            self.notices.dismiss(self.cat.tr(crate::gizmo::BOOLEAN_WARNING));
+        }
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
         // A tool that is being dragged leaves them as they are until it lets go.
         let settled = self.notices.clearance(self.editor.revision, scene.current);
@@ -230,7 +236,13 @@ impl App {
                     revision,
                     false,
                     self.prepare.brush.as_ref(),
-                    render::PrepareView { wireframe: self.prepare.wireframe, axes: shown.axes, focus, only },
+                    render::PrepareView {
+                        wireframe: self.prepare.wireframe,
+                        axes: shown.axes,
+                        focus,
+                        only,
+                        preview_wireframe,
+                    },
                 )));
             }
             if let Some(view) = &self.view {
@@ -303,15 +315,7 @@ impl App {
 fn selection_box(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
     let Some(around) = scene.frame(manipulation::Space::World) else { return vec![] };
     let [low, high] = [around.center - around.half, around.center + around.half].map(|p| p.as_vec3());
-    let mut lines = vec![];
-    for corner in 0..8 {
-        let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];
-        let at = Vec3::from_array(std::array::from_fn(|k| if upper[k] { high[k] } else { low[k] }));
-        for (k, up) in upper.into_iter().enumerate() {
-            let step = 0.2 * (high[k] - low[k]) * if up { -1. } else { 1. };
-            lines.push([at, at + Vec3::AXES[k] * step]);
-        }
-    }
+    let mut lines = box_corners(low, high);
     // Parts that may float have an arrow below each corner.
     if !scene.selected.iter().all(|&i| scene.model.objects[i].auto_drop) {
         for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] {
@@ -320,6 +324,19 @@ fn selection_box(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
             let ends =
                 [Vec3::new(0., 0., -5.), Vec3::new(inward(x, low.x), 0., -2.), Vec3::new(0., inward(y, low.y), -2.)];
             lines.extend(ends.map(|end| [tip, tip + end]));
+        }
+    }
+    lines
+}
+
+pub(super) fn box_corners(low: Vec3, high: Vec3) -> Vec<[Vec3; 2]> {
+    let mut lines = vec![];
+    for corner in 0..8 {
+        let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];
+        let at = Vec3::from_array(std::array::from_fn(|k| if upper[k] { high[k] } else { low[k] }));
+        for (k, up) in upper.into_iter().enumerate() {
+            let step = 0.2 * (high[k] - low[k]) * if up { -1. } else { 1. };
+            lines.push([at, at + Vec3::AXES[k] * step]);
         }
     }
     lines
