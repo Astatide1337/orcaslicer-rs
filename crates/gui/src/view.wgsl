@@ -91,7 +91,7 @@ struct Part {
         if (ghost && front != (v.uv.y > 0.)) { discard; }
         v.bed += select(-2., 2., v.bed < 0.);
         if (v.bed > 5.5) { v.bed -= 2.; }
-        if (v.bed > -0.5) { v.bed = max(v.bed, 0.); }
+        if (abs(v.bed) < 0.5) { v.bed = 0.; }
     }
     // The section view of the Design tab cuts its faces, which are marked in `uv`.
     if (v.bed > 3.5) {
