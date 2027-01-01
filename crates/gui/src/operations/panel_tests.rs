@@ -94,13 +94,20 @@ impl Bench {
         let value = |s: &str| s.ends_with(" mm") || s.ends_with(" °");
         let hit = |r: &Rect| (r.center().y - name.center().y).abs() < 4. && r.left() > name.right();
         let text = self.shown.iter().find(|(s, r)| value(s) && hit(r)).expect("no slider").1;
-        Rect::from_center_size(text.center(), vec2(168., 28.))
+        // The narrowest thing at the number that can be dragged.
+        let at = text.center();
+        self.ctx.viewport(|v| {
+            let all = v.prev_pass.widgets.layers().flat_map(|(_, w)| w);
+            let bars = all.filter(|w| w.sense.senses_drag() && w.rect.contains(at)).map(|w| w.rect);
+            bars.min_by(|a, b| a.width().total_cmp(&b.width())).expect("no slider")
+        })
     }
 
     /// Drags a slider to a share of its range over several frames. The last movement comes with the release.
     fn drag(&mut self, row: &str, to: f32) {
         let bar = self.slider(row);
-        let at = |t: f32| pos2(bar.left() + t * bar.width(), bar.center().y);
+        // The handle is 10 wide and stays 2 from the edges.
+        let at = |t: f32| pos2(bar.left() + 7. + t * (bar.width() - 14.), bar.center().y);
         self.frame(vec![Event::PointerMoved(at(0.5))]);
         self.frame(vec![Self::button(at(0.5), PointerButton::Primary, true)]);
         for k in 1..6 {
@@ -537,7 +544,8 @@ fn a_menu_of_the_list_does_not_use_an_old_click() {
     let row = b.find(|s| s.starts_with("20mm_cube")).center();
     b.click(row, PointerButton::Secondary);
     b.add_here();
-    near(b.world(0).offset(), [x + 30., y, 20.], 1e-3);
+    // The original looks for the middle in whole pixels, and one is a sixth of a millimetre here.
+    near(b.world(0).offset(), [x + 30., y, 20.], 0.17);
 }
 
 #[test]
@@ -590,4 +598,37 @@ fn a_press_on_the_object_paints_and_one_beside_it_turns_the_view() {
     b.frame(vec![press(on, false)]);
     assert!(!painted(&b));
     assert_ne!(b.app.camera.yaw, view);
+}
+
+#[test]
+fn a_style_is_dragged_to_another_place_and_stays_there() {
+    let mut b = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    b.app.desktop.path = Some(folder.path().join("OrcaSlicer.conf"));
+    b.app.desktop.baseline = b.app.desktop.config.settings.clone();
+    b.add_text();
+    let names = |b: &Bench| -> Vec<String> {
+        b.app.emboss_fonts.styles.as_ref().unwrap().items.iter().map(|s| s.config.name.clone()).collect()
+    };
+    let before = names(&b);
+    let (first, third) = (before[0].clone(), before[2].clone());
+    let row = b.find(|s| s == "Style").center();
+    // The name of the style is in the box next to it.
+    let list = b.shown.iter().find(|(s, r)| *s == first && (r.center().y - row.y).abs() < 4.).unwrap().1.center();
+    b.click(list, PointerButton::Primary);
+    let at = |b: &Bench, name: &str| b.shown.iter().rfind(|(s, _)| s == name).unwrap().1.center();
+    let (from, to) = (at(&b, &first), at(&b, &third));
+    b.frame(vec![Event::PointerMoved(from)]);
+    b.frame(vec![Bench::button(from, PointerButton::Primary, true)]);
+    for k in 1..=10 {
+        b.frame(vec![Event::PointerMoved(from + (to - from) * k as f32 / 10.)]);
+    }
+    for _ in 0..3 {
+        b.frame(vec![]);
+    }
+    b.frame(vec![Bench::button(to, PointerButton::Primary, false)]);
+    b.frame(vec![]);
+    let after = names(&b);
+    assert_eq!(after[..3], [before[1].clone(), third, first]);
+    assert_eq!(b.app.desktop.config.settings["font:3"]["name"], after[2].as_str());
 }

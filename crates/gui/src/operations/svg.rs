@@ -1,15 +1,15 @@
 //! `GLGizmoSVG::draw_window`: the panel of an embossed drawing. Each change makes the volume again.
-use super::text::{bar, named, stepper};
+use super::text::{MM_PER_INCH, Mark, named};
 use super::*;
-use crate::controls::{Checkbox, Tip, row};
-use crate::look::Look;
-use crate::panel;
+use crate::look::{Look, TEAL};
+use crate::panel::{
+    self, Format,
+    im::{self, Im, MARGIN},
+};
 use orca_model::{ModelVolumeType as Kind, ObjectId};
 
-const LABELS: f32 = 117.;
-const INDENT: f32 = 20.;
-const PREVIEW: f32 = 346.;
-const MM_PER_INCH: f32 = 25.4;
+/// `GuiCfg::icon_width`
+const ICON: f32 = 16.;
 
 pub(crate) struct SvgTool {
     pub(super) volume: ObjectId,
@@ -26,7 +26,6 @@ pub(crate) struct SvgTool {
     /// The distance that the volume has now.
     lifted: f32,
     keep_ratio: bool,
-    typing: Option<&'static str>,
     revision: u64,
 }
 
@@ -45,7 +44,6 @@ impl Default for SvgTool {
             distance: None,
             lifted: 0.,
             keep_ratio: true,
-            typing: None,
             revision: 0,
         }
     }
@@ -57,7 +55,7 @@ impl SvgTool {
         let name = self.path.file_stem().map_or(unnamed, |stem| stem.to_string_lossy().into_owned());
         let (path, data) = (self.path.clone(), self.data.clone());
         let source = emboss::Source::Svg { name, path, data, factor: self.factor };
-        emboss::Settings { source, depth: self.depth, surface: self.surface }
+        emboss::Settings { source, depth: self.depth, surface: self.surface, above: 0. }
     }
 
     fn take(&mut self, data: Arc<[u8]>) -> Result<(), String> {
@@ -121,12 +119,10 @@ impl App {
         let settings = tool.settings(self.tr("SVG shape"));
         let position = emboss_position(&self.editor.scene, &self.camera);
         let mut id = None;
+        let at = at.or_else(|| self.facing(object?));
         self.editor.edit(|s| {
             let made = match object {
-                Some(i) => {
-                    let at = at.unwrap_or_else(|| emboss::top(s, i));
-                    emboss::add_part(s, i, kind, at, &settings)?
-                }
+                Some(i) => emboss::add_part(s, i, kind, at, &settings)?,
                 None => emboss::add_object(s, position, &settings)?,
             };
             let (i, _) = emboss::find(s, made).ok_or("No editable volume")?;
@@ -197,25 +193,31 @@ impl App {
         let o = &scene.model.objects[i];
         let only = !o.volumes.iter().enumerate().any(|(k, v)| k != j && v.is_model_part());
         let kind = o.volumes[j].kind;
-        let mut canvas = ctx.content_rect();
+        let canvas = ctx.content_rect();
         let anchor = self.tool_anchor(canvas);
-        // The original keeps the top under the toolbar and lets the bottom be cut off.
-        canvas.min.y = canvas.min.y.max(anchor.y);
         let mut asked = Asked::default();
-        panel::show(ctx, "svg_panel", anchor, canvas, |ui| {
-            ui.set_width(PREVIEW);
-            preview(ui, &tool.outlines);
-            self.file_row(ui, tool, &mut asked);
-            panel::separator(ui);
-            ui.spacing_mut().indent = INDENT;
-            ui.visuals_mut().indent_has_left_vline = false;
-            ui.indent("svg rows", |ui| self.svg_rows(ui, tool, only, &mut asked));
+        let listed = Popup::is_any_open(ctx);
+        im::show_tall(ctx, "svg_panel", (anchor, canvas), |im| {
+            im.pad = vec2(4., 5.);
+            let names = ["Depth", "Use surface", "From surface", "Mirror"].map(|n| self.tr(n));
+            let locked = ["Size", "Rotation"].map(|n| self.tr(n));
+            let widest = im.widest(names.iter().map(String::as_str));
+            let widest = widest.max(im.widest(locked.iter().map(String::as_str)) + ICON + 30.);
+            let (input, wide) = (MARGIN.x + widest + 10. + ICON, 12. * im.width("M"));
+            preview(im, &tool.outlines, ((wide + input + ICON + 10.) / 8.).round() * 8.);
+            self.file_row(im, tool, wide, &mut asked);
+            im.separator();
+            im.indent = ICON;
+            im.at.x += ICON;
+            self.svg_rows(im, tool, (input, wide), only, &mut asked);
+            im.indent = 0.;
+            im.at.x -= ICON;
             if !only {
-                panel::separator(ui);
-                self.operation_row(ui, kind, &mut asked.kind);
+                im.separator();
+                self.operation_row(im, kind, &mut asked.kind);
             }
         });
-        let escaped = ctx.input(|i| i.key_pressed(Key::Escape));
+        let escaped = !listed && ctx.input(|i| i.key_pressed(Key::Escape));
         if asked.bake {
             let id = tool.volume;
             if let Err(e) = self.editor.edit(|s| {
@@ -256,7 +258,7 @@ impl App {
             let from = tool.lifted;
             let kind = asked.kind.unwrap_or(kind);
             let slides = asked.slides && asked.kind.is_none();
-            match self.editor.stroke(slides, |s| emboss::remake(s, id, kind, &settings, turned, [from, above])) {
+            match self.editor.stroke(slides, |s| emboss::remake(s, id, kind, &settings, turned, [from, above], true)) {
                 Ok(()) => {
                     tool.revision = self.editor.revision;
                     tool.lifted = above;
@@ -325,185 +327,250 @@ impl App {
         }
     }
 
-    fn file_row(&mut self, ui: &mut Ui, tool: &SvgTool, asked: &mut Asked) {
-        ui.horizontal(|ui| {
-            let stem = tool.path.file_stem().and_then(|s| s.to_str()).map(str::to_owned);
-            let stem = stem.unwrap_or_else(|| self.tr("Unknown filename"));
-            let hint = self.tr("SVG file path is \"%1%\"").replace("%1%", &tool.path.to_string_lossy());
-            ui.spacing_mut().item_spacing.x = 0.;
-            let ink = Look::of(ui).soft;
-            let name = ui.label(stem) | ui.label(RichText::new(".svg").color(ink));
-            name.tip(hint);
-            ui.spacing_mut().item_spacing.x = 10.;
-            ui.add_space(10.);
-            let path = !tool.path.as_os_str().is_empty();
-            if path {
-                let tip = self.tr("Reload SVG file from disk.");
-                asked.reload = self.icon_button(ui, "refresh", true, false, &tip);
+    fn file_row(&mut self, im: &mut Im<'_>, tool: &SvgTool, wide: f32, asked: &mut Asked) {
+        let canvas = im.ui.ctx().content_rect();
+        let stem = tool.path.file_stem().and_then(|s| s.to_str()).map(str::to_owned);
+        let stem = stem.unwrap_or_else(|| self.tr("Unknown filename"));
+        let hint = self.tr("SVG file path is \"%1%\"").replace("%1%", &tool.path.to_string_lossy());
+        im.align();
+        let r = im.text(&fonts::truncated(im.ui, &stem, wide));
+        im.same_line_after(0.);
+        // `ImGuiWrapper::COL_GREY_LIGHT`
+        let r = r | im.coloured(".svg", Color32::from_gray(102));
+        panel::tip(&r, canvas, &hint);
+        let path = !tool.path.as_os_str().is_empty();
+        if path {
+            im.same_line(0.);
+            let tip = self.tr("Reload SVG file from disk.");
+            asked.reload = self.mark_in(im, "refresh", ICON, Mark::Usable, &tip);
+        }
+        im.same_line(0.);
+        let rows = [
+            ("open", format!("{}...", self.tr("Change file")), "Change to another SVG file.", true),
+            (
+                "burn",
+                self.tr("Forget the file path"),
+                "Do NOT save local path to 3MF file.\nAlso disables 'reload from disk' option.",
+                path,
+            ),
+            ("burn", self.tr("Bake"), "Bake into model as uneditable part", true),
+            ("save", format!("{}...", self.tr("Save as")), "Save as SVG file.", true),
+        ];
+        let icons = rows.each_ref().map(|(icon, ..)| self.icon(&format!("{icon}:white")));
+        let picked = im.arrow_list("file_options", |ui| {
+            let wide = rows.iter().map(|(_, text, ..)| panel::width(ui, text)).fold(0., f32::max) + ICON + 10.;
+            let mut picked = None;
+            for (i, ((_, text, hint, on), icon)) in rows.iter().zip(icons).enumerate() {
+                let (row, r) = ui.allocate_exact_size(vec2(wide, im::FONT), Sense::click());
+                let ink = panel::ink(Look::of(ui));
+                if let Some(icon) = icon {
+                    let tint = if *on { TEAL } else { Look::of(ui).soft.gamma_multiply(0.6) };
+                    icon.tint(tint).paint_at(ui, Rect::from_min_size(row.min + vec2(0., 1.), Vec2::splat(ICON)));
+                }
+                let ink = if *on { ink } else { ink.gamma_multiply(0.5) };
+                let at = row.left_center() + vec2(ICON + 10., 1.);
+                ui.painter().text(at, Align2::LEFT_CENTER, text, FontId::proportional(panel::TEXT), ink);
+                r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, *on, false, text));
+                if *on {
+                    panel::tip_over(&r, canvas, &self.tr(hint));
+                }
+                if r.clicked() && *on {
+                    picked = Some(i);
+                    ui.close();
+                }
             }
-            let button = crate::controls::ComboBox::from_id_salt("file_options").width(27.).selected_text("");
-            button.show_ui(ui, |ui| {
-                let change = format!("{}...", self.tr("Change file"));
-                asked.change_file = row(ui, false, change).tip(self.tr("Change to another SVG file.")).clicked();
-                let forget = self.tr("Forget the file path");
-                let hint = self.tr("Do NOT save local path to 3MF file.\nAlso disables 'reload from disk' option.");
-                ui.add_enabled_ui(path, |ui| asked.forget = row(ui, false, forget).tip(hint).clicked());
-                let hint = self.tr("Bake into model as uneditable part");
-                asked.bake = row(ui, false, self.tr("Bake")).tip(hint).clicked();
-                let save = format!("{}...", self.tr("Save as"));
-                asked.save_as = row(ui, false, save).tip(self.tr("Save as SVG file.")).clicked();
-            });
+            picked
         });
+        asked.change_file = picked == Some(0);
+        asked.forget = picked == Some(1);
+        asked.bake = picked == Some(2);
+        asked.save_as = picked == Some(3);
     }
 
-    fn svg_rows(&mut self, ui: &mut Ui, tool: &mut SvgTool, only: bool, asked: &mut Asked) {
-        ui.spacing_mut().item_spacing.y = 10.;
+    /// The arrow at the left end of a row that puts its value back
+    fn put_back(&mut self, im: &mut Im<'_>, tip: &str) -> bool {
+        im.same_line(MARGIN.x);
+        let tip = self.tr(tip);
+        self.mark_in(im, "undo", ICON, Mark::On, &tip)
+    }
+
+    fn lock(&mut self, im: &mut Im<'_>, input: f32, closed: &mut bool, tip: &str) {
+        im.same_line(input - ICON - 20.);
+        let tip = self.tr(tip);
+        if self.mark_in(im, if *closed { "lock_closed" } else { "lock_open" }, ICON, Mark::Usable, &tip) {
+            *closed = !*closed;
+        }
+    }
+
+    fn svg_rows(
+        &mut self,
+        im: &mut Im<'_>,
+        tool: &mut SvgTool,
+        (input, wide): (f32, f32),
+        only: bool,
+        asked: &mut Asked,
+    ) {
+        let canvas = im.ui.ctx().content_rect();
         let inches = self.desktop.flag("use_inches");
         let per = if inches { MM_PER_INCH } else { 1. };
-        let unit = if inches { self.cat.context("inches", "in").to_owned() } else { self.tr("mm") };
-        ui.horizontal(|ui| {
-            named(ui, LABELS, &self.tr("Depth"), false);
-            let mut value = tool.depth as f32 / per;
-            if stepper(ui, &mut value, [1., 10.], if inches { 2 } else { 1 }, &unit) {
-                tool.depth = f64::from(value * per).clamp(0.01, 1e4);
+        let unit = if inches { " in" } else { " mm" };
+        let (icon, edit) = (self.icon("edit_button:white"), self.tr("Edit"));
+        let edit = || (icon.clone(), edit.as_str());
+        named(im, &self.tr("Depth"), false, input);
+        let format = Format { decimals: if inches { 2 } else { 1 }, unit, centred: false };
+        // The depth is shown as thick as the part is in the world.
+        let scale = emboss::find(&self.editor.scene, tool.volume).map_or(1., |(i, j)| {
+            let o = &self.editor.scene.model.objects[i];
+            emboss::axis(o.instances[0].transform.compose(emboss::placed(&o.volumes[j])), 2).length()
+        });
+        let shown = scale / f64::from(per);
+        if let Some(next) = im.stepped("Depth", tool.depth * shown, wide, format, [1., 10.]) {
+            tool.depth = (next / shown).clamp(0.01, 1e4);
+            asked.rebuild = true;
+        }
+        self.size_row(im, tool, (input, wide), per, asked);
+        im.disabled(!tool.surface && only, |im| {
+            named(im, &self.tr("Use surface"), false, input);
+            if im.check("", &mut tool.surface).changed() {
+                tool.distance = None;
                 asked.rebuild = true;
             }
         });
-        self.size_row(ui, tool, per, &unit, asked);
-        ui.add_enabled_ui(tool.surface || !only, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, LABELS, &self.tr("Use surface"), false);
-                if ui.add(Checkbox::without_text(&mut tool.surface)).changed() {
-                    tool.distance = None;
-                    asked.rebuild = true;
-                }
-            });
-        });
-        ui.add_enabled_ui(!tool.surface && !only, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, LABELS, &self.tr("From surface"), tool.distance.is_some());
-                let mut value = tool.distance.unwrap_or(0.) / per;
-                let limit = 2. * tool.depth as f32 / per;
-                let text = format!("{value:.2} {unit}");
-                let before = value;
-                let hint = self.tr("Distance of the center of the SVG to the model surface.");
-                let held = ui.scope(|ui| bar(ui, "From surface", &mut tool.typing, &mut value, -limit..=limit, &text));
-                held.response.tip(hint);
-                if value != before {
-                    asked.slides = held.inner;
-                    tool.distance = (value != 0.).then_some(value * per);
-                    asked.rebuild = true;
-                }
-                let tip = self.tr("Reset distance");
-                if tool.distance.is_some() && self.icon_button(ui, "undo", true, true, &tip) {
-                    tool.distance = None;
-                    asked.rebuild = true;
-                }
-            });
-        });
-        ui.horizontal(|ui| {
-            let turned = tool.angle.abs() > 1e-3;
-            named(ui, LABELS - if only { 0. } else { 30. }, &self.tr("Rotation"), turned);
-            if !only {
-                let upright = !self.emboss_fonts.free;
-                let tip = self.tr("Lock/unlock rotation angle when dragging above the surface.");
-                if self.icon_button(ui, if upright { "lock_closed" } else { "lock_open" }, true, false, &tip) {
-                    self.emboss_fonts.free = upright;
-                }
-            }
-            let mut value = tool.angle;
-            let text = format!("{value:.2} °");
-            let hint = self.tr("Rotate text Clockwise.");
-            let held = ui.scope(|ui| bar(ui, "Rotation", &mut tool.typing, &mut value, -180.0..=180.0, &text));
-            held.response.tip(hint);
-            if value != tool.angle {
-                asked.slides = held.inner;
-                tool.angle = value;
+        im.disabled(tool.surface || only, |im| {
+            named(im, &self.tr("From surface"), tool.distance.is_some(), input);
+            let mut value = tool.distance.unwrap_or(0.) / per;
+            let limit = 2. * tool.depth as f32 / per;
+            let format = Format { decimals: if inches { 3 } else { 2 }, unit, centred: true };
+            let slide = im.grab("From surface", &mut value, -limit..=limit, wide, (format, None), edit());
+            panel::tip(&slide.r, canvas, &self.tr("Distance of the center of the SVG to the model surface."));
+            if slide.changed {
+                asked.slides = !slide.stopped;
+                tool.distance = (value != 0.).then_some(value * per);
                 asked.rebuild = true;
             }
-            let tip = self.tr("Reset rotation");
-            if turned && self.icon_button(ui, "undo", true, true, &tip) {
-                tool.angle = 0.;
+            if tool.distance.is_some() && self.put_back(im, "Reset distance") {
+                tool.distance = None;
                 asked.rebuild = true;
             }
         });
-        ui.horizontal(|ui| {
-            named(ui, LABELS, &self.tr("Mirror"), false);
-            for (axis, icon, label) in
-                [(0, "reflection_x", "Mirror vertically"), (1, "reflection_y", "Mirror horizontally")]
-            {
-                let tip = self.tr(label);
-                if self.icon_button(ui, icon, true, false, &tip) {
-                    asked.mirror = Some(axis);
-                }
+        let turned = tool.angle.abs() > 1e-3;
+        named(im, &self.tr("Rotation"), turned, input);
+        let mut value = tool.angle;
+        let format = Format { decimals: 2, unit: " °", centred: true };
+        let slide = im.grab("Rotation", &mut value, -180.0..=180.0, wide, (format, None), edit());
+        panel::tip(&slide.r, canvas, &self.tr("Rotate text Clockwise."));
+        if slide.changed {
+            asked.slides = !slide.stopped;
+            tool.angle = value;
+            asked.rebuild = true;
+        }
+        if turned && self.put_back(im, "Reset rotation") {
+            tool.angle = 0.;
+            asked.rebuild = true;
+        }
+        if !only {
+            let mut upright = !self.emboss_fonts.free;
+            self.lock(im, input, &mut upright, "Lock/unlock rotation angle when dragging above the surface.");
+            self.emboss_fonts.free = !upright;
+        }
+        named(im, &self.tr("Mirror"), false, input);
+        for (axis, icon, label) in
+            [(0, "reflection_x", "Mirror vertically"), (1, "reflection_y", "Mirror horizontally")]
+        {
+            if axis > 0 {
+                im.same_line(0.);
             }
-        });
-        asked.face_camera = ui.button(self.tr("Face the camera")).clicked();
+            let tip = self.tr(label);
+            if self.mark_in(im, icon, ICON, Mark::Usable, &tip) {
+                asked.mirror = Some(axis);
+            }
+        }
+        asked.face_camera = im.button(&self.tr("Face the camera"), true).clicked();
     }
 
     /// One slider for both sides while their ratio is kept, else a field for each.
-    fn size_row(&mut self, ui: &mut Ui, tool: &mut SvgTool, per: f32, unit: &str, asked: &mut Asked) {
+    fn size_row(
+        &mut self,
+        im: &mut Im<'_>,
+        tool: &mut SvgTool,
+        (input, wide): (f32, f32),
+        per: f32,
+        asked: &mut Asked,
+    ) {
+        let canvas = im.ui.ctx().content_rect();
         let changed = tool.factor.iter().any(|f| (f - 1.).abs() > 1e-4);
-        ui.horizontal(|ui| {
-            named(ui, LABELS - 30., &self.tr("Size"), changed);
-            let tip = self.tr("Lock/unlock the aspect ratio of the SVG.");
-            if self.icon_button(ui, if tool.keep_ratio { "lock_closed" } else { "lock_open" }, true, false, &tip) {
-                tool.keep_ratio = !tool.keep_ratio;
-            }
-            let [mut w, mut h] = [0, 1].map(|k| (tool.factor[k] * tool.own[k]) as f32 / per);
-            if tool.keep_ratio {
-                let text = format!("{w:.2} x {h:.2} {unit}");
-                let before = w;
-                let range = if per == 1. { 5.0..=100. } else { 0.1..=4. };
-                let held = bar(ui, "Size", &mut tool.typing, &mut w, range, &text);
-                if w != before && w > 0. {
-                    asked.slides = held;
-                    let ratio = f64::from(w / before);
-                    tool.factor = tool.factor.map(|f| f * ratio);
-                    asked.rebuild = true;
-                }
-            } else {
-                for (k, value, label) in [(0, &mut w, "Width of SVG."), (1, &mut h, "Height of SVG.")] {
-                    let field = DragValue::new(value)
-                        .speed(0.)
-                        .fixed_decimals(1)
-                        .suffix(format!(" {unit}"))
-                        .update_while_editing(false);
-                    if ui.add_sized([79., 28.], field).tip(self.tr(label)).changed() && *value > 0. {
-                        tool.factor[k] = f64::from(*value * per) / tool.own[k].max(f64::EPSILON);
-                        asked.rebuild = true;
-                    }
-                }
-            }
-            let tip = self.tr("Reset scale");
-            if changed && self.icon_button(ui, "undo", true, true, &tip) {
-                tool.factor = [1.; 2];
+        let r = named(im, &self.tr("Size"), changed, input);
+        let points = tool.outlines.iter().flat_map(|e| std::iter::once(&e.contour).chain(&e.holes));
+        let points: usize = points.map(|ring| ring.points.len()).sum();
+        let hint = self.tr("Scale also changes amount of curve samples (%1%)").replace("%1%", &points.to_string());
+        panel::tip(&r, canvas, &hint);
+        let [mut w, h] = [0, 1].map(|k| (tool.factor[k] * tool.own[k]) as f32 / per);
+        // A change that is too small or too large is left out.
+        let fits = |ratio: f64| (ratio - 1.).abs() >= 1e-5 && (1e-4..=1e4).contains(&ratio);
+        if tool.keep_ratio {
+            let unit = if per == 1. { self.tr("mm") } else { self.cat.context("inches", "in").to_owned() };
+            let text = format!("{w:.2} x {h:.2} {unit}");
+            let before = w;
+            let range = if per == 1. { 5.0..=100. } else { 0.1..=4. };
+            let (icon, tip) = (self.icon("edit_button:white"), self.tr("Edit"));
+            let format = (Format { decimals: 2, unit: "", centred: true }, Some(text.as_str()));
+            let slide = im.grab("Size", &mut w, range, wide, format, (icon, &tip));
+            let ratio = f64::from(w / before);
+            if slide.changed && fits(ratio) {
+                asked.slides = !slide.stopped;
+                tool.factor = tool.factor.map(|f| f * ratio);
                 asked.rebuild = true;
             }
-        });
+        } else {
+            let (space, unit) = (0.5 * ICON, if per == 1. { " mm" } else { " in" });
+            let half = 0.5 * (wide - space);
+            let format = Format { decimals: if per == 1. { 1 } else { 2 }, unit, centred: false };
+            for (k, value, label) in [(0, w, "Width of SVG."), (1, h, "Height of SVG.")] {
+                if k == 1 {
+                    im.same_line(input + half + space);
+                }
+                let (r, next) = im.field_in(label, f64::from(value), half, format);
+                panel::tip(&r, canvas, &self.tr(label));
+                if let Some(next) = next.filter(|n| fits(n / f64::from(value))) {
+                    tool.factor[k] *= next / f64::from(value);
+                    asked.rebuild = true;
+                }
+            }
+        }
+        let mut kept = tool.keep_ratio;
+        self.lock(im, input, &mut kept, "Lock/unlock the aspect ratio of the SVG.");
+        tool.keep_ratio = kept;
+        if changed && self.put_back(im, "Reset scale") {
+            tool.factor = [1.; 2];
+            asked.rebuild = true;
+        }
     }
 }
 
 /// The filled outlines, as large as the box allows.
-fn preview(ui: &mut Ui, outlines: &[orca_geometry::ExPolygon]) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW), Sense::hover());
+fn preview(im: &mut Im<'_>, outlines: &[orca_geometry::ExPolygon], side: f32) {
+    let rect = im.dummy(Vec2::splat(side));
     let points: Vec<_> = outlines
         .iter()
         .flat_map(|p| std::iter::once(&p.contour).chain(&p.holes))
         .flat_map(|r| r.points.iter().copied())
         .collect();
-    let span = points.iter().map(|p| p.x.abs().max(p.y.abs())).max().unwrap_or(0);
-    if span == 0 {
+    let mut bounds = Rect::NOTHING;
+    for p in &points {
+        bounds.extend_with(pos2(p.x as f32, -p.y as f32));
+    }
+    let span = bounds.size().max_elem();
+    if points.is_empty() || span <= 0. {
         return;
     }
-    let fit = PREVIEW / (2. * span as f32);
+    let fit = side / span;
     let mut mesh = egui::Mesh::default();
-    let colour = Color32::from_gray(200);
     for p in &points {
-        mesh.colored_vertex(rect.center() + vec2(p.x as f32, -p.y as f32) * fit, colour);
+        let at = rect.center() + (pos2(p.x as f32, -p.y as f32) - bounds.center()) * fit;
+        mesh.colored_vertex(at, Color32::from_gray(201));
     }
     for t in orca_geometry::triangulation::triangulate_expolygons(outlines) {
         mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
     }
-    ui.painter().add(Shape::mesh(mesh));
+    im.ui.painter().add(Shape::mesh(mesh));
 }

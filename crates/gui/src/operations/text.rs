@@ -1,18 +1,20 @@
 //! `GLGizmoEmboss::draw_window`: the Text panel. Each change makes the volume again.
 use super::styles::{Prompt, Style, Styles};
 use super::*;
-use crate::controls::{Checkbox, Modal, Tip, radio_value, row, row_value};
+use crate::controls::Modal;
 use crate::look::{Look, TEAL};
-use crate::panel;
+use crate::panel::{
+    self, Format,
+    im::{self, Im, MARGIN},
+};
 use orca_model::{HorizontalAlign as H, ModelVolumeType as Kind, ObjectId, VerticalAlign as V};
 
 /// `ImGuiWrapper::COL_MODIFIED`
 const MODIFIED: Color32 = Color32::from_rgb(253, 111, 40);
-/// `input_offset` and `advanced_input_offset`, from the left edge of the panel.
-const INPUT: f32 = 78.;
-const ADVANCED: f32 = 129.;
+/// `GuiCfg::icon_width` and `indent`
+const ICON: f32 = 18.;
 const INDENT: f32 = 20.;
-const MM_PER_INCH: f32 = 25.4;
+pub(super) const MM_PER_INCH: f32 = 25.4;
 
 /// A text that waits for the fonts to be listed.
 #[derive(Clone, Copy)]
@@ -36,10 +38,13 @@ pub(crate) struct TextTool {
     distance: Option<f32>,
     /// The distance that the volume has now.
     lifted: f32,
-    advanced: bool,
-    /// The slider whose number is being typed.
-    typing: Option<&'static str>,
+    /// How the text is written in the input, and for which font and letters that was found out
+    written: Option<(PathBuf, u32, String, Written)>,
     revision: u64,
+    /// The pointer is over "Per glyph", which shows the rings that the letters would follow.
+    preview: bool,
+    /// The rings at a revision of the scene
+    guides: Option<(u64, Vec<crate::render::Corner>)>,
 }
 
 impl Default for TextTool {
@@ -56,9 +61,10 @@ impl Default for TextTool {
             angle: 0.,
             distance: None,
             lifted: 0.,
-            advanced: false,
-            typing: None,
+            written: None,
             revision: 0,
+            preview: false,
+            guides: None,
         }
     }
 }
@@ -67,6 +73,8 @@ impl Default for TextTool {
 #[derive(Default)]
 struct Asked {
     rebuild: bool,
+    /// Only the place of the volume changes.
+    place: bool,
     /// The change comes from a slider that is being dragged.
     slides: bool,
     kind: Option<Kind>,
@@ -76,13 +84,17 @@ struct Asked {
 }
 
 impl TextTool {
+    pub(super) fn guides(&self) -> Option<&Vec<crate::render::Corner>> {
+        self.guides.as_ref().map(|g| &g.1)
+    }
+
     pub(super) fn settings(&self) -> emboss::Settings {
         let mut config = self.layout.config(&self.font, &self.text, self.size);
         if config.name.is_empty() {
             config.name = "font_name".into();
         }
         let source = emboss::Source::Text { config, font: self.font.clone() };
-        emboss::Settings { source, depth: self.depth, surface: self.surface }
+        emboss::Settings { source, depth: self.depth, surface: self.surface, above: self.distance.unwrap_or(0.) }
     }
 
     /// Reads the volume, `set_volume_by_selection`. `false` when it is no text.
@@ -155,82 +167,96 @@ fn input_font(ctx: &Context, path: &Path, index: u32) -> Option<FontFamily> {
     None
 }
 
-/// A name at the left of a row, orange when its value is not the style's.
-pub(super) fn named(ui: &mut Ui, width: f32, name: &str, modified: bool) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width - ui.spacing().item_spacing.x, 28.), Sense::hover());
-    let look = Look::of(ui);
-    let ink = match (ui.is_enabled(), modified) {
-        (false, _) => look.soft,
-        (_, true) => MODIFIED,
-        _ => look.text,
-    };
-    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(panel::TEXT), ink);
+/// The colour of a name: orange when its value is not the style's, or not the one it had.
+pub(super) fn named(im: &mut Im<'_>, name: &str, modified: bool, offset: f32) -> Response {
+    im.align();
+    let ink = if modified { MODIFIED } else { im.ink };
+    let r = im.coloured(name, ink);
+    im.same_line(offset);
+    r
 }
 
-/// A slider of an advanced row: the value in the middle of a box, or a field to type it. Whether the pointer holds it.
-pub(super) fn bar(
-    ui: &mut Ui,
-    id: &'static str,
-    typing: &mut Option<&'static str>,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    text: &str,
-) -> bool {
-    let size = vec2(168., 28.);
-    let (low, high) = (*range.start(), *range.end());
-    if *typing == Some(id) {
-        let r = ui.add_sized(size, DragValue::new(value).speed(0.).range(range).update_while_editing(false));
-        if r.lost_focus() {
-            *typing = None;
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mark {
+    Off,
+    Usable,
+    /// Teal without the pointer
+    On,
+}
+
+/// What `StyleManager` knows about the letters of a text in a font.
+#[derive(Clone, Copy)]
+struct Written {
+    /// Every letter has a glyph.
+    known: bool,
+    /// The height of a line and that of the letters, in the size of the font
+    line: f32,
+    letters: f32,
+}
+
+impl TextTool {
+    fn written(&mut self) -> Written {
+        let index = self.layout.properties.collection_number.unwrap_or(0);
+        if let Some((font, i, text, written)) = &self.written
+            && (font, *i, text) == (&self.font, index, &self.text)
+        {
+            return *written;
         }
-        return false;
+        let bytes = std::fs::read(&self.font).unwrap_or_default();
+        let written =
+            ttf_parser::Face::parse(&bytes, index).map_or(Written { known: false, line: 1., letters: 1. }, |f| {
+                let size = f32::from(f.units_per_em());
+                let letters = f32::from(f.ascender()) - f32::from(f.descender());
+                Written {
+                    known: self.text.chars().all(|c| c.is_control() || f.glyph_index(c).is_some()),
+                    line: (letters + f32::from(f.line_gap())) / size,
+                    letters: letters / size,
+                }
+            });
+        self.written = Some((self.font.clone(), index, self.text.clone(), written));
+        written
     }
-    let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let held = r.interact_pointer_pos().is_some() || r.drag_stopped();
-    if let Some(at) = r.interact_pointer_pos() {
-        let now = low + ((at.x - rect.left()) / rect.width()).clamp(0., 1.) * (high - low);
-        *value = now;
-        ui.data_mut(|d| d.insert_temp(r.id, now));
-    } else if r.drag_stopped() {
-        *value = ui.data(|d| d.get_temp(r.id)).unwrap_or(*value);
+
+    /// `GLGizmoEmboss::calculate_scale`: how much taller and thicker the letters are in the world.
+    fn scale(&self, scene: &scene::Scene) -> [f32; 2] {
+        let Some((i, j)) = emboss::find(scene, self.volume) else { return [1.; 2] };
+        let o = &scene.model.objects[i];
+        let world = o.instances[0].transform.compose(emboss::placed(&o.volumes[j]));
+        [1, 2].map(|k| emboss::axis(world, k).length() as f32).map(|s| if (s * s - 1.).abs() < 1e-4 { 1. } else { s })
     }
-    let look = Look::of(ui);
-    ui.painter().rect_stroke(rect, 2., Stroke::new(1., look.line), StrokeKind::Inside);
-    let at = ((*value - low) / (high - low).max(f32::EPSILON)).clamp(0., 1.);
-    let x = rect.left() + 4. + at * (rect.width() - 8.);
-    let handle = Rect::from_center_size(pos2(x, rect.center().y), vec2(8., rect.height() - 4.));
-    ui.painter().rect_filled(handle, 2., TEAL.gamma_multiply(if ui.is_enabled() { 0.6 } else { 0.3 }));
-    let ink = if ui.is_enabled() { look.text } else { look.soft };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(panel::TEXT), ink);
-    held
 }
 
 impl App {
-    pub(super) fn icon_button(&mut self, ui: &mut Ui, name: &str, enabled: bool, on: bool, tip: &str) -> bool {
-        let look = Look::of(ui);
-        let tint = match (enabled, on) {
-            (false, _) => look.soft.gamma_multiply(0.6),
-            (_, true) => TEAL,
-            _ => look.text,
+    /// An icon that can be clicked and is teal under the pointer, or always when it is `on`.
+    fn mark(&mut self, im: &mut Im<'_>, name: &str, state: Mark, tip: &str) -> bool {
+        self.mark_in(im, name, ICON, state, tip)
+    }
+    pub(super) fn mark_in(&mut self, im: &mut Im<'_>, name: &str, size: f32, state: Mark, tip: &str) -> bool {
+        let look = Look::of(im.ui);
+        let usable = state != Mark::Off;
+        let over = Rect::from_min_size(im.at + vec2(0., 5.), Vec2::splat(size));
+        let over = usable && im.ui.is_enabled() && im.ui.rect_contains_pointer(over);
+        let tint = match state {
+            Mark::Off => look.soft.gamma_multiply(0.6),
+            _ if state == Mark::On || over => TEAL,
+            _ => im.ink,
         };
-        let sense = if enabled { Sense::click() } else { Sense::hover() };
-        let (rect, r) = ui.allocate_exact_size(Vec2::splat(20.), sense);
-        if let Some(image) = self.icon(&format!("{name}:white")) {
-            image.tint(tint).paint_at(ui, rect);
-        }
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
-        let r = if tip.is_empty() { r } else { r.tip(tip) };
+        let icon = self.icon(&format!("{name}:white")).map(|i| i.tint(tint));
+        let r = im.symbol((name, "mark"), icon, size, usable);
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, usable, tip));
+        panel::tip(&r, im.ui.ctx().content_rect(), tip);
         r.clicked()
     }
 
-    /// The arrow that gives a row its value of the style back, `revertible`.
-    fn revert_button(&mut self, ui: &mut Ui, changed: bool, tip: &str) -> bool {
-        if !changed || !ui.is_enabled() {
-            ui.allocate_exact_size(Vec2::splat(20.), Sense::hover());
-            return false;
+    /// The arrow that takes a change back. Its place stays free while there is none.
+    fn undo_mark(&mut self, im: &mut Im<'_>, changed: bool, tip: &str) -> bool {
+        im.same_line(0.);
+        if changed {
+            let tip = self.tr(tip);
+            return self.mark(im, "undo", Mark::On, &tip);
         }
-        let tip = self.tr(tip);
-        self.icon_button(ui, "undo", true, true, &tip)
+        im.symbol("no undo", None, ICON, false);
+        false
     }
 
     /// The panel of the text tool. `false` when it is to close.
@@ -247,7 +273,10 @@ impl App {
     fn text_frame(&mut self, ctx: &Context, tool: &mut TextTool, catalog: &fonts::Catalog) -> bool {
         let mut styles = match self.emboss_fonts.styles.take() {
             Some(styles) => styles,
-            None => Styles::read(&self.desktop.config.settings, catalog, &self.cat),
+            None => {
+                let (font, size) = crate::system_theme::font();
+                Styles::read(&self.desktop.config.settings, catalog, (&font, size), &self.cat)
+            }
         };
         let open = self.text_state(ctx, tool, catalog, &mut styles);
         self.emboss_fonts.styles = Some(styles);
@@ -285,42 +314,54 @@ impl App {
             styles.items.iter().position(|s| Some(&s.config.name) == tool.layout.metadata.as_ref().map(|c| &c.name));
         let kept = stored.map(|k| styles.items[k].clone());
         let mut asked = Asked::default();
-        panel::show(ctx, "text_panel", anchor, canvas, |ui| {
-            ui.set_width(498.);
-            ui.add_enabled_ui(!tool.layout.missing, |ui| {
-                self.text_input(ui, tool, &mut asked);
-                self.style_row(ui, tool, styles, stored, &mut asked);
+        let listed = Popup::is_any_open(ctx);
+        let first = styles.items.first().map(|s| s.write());
+        im::show_tall(ctx, "text_panel", (anchor, canvas), |im| {
+            im.pad = vec2(4., 5.);
+            let names = ["Font", "Height", "Depth"].map(|n| self.tr(n));
+            let input = MARGIN.x + INDENT + im.widest(names.iter().map(String::as_str)) + 10.;
+            let missing = tool.layout.missing;
+            im.disabled(missing, |im| {
+                self.text_input(im, tool, &mut asked);
+                // `10 - 4`, as the icons at the ends of the rows make them higher
+                im.space.y = 6.;
+                self.style_row(im, tool, (catalog, styles), (stored, input), &mut asked);
             });
-            self.font_row(ui, tool, catalog, kept.as_ref(), &mut asked);
-            ui.add_enabled_ui(!tool.layout.missing, |ui| {
-                self.height_and_depth(ui, tool, kept.as_ref(), &mut asked);
-                if tool.layout.missing {
-                    tool.advanced = false;
+            im.space.y = 6.;
+            self.font_row(im, tool, catalog, (kept.as_ref(), input), &mut asked);
+            im.disabled(missing, |im| {
+                self.height_and_depth(im, tool, (kept.as_ref(), input), &mut asked);
+                im.nothing();
+                if im.tree(&self.tr("Advanced")) && !missing {
+                    self.advanced_rows(im, tool, kept.as_ref(), only, &mut asked);
                 }
-                self.advanced_rows(ui, tool, kept.as_ref(), only, &mut asked);
+                im.nothing();
                 if !only {
-                    panel::separator(ui);
-                    self.operation_row(ui, kind, &mut asked.kind);
+                    im.separator();
+                    im.nothing();
+                    self.operation_row(im, kind, &mut asked.kind);
                 }
             });
-            panel::separator(ui);
-            let width = ui.min_rect().width();
-            let icon = self.icon("toolbar_tooltip");
-            let first = styles.items.first().map(|s| s.write());
-            ui.horizontal(|ui| {
-                let drag = (self.tr("Drag"), self.tr("Position on surface"));
-                panel::help(ui, icon, &[drag]);
-                let changed = first.is_some_and(|f| f != tool.current().write());
-                let reset = Button::new(self.tr("Reset"));
-                let hint = self.tr("Reset all options except the text and operation");
-                if ui.add_enabled(changed && !tool.layout.missing, reset).tip(hint).clicked() {
-                    asked.style = Some(super::styles::Action::Load(0));
-                }
-                asked.done = panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
-            });
+            im.nothing();
+            im.separator();
+            im.nothing();
+            im.pad = im::PAD;
+            let drag = (self.tr("Drag"), self.tr("Position on surface"));
+            im.help(self.icon("toolbar_tooltip"), &[drag]);
+            im.same_line(0.);
+            let changed = first.is_some_and(|f| f != tool.current().write());
+            let reset = im.button(&self.tr("Reset"), changed && !missing);
+            panel::tip(&reset, canvas, &self.tr("Reset all options except the text and operation"));
+            if reset.clicked() {
+                asked.style = Some(super::styles::Action::Load(0));
+            }
+            im.same_line(0.);
+            let done = self.tr("Done");
+            im.right_aligned([done.as_str()]);
+            asked.done = im.button(&done, true).clicked();
         });
-        // Escape answers a question before it closes the panel.
-        let asking = self.emboss_fonts.prompt.is_some();
+        // Escape closes a list or answers a question before it closes the panel.
+        let asking = listed || self.emboss_fonts.prompt.is_some();
         if let Some(prompt) = self.style_question(ctx, styles) {
             asked.style = Some(prompt);
         }
@@ -333,12 +374,22 @@ impl App {
             tool.load(&self.editor.scene, self.editor.revision);
             asked.rebuild |= tool.surface;
         }
-        if asked.rebuild || asked.kind.is_some() {
+        if asked.rebuild || asked.place || asked.kind.is_some() {
             // A style may bring another font.
             if !tool.layout.resolved {
                 tool.layout.resolve(catalog, &mut tool.font);
             }
-            self.rebuild_text(tool, asked.kind.unwrap_or(kind), asked.slides);
+            let follows = tool.surface || tool.layout.properties.per_glyph;
+            let again = asked.rebuild || asked.kind.is_some() || follows;
+            self.rebuild_text(tool, asked.kind.unwrap_or(kind), asked.slides, again);
+        }
+        if !tool.layout.properties.per_glyph && !tool.preview || only {
+            tool.guides = None;
+        } else if tool.guides.as_ref().is_none_or(|g| g.0 != self.editor.revision) {
+            let config = tool.layout.config(&tool.font, &tool.text, tool.size);
+            let rings = emboss::guides(&self.editor.scene, tool.volume, &tool.font, &config);
+            tool.guides = Some((self.editor.revision, rings.unwrap_or_default()));
+            self.view = None;
         }
         !(asked.done || escaped)
     }
@@ -385,21 +436,19 @@ impl App {
         let settings = tool.settings();
         let mut id = None;
         let position = emboss_position(&self.editor.scene, &self.camera);
+        let at = create.at.or_else(|| self.facing(create.object?));
         self.editor.edit(|s| {
-            let mut at = Spot::default();
             let made = match create.object {
-                Some(i) => {
-                    at = create.at.unwrap_or_else(|| emboss::top(s, i));
-                    emboss::add_part(s, i, create.kind, at, &settings)?
-                }
+                Some(i) => emboss::add_part(s, i, create.kind, at, &settings)?,
                 None => emboss::add_object(s, position, &settings)?,
             };
             let (i, j) = emboss::find(s, made).ok_or("No editable volume")?;
             s.selected = [i].into();
             s.focus = (s.model.objects[i].volumes.len() > 1).then_some(made);
             let o = &mut s.model.objects[i];
-            if let Some(angle) = style.angle {
-                emboss::turn(&mut o.volumes[j].transform, o.instances[at.instance].transform, -angle.to_degrees());
+            let copy = at.map_or(0, |at| at.instance);
+            if let Some(angle) = style.angle.filter(|_| at.is_some() || create.object.is_none()) {
+                emboss::turn(&mut o.volumes[j].transform, o.instances[copy].transform, -angle.to_degrees());
             }
             id = Some(made);
             Ok(())
@@ -411,14 +460,16 @@ impl App {
     }
 
     /// Makes the volume again, `process`. An empty text stays as it was.
-    fn rebuild_text(&mut self, tool: &mut TextTool, kind: Kind, slides: bool) {
+    fn rebuild_text(&mut self, tool: &mut TextTool, kind: Kind, slides: bool, again: bool) {
         if tool.empty() {
             return;
         }
         let (id, settings) = (tool.volume, tool.settings());
         let (turned, above) = (tool.angle, tool.distance.unwrap_or(0.));
-        let from = tool.lifted;
-        let result = self.editor.stroke(slides, |s| emboss::remake(s, id, kind, &settings, turned, [from, above]));
+        // Letters that follow the surface are raised instead of the volume.
+        let from = if tool.layout.properties.per_glyph { above } else { tool.lifted };
+        let result =
+            self.editor.stroke(slides, |s| emboss::remake(s, id, kind, &settings, turned, [from, above], again));
         match result {
             Ok(()) => {
                 tool.revision = self.editor.revision;
@@ -470,27 +521,21 @@ impl App {
         self.view = None;
     }
 
-    fn text_input(&mut self, ui: &mut Ui, tool: &mut TextTool, asked: &mut Asked) {
-        let points = tool.size * 2.835;
+    fn text_input(&mut self, im: &mut Im<'_>, tool: &mut TextTool, asked: &mut Asked) {
+        let before = tool.text.clone();
+        let [scale, _] = tool.scale(&self.editor.scene);
+        let written = tool.written();
+        // `StyleManager::get_imgui_font_size` is the height of a line, which ImGui makes the height of the letters.
+        let high = written.line * tool.size * scale / 0.3528;
         let index = tool.layout.properties.collection_number.unwrap_or(0);
-        let family = input_font(ui.ctx(), &tool.font, index).unwrap_or(FontFamily::Proportional);
-        let edit = egui::TextEdit::multiline(&mut tool.text)
-            .font(FontId::new(points.clamp(18., 60.), family))
-            .desired_width(f32::INFINITY)
-            .desired_rows(1);
-        let response = ScrollArea::vertical()
-            .id_salt("emboss text")
-            .max_height(72.)
-            .min_scrolled_height(72.)
-            .show(ui, |ui| ui.add_sized([ui.available_width(), 72.], edit))
-            .inner;
-        asked.rebuild |= response.changed();
+        let known = input_font(im.ui.ctx(), &tool.font, index);
+        let font = FontId::new(high.clamp(18., 60.) / written.letters, known.unwrap_or(FontFamily::Proportional));
         let mut warnings = vec![];
         let mut warn = |text: &str| warnings.push(self.tr(text));
         if tool.empty() {
             warn("Embossed text cannot contain only white spaces.");
         }
-        if !can_write(&tool.font, tool.layout.properties.collection_number, &tool.text) {
+        if !written.known {
             warn("Text contains character glyph (represented by '?') unknown by font.");
         }
         let properties = &tool.layout.properties;
@@ -503,105 +548,125 @@ impl App {
         if properties.line_gap.is_some() {
             warn("Text input doesn't show gap between lines.");
         }
-        if points > 60. {
+        if high > 60. {
             warn("Too tall, diminished font height inside text input.");
         }
-        if points < 18. {
+        if high < 18. {
             warn("Too small, enlarged font height inside text input.");
         }
         if tool.text.trim_end().contains('\n') && matches!(properties.align.0, H::Center | H::Right) {
             warn("Text doesn't show current horizontal alignment.");
         }
+        let place = im.dummy(vec2(im.available(), 3. * (im::FONT + im.space.y)));
+        let ink = im.ink;
+        let mut ui = im.ui.new_child(UiBuilder::new().max_rect(place.shrink2(im.pad)));
+        fonts::slim(&mut ui);
+        let response = ScrollArea::both().id_salt("emboss text").auto_shrink([false; 2]).show(&mut ui, |ui| {
+            // Lines are not broken.
+            let mut layout = |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| {
+                let job = egui::text::LayoutJob::simple(text.as_str().into(), font.clone(), ink, f32::INFINITY);
+                ui.fonts_mut(|f| f.layout_job(job))
+            };
+            let edit = egui::TextEdit::multiline(&mut tool.text).frame(false).margin(Margin::ZERO).desired_rows(1);
+            ui.add_sized(ui.available_size(), edit.desired_width(f32::INFINITY).layouter(&mut layout))
+        });
+        let response = response.inner;
+        if response.gained_focus() {
+            crate::controls::select_all(im.ui, &response, &tool.text);
+        }
+        let line = Color32::from_rgba_unmultiplied(110, 110, 128, 128);
+        im.ui.painter().rect_stroke(place, 2., Stroke::new(1., line), StrokeKind::Inside);
+        // An undo in the field can report a change that is none.
+        asked.rebuild |= response.changed() && tool.text != before;
         if !warnings.is_empty() {
-            let place = Rect::from_min_size(response.rect.right_bottom() - vec2(22., 20.), Vec2::splat(18.));
+            let at = pos2(place.right() - ICON - 8., place.bottom() - ICON - 8.);
             if let Some(image) = self.icon("obj_warning") {
-                image.paint_at(ui, place);
+                image.paint_at(im.ui, Rect::from_min_size(at, Vec2::splat(ICON)));
             }
-            ui.interact(place, Id::new("text warnings"), Sense::hover()).tip(warnings.join("\n"));
+            panel::tip(&response, im.ui.ctx().content_rect(), &warnings.join("\n"));
         }
     }
 
     fn style_row(
         &mut self,
-        ui: &mut Ui,
-        tool: &TextTool,
-        styles: &mut Styles,
-        stored: Option<usize>,
+        im: &mut Im<'_>,
+        tool: &mut TextTool,
+        (catalog, styles): (&fonts::Catalog, &mut Styles),
+        (stored, input): (Option<usize>, f32),
         asked: &mut Asked,
     ) {
         use super::styles::Action;
         let current = tool.current();
         let name = tool.layout.metadata.as_ref().map_or_else(String::new, |c| c.name.clone());
         let modified = stored.is_some_and(|i| current.write() != styles.items[i].write());
-        ui.horizontal(|ui| {
-            named(ui, INPUT, &self.tr("Style"), stored.is_none());
-            let shown = if modified { format!("{name} (modified)") } else { name.clone() };
-            let combo = crate::controls::ComboBox::from_id_salt("emboss style").width(280.).selected_text(shown);
-            let hint = if modified { "Modified style \"%1%\"" } else { "Current style is \"%1%\"" };
-            let response = combo.show_ui(ui, |ui| {
-                for (i, style) in styles.items.iter().enumerate() {
-                    if row(ui, stored == Some(i), &style.config.name).clicked() {
-                        if modified && stored != Some(i) {
-                            self.emboss_fonts.prompt = Some(Prompt::Load(i));
-                        } else {
-                            asked.style = Some(Action::Load(i));
-                        }
-                        ui.close();
-                    }
-                }
-            });
-            response.response.tip(self.tr(hint).replace("%1%", &name));
-            let tip = if stored.is_some() { "Rename current style." } else { "Can't rename temporary style." };
-            let tip = self.tr(tip);
-            if self.icon_button(ui, "edit_button", stored.is_some(), false, &tip)
-                && let Some(i) = stored
-            {
-                self.emboss_fonts.prompt = Some(Prompt::Rename(i, name.clone()));
+        im.align();
+        let ink = if stored.is_none() { TEAL } else { im.ink };
+        im.coloured(&self.tr("Style"), ink);
+        im.same_line(input);
+        let shown = fonts::truncated(im.ui, &name, im.width("Maximal style name..")) + if modified { "*" } else { "" };
+        let picker = &mut tool.layout.picker;
+        let (r, picked) = picker.styles(im, catalog, styles, (stored, &shown), &tool.text);
+        let hint = if modified { "Modified style \"%1%\"" } else { "Current style is \"%1%\"" };
+        panel::tip(&r, im.ui.ctx().content_rect(), &self.tr(hint).replace("%1%", &name));
+        match picked {
+            Some(Action::Load(i)) if modified => self.emboss_fonts.prompt = Some(Prompt::Load(i)),
+            picked => asked.style = picked,
+        }
+        let usable = |on| if on { Mark::Usable } else { Mark::Off };
+        im.same_line(0.);
+        let tip = if stored.is_some() { "Rename current style." } else { "Can't rename temporary style." };
+        let tip = self.tr(tip);
+        if self.mark(im, "edit_button", usable(stored.is_some()), &tip)
+            && let Some(i) = stored
+        {
+            self.emboss_fonts.prompt = Some(Prompt::Rename(i, name.clone()));
+        }
+        im.same_line(0.);
+        let tip = match stored {
+            None => self.tr("First Add style to list."),
+            Some(_) if modified => self.tr("Save %1% style").replace("%1%", &name),
+            Some(_) => self.tr("No changes to save."),
+        };
+        if self.mark(im, "save", usable(modified), &tip)
+            && let Some(i) = stored
+        {
+            asked.style = Some(Action::Save(i));
+        }
+        im.same_line(0.);
+        let valid = current.config.source == fonts::SOURCE;
+        let tip = match (valid, stored) {
+            (false, None) => self.tr("Only valid font can be added to style."),
+            (_, None) => self.tr("Add style to my list."),
+            _ => self.tr("Save as new style."),
+        };
+        if self.mark(im, "add_copies", usable(valid || stored.is_some()), &tip) {
+            match stored {
+                None => asked.style = Some(Action::Add(styles.unique_name(&name))),
+                Some(_) => self.emboss_fonts.prompt = Some(Prompt::Add(styles.unique_name(&name))),
             }
-            let tip = match stored {
-                None => self.tr("First Add style to list."),
-                Some(_) if modified => self.tr("Save %1% style").replace("%1%", &name),
-                Some(_) => self.tr("No changes to save."),
-            };
-            if self.icon_button(ui, "save", modified, false, &tip)
-                && let Some(i) = stored
-            {
-                asked.style = Some(Action::Save(i));
-            }
-            let valid = current.config.source == fonts::SOURCE;
-            let tip = match (valid, stored) {
-                (false, None) => self.tr("Only valid font can be added to style."),
-                (_, None) => self.tr("Add style to my list."),
-                _ => self.tr("Save as new style."),
-            };
-            if self.icon_button(ui, "add_copies", valid || stored.is_some(), false, &tip) {
-                match stored {
-                    None => asked.style = Some(Action::Add(styles.unique_name(&name))),
-                    Some(_) => self.emboss_fonts.prompt = Some(Prompt::Add(styles.unique_name(&name))),
-                }
-            }
-            let can = stored.is_some() && styles.items.len() > 1;
-            let tip = if can {
-                self.tr("Delete \"%1%\" style.")
-            } else if styles.items.len() == 1 {
-                self.tr("Can't delete \"%1%\". It is last style.")
-            } else {
-                self.tr("Can't delete temporary style \"%1%\".")
-            };
-            if self.icon_button(ui, "delete", can, false, &tip.replace("%1%", &name))
-                && let Some(i) = stored
-            {
-                self.emboss_fonts.prompt = Some(Prompt::Delete(i));
-            }
-        });
+        }
+        im.same_line(0.);
+        let can = stored.is_some() && styles.items.len() > 1;
+        let tip = if can {
+            self.tr("Delete \"%1%\" style.")
+        } else if styles.items.len() == 1 {
+            self.tr("Can't delete \"%1%\". It is last style.")
+        } else {
+            self.tr("Can't delete temporary style \"%1%\".")
+        };
+        if self.mark(im, "delete", usable(can), &tip.replace("%1%", &name))
+            && let Some(i) = stored
+        {
+            self.emboss_fonts.prompt = Some(Prompt::Delete(i));
+        }
     }
 
     fn font_row(
         &mut self,
-        ui: &mut Ui,
+        im: &mut Im<'_>,
         tool: &mut TextTool,
         catalog: &fonts::Catalog,
-        stored: Option<&Style>,
+        (stored, input): (Option<&Style>, f32),
         asked: &mut Asked,
     ) {
         let changed = stored.is_some_and(|s| {
@@ -609,409 +674,392 @@ impl App {
             let now = &tool.layout.properties;
             p.face_name != now.face_name || p.boldness != now.boldness || p.skew != now.skew
         });
-        if tool.layout.missing
-            && let Some(config) = &tool.layout.metadata
-        {
-            let requested = config.properties.face_name.as_deref().unwrap_or(&config.path);
-            let replacement = tool.layout.face.as_ref().map_or(" --- ", |face| &face.name);
-            let warning = self.tr("Can't load exactly same font (\"%1%\"). Application selected a similar one (\"%2%\"). You have to specify font for enable edit text.")
-                .replace("%1%", requested).replace("%2%", replacement);
-            ui.add(Label::new(RichText::new(warning).color(ui.visuals().warn_fg_color)).wrap());
+        named(im, &self.tr("Font"), changed || stored.is_none(), input);
+        let name = tool.layout.face.as_ref().map_or_else(
+            || tool.font.file_name().and_then(|v| v.to_str()).unwrap_or(" --- ").to_owned(),
+            |face| face.name.clone(),
+        );
+        // The original's magnifier has the same number as this arrow, which is what it shows.
+        let icons = ["confirm_dark:white", "im_text_search_close:white"].map(|name| self.icon(name));
+        let layout = &mut tool.layout;
+        if let Some(face) = layout.picker.fonts(im, (&self.cat, icons), catalog, &name, &tool.text) {
+            if face.letters() {
+                layout.select(face, &mut tool.font, false);
+                asked.rebuild = true;
+            } else {
+                let text = self.tr("Font \"%1%\" can't be selected.").replace("%1%", &face.name);
+                let title = self.tr("%s info").replace("%s", "Orca Slicer");
+                self.settings.errors.push_back(crate::typed::Message { title, text, logo: "exclamation" });
+            }
         }
-        ui.horizontal(|ui| {
-            named(ui, INPUT, &self.tr("Font"), changed || stored.is_none());
-            let name = tool.layout.face.as_ref().map_or_else(
-                || tool.font.file_name().and_then(|v| v.to_str()).unwrap_or(" --- ").to_owned(),
-                |face| face.name.clone(),
-            );
-            let layout = &mut tool.layout;
-            if let Some(face) = layout.picker.show(ui, &self.cat, catalog, &name, &tool.text) {
+        im.same_line(0.);
+        if layout.missing {
+            if im.button(&self.tr("Apply"), layout.face.is_some()).clicked()
+                && let Some(face) = layout.face.clone()
+            {
                 layout.select(face, &mut tool.font, false);
                 asked.rebuild = true;
             }
-            if layout.missing {
-                let apply = Button::new(self.tr("Apply"));
-                if ui.add_enabled(layout.face.is_some(), apply).clicked()
-                    && let Some(face) = layout.face.clone()
-                {
-                    layout.select(face, &mut tool.font, false);
-                    asked.rebuild = true;
-                }
-                return;
-            }
+        } else {
             let face = layout.face.clone();
+            let state = |on| match (face.is_some(), on) {
+                (false, _) => Mark::Off,
+                (_, true) => Mark::On,
+                _ => Mark::Usable,
+            };
             let italic = face.as_ref().is_some_and(fonts::Face::italic) || layout.properties.skew.is_some();
             let tip = self.tr(if italic { "Unset italic" } else { "Set italic" });
             let icon = if italic { "make_unitalic" } else { "make_italic" };
-            if self.icon_button(ui, icon, face.is_some(), italic, &tip) {
+            if self.mark(im, icon, state(italic), &tip) {
                 layout.set_italic(!italic, catalog, &mut tool.font);
                 asked.rebuild = true;
             }
+            im.same_line(0.);
             let bold = face.as_ref().is_some_and(|f| f.weight >= 600) || layout.properties.boldness.is_some();
             let tip = self.tr(if bold { "Unset bold" } else { "Set bold" });
             let icon = if bold { "make_unbold" } else { "make_bold" };
-            if self.icon_button(ui, icon, face.is_some(), bold, &tip) {
+            if self.mark(im, icon, state(bold), &tip) {
                 layout.set_bold(!bold, catalog, &mut tool.font);
                 asked.rebuild = true;
             }
-            if self.revert_button(ui, changed, "Revert font changes.")
-                && let Some(style) = stored
-            {
-                let (boldness, skew) = (style.config.properties.boldness, style.config.properties.skew);
-                let mut config = style.config.clone();
-                config.text.clone_from(&tool.text);
-                config.size_in_mm = tool.size;
-                layout.load(&config);
-                layout.resolve(catalog, &mut tool.font);
-                layout.properties.boldness = boldness;
-                layout.properties.skew = skew;
-                asked.rebuild = true;
-            }
-        });
+        }
+        if self.undo_mark(im, changed, "Revert font changes.")
+            && let Some(style) = stored
+        {
+            let (boldness, skew) = (style.config.properties.boldness, style.config.properties.skew);
+            let mut config = style.config.clone();
+            config.text.clone_from(&tool.text);
+            config.size_in_mm = tool.size;
+            layout.load(&config);
+            layout.resolve(catalog, &mut tool.font);
+            layout.properties.boldness = boldness;
+            layout.properties.skew = skew;
+            asked.rebuild = true;
+        }
     }
 
-    fn height_and_depth(&mut self, ui: &mut Ui, tool: &mut TextTool, stored: Option<&Style>, asked: &mut Asked) {
+    fn height_and_depth(
+        &mut self,
+        im: &mut Im<'_>,
+        tool: &mut TextTool,
+        (stored, input): (Option<&Style>, f32),
+        asked: &mut Asked,
+    ) {
         let inches = self.desktop.flag("use_inches");
         let per = if inches { MM_PER_INCH } else { 1. };
-        let unit = if inches { "in" } else { "mm" };
-        let height = stored.map(|s| s.config.size_in_mm);
-        let changed = height.is_some_and(|h| (h - tool.size).abs() > 1e-4);
-        let mut value = tool.size / per;
-        let places = if inches { 2 } else { 1 };
-        ui.horizontal(|ui| {
-            named(ui, INPUT, &self.tr("Height"), changed || stored.is_none());
-            if stepper(ui, &mut value, [0.1, 1.], places, unit) {
-                tool.size = (value * per).clamp(0.1, 1000.);
-                asked.rebuild = true;
+        let unit = if inches { " in" } else { " mm" };
+        let scale = tool.scale(&self.editor.scene);
+        let wide = 12. * im.width("M");
+        // What the style says is not scaled, and neither is the value that a click on the arrow gives.
+        let rows = [
+            ("Height", tool.size, stored.map(|s| s.config.size_in_mm), "Revert text size."),
+            ("Depth", tool.depth as f32, stored.map(|s| s.depth as f32), "Revert embossed depth."),
+        ];
+        for (k, (label, value, kept, undo)) in rows.into_iter().enumerate() {
+            let shown = value * scale[k] / per;
+            let changed = kept.is_some_and(|d| (d / per - shown).abs() > 1e-4);
+            named(im, &self.tr(label), changed || kept.is_none(), input);
+            let format = Format { decimals: 1 + k + usize::from(inches), unit, centred: false };
+            let mut next = im.stepped(label, f64::from(shown), wide, format, [0.1, 1.]).map(|v| v as f32 * per);
+            if self.undo_mark(im, changed, undo) {
+                next = kept;
             }
-            if self.revert_button(ui, changed, "Revert text size.")
-                && let Some(h) = height
-            {
-                tool.size = h;
-                asked.rebuild = true;
+            let Some(next) = next.map(|v| v / scale[k]) else { continue };
+            if k == 0 {
+                tool.size = next.clamp(0.1, 1000.);
+            } else {
+                tool.depth = f64::from(next).clamp(0.01, 1e4);
             }
-        });
-        let depth = stored.map(|s| s.depth);
-        let changed = depth.is_some_and(|d| (d - tool.depth).abs() > 1e-6);
-        let mut value = tool.depth as f32 / per;
-        let places = if inches { 3 } else { 2 };
-        ui.horizontal(|ui| {
-            named(ui, INPUT, &self.tr("Depth"), changed || stored.is_none());
-            if stepper(ui, &mut value, [0.1, 1.], places, unit) {
-                tool.depth = f64::from(value * per).clamp(0.01, 1e4);
-                asked.rebuild = true;
-            }
-            if self.revert_button(ui, changed, "Revert embossed depth.")
-                && let Some(d) = depth
-            {
-                tool.depth = d;
-                asked.rebuild = true;
-            }
-        });
+            asked.rebuild = true;
+        }
     }
 
     fn advanced_rows(
         &mut self,
-        ui: &mut Ui,
+        im: &mut Im<'_>,
         tool: &mut TextTool,
         stored: Option<&Style>,
         only: bool,
         asked: &mut Asked,
     ) {
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::click());
-        let look = Look::of(ui);
-        if tool.advanced || r.hovered() {
-            ui.painter().rect_filled(rect, 0., TEAL.gamma_multiply(0.5));
-        }
-        let c = rect.left_center() + vec2(13., 0.);
-        let arrow = if tool.advanced {
-            vec![c + vec2(-4., -3.), c + vec2(4., -3.), c + vec2(0., 4.)]
-        } else {
-            vec![c + vec2(-3., -4.), c + vec2(4., 0.), c + vec2(-3., 4.)]
-        };
-        ui.painter().add(Shape::convex_polygon(arrow, look.text, Stroke::NONE));
-        let name = self.tr("Advanced");
-        let font = FontId::proportional(panel::TEXT);
-        ui.painter().text(rect.left_center() + vec2(26., 0.), Align2::LEFT_CENTER, &name, font, look.text);
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::CollapsingHeader, true, &name));
-        if r.clicked() {
-            tool.advanced = !tool.advanced;
-        }
-        if !tool.advanced {
-            return;
-        }
-        ui.spacing_mut().item_spacing.y = 10.;
-        ui.spacing_mut().indent = INDENT;
-        ui.visuals_mut().indent_has_left_vline = false;
-        ui.indent("emboss advanced", |ui| {
-            self.surface_rows(ui, tool, stored, only, asked);
-            self.align_row(ui, tool, stored, asked);
-            self.sliders(ui, tool, stored, asked);
-            self.placement_rows(ui, tool, stored, only, asked);
-        });
+        let names =
+            ["Use surface", "Per glyph", "Alignment", "Char gap", "Line gap", "Boldness", "Skew ratio", "From surface"];
+        let names: Vec<String> = names.iter().chain(&["Keep up", "Collection"]).map(|n| self.tr(n)).collect();
+        let widest = im.widest(names.iter().map(String::as_str)).max(im.width(&self.tr("Rotation")) + ICON + 20.);
+        let offset = widest + 30. + INDENT;
+        im.indent += INDENT;
+        im.at.x += INDENT;
+        im.nothing();
+        self.surface_rows(im, tool, (stored, offset), only, asked);
+        self.align_row(im, tool, (stored, offset), asked);
+        self.sliders(im, tool, (stored, offset), asked);
+        self.placement_rows(im, tool, (stored, offset), only, asked);
+        im.indent -= INDENT;
+        im.at.x -= INDENT;
     }
 
     fn surface_rows(
         &mut self,
-        ui: &mut Ui,
+        im: &mut Im<'_>,
         tool: &mut TextTool,
-        stored: Option<&Style>,
+        (stored, offset): (Option<&Style>, f32),
         only: bool,
         asked: &mut Asked,
     ) {
         let changed = stored.is_some_and(|s| s.surface != tool.surface);
-        ui.add_enabled_ui(tool.surface || !only, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, ADVANCED, &self.tr("Use surface"), changed);
-                if ui.add(Checkbox::without_text(&mut tool.surface)).changed() {
-                    if tool.surface {
-                        tool.distance = None;
-                    }
-                    asked.rebuild = true;
+        im.disabled(!tool.surface && only, |im| {
+            named(im, &self.tr("Use surface"), changed || stored.is_none(), offset);
+            if im.check("", &mut tool.surface).changed() {
+                if tool.surface {
+                    tool.distance = None;
                 }
-                if self.revert_button(ui, changed, "Revert using of model surface.")
-                    && let Some(s) = stored
-                {
-                    tool.surface = s.surface;
-                    asked.rebuild = true;
-                }
-            });
-        });
-        // Letters that follow the surface one by one are not made yet.
-        ui.add_enabled_ui(false, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, ADVANCED, &self.tr("Per glyph"), false);
-                ui.add(Checkbox::without_text(&mut tool.layout.properties.per_glyph));
-            });
-        });
-    }
-
-    fn align_row(&mut self, ui: &mut Ui, tool: &mut TextTool, stored: Option<&Style>, asked: &mut Asked) {
-        let def = stored.map(|s| s.config.properties.align);
-        let changed = def.is_some_and(|a| a != tool.layout.properties.align);
-        ui.horizontal(|ui| {
-            named(ui, ADVANCED, &self.tr("Alignment"), changed);
-            let align = &mut tool.layout.properties.align;
-            for (value, icon, label) in [
-                (H::Left, "align_horizontal_left", "Left"),
-                (H::Center, "align_horizontal_center", "Center"),
-                (H::Right, "align_horizontal_right", "Right"),
-            ] {
-                let tip = self.cat.context("Alignment", label).to_owned();
-                if self.icon_button(ui, icon, true, align.0 == value, &tip) && align.0 != value {
-                    align.0 = value;
-                    asked.rebuild = true;
-                }
+                asked.rebuild = true;
             }
-            ui.add_space(10.);
-            for (value, icon, label) in [
-                (V::Top, "align_vertical_top", "Top"),
-                (V::Center, "align_vertical_center", "Middle"),
-                (V::Bottom, "align_vertical_bottom", "Bottom"),
-            ] {
-                let tip = self.cat.context("Alignment", label).to_owned();
-                if self.icon_button(ui, icon, true, align.1 == value, &tip) && align.1 != value {
-                    align.1 = value;
-                    asked.rebuild = true;
-                }
-            }
-            if self.revert_button(ui, changed, "Revert alignment.")
-                && let Some(a) = def
+            if self.undo_mark(im, changed, "Revert using of model surface.")
+                && let Some(s) = stored
             {
-                *align = a;
+                tool.surface = s.surface;
                 asked.rebuild = true;
             }
         });
+        let kept = stored.map(|s| s.config.properties.per_glyph);
+        let now = tool.layout.properties.per_glyph;
+        let changed = kept.is_some_and(|k| k != now);
+        im.disabled(!now && only, |im| {
+            named(im, &self.tr("Per glyph"), changed || stored.is_none(), offset);
+            let mut on = now;
+            let r = im.check("", &mut on);
+            if self.undo_mark(im, changed, "Revert Transformation per glyph.") {
+                on = !now;
+            }
+            let tip = self.tr(if now {
+                "Set global orientation for whole text."
+            } else {
+                "Set position and orientation per glyph."
+            });
+            panel::tip(&r, im.ui.ctx().content_rect(), &tip);
+            tool.preview = r.hovered();
+            asked.rebuild |= on != now;
+            tool.layout.properties.per_glyph = on;
+        });
+    }
+
+    fn align_row(
+        &mut self,
+        im: &mut Im<'_>,
+        tool: &mut TextTool,
+        (stored, offset): (Option<&Style>, f32),
+        asked: &mut Asked,
+    ) {
+        let def = stored.map(|s| s.config.properties.align);
+        let changed = def.is_some_and(|a| a != tool.layout.properties.align);
+        named(im, &self.tr("Alignment"), changed || stored.is_none(), offset);
+        let align = &mut tool.layout.properties.align;
+        let before = *align;
+        let mut pick = |im: &mut Im<'_>, icon, label, on| {
+            let tip = if on { String::new() } else { self.cat.context("Alignment", label).to_owned() };
+            self.mark(im, icon, if on { Mark::On } else { Mark::Usable }, &tip) && !on
+        };
+        for (value, icon, label) in [
+            (H::Left, "align_horizontal_left", "Left"),
+            (H::Center, "align_horizontal_center", "Center"),
+            (H::Right, "align_horizontal_right", "Right"),
+        ] {
+            if pick(im, icon, label, before.0 == value) {
+                align.0 = value;
+            }
+            im.same_line(0.);
+        }
+        im.same_line_after(20.);
+        for (k, (value, icon, label)) in [
+            (V::Top, "align_vertical_top", "Top"),
+            (V::Center, "align_vertical_center", "Middle"),
+            (V::Bottom, "align_vertical_bottom", "Bottom"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if k > 0 {
+                im.same_line(0.);
+            }
+            if pick(im, icon, label, before.1 == value) {
+                align.1 = value;
+            }
+        }
+        if self.undo_mark(im, changed, "Revert alignment.")
+            && let Some(a) = def
+        {
+            *align = a;
+        }
+        asked.rebuild |= *align != before;
     }
 
     /// Character gap, line gap, boldness and skew. Zero is stored as no value.
-    fn sliders(&mut self, ui: &mut Ui, tool: &mut TextTool, stored: Option<&Style>, asked: &mut Asked) {
+    fn sliders(
+        &mut self,
+        im: &mut Im<'_>,
+        tool: &mut TextTool,
+        (stored, offset): (Option<&Style>, f32),
+        asked: &mut Asked,
+    ) {
         let index = tool.layout.properties.collection_number.unwrap_or(0);
         if tool.layout.spacing.is_none_or(|(cached, _)| cached != index) {
             tool.layout.read_font(&tool.font);
         }
         let half = tool.layout.spacing.map_or(0, |(_, limit)| limit) as f32;
         let multiline = tool.text.trim_end().contains('\n');
-        let p = &tool.layout.properties;
-        let def = stored.map(|s| &s.config.properties);
-        let mut values = [
-            p.char_gap.map_or(0., |v| v as f32),
-            p.line_gap.map_or(0., |v| v as f32),
-            p.boldness.unwrap_or(0.),
-            p.skew.unwrap_or(0.),
-        ];
-        let defaults = def.map(|d| {
-            [
-                d.char_gap.map_or(0., |v| v as f32),
-                d.line_gap.map_or(0., |v| v as f32),
-                d.boldness.unwrap_or(0.),
-                d.skew.unwrap_or(0.),
-            ]
-        });
-        let points = self.tr("points");
+        let read = |p: &orca_model::FontProperties| {
+            let [char, line] = [p.char_gap, p.line_gap].map(|v| v.map_or(0., |v| v as f32));
+            [char, line, p.boldness.unwrap_or(0.), p.skew.unwrap_or(0.)]
+        };
+        let mut values = read(&tool.layout.properties);
+        let defaults = stored.map(|s| read(&s.config.properties));
+        let points = format!(" {}", self.tr("points"));
+        let wide = 12. * im.width("M");
+        // The sliders end at half the ascent or at 1, but more can be typed.
         let rows = [
-            ("Char gap", "Distance between characters", "Revert gap between characters", half),
-            ("Line gap", "Distance between lines", "Revert gap between lines", half),
-            // The ascent times the half of a point that `limits.boldness.gui` allows.
-            ("Boldness", "Tiny / Wide glyphs", "Undo boldness", half),
-            ("Skew ratio", "Italic strength ratio", "Undo letter's skew", 1.),
+            ("Char gap", "Distance between characters", "Revert gap between characters", half, 20000.),
+            ("Line gap", "Distance between lines", "Revert gap between lines", half, 20000.),
+            ("Boldness", "Tiny / Wide glyphs", "Undo boldness", half, 5e5),
+            ("Skew ratio", "Italic strength ratio", "Undo letter's skew", 1., 100.),
         ];
-        let mut touched = false;
-        for (k, (label, hint, undo, limit)) in rows.into_iter().enumerate() {
+        for (k, (label, hint, undo, limit, most)) in rows.into_iter().enumerate() {
             let changed = defaults.is_some_and(|d| (d[k] - values[k]).abs() > 1e-4);
-            ui.add_enabled_ui(limit > 0. && (k != 1 || multiline), |ui| {
-                ui.horizontal(|ui| {
-                    named(ui, ADVANCED, &self.tr(label), changed);
-                    let text = if k == 3 { format!("{:.2}", values[k]) } else { format!("{:.0} {points}", values[k]) };
-                    let before = values[k];
-                    let range = -limit..=limit;
-                    ui.scope(|ui| bar(ui, label, &mut tool.typing, &mut values[k], range, &text))
-                        .response
-                        .tip(self.tr(hint));
-                    let released = ui.input(|i| i.pointer.any_released() || i.key_pressed(Key::Enter));
-                    let dirty = Id::new((label, "dirty"));
-                    let was: bool = ui.data(|d| d.get_temp(dirty)).unwrap_or(false);
-                    let now = was || before != values[k];
-                    touched |= now && released;
-                    ui.data_mut(|d| d.insert_temp(dirty, now && !released));
-                    let tip = self.tr("Edit");
-                    if self.icon_button(ui, "edit_button", true, false, &tip) {
-                        tool.typing = Some(label);
-                    }
-                    if self.revert_button(ui, changed, undo)
-                        && let Some(d) = defaults
-                    {
-                        values[k] = d[k];
-                        touched = true;
-                    }
-                });
+            im.disabled(k == 1 && !multiline, |im| {
+                named(im, &self.tr(label), changed || stored.is_none(), offset);
+                let format = if k == 3 { ("", 2) } else { (points.as_str(), 0) };
+                let format = Format { decimals: format.1, unit: format.0, centred: true };
+                let edit = (self.icon("edit_button:white"), &*self.tr("Edit"));
+                let slide = im.grab(label, &mut values[k], -limit..=limit, wide, (format, None), edit);
+                panel::tip(&slide.r, im.ui.ctx().content_rect(), &self.tr(hint));
+                asked.slides |= slide.changed && !slide.stopped;
+                asked.rebuild |= slide.changed;
+                if self.undo_mark(im, changed, undo)
+                    && let Some(d) = defaults
+                {
+                    values[k] = d[k];
+                    asked.rebuild = true;
+                }
+                values[k] = values[k].clamp(-most, most);
             });
         }
         let p = &mut tool.layout.properties;
-        let whole = |v: f32| (v.round() != 0.).then_some(v.round() as i32);
+        let whole = |v: f32| (v.abs() >= 0.9).then_some(v.round() as i32);
         p.char_gap = whole(values[0]);
         p.line_gap = whole(values[1]);
-        p.boldness = (values[2].round() != 0.).then_some(values[2].round());
-        p.skew = (values[3].abs() > 0.005).then_some(values[3]);
-        asked.rebuild |= touched;
+        p.boldness = (values[2] != 0.).then_some(values[2]);
+        p.skew = (values[3] != 0.).then_some(values[3]);
     }
 
     /// From surface, rotation, the collection and the button that turns the text to the camera.
     fn placement_rows(
         &mut self,
-        ui: &mut Ui,
+        im: &mut Im<'_>,
         tool: &mut TextTool,
-        stored: Option<&Style>,
+        (stored, offset): (Option<&Style>, f32),
         only: bool,
         asked: &mut Asked,
     ) {
         let inches = self.desktop.flag("use_inches");
         let per = if inches { MM_PER_INCH } else { 1. };
+        let wide = 12. * im.width("M");
+        let canvas = im.ui.ctx().content_rect();
+        let icon = self.icon("edit_button:white");
+        let edit = || (icon.clone(), self.tr("Edit"));
         let def = stored.map(|s| s.distance.unwrap_or(0.));
         let mut value = tool.distance.unwrap_or(0.) / per;
         let changed = def.is_some_and(|d| (d - value * per).abs() > 1e-4);
-        ui.add_enabled_ui(!tool.surface && !only, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, ADVANCED, &self.tr("From surface"), changed);
-                let limit = 2. * tool.depth as f32 / per;
-                let text = format!("{value:.2} {}", if inches { "in" } else { "mm" });
-                let hint = self.tr("Distance of the center of the text to the model surface.");
-                let before = value;
-                let held = ui.scope(|ui| bar(ui, "From surface", &mut tool.typing, &mut value, -limit..=limit, &text));
-                held.response.tip(hint);
-                if value != before {
-                    asked.slides = held.inner;
-                    tool.distance = (value != 0.).then_some(value * per);
-                    asked.rebuild = true;
-                }
-                if self.revert_button(ui, changed, "Undo translation")
-                    && let Some(d) = def
-                {
-                    tool.distance = (d != 0.).then_some(d);
-                    asked.rebuild = true;
-                }
-            });
+        let (icon, tip) = edit();
+        im.disabled(tool.surface || only, |im| {
+            named(im, &self.tr("From surface"), changed || stored.is_none(), offset);
+            let limit = 2. * tool.depth as f32 / per;
+            let (decimals, unit) = if inches { (3, " in") } else { (2, " mm") };
+            let format = (Format { decimals, unit, centred: true }, None);
+            let slide = im.grab("From surface", &mut value, -limit..=limit, wide, format, (icon, &tip));
+            panel::tip(&slide.r, canvas, &self.tr("Distance of the center of the text to the model surface."));
+            if slide.changed {
+                asked.slides = !slide.stopped;
+                tool.distance = (value != 0.).then_some(value * per);
+                asked.place = true;
+            }
+            if self.undo_mark(im, changed, "Undo translation")
+                && let Some(d) = def
+            {
+                tool.distance = (d != 0.).then_some(d);
+                asked.place = true;
+            }
         });
         let def = stored.map(|s| -s.angle.unwrap_or(0.).to_degrees());
         let changed = def.is_some_and(|d| (d - tool.angle).abs() > 1e-3);
-        ui.horizontal(|ui| {
-            named(ui, ADVANCED, &self.tr("Rotation"), changed);
-            let mut value = tool.angle;
-            let text = format!("{value:.2} °");
-            let hint = self.tr("Rotate text Clockwise.");
-            let held = ui.scope(|ui| bar(ui, "Rotation", &mut tool.typing, &mut value, -180.0..=180.0, &text));
-            held.response.tip(hint);
-            if value != tool.angle {
-                asked.slides = held.inner;
-                tool.angle = value;
-                asked.rebuild = true;
-            }
-            if self.revert_button(ui, changed, "Undo rotation")
-                && let Some(d) = def
-            {
-                tool.angle = d;
-                asked.rebuild = true;
-            }
-            if !only {
-                let upright = !self.emboss_fonts.free;
-                let tip = self.tr(if upright {
-                    "Unlock the text's rotation when moving text along the object's surface."
-                } else {
-                    "Lock the text's rotation when moving text along the object's surface."
-                });
-                let icon = if upright { "lock_closed" } else { "lock_open" };
-                if self.icon_button(ui, icon, true, false, &tip) {
-                    self.emboss_fonts.free = upright;
-                }
-            }
-        });
-        if tool.layout.collection_count > 1 {
-            let mut index = tool.layout.properties.collection_number.unwrap_or(0);
-            let before = index;
-            ui.horizontal(|ui| {
-                named(ui, ADVANCED, &self.tr("Collection"), false);
-                let combo = crate::controls::ComboBox::from_id_salt("font collection").width(168.);
-                let hint = self.tr("Select from True Type Collection.");
-                combo
-                    .selected_text(index.to_string())
-                    .show_ui(ui, |ui| {
-                        for i in 0..tool.layout.collection_count {
-                            if row_value(ui, &mut index, i, i.to_string()).clicked() {
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response
-                    .tip(hint);
+        named(im, &self.tr("Rotation"), changed || stored.is_none(), offset);
+        let format = (Format { decimals: 2, unit: " °", centred: true }, None);
+        let mut value = tool.angle;
+        let edit = (self.icon("edit_button:white"), &*tip);
+        let slide = im.grab("Rotation", &mut value, -180.0..=180.0, wide, format, edit);
+        panel::tip(&slide.r, canvas, &self.tr("Rotate text Clockwise."));
+        if slide.changed {
+            asked.slides = !slide.stopped;
+            tool.angle = value;
+            asked.place = true;
+        }
+        if self.undo_mark(im, changed, "Undo rotation")
+            && let Some(d) = def
+        {
+            tool.angle = d;
+            asked.place = true;
+        }
+        if !only {
+            im.same_line(offset - ICON - 10.);
+            let upright = !self.emboss_fonts.free;
+            let tip = self.tr(if upright {
+                "Unlock the text's rotation when moving text along the object's surface."
+            } else {
+                "Lock the text's rotation when moving text along the object's surface."
             });
-            if index != before {
-                tool.layout.properties.collection_number = (index != 0).then_some(index);
+            let icon = if upright { "lock_closed" } else { "lock_open" };
+            if self.mark(im, icon, Mark::Usable, &tip) {
+                self.emboss_fonts.free = upright;
+            }
+        }
+        if tool.layout.collection_count > 1 {
+            let index = tool.layout.properties.collection_number.unwrap_or(0);
+            named(im, &self.tr("Collection"), false, offset);
+            let rows: Vec<String> = (0..tool.layout.collection_count).map(|i| i.to_string()).collect();
+            if let Some(next) =
+                im.combo("font collection", wide, &rows, index as usize).filter(|n| *n != index as usize)
+            {
+                tool.layout.properties.collection_number = (next != 0).then_some(next as u32);
                 asked.rebuild = true;
             }
         }
-        let hint = self.tr("Orient the text towards the camera.");
-        asked.face_camera = ui.button(self.tr("Set text to face camera")).tip(hint).clicked();
+        let r = im.button(&self.tr("Set text to face camera"), true);
+        panel::tip(&r, canvas, &self.tr("Orient the text towards the camera."));
+        asked.face_camera = r.clicked();
     }
 
     /// `draw_model_type`
-    pub(super) fn operation_row(&mut self, ui: &mut Ui, kind: Kind, asked: &mut Option<Kind>) {
-        let mut chosen = kind;
-        ui.horizontal(|ui| {
-            named(ui, INPUT, &self.tr("Operation"), false);
-            let join = self.tr("Join");
-            let tip = self.tr("Click to change text into object part.");
-            radio_value(ui, &mut chosen, Kind::ModelPart, join).tip(tip);
-            let cut = self.cat.context("EmbossOperation", "Cut").to_owned();
-            let tip = self.tr("Click to change part type into negative volume.");
-            radio_value(ui, &mut chosen, Kind::NegativeVolume, cut).tip(tip);
-            if self.desktop.effective_mode() != orca_config::defs::Mode::Simple {
-                let modifier = self.tr("Modifier");
-                let tip = self.tr("Click to change part type into modifier.");
-                radio_value(ui, &mut chosen, Kind::ParameterModifier, modifier).tip(tip);
+    pub(super) fn operation_row(&mut self, im: &mut Im<'_>, kind: Kind, asked: &mut Option<Kind>) {
+        im.text(&self.tr("Operation"));
+        let mut rows = vec![
+            (Kind::ModelPart, self.tr("Join"), "Click to change text into object part."),
+            (
+                Kind::NegativeVolume,
+                self.cat.context("EmbossOperation", "Cut").to_owned(),
+                "Click to change part type into negative volume.",
+            ),
+        ];
+        if self.desktop.effective_mode() != orca_config::defs::Mode::Simple {
+            rows.push((Kind::ParameterModifier, self.tr("Modifier"), "Click to change part type into modifier."));
+        }
+        for (k, label, tip) in rows {
+            im.same_line(0.);
+            let r = im.radio(&label, k == kind);
+            if k != kind || k == Kind::ModelPart {
+                panel::tip(&r, im.ui.ctx().content_rect(), &self.tr(tip));
             }
-        });
-        if chosen != kind {
-            *asked = Some(chosen);
+            if r.clicked() && k != kind {
+                *asked = Some(k);
+            }
         }
     }
 
@@ -1104,12 +1152,14 @@ impl App {
         let mut updated = styles.clone();
         let mut load = false;
         let mut renamed = None;
+        let order = matches!(action, Action::Order);
         match action {
             Action::Load(j) if j < updated.items.len() => {
                 updated.active = j;
                 load = true;
             }
             Action::Load(_) => return false,
+            Action::Order => {}
             Action::Save(j) => {
                 updated.items[j] = current;
                 updated.active = j;
@@ -1136,6 +1186,9 @@ impl App {
             Ok(())
         }) {
             self.message = error.to_string();
+            return false;
+        }
+        if order {
             return false;
         }
         *styles = updated;
@@ -1167,21 +1220,6 @@ impl App {
         }
         false
     }
-}
-
-/// A number with the buttons of `ImGui::InputFloat`.
-pub(super) fn stepper(ui: &mut Ui, value: &mut f32, [step, fast]: [f32; 2], places: usize, unit: &str) -> bool {
-    let field =
-        DragValue::new(value).speed(0.).fixed_decimals(places).suffix(format!(" {unit}")).update_while_editing(false);
-    let mut changed = ui.add_sized([104., 28.], field).changed();
-    let by = if ui.input(|i| i.modifiers.command) { fast } else { step };
-    for (sign, text) in [(-1., "-"), (1., "+")] {
-        if ui.add_sized([28., 28.], Button::new(text)).clicked() {
-            *value += sign * by;
-            changed = true;
-        }
-    }
-    changed
 }
 
 fn can_write(font: &Path, index: Option<u32>, text: &str) -> bool {

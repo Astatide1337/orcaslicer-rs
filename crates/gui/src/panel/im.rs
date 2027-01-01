@@ -34,6 +34,8 @@ pub(crate) struct Im<'a> {
     pub space: Vec2,
     /// `ImGuiStyleVar_FramePadding`
     pub pad: Vec2,
+    /// `ImGui::Indent`, which counts from the next row
+    pub indent: f32,
     /// `ImGuiCol_Text`
     pub ink: Color32,
     /// Without a window of its own: nothing is rounded, and tooltips have hardly a margin.
@@ -65,6 +67,38 @@ pub(crate) fn bare<R>(ctx: &Context, id: &str, at: Pos2, add: impl FnOnce(&mut I
     .inner
 }
 
+/// The same for a panel that can be taller than the canvas. It stays at the toolbar, and its rows can be scrolled.
+pub(crate) fn show_tall<R>(ctx: &Context, id: &str, at: (Pos2, Rect), add: impl FnOnce(&mut Im<'_>) -> R) -> R {
+    let (anchor, mut canvas) = at;
+    canvas.min.y = canvas.min.y.max(anchor.y);
+    super::show(ctx, id, anchor, canvas, |ui| {
+        thin_bars(ui);
+        // At the edge of the window, which is a margin away.
+        let scroll = &mut ui.spacing_mut().scroll;
+        (scroll.bar_inner_margin, scroll.bar_outer_margin) = (MARGIN.x - scroll.bar_width, -MARGIN.x);
+        let high = canvas.height() - 2. * MARGIN.y;
+        // An area offers no more room than it had before.
+        ScrollArea::vertical().max_height(high).min_scrolled_height(high).show(ui, |ui| lay(ui, id, add)).inner
+    })
+}
+/// Bars as wide as `ImGuiStyleVar_ScrollbarSize` of the Text and SVG panels
+pub(crate) fn thin_bars(ui: &mut Ui) {
+    // `ImGuiCol_ScrollbarGrab` and `ScrollbarGrabHovered`
+    let all = &mut ui.visuals_mut().widgets;
+    for (state, gray) in [(&mut all.inactive, 107), (&mut all.hovered, 237), (&mut all.active, 237)] {
+        state.bg_fill = Color32::from_gray(gray);
+    }
+    ui.spacing_mut().scroll = style::ScrollStyle {
+        bar_width: 4.,
+        handle_min_length: 10.,
+        bar_inner_margin: 0.,
+        bar_outer_margin: 0.,
+        dormant_handle_opacity: 1.,
+        active_handle_opacity: 1.,
+        ..style::ScrollStyle::solid()
+    };
+}
+
 /// Lays out what is within the margins of a window.
 fn lay<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
     let start = ui.cursor().min;
@@ -81,6 +115,7 @@ fn lay<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
         rules: vec![],
         space: SPACE,
         pad: PAD,
+        indent: 0.,
         ink: ink(Look::of(ui)),
         bare: false,
         ui,
@@ -163,7 +198,7 @@ impl Im<'_> {
         let lower = base.map_or(0., |base| (self.row[1] - base).max(0.));
         let height = self.row[0].max(size.y + lower);
         self.before = pos2(self.at.x + size.x, self.at.y);
-        self.at = pos2(self.window.x + MARGIN.x, (self.at.y + height + self.space.y).floor());
+        self.at = pos2(self.window.x + MARGIN.x + self.indent, (self.at.y + height + self.space.y).floor());
         self.far = self.far.max(pos2(self.before.x, self.at.y - self.space.y));
         self.last = [height, self.row[1].max(base.unwrap_or_default())];
         self.row = [0.; 2];
@@ -449,7 +484,9 @@ impl Im<'_> {
     fn button_in(&mut self, place: Rect, text: &str, on: bool, teal: bool) -> Response {
         let look = Look::of(self.ui);
         let sense = if on { Sense::click() } else { Sense::hover() };
-        let r = self.ui.interact(place, self.ui.id().with((text, "button")), sense);
+        // Buttons can have the same text.
+        let at = place.min - self.window;
+        let r = self.ui.interact(place, self.ui.id().with((text, at.x as i32, at.y as i32)), sense);
         let (over, down) = (on && r.hovered(), r.is_pointer_button_down_on());
         let (fill, ink) = if teal {
             let fill = match (down, over) {
@@ -539,6 +576,24 @@ impl Im<'_> {
         let place = self.item(vec2(wide, self.frame()), Some(self.pad.y));
         number(self.ui, place, self.ui.id().with((id, "field")), value).1
     }
+    /// The same with a format, and with what the pointer does.
+    pub fn field_in(&mut self, id: &str, value: f64, wide: f32, format: Format<'_>) -> (Response, Option<f64>) {
+        let place = self.item(vec2(wide, self.frame()), Some(self.pad.y));
+        number_in(self.ui, place, self.ui.id().with((id, "field")), value, format)
+    }
+    /// `ImGui::BeginCombo` with `NoPreview`: an arrow that opens a list of `add`.
+    pub fn arrow_list<R>(&mut self, id: &str, add: impl FnOnce(&mut Ui) -> Option<R>) -> Option<R> {
+        let place = self.item(Vec2::splat(self.frame()), Some(self.pad.y));
+        let r = self.ui.interact(place, self.ui.id().with(id), Sense::click());
+        closed(self.ui, place, &r, "", (0., true));
+        let frame = Frame::new().fill(Look::of(self.ui).panel).stroke(Stroke::new(1., border()));
+        let frame = frame.inner_margin(Margin::symmetric(MARGIN.x as i8, MARGIN.y as i8));
+        let shown = Popup::menu(&r).gap(0.).frame(frame).show(|ui| {
+            ui.spacing_mut().item_spacing = SPACE;
+            add(ui)
+        });
+        shown.and_then(|s| s.inner)
+    }
     /// A field that has the cursor, with all of it selected at first
     pub fn entry(&mut self, id: &str, text: &mut String, wide: f32) -> Response {
         let frame = self.ui.ctx().cumulative_pass_nr();
@@ -561,14 +616,33 @@ impl Im<'_> {
         self.ui.data_mut(|d| d.insert_temp(id, frame));
         r
     }
+    /// `GUI::draw` and `GUI::clickable` of `IconManager`: an icon in the middle of its row. What comes below an icon at
+    /// the end of a row is as much lower as the icon is.
+    pub fn symbol(&mut self, id: impl std::hash::Hash, icon: Option<Image<'static>>, size: f32, on: bool) -> Response {
+        let top = self.at.y;
+        self.at.y += ((self.frame() - size) / 2.).floor();
+        let place = self.item(Vec2::splat(size), None);
+        self.before.y = top;
+        if let Some(icon) = icon {
+            icon.paint_at(self.ui, place);
+        }
+        let at = (place.min - self.window).round();
+        let id = self.ui.id().with((id, at.x as i32, at.y as i32));
+        self.ui.interact(place, id, if on { Sense::click() } else { Sense::hover() })
+    }
     /// `ImGui::InputInt` with steps of 1, or 5 with Ctrl.
     pub fn steps(&mut self, id: &str, value: i32, wide: f32) -> Option<i32> {
+        let whole = Format { decimals: 0, unit: "", centred: false };
+        let next = self.stepped(id, f64::from(value), wide, whole, [1., 5.])?;
+        Some(next as i32).filter(|n| *n != value)
+    }
+    /// `ImGui::InputDouble` with a step, and another one with Ctrl. The unit is written behind the number.
+    pub fn stepped(&mut self, id: &str, value: f64, wide: f32, whole: Format<'_>, by: [f64; 2]) -> Option<f64> {
         let row = self.item(vec2(wide, self.frame()), Some(self.pad.y));
         let place = row.with_max_x(row.right() - 2. * (self.frame() + 4.));
-        let whole = Format { decimals: 0, unit: "", centred: false };
         let id = self.ui.id().with((id, "steps"));
-        let mut next = number_in(self.ui, place, id, f64::from(value), whole).1.map(|v| v as i32);
-        for (sign, by, x) in [("-", -1, place.right() + 4.), ("+", 1, row.right() - self.frame())] {
+        let mut next = number_in(self.ui, place, id, value, whole).1;
+        for (sign, way, x) in [("-", -1., place.right() + 4.), ("+", 1., row.right() - self.frame())] {
             let r =
                 self.button_in(Rect::from_min_size(pos2(x, row.top()), Vec2::splat(self.frame())), sign, true, false);
             // `ImGuiButtonFlags_Repeat`: at once, and after a while again and again.
@@ -577,7 +651,7 @@ impl Im<'_> {
             let due: Option<f64> = self.ui.data_mut(|d| d.remove_temp(r.id));
             if held {
                 if due.is_none_or(|due| now >= due) {
-                    next = Some(value + by * if ctrl { 5 } else { 1 });
+                    next = Some(value + way * by[usize::from(ctrl)]);
                 }
                 let wait = if due.is_none() { 0.275 } else { 0.05 };
                 let due = due.filter(|due| now < *due).unwrap_or(now + wait);
@@ -586,6 +660,74 @@ impl Im<'_> {
             }
         }
         next.filter(|n| *n != value)
+    }
+    /// `ImGuiWrapper::slider_float` that does not clamp: the value in the middle of a box, and a button to type it.
+    /// It has `stopped` when a number was typed.
+    pub fn grab(
+        &mut self,
+        id: &str,
+        value: &mut f32,
+        range: std::ops::RangeInclusive<f32>,
+        wide: f32,
+        (format, shown): (Format<'_>, Option<&str>),
+        (icon, edit): (Option<Image<'static>>, &str),
+    ) -> Slide {
+        let place = self.item(vec2(wide, self.frame()), Some(self.pad.y));
+        let id = self.ui.id().with((id, "grab"));
+        let field = id.with("field");
+        let (before, decimals) = (*value, format.decimals);
+        let text = shown.map_or_else(|| format!("{before:.decimals$}{}", format.unit), str::to_owned);
+        let on = self.ui.is_enabled();
+        let typed: bool = self.ui.data(|d| d.get_temp(field.with("open"))).unwrap_or_default();
+        let (r, held, stopped) = if typed && on {
+            let (r, next) = number_in(self.ui, place, field, f64::from(before), format);
+            if r.lost_focus() {
+                self.ui.data_mut(|d| d.insert_temp(field.with("open"), false));
+            }
+            if let Some(next) = next {
+                *value = next as f32;
+            }
+            (r, false, next.is_some())
+        } else {
+            let r = self.ui.interact(place, id, Sense::click_and_drag());
+            let (low, high) = (*range.start(), *range.end());
+            // The handle is 10 wide and stays 2 from the edges.
+            let track = Rangef::new(place.left() + 7., place.right() - 7.);
+            // The pointer can still move in the frame that lets it go.
+            let held = r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked();
+            if let (true, Some(at)) = (held, self.ui.input(|i| i.pointer.latest_pos())) {
+                let now = low + ((at.x - track.min) / track.span()).clamp(0., 1.) * (high - low);
+                let parts = 10f32.powi(decimals as i32);
+                *value = (now * parts).round() / parts;
+            }
+            let look = Look::of(self.ui);
+            let fill = if held || r.hovered() { look.pick(0xEEEEEE, 0x54545A) } else { look.panel };
+            let painter = self.ui.painter();
+            painter.rect(place, self.round(), fill, Stroke::new(1., border()), StrokeKind::Inside);
+            let share = ((*value - low) / (high - low).max(f32::EPSILON)).clamp(0., 1.);
+            let middle = pos2(track.min + share * track.span(), place.center().y);
+            let handle = Rect::from_center_size(middle, vec2(10., place.height() - 4.));
+            painter.rect_filled(handle, 0., TEAL.gamma_multiply(if held { 0.75 } else { 0.5 }));
+            let inner = Rect::from_center_size(place.center(), vec2(self.width(&text), FONT));
+            self.paint(inner, &text, self.ink);
+            r.widget_info(|| WidgetInfo::slider(on, f64::from(*value), &text));
+            (r, held, false)
+        };
+        self.same_line_after(1.);
+        let button = self.item(vec2(ICON + 3.6 + 2. * self.pad.x, self.frame()), Some(self.pad.y));
+        if let Some(icon) = icon {
+            let icon = icon.tint(self.ink);
+            icon.paint_at(self.ui, Rect::from_min_size(button.min + self.pad, Vec2::splat(ICON)));
+        }
+        let e = self.ui.interact(button, id.with("edit"), Sense::click());
+        e.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, edit));
+        if e.clicked() || r.clicked() && self.ui.input(|i| i.modifiers.command) {
+            self.ui.data_mut(|d| d.insert_temp(field.with("open"), true));
+            self.ui.memory_mut(|m| m.request_focus(field));
+        }
+        tip_in(&e, e.ctx.content_rect(), edit, MARGIN);
+        let changed = *value != before;
+        Slide { r, changed: changed && (held || stopped), stopped }
     }
     /// `ImGuiWrapper::bbl_slider_float_style`, which keeps the value within its range.
     pub fn slider(&mut self, id: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, wide: f32) -> Slide {
@@ -680,6 +822,16 @@ impl Im<'_> {
     pub fn combo(&mut self, id: &str, wide: f32, rows: &[String], now: usize) -> Option<usize> {
         let place = self.item(vec2(wide - 2. * self.frame(), self.frame()), Some(self.pad.y));
         combo(self.ui, place, id, rows, now).1
+    }
+    /// The box of `ImGui::BBLBeginCombo`, `wide` with the two frames that it leaves out, or that of
+    /// `bbl_combo_with_filter`, whose text begins at the arrow. The list is up to the caller.
+    pub fn combo_box(&mut self, id: &str, wide: f32, text: &str, filter: bool) -> Response {
+        let less = if filter { 0. } else { 2. * self.frame() };
+        let place = self.item(vec2(wide - less, self.frame()), Some(self.pad.y));
+        let r = self.ui.interact(place, self.ui.id().with(id), Sense::click());
+        let start = self.frame() + if filter { 0. } else { self.pad.x };
+        closed(self.ui, place, &r, text, (start, false));
+        r
     }
     /// `ImGuiWrapper::combo`: a list with the arrow at the right end.
     pub fn plain_combo(&mut self, id: &str, wide: f32, rows: &[String], now: usize) -> Option<usize> {

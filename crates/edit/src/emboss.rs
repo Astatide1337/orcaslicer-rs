@@ -1,6 +1,6 @@
 //! Emboss.cpp and NSVGUtils.cpp. Shape coordinates are integer font or drawing units.
 use orca_geometry::{ExPolygon, Point, Polygon, Transformation, Vec3d, triangulation, union, union_ex};
-use orca_geometry::{Join, MultiPoint, offset_ex};
+use orca_geometry::{Join, Linef, MultiPoint, offset_ex};
 use orca_mesh::IndexedTriangleSet;
 use usvg::tiny_skia_path::PathSegment;
 
@@ -242,70 +242,14 @@ impl ttf_parser::OutlineBuilder for Outline {
         }
     }
 }
-// Emboss::heal_polygons cleans near-collinear vertices between its two unions.
-fn clean_glyph_ring(points: &mut Vec<Point>) {
-    const DISTANCE_SQUARED: f64 = 1.415 * 1.415;
-    let n = points.len();
-    if n < 3 {
-        points.clear();
-        return;
-    }
-    let mut next: Vec<_> = (0..n).map(|i| (i + 1) % n).collect();
-    let mut prev: Vec<_> = (0..n).map(|i| (i + n - 1) % n).collect();
-    let mut done = vec![false; n];
-    let close = |a: Point, b: Point| {
-        let (dx, dy) = ((a.x - b.x) as f64, (a.y - b.y) as f64);
-        dx * dx + dy * dy <= DISTANCE_SQUARED
-    };
-    let same_line = |a: Point, b: Point, c: Point| {
-        let coordinate = |p: Point| if (a.x - b.x).abs() > (a.y - b.y).abs() { p.x } else { p.y };
-        let [x, y, z] = [a, b, c].map(coordinate);
-        let (p, start, end) = if (x > y) == (x < z) {
-            (a, b, c)
-        } else if (y > x) == (y < z) {
-            (b, a, c)
-        } else {
-            (c, a, b)
-        };
-        let (a, b) = ((start.y - end.y) as f64, (end.x - start.x) as f64);
-        let cross = a * p.x as f64 + b * p.y as f64 - (a * start.x as f64 + b * start.y as f64);
-        cross * cross / (a * a + b * b) < DISTANCE_SQUARED
-    };
-    let mut len = n;
-    let mut i = 0;
-    while !done[i] && next[i] != prev[i] {
-        let (before, after) = (prev[i], next[i]);
-        let (a, b, c) = (points[before], points[i], points[after]);
-        let remove = if close(a, b) {
-            1
-        } else if close(a, c) {
-            2
-        } else {
-            usize::from(same_line(a, b, c))
-        };
-        if remove == 0 {
-            done[i] = true;
-            i = after;
-        } else {
-            let successor = if remove == 2 { next[after] } else { after };
-            next[before] = successor;
-            prev[successor] = before;
-            done[before] = false;
-            i = before;
-            len -= remove;
-        }
-    }
-    if len < 3 {
-        points.clear();
-    } else {
-        *points = (0..len)
-            .map(|_| {
-                let point = points[i];
-                i = next[i];
-                point
-            })
-            .collect();
-    }
+/// `to_linesf`
+fn sides(shape: &[ExPolygon]) -> Vec<Linef> {
+    let float = |p: &Point| [p.x as f64, p.y as f64];
+    let rings = shape.iter().flat_map(ExPolygon::contours).map(|r| &r.points);
+    rings
+        .flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)))
+        .map(|(a, b)| Linef { a: float(a), b: float(b) })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -344,6 +288,23 @@ pub fn spacing_limit_at(data: &[u8], index: u32) -> Option<i32> {
     ttf_parser::Face::parse(data, index).ok().map(|face| i32::from(face.tables().hhea.ascender) / 2)
 }
 
+/// `get_line_height` in steps of a shape.
+fn line_height(hhea: &ttf_parser::hhea::Table, props: &orca_model::FontProperties) -> i64 {
+    let gaps = i64::from(hhea.line_gap) + i64::from(props.line_gap.unwrap_or(0));
+    (i64::from(hhea.ascender) - i64::from(hhea.descender) + gaps) * 1000
+}
+
+/// `get_align_y_offset` of lines whose baselines span `height`.
+fn align_y(hhea: &ttf_parser::hhea::Table, props: &orca_model::FontProperties, height: i64) -> f32 {
+    use orca_model::VerticalAlign as V;
+    let ascent = i64::from(hhea.ascender) * 1000;
+    match props.align.1 {
+        V::Bottom => height as f32,
+        V::Top => -ascent as f32,
+        V::Center => (height as f64 / 2. - (ascent as f64 / 3.).round()) as f32,
+    }
+}
+
 pub fn layout_text(
     data: &[u8],
     text: &str,
@@ -355,10 +316,7 @@ pub fn layout_text(
     let ascent = face.tables().hhea.ascender;
     let flat = (ascent as f32 * 0.0125 / size_mm).max(0.0125);
     let hhea = face.tables().hhea;
-    let height = (i64::from(ascent) - i64::from(hhea.descender)
-        + i64::from(hhea.line_gap)
-        + i64::from(props.line_gap.unwrap_or(0)))
-        * 1000;
+    let height = line_height(&hhea, props);
     let mut baseline = 0;
     let mut cursor = 0;
     let mut letters = vec![];
@@ -377,13 +335,14 @@ pub fn layout_text(
         let mut shape = vec![];
         if let Some(id) = face.glyph_index(if letter == '\t' { ' ' } else { letter }) {
             let mut path = Outline { rings: vec![], points: vec![], last: [0.; 2], flat };
-            face.outline_glyph(id, &mut path);
-            let mut rings = union(&path.rings);
-            for ring in &mut rings {
-                clean_glyph_ring(&mut ring.points);
+            // stb_truetype, which the original reads fonts with, knows neither the axes of a variable font nor CFF2.
+            let tables = face.tables();
+            if let Some(glyf) = tables.glyf {
+                glyf.outline(id, &mut path);
+            } else if let Some(cff) = tables.cff {
+                let _ = cff.outline(id, &mut path);
             }
-            rings.retain(|ring| ring.points.len() >= 3);
-            shape = union_ex(&rings);
+            shape = heal::polygons(&path.rings);
             if let Some(boldness) = props.boldness.filter(|v| v.is_finite()) {
                 shape = union_ex(&offset_ex(
                     &shape,
@@ -411,12 +370,8 @@ pub fn layout_text(
         xs.next().map(|x| xs.fold((x, x), |(lo, hi), x| (lo.min(x), hi.max(x))))
     };
     if let Some((lo, hi)) = extent(&letters) {
-        use orca_model::{HorizontalAlign as H, VerticalAlign as V};
-        let y = match props.align.1 {
-            V::Bottom => -baseline,
-            V::Top => -i64::from(ascent) * 1000,
-            V::Center => -(ascent as f64 * 1000. / 3.).round() as i64 - baseline / 2,
-        } as f32 as i64;
+        use orca_model::HorizontalAlign as H;
+        let y = align_y(&hhea, props, -baseline) as i64;
         for line in letters.split_mut(|l| l.letter == '\n') {
             let Some((left, right)) = extent(line) else { continue };
             let spare = hi - lo - (right - left);
@@ -436,4 +391,6 @@ pub fn layout_text(
     Ok(letters)
 }
 
+pub mod heal;
+pub mod path;
 pub mod surface;

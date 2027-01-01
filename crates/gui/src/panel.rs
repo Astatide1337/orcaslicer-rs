@@ -77,11 +77,12 @@ pub(crate) fn typing(ctx: &Context) -> bool {
 pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, Option<f64>) {
     number_in(ui, rect, id, value, Format { decimals: 2, unit: "", centred: false })
 }
-struct Format<'a> {
-    decimals: usize,
+#[derive(Clone, Copy)]
+pub(crate) struct Format<'a> {
+    pub decimals: usize,
     /// Written behind the number.
-    unit: &'a str,
-    centred: bool,
+    pub unit: &'a str,
+    pub centred: bool,
 }
 fn number_in(ui: &mut Ui, rect: Rect, id: Id, value: f64, format: Format<'_>) -> (Response, Option<f64>) {
     let Format { decimals, unit, centred } = format;
@@ -146,34 +147,11 @@ pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usi
 }
 fn combo_in(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize, plain: bool) -> (Response, Option<usize>) {
     let r = ui.interact(rect, ui.id().with(id), Sense::click());
-    let look = Look::of(ui);
-    let teal = Color32::from_rgba_unmultiplied(0, 150, 136, 153);
-    let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r));
-    let hovered = r.hovered() && !open;
-    if hovered {
-        ui.painter().rect_filled(rect, 1., look.hover);
-    } else if open {
-        ui.painter().rect_filled(rect.with_max_x(rect.left() + 24.), 1., look.hover);
-    }
-    let line = if hovered { teal } else { border() };
-    ui.painter().rect_stroke(rect, 1., Stroke::new(1., line), StrokeKind::Inside);
     // The boxes of 24 have a padding of 4 beside the text, those of 26 one of 6.
     let (high, pad) = (rect.height(), if rect.height() > 25. { 6. } else { 4. });
-    let text = if plain {
-        // `ImGui::RenderArrow`, 0.4 of the font in size
-        let middle = pos2(rect.right() - 0.5 * high, rect.center().y);
-        let corners = [vec2(0., 5.4), vec2(-6.24, -5.4), vec2(6.24, -5.4)].map(|v| middle + v).to_vec();
-        ui.painter().add(Shape::convex_polygon(corners, ink(look), Stroke::NONE));
-        pad
-    } else {
-        // `ImGui::BBLRenderArrow`
-        let middle = rect.left_center() + vec2(0.5 * high, 0.);
-        let corners = [vec2(-6.24, -1.8), vec2(0., 1.8), vec2(6.24, -1.8)].map(|v| middle + v).to_vec();
-        ui.painter().add(Shape::line(corners, Stroke::new(1., ink(look))));
-        high + pad
-    };
-    write(ui, rect.min + vec2(text, 0.5 * high - 12.), rows.get(now).map_or("", |s| s));
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, rows.get(now).map_or("", |s| s)));
+    let text = if plain { pad } else { high + pad };
+    closed(ui, rect, &r, rows.get(now).map_or("", |s| s), (text, plain));
+    let look = Look::of(ui);
     let mut picked = None;
     let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., border())).inner_margin(Margin::symmetric(3, 6));
     Popup::menu(&r).gap(0.).width(rect.width() - 8.).frame(frame).show(|ui| {
@@ -181,12 +159,7 @@ fn combo_in(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize, plai
         let wide = rows.iter().map(|s| width(ui, s)).fold(rect.width() - 8., f32::max);
         for (i, text) in rows.iter().enumerate() {
             let (row, item) = ui.allocate_exact_size(vec2(wide, 24.), Sense::click());
-            if i == now {
-                ui.painter().rect_filled(row, 0., Color32::from_rgba_unmultiplied(0, 150, 136, 64));
-            }
-            if item.hovered() {
-                ui.painter().rect_stroke(row, 0., Stroke::new(1., teal), StrokeKind::Inside);
-            }
+            choice(ui, row, &item, i == now);
             write(ui, row.min, text);
             item.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, i == now, text));
             if item.clicked() {
@@ -195,6 +168,45 @@ fn combo_in(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize, plai
         }
     });
     (r, picked)
+}
+/// `ImGuiCol_BorderActive` of `push_combo_style`
+fn over() -> Color32 {
+    Color32::from_rgba_unmultiplied(0, 150, 136, 153)
+}
+/// `ImGui::BBLSelectable` without its text
+pub(crate) fn choice(ui: &Ui, row: Rect, r: &Response, selected: bool) {
+    if selected {
+        ui.painter().rect_filled(row, 0., Color32::from_rgba_unmultiplied(0, 150, 136, 64));
+    }
+    if r.hovered() {
+        ui.painter().rect_stroke(row, 0., Stroke::new(1., over()), StrokeKind::Inside);
+    }
+}
+/// The box of a list. A plain one has its arrow at the right end.
+fn closed(ui: &Ui, rect: Rect, r: &Response, shown: &str, (text, plain): (f32, bool)) {
+    let look = Look::of(ui);
+    let high = rect.height();
+    let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(r));
+    let hovered = r.hovered() && !open;
+    if hovered {
+        ui.painter().rect_filled(rect, 1., look.hover);
+    } else if open {
+        ui.painter().rect_filled(rect.with_max_x(rect.left() + high), 1., look.hover);
+    }
+    ui.painter().rect_stroke(rect, 1., Stroke::new(1., if hovered { over() } else { border() }), StrokeKind::Inside);
+    if plain {
+        // `ImGui::RenderArrow`, 0.4 of the font in size
+        let middle = pos2(rect.right() - 0.5 * high, rect.center().y);
+        let corners = [vec2(0., 5.4), vec2(-6.24, -5.4), vec2(6.24, -5.4)].map(|v| middle + v).to_vec();
+        ui.painter().add(Shape::convex_polygon(corners, ink(look), Stroke::NONE));
+    } else {
+        // `ImGui::BBLRenderArrow`
+        let middle = rect.left_center() + vec2(0.5 * high, 0.);
+        let corners = [vec2(-6.24, -1.8), vec2(0., 1.8), vec2(6.24, -1.8)].map(|v| middle + v).to_vec();
+        ui.painter().add(Shape::line(corners, Stroke::new(1., ink(look))));
+    }
+    write(ui, rect.min + vec2(text, 0.5 * high - 12.), shown);
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, shown));
 }
 
 /// `ImGui::BBLCheckbox` with its text.
@@ -241,12 +253,21 @@ pub(crate) fn tip(r: &Response, canvas: Rect, text: &str) {
 /// A tooltip takes the margins of the window it belongs to.
 fn tip_in(r: &Response, canvas: Rect, text: &str, margin: Vec2) {
     // An open list keeps the pointer to itself.
-    let over = r.enabled() && r.contains_pointer() && !Popup::is_any_open(&r.ctx);
+    if !Popup::is_any_open(&r.ctx) {
+        tip_at(r, canvas, text, margin);
+    }
+}
+/// The same for a row of an open list
+pub(crate) fn tip_over(r: &Response, canvas: Rect, text: &str) {
+    tip_at(r, canvas, text, im::MARGIN);
+}
+fn tip_at(r: &Response, canvas: Rect, text: &str, margin: Vec2) {
+    let over = r.enabled() && r.contains_pointer();
     let (Some(at), false) = (r.ctx.pointer_hover_pos().filter(|_| over), text.is_empty()) else {
         return;
     };
     let painter = r.ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("panel tip")));
-    let galley = painter.layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::WHITE);
+    let galley = painter.layout(text.into(), FontId::proportional(TEXT), Color32::WHITE, 20. * im::FONT);
     let size = galley.size() + 2. * margin;
     let most = canvas.max - size - vec2(3., 3.);
     let place = if at.x + 24. <= most.x { vec2(24., 0.) } else { vec2(0., 24.) };
@@ -256,23 +277,10 @@ fn tip_in(r: &Response, canvas: Rect, text: &str, margin: Vec2) {
     painter.galley(rect.min + margin, galley, Color32::WHITE);
 }
 
-/// `ImGui::Separator` with the spacing around it.
-pub(crate) fn separator(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.min_rect().width(), 1.), Sense::hover());
-    rule(ui, rect.x_range(), rect.top());
-}
 /// The line of a separator, which reaches into the margins of the window.
 pub(crate) fn rule(ui: &Ui, x: Rangef, y: f32) {
     let line = Rect::from_x_y_ranges(x.min - 10.0..=x.max + 10., y..=y + 1.);
     ui.painter().rect_filled(line, 0., Look::of(ui).pick(0xEDEDED, 0x3D3D45));
-}
-
-/// The buttons at the right end of the last row.
-pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    // `width` is that of the panel before this row.
-    let left = ui.cursor().left() - ui.min_rect().left();
-    let size = vec2((width - left).max(0.), ui.spacing().interact_size.y);
-    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add).inner
 }
 
 /// The round button that lists what keys and pointer do, in `render_tooltip_button`.

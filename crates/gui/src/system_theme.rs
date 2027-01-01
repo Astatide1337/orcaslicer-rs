@@ -60,6 +60,37 @@ fn gtk_file(text: &str) -> (bool, Option<&str>) {
     let prefer = value("gtk-application-prefer-dark-theme");
     (prefer.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")), value("gtk-theme-name"))
 }
+fn gtk_settings() -> String {
+    let home = || std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config"));
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(home).unwrap_or_default();
+    std::fs::read_to_string(config.join("gtk-3.0/settings.ini")).unwrap_or_default()
+}
+/// The family with its style, and the size of a font as Pango writes it: "Adwaita Sans 11".
+fn font_parts(text: &str) -> Option<(String, f32)> {
+    // Settings of variable fonts come last: "Google Sans Flex Medium 11 @opsz=11,wght=500".
+    let text = text.split('@').next()?.trim().trim_matches('\'').trim_end_matches('\'').trim();
+    let (name, size) = text.rsplit_once(' ')?;
+    Some((name.trim_end_matches(',').into(), size.parse().ok().filter(|v| *v > 2.)?))
+}
+/// `wxNORMAL_FONT`: the font of the desktop and its size in points.
+pub(crate) fn font() -> (String, f32) {
+    if cfg!(windows) {
+        return ("Segoe UI".into(), 9.);
+    } else if cfg!(target_os = "macos") {
+        return ("Helvetica".into(), 12.);
+    }
+    let ini = |text: &str| {
+        let line = text.lines().filter_map(|l| l.split_once('=')).find(|(name, _)| name.trim() == "gtk-font-name");
+        font_parts(line?.1)
+    };
+    // What the desktop's own settings say comes before the files, as GTK takes it from the session.
+    let session = || font_parts(&output("gsettings", &["get", "org.gnome.desktop.interface", "font-name"])?);
+    let shared = ["/etc", "/usr/share"].map(|dir| format!("{dir}/gtk-3.0/settings.ini"));
+    session()
+        .or_else(|| ini(&gtk_settings()))
+        .or_else(|| shared.iter().find_map(|file| ini(&std::fs::read_to_string(file).ok()?)))
+        .unwrap_or_else(|| ("Sans".into(), 10.))
+}
 fn gtk() -> bool {
     if let Some(theme) = std::env::var("GTK_THEME").ok().filter(|theme| !theme.is_empty()) {
         return dark_name(&theme);
@@ -69,9 +100,7 @@ fn gtk() -> bool {
         Some('2') => return false,
         _ => {}
     }
-    let home = || std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config"));
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(home).unwrap_or_default();
-    let file = std::fs::read_to_string(config.join("gtk-3.0/settings.ini")).unwrap_or_default();
+    let file = gtk_settings();
     let (prefer, theme) = gtk_file(&file);
     prefer || theme.is_some_and(dark_name)
 }
@@ -104,6 +133,10 @@ mod tests {
         assert_eq!(scheme("v v u 2"), Some('2'));
         assert_eq!(scheme(""), None);
         assert!(dark_name("Adwaita:dark") && dark_name("adw-gtk3-dark") && !dark_name("Breeze"));
+        let flex = "'Google Sans Flex Medium 11 @opsz=11,wght=500'";
+        assert_eq!(font_parts(flex), Some(("Google Sans Flex Medium".into(), 11.)));
+        assert_eq!(font_parts("Sans, 10.5"), Some(("Sans".into(), 10.5)));
+        assert_eq!(font_parts(""), None);
         let file = "[Settings]\ngtk-theme-name = Breeze\ngtk-application-prefer-dark-theme=1\n";
         assert_eq!(gtk_file(file), (true, Some("Breeze")));
         assert_eq!(gtk_file("[Settings]\ngtk-application-prefer-dark-theme=false\n"), (false, None));

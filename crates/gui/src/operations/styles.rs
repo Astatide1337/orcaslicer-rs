@@ -107,7 +107,7 @@ pub(super) struct Styles {
 }
 
 impl Styles {
-    pub fn read(data: &Value, catalog: &fonts::Catalog, cat: &Language) -> Self {
+    pub fn read(data: &Value, catalog: &fonts::Catalog, system: (&str, f32), cat: &Language) -> Self {
         let mut styles = Self::default();
         let active = data["font"]["active_font"].as_str().and_then(|s| s.parse().ok()).unwrap_or(1);
         let mut first = None;
@@ -133,11 +133,14 @@ impl Styles {
         }
         styles.active = first.unwrap_or(0);
         if styles.items.is_empty() {
+            // `wxNORMAL_FONT` is the font of the desktop. The others take its size but not its family.
+            let (own, size) = system;
+            let (own, weight, slant, _) = fonts::description_parts(own, orca_model::FontSource::Linux);
             let defaults = [
-                (cat.tr("NORMAL"), &["Sans", "Segoe UI", "Helvetica"][..], 10., 400, 0),
-                (cat.tr("SMALL"), &["Sans", "Segoe UI", "Helvetica"], 8., 400, 0),
-                (cat.tr("ITALIC"), &["Serif", "Times New Roman", "Times"], 10., 400, 100),
-                (cat.tr("SWISS"), &["Sans", "Arial", "Helvetica"], 10., 400, 0),
+                (cat.tr("NORMAL"), &[own, "Sans", "Segoe UI", "Helvetica"][..], size, weight, slant),
+                (cat.tr("SMALL"), &["Sans", "Segoe UI", "Helvetica"], size - 2., 400, 0),
+                (cat.tr("ITALIC"), &["Serif", "Times New Roman", "Times"], size, 400, 100),
+                (cat.tr("SWISS"), &["Sans", "Arial", "Helvetica"], size, 400, 0),
                 (cat.tr("MODERN"), &["Monospace", "Consolas", "Menlo"], 10., 700, 0),
             ];
             for (name, families, size, weight, slant) in defaults {
@@ -168,6 +171,14 @@ impl Styles {
         }
     }
 
+    /// Changes the places of two styles.
+    pub fn swap(&mut self, a: usize, b: usize) {
+        self.items.swap(a, b);
+        if self.active == a || self.active == b {
+            self.active = a + b - self.active;
+        }
+    }
+
     pub fn unique_name(&self, name: &str) -> String {
         let mut candidate = name.to_owned();
         for i in 1.. {
@@ -193,6 +204,8 @@ pub(super) enum Action {
     Rename(usize, String),
     Add(String),
     Delete(usize),
+    /// The rows have other places.
+    Order,
 }
 
 /// Why a name cannot be taken.
@@ -237,7 +250,7 @@ fn styles_without_an_installed_font_stay_in_the_settings() {
     });
     let before = data.clone();
     let cat = Language::load(std::path::Path::new("."), "en").unwrap();
-    let styles = Styles::read(&data, &fonts::Catalog::default(), &cat);
+    let styles = Styles::read(&data, &fonts::Catalog::default(), ("Sans", 10.), &cat);
     assert_eq!(styles.items.iter().map(|s| s.config.name.as_str()).collect::<Vec<_>>(), ["A", "B"]);
     styles.write(&mut data);
     assert_eq!(data["font:1"], before["font:1"]);
