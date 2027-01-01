@@ -230,6 +230,9 @@ impl Manager {
     pub fn warn(&mut self, text: String) {
         self.push(Level::Warning, text, Action::None, None);
     }
+    pub fn dismiss(&mut self, text: &str) {
+        self.items.retain(|notice| notice.text != text);
+    }
     /// The notices of a result that is still valid after an edit.
     pub fn keep(&mut self, old: u64, new: u64) {
         for notice in self.items.iter_mut().filter(|n| n.revision == Some(old)) {

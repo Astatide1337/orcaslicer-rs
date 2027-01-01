@@ -130,6 +130,6 @@ impl Gizmo {
         Ok(true)
     }
     pub(crate) fn preview(&self) -> Option<&Scene> {
-        self.parts.as_ref().map(|p| &p.scene)
+        self.parts.as_ref().map(|p| &p.scene).or(self.simplifier.scene.as_deref())
     }
 }

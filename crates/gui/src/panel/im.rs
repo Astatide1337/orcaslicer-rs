@@ -2,9 +2,9 @@
 //! The panels here push a `FramePadding` of 6 by 4 on top of `push_toolbar_style`.
 use super::*;
 
-const PAD: Vec2 = vec2(6., 4.);
+pub(crate) const PAD: Vec2 = vec2(6., 4.);
 const SPACE: f32 = 10.;
-const MARGIN: Vec2 = vec2(20., 10.);
+pub(crate) const MARGIN: Vec2 = vec2(20., 10.);
 /// `ImGui::GetFontSize`
 pub(crate) const FONT: f32 = 18.;
 /// `ImGui::GetFrameHeight`
@@ -93,6 +93,11 @@ impl Im<'_> {
     pub fn same_line(&mut self, offset: f32) {
         let x = if offset == 0. { self.before.x + self.space } else { self.window.x + offset };
         self.at = pos2(x, self.before.y);
+        self.row = self.last;
+    }
+    /// `ImGui::SameLine` with a gap of its own
+    pub fn same_line_after(&mut self, gap: f32) {
+        self.at = pos2(self.before.x + gap, self.before.y);
         self.row = self.last;
     }
     /// `ImGui::AlignTextToFramePadding`
@@ -245,16 +250,119 @@ impl Im<'_> {
             });
         });
     }
+    pub fn icon_button(
+        &mut self,
+        id: impl std::hash::Hash,
+        icon: Option<Image<'static>>,
+        tip: &str,
+        size: Vec2,
+    ) -> Response {
+        let place = self.item(size, None);
+        let r = self.ui.interact(place, self.ui.id().with(id), Sense::click());
+        if !tip.is_empty() && r.hovered() {
+            let gray = if r.is_pointer_button_down_on() { 64 } else { 102 };
+            self.ui.painter().rect_filled(place, 2., Color32::from_gray(gray));
+        }
+        if let Some(icon) = icon {
+            icon.paint_at(self.ui, Rect::from_center_size(place.center(), Vec2::splat(FONT)));
+        }
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tip));
+        if tip.is_empty() { r } else { r.on_hover_text(tip) }
+    }
+    pub fn tab(&mut self, id: impl std::hash::Hash, text: &str, wide: f32, selected: bool, round: u8) -> Response {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let r = self.ui.interact(place, self.ui.id().with(id), Sense::click());
+        let look = Look::of(self.ui);
+        let hot = selected || r.hovered();
+        let fill = if hot { TEAL } else { look.pick(0xFFFFFF, 0x3E3E45) };
+        self.ui.painter().rect(place, round, fill, Stroke::new(1., border()), StrokeKind::Inside);
+        let text_rect = Rect::from_center_size(place.center(), vec2(self.width(text), FONT));
+        self.paint(text_rect, text, if hot { Color32::WHITE } else { ink(look) });
+        r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, text));
+        r
+    }
+    /// `ImGui::BBLRadioButton`, without a text
+    pub fn dot(&mut self, id: &str, selected: bool) -> Response {
+        let place = self.item(Vec2::splat(FRAME), Some(PAD.y));
+        let r = self.ui.interact(place, self.ui.id().with(id), Sense::click());
+        let center = place.center() - vec2(2., 0.);
+        let look = Look::of(self.ui);
+        let fill = if selected {
+            TEAL
+        } else if r.hovered() {
+            look.hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        let radius = (FRAME - 2.5) / 2.;
+        self.ui.painter().circle(center, radius, fill, Stroke::new(1., border()));
+        if selected {
+            self.ui.painter().circle_filled(center, radius - (FRAME / 3.5).floor(), Color32::WHITE);
+        }
+        r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, id));
+        r
+    }
+    pub fn input(&mut self, id: &str, value: f64, wide: f32, enabled: bool) -> Option<f64> {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let id = self.ui.id().with((id, "number"));
+        self.ui.add_enabled_ui(enabled, |ui| number(ui, place, id, value).1).inner.filter(|_| enabled)
+    }
+    pub fn percent(&mut self, id: &str, value: f32, wide: f32, enabled: bool) -> Option<f32> {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let id = self.ui.id().with((id, "number"));
+        let format = Format { decimals: 2, unit: "%", centred: true };
+        self.ui
+            .add_enabled_ui(enabled, |ui| number_in(ui, place, id, f64::from(value), format).1)
+            .inner
+            .filter(|_| enabled)
+            .map(|v| v as f32)
+    }
+    pub fn title(&mut self, text: &str) -> Response {
+        let place = self.item(vec2(self.width(text), FRAME), Some(PAD.y));
+        let right = self.right.max(place.right());
+        let look = Look::of(self.ui);
+        let header = Rect::from_min_max(self.window, pos2(right + MARGIN.x, place.bottom()));
+        self.ui.painter().rect_filled(header, CornerRadius { nw: 3, ne: 3, ..CornerRadius::ZERO }, look.header);
+        self.paint(place, text, ink(look));
+        self.ui.interact(header, self.ui.id().with("title"), Sense::drag())
+    }
+    pub fn label(&mut self, text: &str, enabled: bool) {
+        let color = ink(Look::of(self.ui)).gamma_multiply(if enabled { 1. } else { 0.5 });
+        self.coloured(text, color);
+    }
+    pub fn progress(&mut self, value: f32, wide: f32) {
+        let high = FONT / 2.5;
+        let place = self.item(vec2(wide, high), Some(0.)).translate(vec2(0., high));
+        let painter = self.ui.painter();
+        painter.rect_stroke(place, 12., Stroke::new(1., border()), StrokeKind::Inside);
+        let inner = place.shrink(1.);
+        painter.rect_filled(inner.with_max_x(inner.left() + inner.width() * value), 12., TEAL);
+    }
+    pub fn operate(&mut self, text: &str, on: bool) -> Response {
+        if on {
+            return self.button(text, true);
+        }
+        let size = vec2(self.width(text), FONT);
+        let place = self.item(size + 2. * PAD, Some(PAD.y));
+        let look = Look::of(self.ui);
+        self.ui.painter().rect(place, 2., look.pick(0xE6E6E6, 0x272727), Stroke::new(1., border()), StrokeKind::Inside);
+        self.paint(Rect::from_center_size(place.center(), size), text, look.pick(0xA3A3A3, 0x6C6C6C));
+        self.ui.interact(place, self.ui.id().with((text, "button")), Sense::hover())
+    }
     pub fn button(&mut self, text: &str, on: bool) -> Response {
         let place = self.item(vec2(self.width(text), FONT) + 2. * PAD, Some(PAD.y));
-        self.button_in(place, text, on, false)
+        self.button_in(place, text, on, false, 2)
     }
     /// A button in the teal of `GLGizmoUtils::push_orca_button_style`.
     pub fn primary(&mut self, text: &str, on: bool) -> Response {
         let place = self.item(vec2(self.width(text), FONT) + 2. * PAD, Some(PAD.y));
-        self.button_in(place, text, on, true)
+        self.button_in(place, text, on, true, 2)
     }
-    fn button_in(&mut self, place: Rect, text: &str, on: bool, teal: bool) -> Response {
+    pub fn action(&mut self, text: &str, on: bool, confirm: bool) -> Response {
+        let place = self.item(vec2(self.width(text) + 20., FONT + 6.), Some(3.));
+        self.button_in(place, text, on, confirm, 12)
+    }
+    fn button_in(&mut self, place: Rect, text: &str, on: bool, teal: bool, round: u8) -> Response {
         let look = Look::of(self.ui);
         let sense = if on { Sense::click() } else { Sense::hover() };
         let r = self.ui.interact(place, self.ui.id().with((text, "button")), sense);
@@ -277,10 +385,10 @@ impl Im<'_> {
         // `disabled_begin` halves what is drawn.
         let share = if on { 1. } else { 0.5 };
         let painter = self.ui.painter();
-        painter.rect_filled(place, 2., fill.gamma_multiply(share));
+        painter.rect_filled(place, round, fill.gamma_multiply(share));
         if !teal {
             let line = Stroke::new(1., border().gamma_multiply(share));
-            painter.rect_stroke(place, 2., line, StrokeKind::Inside);
+            painter.rect_stroke(place, round, line, StrokeKind::Inside);
         }
         let width = self.width(text);
         let inner = Rect::from_center_size(place.center(), vec2(width, FONT));
@@ -355,7 +463,7 @@ impl Im<'_> {
         let id = self.ui.id().with((id, "steps"));
         let mut next = number_in(self.ui, place, id, f64::from(value), whole).1.map(|v| v as i32);
         for (sign, by, x) in [("-", -1, place.right() + 4.), ("+", 1, row.right() - FRAME)] {
-            let r = self.button_in(Rect::from_min_size(pos2(x, row.top()), Vec2::splat(FRAME)), sign, true, false);
+            let r = self.button_in(Rect::from_min_size(pos2(x, row.top()), Vec2::splat(FRAME)), sign, true, false, 2);
             // `ImGuiButtonFlags_Repeat`: at once, and after a while again and again.
             let (held, now, ctrl) =
                 (r.is_pointer_button_down_on(), self.ui.input(|i| i.time), self.ui.input(|i| i.modifiers.command));
@@ -374,9 +482,19 @@ impl Im<'_> {
     }
     /// `ImGuiWrapper::bbl_slider_float_style`, which keeps the value within its range.
     pub fn slider(&mut self, id: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, wide: f32) -> Slide {
+        self.slider_enabled(id, value, range, wide, true)
+    }
+    pub fn slider_enabled(
+        &mut self,
+        id: &str,
+        value: &mut f32,
+        range: std::ops::RangeInclusive<f32>,
+        wide: f32,
+        enabled: bool,
+    ) -> Slide {
         let place = self.item(vec2(wide, FRAME), Some(PAD.y));
         let id = self.ui.id().with((id, "slider"));
-        let r = self.ui.interact(place, id, Sense::click_and_drag());
+        let r = self.ui.interact(place, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
         let (low, high) = (*range.start(), *range.end());
         // The handle is 10 wide and stays 2 from the ends.
         let track = Rangef::new(place.left() + 7., place.right() - 7.);
@@ -392,14 +510,51 @@ impl Im<'_> {
         let y = place.center().y;
         let painter = self.ui.painter();
         let foot = vec![pos2(x, y + 2.), pos2(x + 5., place.bottom()), pos2(x - 5., place.bottom())];
-        painter.add(Shape::convex_polygon(foot, TEAL, Stroke::NONE));
+        let teal = TEAL.gamma_multiply(if enabled { 1. } else { 0.5 });
+        painter.add(Shape::convex_polygon(foot, teal, Stroke::NONE));
         let line = |to| Rect::from_min_max(pos2(place.left(), y - 2.), pos2(to, y));
         painter.rect_filled(line(place.right()), 0., Color32::from_gray(207));
-        painter.rect_filled(line(x), 0., TEAL);
+        painter.rect_filled(line(x), 0., teal);
         let was: bool = self.ui.data(|d| d.get_temp(id)).unwrap_or_default();
         self.ui.data_mut(|d| d.insert_temp(id, held));
-        r.widget_info(|| WidgetInfo::slider(true, f64::from(*value), ""));
+        r.widget_info(|| WidgetInfo::slider(enabled, f64::from(*value), ""));
         Slide { r, changed: *value != before, stopped: was && !held }
+    }
+    /// `ImGui::BBLSliderScalarIn`, with its step markers and caption to the right.
+    pub fn levels(&mut self, id: &str, value: &mut usize, labels: &[String; 5], wide: f32, enabled: bool) -> bool {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let r = self.ui.interact(
+            place,
+            self.ui.id().with(id),
+            if enabled { Sense::click_and_drag() } else { Sense::hover() },
+        );
+        let old = *value;
+        if let Some(pos) = r.interact_pointer_pos().filter(|_| r.is_pointer_button_down_on() || r.clicked()) {
+            *value = (5. * (pos.x - place.left()) / wide).round().clamp(0., 4.) as usize;
+        }
+        let markers = std::array::from_fn::<_, 5, _>(|i| {
+            pos2(place.left() + if i == 0 { 2. } else { wide * i as f32 / 5. }, place.center().y)
+        });
+        let share = if enabled { 1. } else { 0.5 };
+        let gray = Color32::from_gray(207).gamma_multiply(share);
+        let teal = TEAL.gamma_multiply(share);
+        let painter = self.ui.painter();
+        let radius = (FRAME - 10.) / 2.;
+        let pad = (FRAME / 5.5).floor();
+        painter.line_segment([markers[0], markers[4]], Stroke::new(1., gray));
+        for p in markers {
+            painter.circle_filled(p, radius - pad, gray);
+        }
+        let p = markers[*value];
+        painter.circle_filled(p, radius, teal);
+        painter.circle_filled(p, radius - pad - 1., Color32::WHITE.gamma_multiply(share));
+        let text = &labels[*value];
+        let start = place.left() + 0.9 * wide + 4.;
+        let text = Rect::from_min_size(pos2(start, place.center().y - FONT / 2.), vec2(self.width(text), FONT));
+        self.far.x = self.far.x.max(text.right());
+        self.paint(text, &labels[*value], teal);
+        r.widget_info(|| WidgetInfo::slider(enabled, *value as f64, &labels[*value]));
+        *value != old
     }
     /// `ImGui::BBLDragFloat`: a click opens the number for typing. What is not a number is left empty.
     pub fn drag(&mut self, id: &str, value: &mut f32, wide: f32, decimals: usize, unit: &str) -> bool {

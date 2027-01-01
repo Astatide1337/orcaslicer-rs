@@ -415,8 +415,10 @@ fn direct_triangle_count_survives_render() {
     g.by_count = true;
     g.target = 8;
     let _ = Context::default().run(Default::default(), |ctx| {
-        CentralPanel::default().show(ctx, |ui| {
-            g.controls(ui, &e.scene).unwrap();
+        let mut app = App::new(std::path::Path::new(""));
+        app.editor.scene = e.scene.clone();
+        crate::panel::im::show(ctx, "simplify", Pos2::ZERO, ctx.content_rect(), |im| {
+            g.simplify_panel(im, &mut app);
         });
     });
     assert_eq!(g.target, 8);
