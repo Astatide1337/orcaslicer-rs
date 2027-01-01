@@ -5,6 +5,7 @@ use crate::{App, frame, tree::Action, tree::Choices};
 use eframe::egui::*;
 use orca_edit::{Alignment, align_instances};
 use orca_model::{ConversionType, ModelVolumeType as Kind};
+use orca_plates::BED_EPSILON;
 
 /// What the right button was pressed on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,7 +42,15 @@ enum Pick {
     /// A text or an SVG to add: as a part of a kind, or on its own.
     Emboss(Option<orca_model::ModelVolumeType>, bool),
     Edit(&'static str),
+    /// Turns this setting of the object to the value.
+    Flush(&'static str, bool),
 }
+
+const FLUSH: [(&str, &str); 3] = [
+    ("Flush into objects' infill", "flush_into_infill"),
+    ("Flush into this object", "flush_into_objects"),
+    ("Flush into objects' support", "flush_into_support"),
+];
 
 const SHAPES: [(&str, &str, &str); 6] = [
     ("Cube", "menu_obj_cube", "add_primitive_cube"),
@@ -135,6 +144,10 @@ struct State {
     shaped: bool,
     /// The one chosen part is a text (`true`) or an SVG.
     editable: Option<bool>,
+    /// The object is a piece of a cut.
+    cut: bool,
+    /// What each of `FLUSH` is now, on a plate with several filaments.
+    flush: Option<[bool; 3]>,
 }
 #[derive(Default, PartialEq)]
 enum Level {
@@ -165,9 +178,9 @@ impl Menu<'_> {
         let key = frame::menu_shortcut(id);
         self.entry(ui, label, &key, "", on, Pick::Run(id));
     }
-    fn check(&mut self, ui: &mut Ui, label: &str, key: &str, on: bool, pick: Pick) {
+    fn check(&mut self, ui: &mut Ui, label: &str, key: &str, on: bool, enabled: bool, pick: Pick) {
         let label = self.app.tr(label);
-        let response = self.app.menu_row(ui, &label, key, "", true);
+        let response = self.app.menu_row(ui, &label, key, "", enabled);
         check_mark(ui, response.rect.left_center() + vec2(12., 0.), on);
         if response.clicked() {
             self.picked = Some(pick);
@@ -281,8 +294,8 @@ impl Menu<'_> {
     }
     fn printable(&mut self, ui: &mut Ui) {
         let (printable, auto_drop) = (self.state.printable, self.state.auto_drop);
-        self.check(ui, "Printable", "V", printable, Pick::Run("toggle_printable"));
-        self.check(ui, "Auto Drop", "", auto_drop, Pick::Run("toggle_auto_drop"));
+        self.check(ui, "Printable", "V", printable, true, Pick::Run("toggle_printable"));
+        self.check(ui, "Auto Drop", "", auto_drop, true, Pick::Run("toggle_auto_drop"));
     }
     fn process(&mut self, ui: &mut Ui, table: bool) {
         self.entry(ui, "Edit Process Settings", "", "", true, Pick::ProcessSettings);
@@ -355,6 +368,10 @@ impl Menu<'_> {
     /// `MenuFactory::create_extra_object_menu`
     fn object(&mut self, ui: &mut Ui) {
         self.edit_shape(ui);
+        if self.state.cut {
+            self.entry(ui, "Invalidate cut info", "", "cut_", true, Pick::Tree(Action::ForgetCut));
+            frame::menu_separator(ui);
+        }
         let key = frame::menu_shortcut("clone_selected");
         self.entry(ui, "Clone", &key, "", true, Pick::Run("clone_selected"));
         self.sub(ui, "Instances", "", true, |m, ui| {
@@ -396,7 +413,16 @@ impl Menu<'_> {
         }
         let range = Pick::Tree(Action::Range(self.state.range));
         self.entry(ui, "Height Range Modifier", "", "height_range_modifier", true, range);
+        frame::menu_separator(ui);
         self.change_filament(ui);
+        if let Some(now) = self.state.flush {
+            self.sub(ui, "Flush Options", "", true, |m, ui| {
+                let tower = m.app.editor.scene.config.bool("enable_prime_tower").unwrap_or(false);
+                for ((label, key), now) in FLUSH.into_iter().zip(now) {
+                    m.check(ui, label, "", now, tower, Pick::Flush(key, !now));
+                }
+            });
+        }
         self.printable(ui);
         frame::menu_separator(ui);
         self.process(ui, true);
@@ -474,7 +500,7 @@ impl Menu<'_> {
         self.change_filament(ui);
         self.change_type(ui);
         let auto_drop = self.state.auto_drop;
-        self.check(ui, "Auto Drop", "", auto_drop, Pick::Run("toggle_auto_drop"));
+        self.check(ui, "Auto Drop", "", auto_drop, true, Pick::Run("toggle_auto_drop"));
         frame::menu_separator(ui);
         self.process(ui, false);
         frame::menu_separator(ui);
@@ -493,7 +519,7 @@ impl Menu<'_> {
                     let label = m.app.tr(label);
                     frame::menu_label(ui, &label, "", false);
                 } else {
-                    m.check(ui, label, "", now, Pick::Tree(Action::Type(kind)));
+                    m.check(ui, label, "", now, true, Pick::Tree(Action::Type(kind)));
                 }
             }
         });
@@ -501,7 +527,7 @@ impl Menu<'_> {
             self.sub(ui, "Precise Seam Type", "menu_precise_seam_type", true, |m, ui| {
                 for (label, kind) in SEAMS {
                     let now = m.state.kinds.contains(&kind);
-                    m.check(ui, label, "", now, Pick::Tree(Action::Type(kind)));
+                    m.check(ui, label, "", now, true, Pick::Tree(Action::Type(kind)));
                 }
             });
         }
@@ -557,7 +583,7 @@ impl Menu<'_> {
         self.add_models(ui);
         frame::menu_separator(ui);
         let labels = self.state.labels;
-        self.check(ui, "Show Labels", "", labels, Pick::Run("show_labels"));
+        self.check(ui, "Show Labels", "", labels, true, Pick::Run("show_labels"));
     }
 }
 
@@ -595,6 +621,8 @@ impl App {
         state.dropped = boxes.iter().all(|b| b.min[2].abs() < 1e-4);
         let o = selected[0];
         state.parts = o.volumes.len();
+        state.cut = o.cut_id.is_some();
+        state.flush = (state.filaments > 1).then(|| self.flush_options(o)).flatten();
         let splittable = o.volumes.first().is_some_and(|v| v.mesh.is_splittable());
         state.splittable = splittable;
         state.splits =
@@ -631,6 +659,19 @@ impl App {
         let lo = o.layer_config_ranges.iter().last().map_or(0., |r| r.0[1]);
         state.range = [lo, lo + 2.];
         state
+    }
+    /// `MenuFactory::append_menu_items_flush_options`
+    fn flush_options(&self, o: &orca_model::ModelObject) -> Option<[bool; 3]> {
+        let s = &self.editor.scene;
+        let around = s.frame(crate::manipulation::Space::World)?;
+        let [low, high] = s.plate_box(s.current);
+        let inside = (0..2).all(|k| {
+            around.center[k] - around.half[k] >= low[k] - BED_EPSILON
+                && around.center[k] + around.half[k] <= high[k] + BED_EPSILON
+        });
+        let used = s.plates.plates[s.current].get_extruders(&s.model, &s.config, false).ok()?;
+        let now = |(_, key): (&str, &str)| o.config.bool(key).or(s.config.bool(key)).unwrap_or(false);
+        (inside && used.len() > 1).then(|| FLUSH.map(now))
     }
     /// Draws the menu for `target` and returns what was picked from it.
     fn context_entries(&mut self, ui: &mut Ui, target: Target) -> Option<Pick> {
@@ -702,6 +743,13 @@ impl App {
                 });
                 Ok(())
             }
+            Pick::Flush(key, on) => self.editor.edit(|s| {
+                for &i in &s.selected {
+                    let config = &mut s.model.objects[i].config;
+                    config.set(key, orca_config::Value::Bool(on)).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }),
             Pick::PasteSettings => match self.prepare.copied_settings.clone() {
                 Some(config) => self.editor.edit(|s| {
                     let chosen = s.chosen();
@@ -837,5 +885,33 @@ mod tests {
         assert!(objects[1].config.get("wall_loops").is_some());
         app.run_pick(Pick::Lock(0), &ctx);
         assert!(app.editor.scene.plates.plates[0].locked);
+    }
+
+    /// Two cubes of different filaments, one of them a piece of a cut.
+    #[test]
+    fn a_piece_forgets_its_cut_and_an_object_takes_the_flushed_filament() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        let cube = std::path::Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        app.editor.load(cube).unwrap();
+        app.editor.load(cube).unwrap();
+        let s = &mut app.editor.scene;
+        s.config.set("filament_colour", orca_config::Value::Strings(vec!["#FF0000".into(), "#00FF00".into()])).unwrap();
+        s.selected = [1].into();
+        assert_eq!(app.flush_options(&app.editor.scene.model.objects[1]), None);
+        let cut = Some(orca_model::CutId { id: 1, check_sum: 2, connectors_cnt: 0 });
+        let s = &mut app.editor.scene;
+        s.model.objects[1].config.set("extruder", orca_config::Value::Int(2)).unwrap();
+        s.model.objects.iter_mut().for_each(|o| o.cut_id = cut.clone());
+        for o in &mut s.model.objects {
+            o.ensure_on_bed(false);
+        }
+        let now = |app: &App| app.flush_options(&app.editor.scene.model.objects[1]);
+        assert_eq!(now(&app), Some([false, false, true]));
+        app.run_pick(Pick::Flush("flush_into_objects", true), &ctx);
+        assert_eq!(now(&app), Some([false, true, true]));
+        app.run_pick(Pick::Tree(Action::ForgetCut), &ctx);
+        assert!(app.editor.scene.model.objects.iter().all(|o| o.cut_id.is_none()));
     }
 }

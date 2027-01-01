@@ -59,6 +59,8 @@ pub(super) enum Action {
     RangeAfter(usize),
     InvalidRange,
     Separate,
+    /// `ObjectList::invalidate_cut_info_for_object`
+    ForgetCut,
 }
 /// Whether every edge has two triangles, which subdivision needs. Kept by egui, as the menu asks every frame.
 pub(super) fn closed(ui: &Ui, v: &orca_model::ModelVolume) -> bool {
@@ -300,6 +302,12 @@ impl Scene {
                 self.selected = (i..i + result.len()).collect();
                 self.model.objects.splice(i..=i, result);
                 self.focus = None;
+            }
+            Action::ForgetCut => {
+                if let Some(cut) = o.cut_id.clone() {
+                    let pieces = self.model.objects.iter_mut().filter(|o| o.cut_id.as_ref() == Some(&cut));
+                    pieces.for_each(orca_model::ModelObject::invalidate_cut);
+                }
             }
             Action::Separate => {
                 if o.instances.len() < 2 {
