@@ -326,46 +326,44 @@ impl App {
         let s = a.scene.as_mut().unwrap();
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let mut reset = self.fit.take().is_some();
-        self.camera.navigate(ui, &r, s, &mut reset, &mut self.previous_size, &mut self.desktop);
+        let grabbed = a.measure.as_mut().map(|tool| tool.measure_pointer(s, &self.camera, &r));
+        let grabbed = grabbed.transpose().unwrap_or_else(|e| {
+            self.message = e;
+            None
+        });
+        if grabbed != Some(true) {
+            self.camera.navigate(ui, &r, s, &mut reset, &mut self.previous_size, &mut self.desktop);
+        }
         let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
+            && a.measure.is_none()
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
             let hit = gizmo::pick(s, m, V2::new(2. * p.x, -2. * p.y));
-            if let Some(tool) = &mut a.measure {
-                tool.measure_point(ui.input(|i| i.modifiers.shift));
-                if let Some(h) = hit
-                    && s.selected.contains(&h.object)
-                    && let Err(e) = tool.select(s, h)
-                {
-                    self.message = e;
-                }
-            } else {
-                if !ui.input(|i| i.modifiers.command) {
-                    s.selected.clear();
-                }
-                if let Some(h) = hit
-                    && !s.selected.insert(h.object)
-                {
-                    s.selected.remove(&h.object);
-                }
-                self.view = None;
+            if !ui.input(|i| i.modifiers.command) {
+                s.selected.clear();
             }
+            if let Some(h) = hit
+                && !s.selected.insert(h.object)
+            {
+                s.selected.remove(&h.object);
+            }
+            self.view = None;
         }
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
                 self.view = Some(Arc::new(render::View::build(rs, s, self.editor.revision, false, false, None, false)));
             }
-            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, Default::default());
+            let faces = a.measure.as_ref().map(|tool| tool.measure_faces(s, &self.camera)).unwrap_or_default();
+            let extra = render::Extra { faces: &faces, ..Default::default() };
+            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, extra);
         }
         if let Some(mut tool) = a.measure.take() {
-            tool.draw_picks(&ui.painter_at(rect), |p| {
-                let v = m.project_point3(glam::DVec3::from(p).as_vec3());
-                rect.center() + vec2(v.x, -v.y) * rect.size() * 0.5
-            });
             let anchor = self.tool_anchor(rect);
             tool.measure_units(self.desktop.flag("use_inches"));
+            let unit = self.tr(if self.desktop.flag("use_inches") { "in" } else { "mm" });
+            tool.draw_dimensions(ui, m, self.camera.zoom, (rect, &unit));
             let done = crate::panel::im::show(ui.ctx(), "assembly_view_measure", anchor, rect, |im| {
                 self.measure_panel(im, &mut tool)
             });

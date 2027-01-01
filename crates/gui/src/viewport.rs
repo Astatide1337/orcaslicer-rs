@@ -73,7 +73,7 @@ impl App {
             };
         let cut = {
             let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
-            self.grab_cut(ui, r, m)
+            self.grab_tool(ui, r, m)
         };
         let cam = &mut self.camera;
         if !plane
@@ -212,10 +212,11 @@ impl App {
         let shown = self.shown_parts();
         let window = self.prepare.window();
         let boolean = window.is_some_and(|g| g.id == "gizmo_mesh_boolean");
+        let cutting = window.is_some_and(|g| g.id == "gizmo_cut");
         let preview_wireframe = window.and_then(|g| g.simplify_wireframe());
         let scene = &mut self.editor.scene;
-        let cut = self.prepare.window().and_then(|g| g.look(scene, m, self.camera.zoom));
-        let only = scene.active_instance().filter(|_| ears || cut.is_some() || boolean || self.prepare.brush.is_some());
+        let cut = self.prepare.window().and_then(|g| g.look(scene, &self.camera, m));
+        let only = scene.active_instance().filter(|_| ears || cutting || boolean || self.prepare.brush.is_some());
         let copies: usize = scene.model.objects.iter().map(|o| o.instances.len()).sum();
         self.notices.hiding(only.is_some() && copies > 1, &self.cat);
         if !boolean {
@@ -232,7 +233,9 @@ impl App {
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
             let halves = preview.is_some();
             let only = only.filter(|_| !halves);
-            if self.view.as_ref().is_none_or(|v| (v.revision, v.plate, v.only) != (revision, scene.current, only)) {
+            let alone = self.prepare.window().is_some_and(|g| g.measures());
+            let wanted = (revision, scene.current, only, alone);
+            if self.view.as_ref().is_none_or(|v| (v.revision, v.plate, v.only, v.alone) != wanted) {
                 self.view = Some(Arc::new(render::View::build_scene(
                     rs,
                     preview.unwrap_or(scene),
@@ -244,6 +247,7 @@ impl App {
                         axes: shown.axes,
                         focus,
                         only,
+                        alone,
                         halves,
                         preview_wireframe,
                     },

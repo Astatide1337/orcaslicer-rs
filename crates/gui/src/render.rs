@@ -445,6 +445,7 @@ pub struct View {
     geometry: Geometry,
     pub plate: usize,
     pub only: Option<(usize, usize)>,
+    pub alone: bool,
     pub ghosts: Vec<(i32, orca_geometry::BoundingBoxf3)>,
 }
 #[derive(Default)]
@@ -455,6 +456,8 @@ pub(super) struct PrepareView {
     pub focus: bool,
     /// `InstancesHider`: the one copy that a tool shows, without what is below the plate
     pub only: Option<(usize, usize)>,
+    /// `toggle_selected_volume_visibility`: the other objects are hidden
+    pub alone: bool,
     /// The objects are the pieces of a cut, and the selected ones are from above it.
     pub halves: bool,
 }
@@ -484,6 +487,7 @@ impl View {
                 axes: show_axes,
                 focus: false,
                 only: None,
+                alone: false,
                 halves: false,
                 preview_wireframe: None,
             },
@@ -549,7 +553,8 @@ impl View {
         let (mut solid, mut clear) = (vec![], vec![]);
         shared.turn += u64::from(!bed_only);
         let colors = Filaments::new(scene);
-        for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
+        let objects = scene.model.objects.iter().enumerate();
+        for (i, o) in objects.filter(|(i, _)| !bed_only && (!options.alone || scene.selected.contains(i))) {
             for (instance, inst) in o.instances.iter().enumerate() {
                 if options.focus && !focused_instance(scene, i, instance)
                     || options.only.is_some_and(|only| only != (i, instance))
@@ -700,6 +705,7 @@ impl View {
             revision,
             plate: scene.current,
             only: options.only,
+            alone: options.alone,
             ghosts,
             geometry: Geometry { flat, counts, parts, places, projection, group, pipelines },
         }

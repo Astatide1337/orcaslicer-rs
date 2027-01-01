@@ -20,7 +20,7 @@ pub struct Look {
     pub canvas: Color32,
     pub hover: Color32,
     pub track: Color32,
-    dark: bool,
+    pub dark: bool,
 }
 /// The text of the sidebar: 11 points.
 pub const TEXT: f32 = 44. / 3.;
@@ -61,7 +61,8 @@ impl Look {
         self.pick(0x009688, 0x00675B)
     }
     pub fn toolbar(self) -> Color32 {
-        self.pick(0xFAFAFA, 0x36363B)
+        // toolbar_background.png
+        if self.dark { Color32::from_rgb(0x36, 0x36, 0x3B) } else { Color32::from_white_alpha(204) }
     }
     pub fn toolbar_icon(self, enabled: bool) -> Color32 {
         if enabled { self.pick(0x2B3436, 0xB6B6B6) } else { self.pick(0xC8C8C8, 0x4C4C55) }

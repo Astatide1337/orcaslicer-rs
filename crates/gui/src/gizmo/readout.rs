@@ -1,12 +1,12 @@
 //! GLGizmoMeasure presentation uses a rounded conversion factor, including
 //! for XYZ. The clipboard contains the same string that is on screen.
 use super::*;
-use crate::panel::im::{Im, MARGIN, PAD, WARNING};
+use crate::panel::im::{Im, MARGIN, PAD, PLAIN, WARNING};
 const EPSILON: f64 = 1e-4;
 #[derive(Clone, Copy, Default)]
 pub(super) struct Units(pub bool);
 impl Units {
-    fn convert(self, v: f64) -> f64 {
+    pub fn convert(self, v: f64) -> f64 {
         if self.0 { v * 0.0393700787 } else { v }
     }
     fn length(self, v: f64) -> String {
@@ -127,18 +127,30 @@ impl Gizmo {
         for (i, (name, colour)) in labels.iter().zip(COLOURS).enumerate() {
             let feature = match self.picks.get(i) {
                 None => app.tr("None"),
-                Some(p) => match &p.feature {
-                    Picked::Plane { .. } => app.tr("Plane"),
-                    Picked::Point(_) => app.tr(p.on_feature.unwrap_or("Vertex")),
-                    Picked::Edge([a, b], _) => {
-                        let length = self.units.convert(DVec3::from(*a).distance((*b).into()));
-                        format!("{} ({}: {length:.3} {unit})", app.tr("Edge"), app.tr("Length"))
+                Some(p) => {
+                    let what = match (p.source.as_ref().unwrap_or(&p.feature), p.center, p.source.is_some()) {
+                        (Picked::Edge(..), true, _) => "Center of edge",
+                        (Picked::Circle { .. }, true, _) => "Center of circle",
+                        (Picked::Edge(..), _, true) => "Point on edge",
+                        (Picked::Circle { .. }, _, true) => "Point on circle",
+                        (Picked::Plane { .. }, _, true) => "Point on plane",
+                        (Picked::Edge(..), ..) => "Edge",
+                        (Picked::Circle { .. }, ..) => "Circle",
+                        (Picked::Plane { .. }, ..) => "Plane",
+                        (Picked::Point(_), ..) => "Vertex",
+                    };
+                    let (size, length) = match &p.feature {
+                        Picked::Edge([a, b], _) => ("Length", DVec3::from(*a).distance((*b).into())),
+                        Picked::Circle { radius, .. } => ("Diameter", 2. * radius),
+                        _ => ("", 0.),
+                    };
+                    let what = app.tr(what);
+                    if size.is_empty() {
+                        what
+                    } else {
+                        format!("{what} ({}: {:.3} {unit})", app.tr(size), self.units.convert(length))
                     }
-                    Picked::Circle { radius, .. } => {
-                        let diameter = self.units.convert(2. * radius);
-                        format!("{} ({}: {diameter:.3} {unit})", app.tr("Circle"), app.tr("Diameter"))
-                    }
-                },
+                }
             };
             im.align();
             im.coloured(name, colour);
@@ -146,7 +158,7 @@ impl Gizmo {
             im.coloured(&feature, colour);
             if i < self.picks.len() {
                 im.same_line(cap + im.width(&feature) + 2. * space);
-                if im.icon_button(("reset", i), reset.clone(), &tip, vec2(18., 18.) + 2. * PAD).clicked() {
+                if im.glyph(("reset", i), reset.clone(), &tip).clicked() {
                     self.reset_pick(i);
                 }
             }
@@ -162,8 +174,12 @@ impl Gizmo {
         if !assembly {
             im.text(&app.tr("Measure"));
         }
-        let [a, b] = self.picks.as_slice() else { return Ok(None) };
+        let [a, b] = self.picks.as_slice() else {
+            im.nothing();
+            return Ok(None);
+        };
         if assembly && self.assembly_mode == 0 {
+            im.nothing();
             return Ok(None);
         }
         let result = measure::measure(a.feature.feature(), b.feature.feature(), true)?;
@@ -193,7 +209,9 @@ impl Gizmo {
             ("Z:", Color32::from_rgb(47, 136, 233)),
         ];
         let show_xyz = DVec3::from(xyz).length() > 0.01;
-        let gap = im.space;
+        // `ImGui::BeginTable` leaves 8 between columns and 2 above and below each row, and nothing else.
+        let gap = 8.;
+        let row = |im: &mut Im<'_>, by: f32| im.at.y += by;
         let input = im.width("-100.00") * 1.2;
         let label_column =
             im.widest(rows.iter().map(|(label, _)| label.as_str()).chain(show_xyz.then_some("X:"))) + MARGIN.x + gap;
@@ -203,18 +221,21 @@ impl Gizmo {
         let icon = app.icon(if app.desktop.flag("dark_color_mode") { "copy_menu_dark" } else { "copy_menu" });
         let tip = app.tr("Copy to clipboard");
         for (i, (label, value)) in rows.drain(..).enumerate() {
+            row(im, 2.);
             im.coloured(&label, look::TEAL);
             im.same_line(label_column);
             im.text(&value);
             im.same_line(value_column);
-            if im.icon_button(("copy", i), icon.clone(), &tip, vec2(18., 18.) + 2. * PAD).clicked() {
+            if im.glyph(("copy", i), icon.clone(), &tip).clicked() {
                 im.ui.ctx().copy_text(format!("{label}: {value}"));
             }
+            row(im, 2. - im.space);
         }
         let mut edit = None;
         if show_xyz {
             let can_move = assembly && result.can_set_xyz && a.hit.key() != b.hit.key();
             for (i, ((axis, color), value)) in axes.into_iter().zip(xyz).enumerate() {
+                row(im, 2.);
                 im.coloured(axis, color);
                 im.same_line(label_column);
                 let enabled = can_move && (i < 2 || a.hit.object == b.hit.object);
@@ -226,8 +247,10 @@ impl Gizmo {
                     displacement[i] = (next - value) * scale;
                     edit = Some(AssemblyEdit::Move(displacement));
                 }
+                row(im, 2. - im.space);
             }
         }
+        row(im, im.space);
         Ok(edit)
     }
 }
@@ -236,6 +259,7 @@ impl App {
     pub(crate) fn measure_panel(&mut self, im: &mut Im<'_>, g: &mut Gizmo) -> bool {
         let assembly = g.id == "gizmo_assembly";
         let space = 2. * im.width("  ");
+        im.pad = PLAIN;
         let mut edit = None;
         if assembly {
             let moving = im.width(&self.tr("(Moving)"));
@@ -322,6 +346,7 @@ impl App {
             ("Esc", "Cancel a feature until exit"),
         ]
         .map(|(keys, what)| (self.tr(keys), self.tr(what)));
+        im.pad = PAD;
         im.help(self.icon("toolbar_tooltip"), &shortcuts);
         im.same_line(0.);
         let done = self.tr("Done");
@@ -349,30 +374,9 @@ impl App {
             }
         }
         if let Some(edit) = edit {
-            let mut world = Transformation::default();
-            match self.editor.edit(|scene| {
-                world = g.apply_assembly(scene, edit, true)?;
-                Ok(())
-            }) {
+            match self.editor.edit(|scene| g.apply_assembly(scene, edit, true).map(|_| ())) {
                 Ok(()) => {
-                    let p = &mut g.picks[1];
-                    let delta = world.compose(p.hit.world.inverse());
-                    p.hit.world = world;
-                    let point = |v| delta.transform_point(v);
-                    let direction = |v| (DVec3::from(point(v)) - DVec3::from(delta.offset())).normalize().to_array();
-                    match &mut p.feature {
-                        Picked::Plane { origin, normal, edges, .. } => {
-                            *origin = point(*origin);
-                            *normal = direction(*normal);
-                            edges.iter_mut().for_each(|edge| *edge = edge.map(point));
-                        }
-                        Picked::Point(v) => *v = point(*v),
-                        Picked::Circle { center, normal, .. } => {
-                            *center = point(*center);
-                            *normal = direction(*normal);
-                        }
-                        Picked::Edge(edge, _) => *edge = edge.map(point),
-                    }
+                    g.picks[1].follow(&self.editor.scene);
                     self.view = None;
                     im.ui.ctx().request_repaint();
                 }

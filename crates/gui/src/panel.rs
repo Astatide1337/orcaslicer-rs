@@ -48,22 +48,24 @@ fn style(ui: &mut Ui) {
     style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0, 156, 136, 64);
     style.visuals.selection.stroke.color = ink(look);
 }
-fn ink(look: Look) -> Color32 {
+pub(crate) fn ink(look: Look) -> Color32 {
     look.pick(0x323A3D, 0xE6E6E7)
 }
 /// `ImGuiCol_Border` of ImGui's dark colours, which no style replaces.
 fn border() -> Color32 {
     Color32::from_rgba_unmultiplied(110, 110, 128, 128)
 }
-/// The width of a text in the panels as `ImGui::CalcTextSize` gives it, where each letter takes whole pixels.
+/// The width of a text in the panels as `ImGui::CalcTextSize` gives it, rounded up to whole pixels.
 pub(crate) fn width(ui: &Ui, text: &str) -> f32 {
     let font = FontId::proportional(TEXT);
-    ui.fonts_mut(|f| text.chars().map(|c| f.glyph_width(&font, c).round()).sum())
+    ui.fonts_mut(|f| text.chars().map(|c| f.glyph_width(&font, c)).sum::<f32>() + 0.999).floor()
 }
+/// ImGui rounds the height above the base line up.
+const LOWER: f32 = 1.;
 /// Writes at the left end of a row of 24.
 pub(crate) fn write(ui: &Ui, row: Pos2, text: &str) {
     let colour = ink(Look::of(ui));
-    ui.painter().text(row + vec2(0., 12.), Align2::LEFT_CENTER, text, FontId::proportional(TEXT), colour);
+    ui.painter().text(row + vec2(0., 12. + LOWER), Align2::LEFT_CENTER, text, FontId::proportional(TEXT), colour);
 }
 
 /// Whether a field of a panel had the cursor in this frame or the one before, so that Escape is for the field.
@@ -102,7 +104,8 @@ fn number_in(ui: &mut Ui, rect: Rect, id: Id, value: f64, format: Format<'_>) ->
             });
         });
     }
-    let edit = TextEdit::singleline(&mut text).id(id).frame(false).margin(Margin::symmetric(4, 3));
+    let edit =
+        TextEdit::singleline(&mut text).id(id).frame(false).margin(Margin { left: 4, right: 4, top: 4, bottom: 2 });
     let edit = edit.font(FontId::proportional(TEXT)).vertical_align(Align::Center);
     let edit = if centred { edit.horizontal_align(Align::Center) } else { edit };
     let r = ui.put(rect, edit.desired_width(rect.width()));
@@ -233,6 +236,10 @@ fn tick_in(ui: &mut Ui, place: Rect, square: f32, on: &mut bool, text: &str) -> 
 
 /// `ImGuiWrapper::tooltip` while a panel is drawn: beside the pointer, or below it if there is no room.
 pub(crate) fn tip(r: &Response, canvas: Rect, text: &str) {
+    tip_in(r, canvas, text, im::MARGIN);
+}
+/// A tooltip takes the margins of the window it belongs to.
+fn tip_in(r: &Response, canvas: Rect, text: &str, margin: Vec2) {
     // An open list keeps the pointer to itself.
     let over = r.enabled() && r.contains_pointer() && !Popup::is_any_open(&r.ctx);
     let (Some(at), false) = (r.ctx.pointer_hover_pos().filter(|_| over), text.is_empty()) else {
@@ -240,13 +247,13 @@ pub(crate) fn tip(r: &Response, canvas: Rect, text: &str) {
     };
     let painter = r.ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("panel tip")));
     let galley = painter.layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::WHITE);
-    let size = galley.size() + vec2(40., 20.);
+    let size = galley.size() + 2. * margin;
     let most = canvas.max - size - vec2(3., 3.);
     let place = if at.x + 24. <= most.x { vec2(24., 0.) } else { vec2(0., 24.) };
     let rect = Rect::from_min_size((at + place).min(most).max(canvas.min), size);
     let stroke = Stroke::new(1., border());
     painter.rect(rect, 3., Color32::from_rgba_unmultiplied(20, 20, 20, 240), stroke, StrokeKind::Inside);
-    painter.galley(rect.min + vec2(20., 10.), galley, Color32::WHITE);
+    painter.galley(rect.min + margin, galley, Color32::WHITE);
 }
 
 /// `ImGui::Separator` with the spacing around it.
@@ -271,9 +278,9 @@ pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) 
 /// The round button that lists what keys and pointer do, in `render_tooltip_button`.
 pub(crate) fn help(ui: &mut Ui, icon: Option<Image<'static>>, rows: &[(String, String)]) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(21.), Sense::hover());
-    help_at(ui, rect, r, icon, rows);
+    help_at(ui, (rect, ui.min_rect().left()), r, icon, rows);
 }
-fn help_at(ui: &Ui, rect: Rect, r: Response, icon: Option<Image<'static>>, rows: &[(String, String)]) {
+fn help_at(ui: &Ui, (rect, left): (Rect, f32), r: Response, icon: Option<Image<'static>>, rows: &[(String, String)]) {
     ui.painter().circle_filled(rect.center(), 10.5, Look::of(ui).accent());
     if let Some(icon) = icon {
         icon.paint_at(ui, rect.shrink(3.));
@@ -281,16 +288,26 @@ fn help_at(ui: &Ui, rect: Rect, r: Response, icon: Option<Image<'static>>, rows:
     if rows.is_empty() {
         return;
     }
-    r.on_hover_ui(|ui| {
-        ui.style_mut().override_font_id = Some(FontId::proportional(TEXT));
-        Grid::new("panel_help").num_columns(2).show(ui, |ui| {
-            for (keys, what) in rows {
-                ui.colored_label(TEAL, format!("{keys}: "));
-                ui.label(what);
-                ui.end_row();
-            }
-        });
-    });
+    if !r.contains_pointer() {
+        return;
+    }
+    // `BeginTooltip2` at the left of the panel, one row below its content
+    let keys: Vec<String> = rows.iter().map(|(key, _)| format!("{key}: ")).collect();
+    let second = rows.iter().map(|(key, _)| width(ui, key)).fold(0., f32::max) + width(ui, ": ") + 35.;
+    let wide = second + rows.iter().map(|(_, what)| width(ui, what)).fold(0., f32::max) + im::MARGIN.x;
+    let size = vec2(wide, 28. * rows.len() as f32 - 10. + 2. * im::MARGIN.y);
+    let most = ui.ctx().content_rect().max - size - vec2(3., 3.);
+    let at = pos2(left - im::MARGIN.x, rect.top() + 52.).min(most);
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::new("panel help")));
+    let place = Rect::from_min_size(at, size);
+    painter.rect_filled(place, 3., Color32::from_rgba_unmultiplied(20, 20, 20, 240));
+    for (i, (key, (_, what))) in keys.iter().zip(rows).enumerate() {
+        let y = place.top() + im::MARGIN.y + 28. * i as f32 + 9. + LOWER;
+        for (x, text, gray) in [(im::MARGIN.x, key, 172), (second, what, 255)] {
+            let at = pos2(place.left() + x, y);
+            painter.text(at, Align2::LEFT_CENTER, text, FontId::proportional(TEXT), Color32::from_gray(gray));
+        }
+    }
 }
 
 #[cfg(test)]

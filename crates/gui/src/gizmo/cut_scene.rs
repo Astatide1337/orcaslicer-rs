@@ -92,10 +92,14 @@ impl Gizmo {
                 self.parts.as_ref().is_none_or(|p| p.both_sides())
             }
     }
-    pub(crate) fn look(&self, scene: &Scene, m: Mat4, zoom: f64) -> Option<Look> {
+    pub(crate) fn look(&self, scene: &Scene, camera: &camera::Camera, m: Mat4) -> Option<Look> {
+        if self.measures() {
+            return Some(Look { faces: self.measure_faces(scene, camera), ..Default::default() });
+        }
         if self.id != "gizmo_cut" {
             return None;
         }
+        let zoom = camera.zoom;
         let o = &scene.model.objects[self.selected];
         let groove = self.joinery.mode == Joint::Groove;
         let center = self.base(scene) + DVec3::from(self.center);
@@ -540,11 +544,11 @@ impl App {
     }
 }
 
-fn project(m: Mat4, rect: Rect, p: DVec3) -> Pos2 {
+pub(super) fn project(m: Mat4, rect: Rect, p: DVec3) -> Pos2 {
     let q = m.project_point3(p.as_vec3());
     rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
 }
-fn ndc(rect: Rect, pos: Pos2) -> V2 {
+pub(super) fn ndc(rect: Rect, pos: Pos2) -> V2 {
     let q = (pos - rect.center()) / rect.size();
     V2::new(2. * q.x, -2. * q.y)
 }

@@ -4,9 +4,11 @@ mod settings;
 mod uv_editor;
 use super::*;
 use crate::section::Section;
-use glam::Mat4;
+use glam::{DVec3, Mat4};
 use orca_edit::{PaintChannel, PaintStroke, PaintTool};
+use orca_mesh::IndexedTriangleSet;
 use orca_model::{FacetsAnnotation, ModelVolume};
+use std::sync::{Mutex, Weak};
 
 pub(super) struct Brush {
     pub channel: Option<PaintChannel>,
@@ -79,6 +81,43 @@ pub(super) fn section_hit(
 ) -> Option<Hit> {
     hit_volumes(scene, m, p, section, only, false)
 }
+/// As many triangles as one box holds
+const CHUNK: usize = 64;
+/// What was worked out for each mesh that is still there
+pub(crate) struct PerMesh<T>(Mutex<Vec<(Weak<IndexedTriangleSet>, Arc<T>)>>);
+impl<T> PerMesh<T> {
+    pub const fn new() -> Self {
+        Self(Mutex::new(vec![]))
+    }
+    pub fn get(&self, mesh: &Arc<IndexedTriangleSet>, make: impl FnOnce(&IndexedTriangleSet) -> T) -> Arc<T> {
+        let Ok(mut known) = self.0.lock() else { return Arc::new(make(mesh)) };
+        let key = Arc::downgrade(mesh);
+        if let Some((_, value)) = known.iter().find(|k| k.0.ptr_eq(&key)) {
+            return value.clone();
+        }
+        known.retain(|k| k.0.strong_count() > 0);
+        let value = Arc::new(make(mesh));
+        known.push((key, value.clone()));
+        value
+    }
+}
+/// The boxes around each so many triangles of a mesh, which are near each other in most files.
+fn boxes(mesh: &Arc<IndexedTriangleSet>) -> Arc<Vec<[DVec3; 2]>> {
+    static KNOWN: PerMesh<Vec<[DVec3; 2]>> = PerMesh::new();
+    KNOWN.get(mesh, |mesh| {
+        let around = |faces: &[[usize; 3]]| {
+            let points = faces.iter().flatten().map(|&i| Vec3::from(mesh.vertices()[i]).as_dvec3());
+            points.fold([DVec3::INFINITY, DVec3::NEG_INFINITY], |[lo, hi], p| [lo.min(p), hi.max(p)])
+        };
+        mesh.indices().chunks(CHUNK).map(around).collect()
+    })
+}
+/// Whether a line from `a` along `d` may pass a box, with some room for rounding.
+fn passes([lo, hi]: [DVec3; 2], a: DVec3, d: DVec3) -> bool {
+    let room = DVec3::splat(1e-4 * (1. + (hi - lo).max_element() + a.abs().max_element()));
+    let (s, t) = ((lo - room - a) / d, (hi + room - a) / d);
+    s.min(t).max_element() <= s.max(t).min_element()
+}
 pub(super) fn hit_volumes(
     scene: &scene::Scene,
     m: Mat4,
@@ -97,7 +136,14 @@ pub(super) fn hit_volumes(
             }
             for (volume, v) in o.volumes.iter().enumerate().filter(|(_, v)| modifiers || v.is_model_part()) {
                 let transform = inst.transform.compose(v.transform);
-                for (facet, f) in v.mesh.indices().iter().enumerate() {
+                let back = transform.inverse();
+                // With perspective a depth of 1 is infinitely far away.
+                let [from, to] = [0., 0.5].map(|z| {
+                    DVec3::from(back.transform_point(inverse.project_point3(p.extend(z)).as_dvec3().to_array()))
+                });
+                let near: Vec<_> = boxes(&v.mesh).iter().map(|&b| passes(b, from, to - from)).collect();
+                let faces = v.mesh.indices().iter().enumerate();
+                for (facet, f) in faces.filter(|(i, _)| near[i / CHUNK]) {
                     let [a, b, c] = f
                         .map(|idx| m.project_point3(Vec3::from(transform.transform_point_f32(v.mesh.vertices()[idx]))));
                     let (u, v, w) = ((b - a).truncate(), (c - a).truncate(), p - a.truncate());
@@ -836,5 +882,40 @@ mod tests {
         assert_eq!(v.mesh.vertices(), original.vertices());
         assert!(!v.texture_displacement_facets[7].is_empty());
         Ok(())
+    }
+}
+#[cfg(test)]
+mod picking {
+    use super::*;
+    /// The boxes may only leave out triangles that the line misses.
+    #[test]
+    fn boxes_hide_no_triangle() {
+        let mesh = Arc::new(orca_mesh::its_make_sphere(10., 0.05));
+        let boxes = boxes(&mesh);
+        let corner = |k: usize| Vec3::from(mesh.vertices()[k]).as_dvec3();
+        let mut seed = 7u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / f64::from(1u32 << 31) * 2. - 1.
+        };
+        let mut hits = 0;
+        for i in 0..300 {
+            let a = DVec3::new(next(), next(), next()) * 30.;
+            // Some lines run along an axis, where a slab has no width to divide by.
+            let d = if i % 3 == 0 { DVec3::AXES[i / 3 % 3] } else { DVec3::new(next(), next(), next()) };
+            let a = if i % 3 == 0 { a / 4. - d * 50. } else { a };
+            for (k, f) in mesh.indices().iter().enumerate() {
+                let [p, q, r] = f.map(corner);
+                let (u, v) = (q - p, r - p);
+                let n = d.cross(v);
+                let (s, w) = (1. / u.dot(n), a - p);
+                let (x, y) = (w.dot(n) * s, d.dot(w.cross(u)) * s);
+                if x >= 0. && y >= 0. && x + y <= 1. {
+                    hits += 1;
+                    assert!(passes(boxes[k / CHUNK], a, d), "line {i}, triangle {k}");
+                }
+            }
+        }
+        assert!(hits > 100, "{hits}");
     }
 }
