@@ -156,7 +156,7 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             if mode == "step-coarse" {
                 opts.deflection = orca_occt::Deflection { chord: 0.05, angle: 0.3 };
             }
-            load_step_with_options(path, opts).map(|model| Project { model, ..Default::default() })
+            load_step_exact(path, opts).map(|model| Project { model, ..Default::default() })
         }
         "step" => load_step(path).map(|model| Project { model, ..Default::default() }),
         "scene-paint" => {
@@ -478,6 +478,19 @@ fn rectangular_step_trims() {
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/plane.txt"));
 }
 
+/// A part that the port of the original's mesher doesn't cover yet
+#[test]
+fn a_tube_opens_with_its_volume() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/tube.step");
+    assert!(load_step_exact(&file, StepOptions::default()).is_err());
+    let model = load_step_with_options(&file, StepOptions::default()).unwrap();
+    let mesh = orca_mesh::TriangleMesh::new((*model.objects[0].volumes[0].mesh).clone());
+    let stats = mesh.stats();
+    assert_eq!(stats.open_edges, 0);
+    let volume = std::f64::consts::PI * (64. - 36.) * 20.;
+    assert!((stats.volume as f64 / volume - 1.).abs() < 1e-3, "{}", stats.volume);
+}
+
 /// Recorded with oracle/formats/svg_outlines.py
 #[test]
 fn reference_svg_outlines() {
@@ -524,7 +537,7 @@ fn reference_svg_prism() {
 )]
 fn reference_step_cylinder() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
-    let model = load_step_exact(&folder.join("cylinder.step")).unwrap();
+    let model = load_step_exact(&folder.join("cylinder.step"), StepOptions::default()).unwrap();
     let p = Project { model, ..Default::default() };
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/cylinder.txt"));
 }

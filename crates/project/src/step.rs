@@ -431,26 +431,28 @@ impl Default for StepOptions {
         Self { deflection: orca_occt::STEP, split_compound: false }
     }
 }
+/// The original's mesh where the port covers the file, otherwise one of the
+/// same fineness.
 pub fn load_step_with_options(path: &Path, options: StepOptions) -> Result<Model> {
+    read_step(path, options, true)
+}
+pub fn load_step(path: &Path) -> Result<Model> {
+    read_step(path, StepOptions::default(), true)
+}
+/// An error for a file that the port does not cover yet
+pub fn load_step_exact(path: &Path, options: StepOptions) -> Result<Model> {
+    read_step(path, options, false)
+}
+fn read_step(path: &Path, options: StepOptions, any: bool) -> Result<Model> {
     let d = options.deflection;
     if ![d.chord, d.angle].into_iter().all(|v| v.is_finite() && v > 1e-7) {
         return Err(bad());
     }
-    read_step(path, Some(options))
-}
-pub fn load_step(path: &Path) -> Result<Model> {
-    read_step(path, None)
-}
-pub fn load_step_exact(path: &Path) -> Result<Model> {
-    load_step_with_options(path, StepOptions::default())
-}
-fn read_step(path: &Path, native: Option<StepOptions>) -> Result<Model> {
     let mut data = Vec::new();
     std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
     if data.len() as u64 > LIMIT {
         return Err(bad());
     }
-    let options = stepmesh::Options { max_triangles: Some(MANY), ..Default::default() };
     let mut model = Model::default();
     let obj = model.add_object();
     obj.name = crate::mesh::object_name(path);
@@ -468,15 +470,23 @@ fn read_step(path: &Path, native: Option<StepOptions>) -> Result<Model> {
         v.source.volume_idx = Some(n);
         Ok(())
     };
-    match transfer_products(&data, native.unwrap_or_default()) {
+    match transfer_products(&data, options) {
         Ok(parts) => {
             for (name, mesh) in parts {
                 add(name, mesh)?;
             }
         }
-        Err(e) if native.is_some() => return Err(e),
+        Err(e) if !any => return Err(e),
         Err(_) => {
-            let m = stepmesh::read_step(&data, &options).map_err(|_| bad())?;
+            let options = stepmesh::Options {
+                linear_deflection: d.chord,
+                angular_deflection: d.angle,
+                max_triangles: Some(MANY),
+                // Faces of other programs can miss their edges by some.
+                max_boundary_gap: Some(0.5),
+            };
+            let m = stepmesh::read_step(&data, &options)
+                .map_err(|e| Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
             for solid in m.solids {
                 let vertices = solid.positions.into_iter().map(finite).collect::<Result<Vec<_>>>()?;
                 let faces = solid.triangles.into_iter().map(|f| f.map(|i| i as usize)).collect();
