@@ -909,3 +909,9 @@ the presets as it is.
 Post-processing scripts of Bambu printers run after slicing, as in the
 original. Plug-in pipelines still run at the export. A script of an upload with
 a project bundle gets the name of the upload, not the path of a temporary 3MF.
+
+On Linux the original always puts a dropped SVG in the middle of the bed. Here it
+goes where it is dropped, as its code intends and as it does on Windows.
+
+Drawings wider than 2.1 m in an emboss overflow the original's middle. That shift
+is not copied.

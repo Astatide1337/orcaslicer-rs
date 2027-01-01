@@ -174,7 +174,7 @@ pub fn surface_face_oriented(
     if reversed_runs.iter().try_fold(0usize, |a, b| a.checked_add(*b))? > wire.len() {
         return None;
     }
-    if uv.len() != wire.len() || !(3..=4096).contains(&uv.len()) || uv.iter().flatten().any(|x| !x.is_finite()) {
+    if uv.len() != wire.len() || uv.len() < 3 || uv.iter().flatten().any(|x| !x.is_finite()) {
         return None;
     }
     let lo = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
@@ -239,7 +239,8 @@ pub fn surface_face_oriented(
     let scaled: Vec<_> = nodes.iter().map(|p| [0, 1].map(|i| (p[i] - lo[i]) / delta[i])).collect();
     let control =
         refine.then_some(super::refine::Control { nodes: &mut nodes, eval: &evaluate, lo, delta, deflection });
-    let faces =
-        super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_runs, control, &[uv.len()])?;
+    let tolerance = [0, 1].map(|i| (1e-7 * (hi[i] - lo[i]) / delta[i]).max(super::TOLERANCE));
+    let links = super::links(wire, reversed_runs, &[uv.len()]);
+    let faces = super::with_interior(&scaled[..uv.len()], &links, &scaled[uv.len()..], control, tolerance)?;
     Some((nodes, faces.into_iter().map(|(_, f)| f).collect()))
 }

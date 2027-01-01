@@ -1,5 +1,5 @@
 //! nanosvg.h, with which the original reads drawings: Copyright (c) 2013-14 Mikko Mononen, zlib licence.
-//! The arithmetic and the handling of broken files follow it step by step. Colours are left out.
+//! The arithmetic and the handling of broken files follow it step by step. Of the colours only black is told apart.
 use std::f32::consts::PI;
 
 pub type P = [f32; 2];
@@ -55,6 +55,8 @@ pub struct Shape {
     pub fill: Paint,
     /// The id that is asked for, also when there is no such gradient.
     pub fill_gradient: String,
+    /// Filled with fully transparent black, which a model import takes for not filled.
+    pub clear: bool,
     pub even_odd: bool,
     pub stroke: Paint,
     pub stroke_gradient: String,
@@ -79,6 +81,8 @@ struct Attr {
     style: Shape,
     matrix: Matrix,
     font_size: f32,
+    black: bool,
+    fill_opacity: f32,
 }
 
 #[derive(Default)]
@@ -122,7 +126,7 @@ pub fn parse(data: &[u8], unit: &str, dpi: f32) -> Image {
         ..Default::default()
     };
     let mut p = Parser {
-        attrs: vec![Attr { style, matrix: IDENTITY, font_size: 0. }],
+        attrs: vec![Attr { style, matrix: IDENTITY, font_size: 0., black: true, fill_opacity: 1. }],
         points: vec![],
         paths: vec![],
         image: Image::default(),
@@ -375,6 +379,24 @@ fn angle(u: P, v: P) -> f32 {
     (if u[0] * v[1] < u[1] * v[0] { -1. } else { 1. }) * ratio.acos()
 }
 
+/// `nsvg__parseColor`, whether it gives black
+fn black(color: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(color);
+    let text = text.trim_start_matches(' ');
+    if let Some(hex) = text.strip_prefix('#') {
+        let n = hex.bytes().take_while(u8::is_ascii_hexdigit).count();
+        return n >= 3 && hex[..if n < 5 { 3 } else { n.min(6) }].bytes().all(|c| c == b'0');
+    }
+    let Some(parts) = text.strip_prefix("rgb(") else { return text == "black" };
+    let parts: Vec<_> = parts.split(')').next().unwrap_or_default().split(',').collect();
+    let zero = |part: &&str| {
+        let part = part.trim().trim_start_matches('+');
+        let (part, most) = part.strip_suffix('%').map_or((part, 0.), |p| (p, 0.5 / 2.55));
+        part.parse().is_ok_and(|v: f32| v <= most)
+    };
+    parts.len() == 3 && parts.iter().all(zero)
+}
+
 impl Parser {
     fn attr(&mut self) -> &mut Attr {
         self.attrs.last_mut().expect("the first one stays")
@@ -519,6 +541,9 @@ impl Parser {
                     None if value == b"none" => (Paint::None, None),
                     None => (Paint::Color, None),
                 };
+                if key == b"fill" && paint == Paint::Color {
+                    self.attr().black = black(value);
+                }
                 let s = &mut self.attr().style;
                 let (to, id) = match key {
                     b"fill" => (&mut s.fill, &mut s.fill_gradient),
@@ -529,6 +554,7 @@ impl Parser {
                     *id = gradient;
                 }
             }
+            b"fill-opacity" => self.attr().fill_opacity = opacity(value),
             b"opacity" => self.attr().style.opacity = opacity(value),
             b"stroke-width" => self.attr().style.stroke_width = self.length(value, 0., whole),
             b"stroke-dasharray" => self.attr().style.dashes = self.dashes(value),
@@ -556,7 +582,7 @@ impl Parser {
                 a.matrix = multiply(t, a.matrix);
             }
             b"id" => self.attr().style.id = string(&name(value)),
-            b"fill-opacity" | b"stroke-opacity" | b"stop-color" | b"stop-opacity" | b"offset" => {}
+            b"stroke-opacity" | b"stop-color" | b"stop-opacity" | b"offset" => {}
             _ => return false,
         }
         true
@@ -678,12 +704,13 @@ impl Parser {
         if self.paths.is_empty() {
             return;
         }
-        let Attr { style, matrix: t, .. } = self.attr().clone();
+        let Attr { style, matrix: t, black, fill_opacity, .. } = self.attr().clone();
         let (x, y) = ((t[0] * t[0] + t[2] * t[2]).sqrt(), (t[1] * t[1] + t[3] * t[3]).sqrt());
         let scale = (x + y) * 0.5;
         self.image.shapes.push(Shape {
             stroke_width: style.stroke_width * scale,
             dash_offset: style.dash_offset * scale,
+            clear: style.fill == Paint::Color && black && fill_opacity * 255. < 1.,
             dashes: style.dashes.iter().map(|d| d * scale).collect(),
             // The last path comes first.
             paths: std::mem::take(&mut self.paths).into_iter().rev().collect(),
