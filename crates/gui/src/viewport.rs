@@ -256,7 +256,11 @@ impl App {
             if let Some(view) = &self.view {
                 let free =
                     !ears && self.tool.is_none() && self.prepare.window().is_none() && self.prepare.brush.is_none();
-                let lines = if free { selection_box(scene) } else { vec![] };
+                let lines = match self.prepare.window().zip(only) {
+                    Some((g, at)) if boolean => g.operand_boxes(scene, at),
+                    _ if free => vec![(Vec3::ONE, selection_box(scene))],
+                    _ => vec![],
+                };
                 let (section, faces, split) = match cut {
                     Some(c) => (c.section.or(section), c.faces, c.split),
                     None => (section, faces, [0.; 4]),

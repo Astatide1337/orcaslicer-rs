@@ -186,8 +186,8 @@ impl Default for Shown {
 pub struct Extra<'a> {
     pub section: Option<crate::section::Section>,
     pub shown: Shown,
-    /// Lines with the depth of the scene.
-    pub lines: &'a [[Vec3; 2]],
+    /// Lines with the depth of the scene, and their colours.
+    pub lines: &'a [(Vec3, Vec<[Vec3; 2]>)],
     /// Triangles that go over the parts, with their depth.
     pub faces: &'a [Corner],
     /// The normal of the plane that cuts the object in two colours, and where it is on it. Nothing for no normal.
@@ -287,7 +287,7 @@ impl Shared {
             flat: pipeline(&[&view], "vs", vertex(36, &vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x2])),
             parts: pipeline(&[&view, &part], "vs_part", vertex(24, &vertex_attr_array![0=>Float32x3,1=>Float32x3])),
             // The corners of the lines are on the screen already.
-            lines: pipeline(&[&view], "vs_line", vertex(16, &vertex_attr_array![0=>Float32x4])),
+            lines: pipeline(&[&view], "vs_line", vertex(28, &vertex_attr_array![0=>Float32x4,1=>Float32x3])),
             layouts: [view, part],
             sampler: device.create_sampler(&SamplerDescriptor {
                 min_filter: FilterMode::Linear,
@@ -598,7 +598,8 @@ impl View {
                     } else {
                         Vec3::from_slice(&usual)
                     };
-                    let selected = selected && brush.is_none() && !options.halves;
+                    // `force_native_color`
+                    let selected = selected && brush.is_none() && !options.halves && options.only.is_none();
                     let shown = |[r, g, b, a]: [f32; 4]| {
                         let (rgb, a) = if printable { (Vec3::new(r, g, b), a) } else { (Vec3::ZERO, 0.5) };
                         (if selected { brighten(rgb) } else { rgb }, a)
@@ -735,7 +736,13 @@ impl View {
         );
         rs.queue.write_buffer(&self.geometry.projection, 0, bytemuck::cast_slice(&m.to_cols_array()));
         let size = glam::Vec2::new(rect.width(), rect.height());
-        let corners: Vec<_> = lines.iter().filter_map(|line| ribbon(m, size, line)).flatten().collect();
+        let corners: Vec<[f32; 7]> = lines
+            .iter()
+            .flat_map(|(color, lines)| {
+                let corners = lines.iter().filter_map(|line| ribbon(m, size, line)).flatten();
+                corners.map(|[x, y, z, w]| [x, y, z, w, color.x, color.y, color.z])
+            })
+            .collect();
         let lines = (!corners.is_empty()).then(|| {
             let contents = bytemuck::cast_slice(&corners);
             let buffer = util::BufferInitDescriptor { label: None, contents, usage: BufferUsages::VERTEX };
@@ -870,7 +877,7 @@ fn imex_and_towers(scene: &Scene, data: &mut Vec<Corner>, bounds: &mut Vec<(i32,
     }
 }
 
-/// A white line of 1.5 pixels as two triangles in the space of the screen, a hair before the edge that it lies on.
+/// A line of 1.5 pixels as two triangles in the space of the screen, a hair before the edge that it lies on.
 fn ribbon(m: Mat4, size: glam::Vec2, line: &[Vec3; 2]) -> Option<[[f32; 4]; 6]> {
     let [a, b] = line.map(|p| m * p.extend(1.));
     if a.w <= 0. || b.w <= 0. {

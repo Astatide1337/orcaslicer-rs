@@ -152,7 +152,10 @@ impl Gizmo {
                     }
                 }
             };
-            im.align();
+            // In Assembly the hint above the first row takes its alignment.
+            if i > 0 || self.id != "gizmo_assembly" {
+                im.align();
+            }
             im.coloured(name, colour);
             im.same_line(cap + space);
             im.coloured(&feature, colour);
@@ -267,7 +270,7 @@ impl App {
             im.align();
             im.text(&self.tr("Mode"));
             im.same_line(moving + 2.5 * space);
-            if let Some(mode) = im.combo("mode", im.width(&modes[1]) * 1.1 + PAD.x * 18., &modes, g.assembly_mode)
+            if let Some(mode) = im.combo("mode", im.width(&modes[1]) * 1.1 + im.pad.x * 18., &modes, g.assembly_mode)
                 && mode != g.assembly_mode
             {
                 g.assembly_mode = mode;
@@ -278,7 +281,8 @@ impl App {
             } else {
                 "Select 2 points or circles on objects and\nspecify distance between them."
             };
-            im.wrapped(&self.tr(tip), f32::INFINITY, im.ui.visuals().text_color());
+            im.align();
+            im.text(&self.tr(tip));
         }
         let names = match (assembly, g.assembly_mode) {
             (true, 0) => ["Face 1 (Fixed)", "Face 2 (Moving)"],
@@ -299,7 +303,7 @@ impl App {
             if im.primary(&label, pose.coincide).clicked() {
                 edit = Some(AssemblyEdit::Coincide);
             }
-            im.same_line(im.width(&label) + 2. * (PAD.x + space));
+            im.same_line(im.width(&label) + 2. * (im.pad.x + space));
             if im.button(&self.tr("Parallel"), pose.set_parallel).clicked() {
                 edit = Some(AssemblyEdit::Parallel);
             }
@@ -311,9 +315,11 @@ impl App {
                 edit = Some(AssemblyEdit::Flip);
             }
             if let Some(gap) = pose.parallel_distance {
+                // Without what rounding leaves of a sign
+                let gap = if gap.abs() < 1e-5 { 0. } else { gap };
                 let label = self.tr("Parallel distance:");
                 im.text(&label);
-                im.same_line(im.width(&label) + 2. * PAD.x + space);
+                im.same_line(im.width(&label) + 2. * im.pad.x + space);
                 if let Some(next) = im.input("gap", f64::from(gap), wide, true)
                     && (next - f64::from(gap)).abs() > EPSILON
                 {
@@ -323,7 +329,7 @@ impl App {
             if pose.around_center {
                 let label = self.tr("Rotate around center:");
                 im.text(&label);
-                let column = im.width(&label) + 2. * PAD.x + space;
+                let column = im.width(&label) + 2. * im.pad.x + space;
                 im.same_line(column);
                 if let Some(next) = im.input("rotate", 0., wide, true)
                     && next.abs() > EPSILON

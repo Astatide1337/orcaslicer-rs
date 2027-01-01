@@ -32,10 +32,13 @@ fn lit(color: vec3f, normal: vec3f) -> vec3f {
         let model = mix(vec3f(0.3255, 0.337, 0.337), vec3f(0.255, 0.255, 0.283), camera.right.w);
         return Vertex(uv, camera.projection * vec4f(p, 1.), lit(model, color.rgb), p, 1.4);
     }
-    return Vertex(uv, camera.projection * vec4f(p, 1.), color.rgb, p, color.a);
+    var at = camera.projection * vec4f(p, 1.);
+    // What a tool points at shows through the model.
+    if (color.a > 3.5 && uv.y > 0.5) { at.z *= 0.01; }
+    return Vertex(uv, at, color.rgb, p, color.a);
 }
-@vertex fn vs_line(@location(0) p: vec4f) -> Vertex {
-    return Vertex(vec2f(0.), p, vec3f(1.), vec3f(0.), 1.4);
+@vertex fn vs_line(@location(0) p: vec4f, @location(1) color: vec3f) -> Vertex {
+    return Vertex(vec2f(0.), p, color, vec3f(0.), 1.4);
 }
 // A part of a mesh, placed by its own matrix. The normals belong to whole triangles.
 struct Part {

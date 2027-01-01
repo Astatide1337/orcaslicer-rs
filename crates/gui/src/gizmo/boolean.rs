@@ -1,6 +1,6 @@
 //! GLGizmoMeshBoolean.cpp. Pick source and tool within one object.
 use super::*;
-use crate::panel::im::{Im, MARGIN, PAD};
+use crate::panel::im::{ICON, Im, MARGIN, PLAIN};
 use orca_edit::BooleanOp;
 use orca_model::{ModelObject, TriangleSelector};
 
@@ -25,23 +25,23 @@ impl Boolean {
         self.operands = [None; 2];
         self.active = 0;
     }
-    pub fn draw(&self, o: &ModelObject, copy: usize, painter: &Painter, project: impl Fn([f64; 3]) -> Pos2) {
-        for (part, color) in self.operands.iter().zip([Color32::WHITE, look::TEAL]) {
-            if let Some(volume) = part.and_then(|part| o.volumes.get(part)) {
+    /// The corners of the boxes around the operands: white for the source, teal for the tool.
+    fn boxes(&self, o: &ModelObject, copy: usize) -> Vec<(Vec3, Vec<[Vec3; 2]>)> {
+        let colors = [Vec3::ONE, Vec3::new(0., 150., 136.) / 255.];
+        let chosen = self.operands.iter().zip(colors);
+        chosen
+            .filter_map(|(part, color)| {
+                let volume = o.volumes.get((*part)?)?;
                 let transform = o.instances[copy].transform.compose(volume.transform);
                 let mut bounds = orca_geometry::BoundingBoxf3::default();
                 let hull = volume.convex_hull().unwrap_or_else(|_| volume.mesh.clone());
                 for p in hull.vertices() {
                     bounds.merge(transform.transform_point(p.map(f64::from)));
                 }
-                for line in crate::viewport::box_corners(
-                    bounds.min.map(|v| v as f32).into(),
-                    bounds.max.map(|v| v as f32).into(),
-                ) {
-                    painter.line_segment(line.map(|p| project(p.as_dvec3().to_array())), Stroke::new(1., color));
-                }
-            }
-        }
+                let [low, high] = [bounds.min, bounds.max].map(|p| p.map(|v| v as f32).into());
+                Some((color, crate::viewport::box_corners(low, high)))
+            })
+            .collect()
     }
     pub fn controls(
         &mut self,
@@ -50,8 +50,9 @@ impl Boolean {
         tr: impl Fn(&str) -> String,
         close: Option<Image<'static>>,
     ) -> bool {
+        im.pad = PLAIN;
         let tabs = LABELS.map(&tr);
-        let wide = (im.widest(tabs.iter().map(String::as_str)) + 2. * PAD.x).floor();
+        let wide = (im.widest(tabs.iter().map(String::as_str)) + 2. * im.pad.x).floor();
         for (i, label) in tabs.iter().enumerate() {
             if i > 0 {
                 im.same_line_after(0.);
@@ -64,7 +65,7 @@ impl Boolean {
         let caps = ["Source Volume", "Tool Volume", "Subtract from", "Subtract with"].map(&tr);
         let column = (MARGIN.x + im.space + im.widest(caps.iter().map(String::as_str))).floor();
         let select = ["Select", "1 selected"].map(&tr);
-        let wide = (im.widest(select.iter().map(String::as_str)) + 2. * PAD.x).floor();
+        let wide = (im.widest(select.iter().map(String::as_str)) + 2. * im.pad.x).floor();
         for (i, name) in names.into_iter().enumerate() {
             let part = self.operands[i].and_then(|v| o.volumes.get(v));
             im.align();
@@ -78,7 +79,16 @@ impl Boolean {
                 im.align();
                 im.text(&part.name);
                 im.same_line(0.);
-                if im.icon_button(("clear", i), close.clone(), "", Vec2::splat(18.)).clicked() {
+                // The glyph is larger than what the padding leaves of its button.
+                let r = im.icon_button(("clear", i), None, "", Vec2::splat(18.));
+                if let Some(close) = &close {
+                    let ink = crate::panel::ink(look::Look::of(im.ui));
+                    close
+                        .clone()
+                        .tint(ink)
+                        .paint_at(im.ui, Rect::from_min_size(r.rect.min + im.pad, Vec2::splat(ICON)));
+                }
+                if r.clicked() {
                     self.operands[i] = None;
                 }
             }
@@ -133,6 +143,16 @@ impl Boolean {
             o.ensure_on_bed(false)
         }
         Ok(())
+    }
+}
+
+impl Gizmo {
+    pub(crate) fn operand_boxes(
+        &self,
+        scene: &scene::Scene,
+        (object, copy): (usize, usize),
+    ) -> Vec<(Vec3, Vec<[Vec3; 2]>)> {
+        self.boolean.boxes(&scene.model.objects[object], copy)
     }
 }
 

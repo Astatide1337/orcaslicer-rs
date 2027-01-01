@@ -15,7 +15,7 @@ pub(crate) const FRAME: f32 = FONT + 2. * PAD.y;
 pub(crate) const NUMBER: f32 = 52.;
 /// `ImGuiWrapper::COL_WARNING`
 /// The side of an icon glyph: 16 at a font of 15, and 3 more behind it.
-const ICON: f32 = 19.;
+pub const ICON: f32 = 19.;
 pub(crate) const WARNING: Color32 = Color32::from_rgb(241, 117, 78);
 
 pub(crate) struct Im<'a> {

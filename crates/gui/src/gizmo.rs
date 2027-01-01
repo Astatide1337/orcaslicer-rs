@@ -2,7 +2,7 @@
 //! and both coordinate systems so painting and measurement use the same hit.
 use super::*;
 use crate::scene::Scene;
-use glam::{DQuat, DVec3, Mat4};
+use glam::{DQuat, DVec3, Mat4, Vec3};
 use orca_edit::{
     ConnectorKind, Cut, CutSide, Groove,
     measure::{self, Picked},
@@ -489,10 +489,6 @@ impl App {
         let had_preview = g.parts.is_some();
         let old_plane = g.cut_plane();
         let rect = r.rect;
-        let project = |world: [f64; 3]| {
-            let q = m.project_point3(DVec3::from(world).as_vec3());
-            rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
-        };
         let painter = ui.painter_at(rect);
         if r.clicked()
             && g.id == "gizmo_mesh_boolean"
@@ -582,11 +578,6 @@ impl App {
                 self.scale_to(ui, &mut g, rect, distance);
             }
         }
-        if g.id == "gizmo_mesh_boolean"
-            && let Some((_, copy)) = self.editor.scene.active_instance()
-        {
-            g.boolean.draw(&self.editor.scene.model.objects[i], copy, &painter, project);
-        }
         let mut open =
             asked || !ui.input(|i| i.key_pressed(Key::Escape)) || crate::panel::typing(ui.ctx()) && g.id != "gizmo_cut";
         open = open || g.escape_measure();
@@ -599,7 +590,7 @@ impl App {
             let anchor = if g.id == "simplify" { g.simplify_anchor(ui, rect, self) } else { self.tool_anchor(rect) };
             crate::panel::im::show(ui.ctx(), g.id, anchor, rect, |im| match g.id {
                 "gizmo_mesh_boolean" => {
-                    let close = self.icon("im_text_search_close");
+                    let close = self.icon("im_text_search_close:white");
                     let scene = &self.editor.scene;
                     let o = &scene.model.objects[i];
                     g.cut.keep_paint = self.desktop.flag("keep_painting");
