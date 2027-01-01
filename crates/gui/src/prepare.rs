@@ -27,6 +27,8 @@ pub(super) struct Prepare {
     pub brush: Option<painting::Brush>,
     /// The lower left corner of the icon of the open tool.
     pub anchor: Option<Pos2>,
+    /// Where the pointer last moved over the canvas. A menu above it does not count.
+    pub pointer: Option<Pos2>,
 
     pub wireframe: bool,
     pub dial: Option<Box<dial::Dial>>,

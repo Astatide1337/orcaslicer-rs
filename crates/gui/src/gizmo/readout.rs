@@ -232,7 +232,7 @@ impl Gizmo {
             if im.glyph(("copy", i), icon.clone(), &tip).clicked() {
                 im.ui.ctx().copy_text(format!("{label}: {value}"));
             }
-            row(im, 2. - im.space);
+            row(im, 2. - im.space.y);
         }
         let mut edit = None;
         if show_xyz {
@@ -250,10 +250,10 @@ impl Gizmo {
                     displacement[i] = (next - value) * scale;
                     edit = Some(AssemblyEdit::Move(displacement));
                 }
-                row(im, 2. - im.space);
+                row(im, 2. - im.space.y);
             }
         }
-        row(im, im.space);
+        row(im, im.space.y);
         Ok(edit)
     }
 }

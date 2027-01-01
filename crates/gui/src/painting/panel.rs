@@ -12,9 +12,6 @@ use eframe::egui::*;
 use orca_config::{Value, enums::FuzzySkinType};
 use orca_edit::{PaintChannel, PaintStroke, PaintTool};
 
-const RADIUS: std::ops::RangeInclusive<f32> = 0.4..=8.;
-/// The colour tool takes a finer brush.
-const COLOUR_RADIUS: std::ops::RangeInclusive<f32> = 0.1..=8.;
 const HEIGHT: std::ops::RangeInclusive<f32> = 0.1..=8.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=90.;
 const GAP: std::ops::RangeInclusive<f32> = 0.0..=5.;
@@ -83,8 +80,13 @@ impl Brush {
             _ => (),
         }
     }
+    /// `CursorRadiusMin` and `CursorRadiusMax` of each tool
     fn radius_range(&self) -> std::ops::RangeInclusive<f32> {
-        if self.channel == Some(PaintChannel::Colour) { COLOUR_RADIUS } else { RADIUS }
+        match self.channel {
+            Some(PaintChannel::Colour) => 0.1..=8.,
+            Some(PaintChannel::Seam) => 0.05..=8.,
+            _ => 0.4..=8.,
+        }
     }
 }
 
@@ -168,7 +170,7 @@ impl App {
         im.text(&self.tr("Filaments"));
         brush.state = brush.state.clamp(1, palette.len().max(1) as u8);
         let canvas = im.ui.ctx().content_rect();
-        im.space = 7.;
+        im.space = Vec2::splat(7.);
         if let Some((slot, r)) = swatches(im, palette, brush.state) {
             let hint = self.tr("Shortcut Key %d").replace("%d", &slot.to_string());
             panel::tip(&r, canvas, &hint);
@@ -179,7 +181,7 @@ impl App {
         if im.tree(&self.tr("Remap filaments")) {
             self.remap(im, brush, object, palette);
         }
-        im.space = 10.;
+        im.space = Vec2::splat(10.);
         im.dummy(vec2(0., FONT * 0.1));
     }
 
@@ -206,7 +208,7 @@ impl App {
             let mut shown = false;
             im.popup(&r, |im| {
                 shown = true;
-                im.space = 7.;
+                im.space = Vec2::splat(7.);
                 im.text(&self.tr("To:"));
                 if let Some((slot, r)) = swatches(im, palette, *to)
                     && r.clicked()

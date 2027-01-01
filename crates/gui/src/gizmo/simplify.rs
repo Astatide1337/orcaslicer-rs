@@ -1,6 +1,6 @@
 //! GLGizmoSimplify: the worker refreshes the preview without editing the project.
 use super::*;
-use crate::panel::im::{FONT, FRAME, Im};
+use crate::panel::im::{FONT, Im, PLAIN};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc::{self, Receiver, TryRecvError},
@@ -113,11 +113,12 @@ impl Gizmo {
                 .iter()
                 .map(|s| crate::panel::width(ui, &app.tr(s)))
                 .fold(0., f32::max);
-            let bottom = width + crate::panel::width(ui, ":MM") + FRAME;
+            let bottom = width + crate::panel::width(ui, ":MM") + FONT + 6.;
             let offset = vec2(1.25 * bottom, (FONT + 4.) * 5.);
-            let pointer = ui.input(|i| i.pointer.interact_pos()).unwrap_or(canvas.center());
-            let min = canvas.min + Vec2::splat(8.);
-            (pointer - offset).clamp(min, (canvas.max - 2. * offset - Vec2::splat(8.)).max(min))
+            let pointer = app.prepare.pointer.unwrap_or(canvas.center());
+            // Below the main toolbar
+            let min = canvas.min + vec2(0., 30.);
+            (pointer - offset).clamp(min, (canvas.max - 2. * offset).max(min))
         })
     }
     pub(super) fn simplify_panel(&mut self, im: &mut Im<'_>, app: &mut App) -> (bool, bool) {
@@ -142,6 +143,9 @@ impl Gizmo {
         let bottom = im.widest([detail.as_str(), ratio.as_str()]) + 4. * FONT;
         let slider = 5. * FONT;
         let gray = Color32::from_gray(107);
+        // `push_common_window_style` leaves the spacing and the padding of ImGui.
+        (im.space, im.pad) = (vec2(8., 4.), PLAIN);
+        im.ink = look::Look::of(im.ui).pick(0x262E30, 0xE6E6E7);
         let title = im.title(&app.tr("Simplify"));
         if title.dragged()
             && let Some(anchor) = &mut self.simplifier.anchor
@@ -222,7 +226,7 @@ impl Gizmo {
         if let Some(work) = self.simplifier.work.as_ref().filter(|_| !cancelling) {
             let progress = work.progress.percent.load(Ordering::Relaxed).min(100);
             im.progress(progress as f32 / 100., bottom - space);
-            im.same_line(0.);
+            im.same_line_after(10.);
             im.coloured(&format!("{progress}%"), gray);
             im.ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         } else {
@@ -234,7 +238,7 @@ impl Gizmo {
         if running {
             apply = apply.on_hover_text(app.tr("Unable to apply when processing preview"));
         }
-        im.same_line(0.);
+        im.same_line_after(10.);
         let mut cancel = im.action(&app.tr("Cancel"), !cancelling, false);
         if cancelling {
             cancel = cancel.on_hover_text(app.tr("Operation already cancelling. Please wait a few seconds."));

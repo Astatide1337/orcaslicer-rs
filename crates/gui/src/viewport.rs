@@ -103,6 +103,9 @@ impl App {
         let ghost =
             !ears && self.prepare.brush.is_none() && self.prepare.window().is_none() && self.imex_picker(ui, r, m);
         let quiet = !ears && self.prepare.brush.is_none() && self.prepare.window().is_none();
+        if let Some(at) = r.hover_pos().filter(|_| ui.input(|i| i.pointer.is_moving())) {
+            self.prepare.pointer = Some(at);
+        }
         let ghost = ghost || quiet && self.prepare.menu.over;
         let tool = self.prepare.brush.is_some()
             || ears && self.prepare.ears.removed
@@ -248,6 +251,7 @@ impl App {
                         focus,
                         only,
                         alone,
+                        native: boolean || cutting,
                         halves,
                         preview_wireframe,
                     },

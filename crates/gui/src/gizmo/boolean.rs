@@ -63,7 +63,7 @@ impl Boolean {
         }
         let names = if self.operation == 1 { ["Subtract from", "Subtract with"] } else { ["Part 1", "Part 2"] };
         let caps = ["Source Volume", "Tool Volume", "Subtract from", "Subtract with"].map(&tr);
-        let column = (MARGIN.x + im.space + im.widest(caps.iter().map(String::as_str))).floor();
+        let column = (MARGIN.x + im.space.x + im.widest(caps.iter().map(String::as_str))).floor();
         let select = ["Select", "1 selected"].map(&tr);
         let wide = (im.widest(select.iter().map(String::as_str)) + 2. * im.pad.x).floor();
         for (i, name) in names.into_iter().enumerate() {

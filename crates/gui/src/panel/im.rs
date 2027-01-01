@@ -5,17 +5,15 @@ use super::*;
 pub(crate) const PAD: Vec2 = vec2(6., 4.);
 /// `FramePadding` where a panel does not push its own
 pub(crate) const PLAIN: Vec2 = vec2(4., 3.);
-const SPACE: f32 = 10.;
+const SPACE: Vec2 = vec2(10., 10.);
 pub(crate) const MARGIN: Vec2 = vec2(20., 10.);
 /// `ImGui::GetFontSize`
 pub(crate) const FONT: f32 = 18.;
-/// `ImGui::GetFrameHeight`
-pub(crate) const FRAME: f32 = FONT + 2. * PAD.y;
 /// `1.5 * slider_icon_width`: the box behind a slider.
 pub(crate) const NUMBER: f32 = 52.;
-/// `ImGuiWrapper::COL_WARNING`
 /// The side of an icon glyph: 16 at a font of 15, and 3 more behind it.
-pub const ICON: f32 = 19.;
+pub(crate) const ICON: f32 = 19.;
+/// `ImGuiWrapper::COL_WARNING`
 pub(crate) const WARNING: Color32 = Color32::from_rgb(241, 117, 78);
 
 pub(crate) struct Im<'a> {
@@ -33,9 +31,11 @@ pub(crate) struct Im<'a> {
     right: f32,
     rules: Vec<f32>,
     /// `ImGuiStyleVar_ItemSpacing`
-    pub space: f32,
+    pub space: Vec2,
     /// `ImGuiStyleVar_FramePadding`
     pub pad: Vec2,
+    /// `ImGuiCol_Text`
+    pub ink: Color32,
     /// Without a window of its own: nothing is rounded, and tooltips have hardly a margin.
     bare: bool,
 }
@@ -58,7 +58,7 @@ pub(crate) fn bare<R>(ctx: &Context, id: &str, at: Pos2, add: impl FnOnce(&mut I
     area.show(ctx, |ui| {
         style(ui);
         lay(ui, id, |im| {
-            (im.pad, im.space, im.bare) = (PLAIN, 4., true);
+            (im.pad, im.space, im.bare) = (PLAIN, Vec2::splat(4.), true);
             add(im)
         })
     })
@@ -81,6 +81,7 @@ fn lay<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
         rules: vec![],
         space: SPACE,
         pad: PAD,
+        ink: ink(Look::of(ui)),
         bare: false,
         ui,
     };
@@ -117,10 +118,22 @@ impl Im<'_> {
     }
     /// `push_confirm_button_style`, or `push_cancel_button_style`
     pub fn answer(&mut self, text: &str, confirm: bool) -> Response {
+        self.answer_in(text, confirm, true, self.round() as u8)
+    }
+    /// The same with round ends. One that is off is half clear.
+    pub fn action(&mut self, text: &str, on: bool, confirm: bool) -> Response {
+        let pad = std::mem::replace(&mut self.pad, vec2(10., 3.));
+        let r = self.answer_in(text, confirm, on, 12);
+        self.pad = pad;
+        r
+    }
+    fn answer_in(&mut self, text: &str, confirm: bool, on: bool, round: u8) -> Response {
         let place = self.item(vec2(self.width(text), FONT) + 2. * self.pad, Some(self.pad.y));
-        let r = self.ui.interact(place, self.ui.id().with((text, "answer")), Sense::click());
+        let sense = if on { Sense::click() } else { Sense::hover() };
+        let r = self.ui.interact(place, self.ui.id().with((text, "answer")), sense);
         let look = Look::of(self.ui);
-        let state = if r.is_pointer_button_down_on() { 2 } else { usize::from(r.hovered()) };
+        let share = if on { 1. } else { 0.5 };
+        let state = if r.is_pointer_button_down_on() { 2 } else { usize::from(on && r.hovered()) };
         let (fills, line) = if confirm {
             ([(0x009688, 0x00675B), (0x26A69A, 0x008172), (0x009688, 0x00675B)], TEAL)
         } else {
@@ -133,14 +146,15 @@ impl Im<'_> {
         } else {
             look.pick(fills[state].0, fills[state].1)
         };
-        self.ui.painter().rect(place, self.round(), fill, Stroke::new(1., line), StrokeKind::Inside);
+        let edge = Stroke::new(1., line.gamma_multiply(share));
+        self.ui.painter().rect(place, round, fill.gamma_multiply(share), edge, StrokeKind::Inside);
         let ink = match (confirm, look.dark) {
             (false, _) => line,
             (true, false) => Color32::WHITE,
             (true, true) => Color32::from_white_alpha(224),
         };
-        self.paint(place.shrink2(self.pad), text, ink);
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+        self.paint(place.shrink2(self.pad), text, ink.gamma_multiply(share));
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, text));
         r
     }
     /// `ImGui::ItemSize`: puts an item at the cursor and goes on to the next row.
@@ -149,15 +163,15 @@ impl Im<'_> {
         let lower = base.map_or(0., |base| (self.row[1] - base).max(0.));
         let height = self.row[0].max(size.y + lower);
         self.before = pos2(self.at.x + size.x, self.at.y);
-        self.at = pos2(self.window.x + MARGIN.x, (self.at.y + height + self.space).floor());
-        self.far = self.far.max(pos2(self.before.x, self.at.y - self.space));
+        self.at = pos2(self.window.x + MARGIN.x, (self.at.y + height + self.space.y).floor());
+        self.far = self.far.max(pos2(self.before.x, self.at.y - self.space.y));
         self.last = [height, self.row[1].max(base.unwrap_or_default())];
         self.row = [0.; 2];
         rect
     }
     /// `ImGui::SameLine`: back to the row before, at an offset from the window or behind the last item.
     pub fn same_line(&mut self, offset: f32) {
-        let x = if offset == 0. { self.before.x + self.space } else { self.window.x + offset };
+        let x = if offset == 0. { self.before.x + self.space.x } else { self.window.x + offset };
         self.at = pos2(x, self.before.y);
         self.row = self.last;
     }
@@ -201,7 +215,7 @@ impl Im<'_> {
         (self.right - self.at.x).max(0.)
     }
     pub fn text(&mut self, text: &str) -> Response {
-        let ink = ink(Look::of(self.ui));
+        let ink = self.ink;
         self.coloured(text, ink)
     }
     /// Lines of text. An empty one still takes its place.
@@ -275,7 +289,7 @@ impl Im<'_> {
         } else {
             [vec2(tip.x, 0.), vec2(-tip.x, tip.y), vec2(-tip.x, -tip.y)]
         };
-        let ink = ink(Look::of(self.ui));
+        let ink = self.ink;
         self.ui.painter().add(Shape::convex_polygon(arrow.map(|v| middle + v).into(), ink, Stroke::NONE));
         self.paint(Rect::from_min_size(row.min + vec2(FONT + 2. * self.pad.x, self.pad.y), vec2(0., FONT)), text, ink);
         r.widget_info(|| WidgetInfo::selected(WidgetType::CollapsingHeader, true, open, text));
@@ -312,7 +326,7 @@ impl Im<'_> {
             lay(ui, "popup", |im| {
                 add(im);
                 // ImGui still keeps the spacing below the last row when a popup comes up.
-                im.far.y += SPACE;
+                im.far.y += SPACE.y;
             });
         });
     }
@@ -345,7 +359,7 @@ impl Im<'_> {
         let fill = if hot { TEAL } else { look.pick(0xFFFFFF, 0x3E3E45) };
         self.ui.painter().rect(place, round, fill, Stroke::new(1., border()), StrokeKind::Inside);
         let text_rect = Rect::from_center_size(place.center(), vec2(self.width(text), FONT));
-        self.paint(text_rect, text, if hot { Color32::WHITE } else { ink(look) });
+        self.paint(text_rect, text, if hot { Color32::WHITE } else { self.ink });
         r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, text));
         r
     }
@@ -385,17 +399,23 @@ impl Im<'_> {
             .filter(|_| enabled)
             .map(|v| v as f32)
     }
+    /// The bar with the name of a window, `RenderWindowTitleBarContents`
     pub fn title(&mut self, text: &str) -> Response {
-        let place = self.item(vec2(self.width(text), self.frame()), Some(self.pad.y));
-        let right = self.right.max(place.right());
+        let wide = self.width(text);
+        let right = self.right.max(self.at.x + wide) + MARGIN.x;
+        let header = Rect::from_min_max(self.window, pos2(right, self.window.y + self.frame()));
+        self.at.y = header.bottom() + MARGIN.y;
+        // `WindowTitleAlign` of 0.05
+        let start = header.left() + self.pad.x + 0.05 * (header.width() - 2. * self.pad.x - wide);
+        let place = Rect::from_min_max(pos2(start, header.top()), header.max);
         let look = Look::of(self.ui);
-        let header = Rect::from_min_max(self.window, pos2(right + MARGIN.x, place.bottom()));
         self.ui.painter().rect_filled(header, CornerRadius { nw: 3, ne: 3, ..CornerRadius::ZERO }, look.header);
-        self.paint(place, text, ink(look));
+        self.ui.painter().hline(header.x_range(), header.bottom() - 0.5, Stroke::new(1., border()));
+        self.paint(place, text, self.ink);
         self.ui.interact(header, self.ui.id().with("title"), Sense::drag())
     }
     pub fn label(&mut self, text: &str, enabled: bool) {
-        let color = ink(Look::of(self.ui)).gamma_multiply(if enabled { 1. } else { 0.5 });
+        let color = self.ink.gamma_multiply(if enabled { 1. } else { 0.5 });
         self.coloured(text, color);
     }
     pub fn progress(&mut self, value: f32, wide: f32) {
@@ -419,18 +439,14 @@ impl Im<'_> {
     }
     pub fn button(&mut self, text: &str, on: bool) -> Response {
         let place = self.item(vec2(self.width(text), FONT) + 2. * self.pad, Some(self.pad.y));
-        self.button_in(place, text, on, false, 2)
+        self.button_in(place, text, on, false)
     }
     /// A button in the teal of `GLGizmoUtils::push_orca_button_style`.
     pub fn primary(&mut self, text: &str, on: bool) -> Response {
         let place = self.item(vec2(self.width(text), FONT) + 2. * self.pad, Some(self.pad.y));
-        self.button_in(place, text, on, true, 2)
+        self.button_in(place, text, on, true)
     }
-    pub fn action(&mut self, text: &str, on: bool, confirm: bool) -> Response {
-        let place = self.item(vec2(self.width(text) + 20., FONT + 6.), Some(3.));
-        self.button_in(place, text, on, confirm, 12)
-    }
-    fn button_in(&mut self, place: Rect, text: &str, on: bool, teal: bool, round: u8) -> Response {
+    fn button_in(&mut self, place: Rect, text: &str, on: bool, teal: bool) -> Response {
         let look = Look::of(self.ui);
         let sense = if on { Sense::click() } else { Sense::hover() };
         let r = self.ui.interact(place, self.ui.id().with((text, "button")), sense);
@@ -448,15 +464,15 @@ impl Im<'_> {
                 (_, true) => look.pick(0xEEEEEE, 0x49494E),
                 _ => look.pick(0xFFFFFF, 0x3E3E45),
             };
-            (fill, ink(look))
+            (fill, self.ink)
         };
         // `disabled_begin` halves what is drawn.
         let share = if on { 1. } else { 0.5 };
         let painter = self.ui.painter();
-        painter.rect_filled(place, round, fill.gamma_multiply(share));
+        painter.rect_filled(place, 2., fill.gamma_multiply(share));
         if !teal {
             let line = Stroke::new(1., border().gamma_multiply(share));
-            painter.rect_stroke(place, round, line, StrokeKind::Inside);
+            painter.rect_stroke(place, 2., line, StrokeKind::Inside);
         }
         let width = self.width(text);
         let inner = Rect::from_center_size(place.center(), vec2(width, FONT));
@@ -501,7 +517,7 @@ impl Im<'_> {
             painter.circle_filled(middle, 7., TEAL);
         }
         let label = place.min + vec2(round + 4., 1.5);
-        self.paint(Rect::from_min_size(label, vec2(0., FONT)), text, ink(look));
+        self.paint(Rect::from_min_size(label, vec2(0., FONT)), text, self.ink);
         r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, active, text));
         r
     }
@@ -510,7 +526,7 @@ impl Im<'_> {
         self.disabled(!on, |im| {
             let place = im.item(vec2(ICON + 3.6 + 2. * im.pad.x, im.frame()), Some(im.pad.y));
             if let Some(icon) = icon {
-                let icon = icon.tint(ink(Look::of(im.ui)));
+                let icon = icon.tint(im.ink);
                 icon.paint_at(im.ui, Rect::from_min_size(place.min + im.pad, Vec2::splat(ICON)));
             }
             let r = im.ui.interact(place, im.ui.id().with((id, "reset")), Sense::click());
@@ -527,7 +543,6 @@ impl Im<'_> {
     pub fn entry(&mut self, id: &str, text: &mut String, wide: f32) -> Response {
         let frame = self.ui.ctx().cumulative_pass_nr();
         let place = self.item(vec2(wide, self.frame()), Some(self.pad.y));
-        let look = Look::of(self.ui);
         self.ui.painter().rect_stroke(place, self.round(), Stroke::new(1., border()), StrokeKind::Inside);
         let id = self.ui.id().with((id, "entry"));
         let edit = TextEdit::singleline(text)
@@ -535,7 +550,7 @@ impl Im<'_> {
             .frame(false)
             .margin(Margin { top: 1, bottom: -1, ..Margin::ZERO })
             .font(FontId::proportional(TEXT));
-        let r = self.ui.put(place.shrink2(self.pad), edit.text_color(ink(look)));
+        let r = self.ui.put(place.shrink2(self.pad), edit.text_color(self.ink));
         if self.ui.data(|d| d.get_temp::<u64>(id)).is_none_or(|last| last + 2 < frame) {
             r.request_focus();
             let all = text::CCursorRange::two(text::CCursor::new(0), text::CCursor::new(text.chars().count()));
@@ -554,13 +569,8 @@ impl Im<'_> {
         let id = self.ui.id().with((id, "steps"));
         let mut next = number_in(self.ui, place, id, f64::from(value), whole).1.map(|v| v as i32);
         for (sign, by, x) in [("-", -1, place.right() + 4.), ("+", 1, row.right() - self.frame())] {
-            let r = self.button_in(
-                Rect::from_min_size(pos2(x, row.top()), Vec2::splat(self.frame())),
-                sign,
-                true,
-                false,
-                2,
-            );
+            let r =
+                self.button_in(Rect::from_min_size(pos2(x, row.top()), Vec2::splat(self.frame())), sign, true, false);
             // `ImGuiButtonFlags_Repeat`: at once, and after a while again and again.
             let (held, now, ctrl) =
                 (r.is_pointer_button_down_on(), self.ui.input(|i| i.time), self.ui.input(|i| i.modifiers.command));
@@ -610,7 +620,8 @@ impl Im<'_> {
         let teal = TEAL.gamma_multiply(if enabled { 1. } else { 0.5 });
         painter.add(Shape::convex_polygon(foot, teal, Stroke::NONE));
         let line = |to| Rect::from_min_max(pos2(place.left(), y - 2.), pos2(to, y));
-        painter.rect_filled(line(place.right()), 0., Color32::from_gray(207));
+        let gray = Color32::from_gray(207).gamma_multiply(if enabled { 1. } else { 0.5 });
+        painter.rect_filled(line(place.right()), 0., gray);
         painter.rect_filled(line(x), 0., teal);
         let was: bool = self.ui.data(|d| d.get_temp(id)).unwrap_or_default();
         self.ui.data_mut(|d| d.insert_temp(id, held));
@@ -626,8 +637,10 @@ impl Im<'_> {
             if enabled { Sense::click_and_drag() } else { Sense::hover() },
         );
         let old = *value;
+        // `SliderBehavior` shares the width among the five values.
+        let step = (wide - 4.) / 5.;
         if let Some(pos) = r.interact_pointer_pos().filter(|_| r.is_pointer_button_down_on() || r.clicked()) {
-            *value = (5. * (pos.x - place.left()) / wide).round().clamp(0., 4.) as usize;
+            *value = ((pos.x - place.left() - 2.) / step - 0.5).round().clamp(0., 4.) as usize;
         }
         let markers = std::array::from_fn::<_, 5, _>(|i| {
             pos2(place.left() + if i == 0 { 2. } else { wide * i as f32 / 5. }, place.center().y)
@@ -642,7 +655,7 @@ impl Im<'_> {
         for p in markers {
             painter.circle_filled(p, radius - pad, gray);
         }
-        let p = markers[*value];
+        let p = pos2(place.left() + 2. + step * *value as f32, place.center().y);
         painter.circle_filled(p, radius, teal);
         painter.circle_filled(p, radius - pad - 1., Color32::WHITE.gamma_multiply(share));
         let text = &labels[*value];
@@ -682,7 +695,7 @@ impl Im<'_> {
     /// `GLGizmoUtils::begin_right_aligned_buttons`
     pub fn right_aligned<'t>(&mut self, texts: impl IntoIterator<Item = &'t str>) {
         let sizes: Vec<f32> = texts.into_iter().map(|t| self.width(t) + 2. * self.pad.x).collect();
-        let total = sizes.iter().sum::<f32>() + self.space * sizes.len().saturating_sub(1) as f32;
+        let total = sizes.iter().sum::<f32>() + self.space.x * sizes.len().saturating_sub(1) as f32;
         self.at.x += (self.available() - total).max(0.);
     }
 }

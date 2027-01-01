@@ -458,6 +458,8 @@ pub(super) struct PrepareView {
     pub only: Option<(usize, usize)>,
     /// `toggle_selected_volume_visibility`: the other objects are hidden
     pub alone: bool,
+    /// `force_native_color`: selected objects do not stand out
+    pub native: bool,
     /// The objects are the pieces of a cut, and the selected ones are from above it.
     pub halves: bool,
 }
@@ -488,6 +490,7 @@ impl View {
                 focus: false,
                 only: None,
                 alone: false,
+                native: false,
                 halves: false,
                 preview_wireframe: None,
             },
@@ -598,8 +601,7 @@ impl View {
                     } else {
                         Vec3::from_slice(&usual)
                     };
-                    // `force_native_color`
-                    let selected = selected && brush.is_none() && !options.halves && options.only.is_none();
+                    let selected = selected && brush.is_none() && !options.halves && !options.native;
                     let shown = |[r, g, b, a]: [f32; 4]| {
                         let (rgb, a) = if printable { (Vec3::new(r, g, b), a) } else { (Vec3::ZERO, 0.5) };
                         (if selected { brighten(rgb) } else { rgb }, a)
