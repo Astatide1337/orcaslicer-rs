@@ -2,18 +2,24 @@
 //! and both coordinate systems so painting and measurement use the same hit.
 use super::*;
 use crate::scene::Scene;
-use glam::{DQuat, DVec3, Mat4};
+use glam::{DQuat, DVec3, Mat4, Vec3};
 use orca_edit::{
     ConnectorKind, Cut, CutSide, Groove,
     measure::{self, Picked},
 };
 use orca_geometry::{Transformation, assemble_transform};
+use std::cell::RefCell;
 mod boolean;
 mod connectors;
 mod contours;
 mod cut_panel;
+mod cut_scene;
+mod groove_plane;
+mod measure_scene;
 mod plane;
 mod readout;
+mod simplify;
+pub(super) const BOOLEAN_WARNING: &str = "Unable to perform boolean operation on selected parts";
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
 const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
@@ -40,8 +46,16 @@ pub(super) struct Hit {
     world: Transformation,
 }
 
+impl Hit {
+    fn key(self) -> (usize, usize, usize) {
+        (self.object, self.instance, self.volume)
+    }
+}
 pub(super) fn pick(scene: &Scene, m: Mat4, p: V2) -> Option<Hit> {
-    let h = painting::hit(scene, m, p)?;
+    pick_in(scene, m, p, None)
+}
+fn pick_in(scene: &Scene, m: Mat4, p: V2, only: Option<(usize, usize)>) -> Option<Hit> {
+    let h = painting::hit_volumes(scene, m, p, None, only, only.is_some())?;
     let o = &scene.model.objects[h.object];
     let world = o.instances[h.instance].transform.compose(o.volumes[h.volume].transform);
     Some(Hit {
@@ -53,9 +67,13 @@ pub(super) fn pick(scene: &Scene, m: Mat4, p: V2) -> Option<Hit> {
         local: world.inverse().transform_point(h.world.as_dvec3().to_array()),
     })
 }
+#[derive(Clone)]
 struct Selection {
     hit: Hit,
     feature: Picked,
+    /// The feature that a point was picked on, or whose center it is
+    source: Option<Picked>,
+    center: bool,
 }
 #[derive(Default, PartialEq, Clone, Copy)]
 enum Joint {
@@ -68,8 +86,8 @@ struct Joinery {
     mode: Joint,
     /// The connectors are being placed, in a panel of their own.
     editing: bool,
-    /// The kind of the next connector.
-    kind: ConnectorKind,
+    /// What the next connector is, and nothing where the selected ones differ. Sizes are then negative.
+    kind: Option<ConnectorKind>,
     placed: Vec<orca_edit::Connector>,
     groove: Groove,
     /// What the reset buttons of the groove go back to.
@@ -86,8 +104,9 @@ struct Joinery {
     height: f32,
     tolerance: f32,
     radial: f32,
-    shape: usize,
-    tapered: bool,
+    shape: Option<usize>,
+    tapered: Option<bool>,
+    cut_out: RefCell<Option<(connectors::CutKey, Arc<Vec<orca_geometry::ExPolygon>>)>>,
 }
 impl Joinery {
     fn new(radius: f32) -> Self {
@@ -105,7 +124,7 @@ impl Joinery {
         Self {
             mode: Joint::Plane,
             editing: false,
-            kind: ConnectorKind::Plug,
+            kind: Some(ConnectorKind::Plug),
             placed: vec![],
             groove,
             groove_start: groove,
@@ -119,8 +138,9 @@ impl Joinery {
             height: 3.,
             tolerance: 0.1,
             radial: 0.,
-            shape: 3,
-            tapered: false,
+            shape: Some(3),
+            tapered: Some(false),
+            cut_out: Default::default(),
         }
     }
     fn perform(&self, mut cut: Cut, o: &mut orca_model::ModelObject) -> Result<Vec<orca_model::ModelObject>, String> {
@@ -168,7 +188,8 @@ pub(super) struct Gizmo {
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
-    drag: Option<(DVec3, DVec3)>,
+    hold: Option<cut_scene::Hold>,
+    hover: Option<cut_scene::Grip>,
     /// Where the cut line being drawn with Shift starts.
     line: Option<Pos2>,
     boolean: boolean::Boolean,
@@ -176,18 +197,31 @@ pub(super) struct Gizmo {
     by_count: bool,
     detail: usize,
     max_error: f32,
+    simplifier: simplify::Preview,
     units: readout::Units,
     picks: Vec<Selection>,
+    aim: measure_scene::Hover,
+    /// The left button went down on a feature.
+    pressed: bool,
+    /// The new distance while it is being asked for
+    scaling: Option<String>,
     points: bool,
-    centers: bool,
     offset: f64,
+    assembly_mode: usize,
+    assembly_flip: bool,
+    wrong_feature: bool,
+    promoted: bool,
     target: usize,
     volume: usize,
 }
 impl Gizmo {
     pub(super) fn new(id: &'static str, s: &Scene, selected: usize) -> Option<Self> {
         let o = s.model.objects.get(selected)?;
-        let volume = o.volumes.iter().position(|v| v.is_model_part())?;
+        let volume = o
+            .volumes
+            .iter()
+            .position(|v| s.picks(v.id))
+            .or_else(|| o.volumes.iter().position(|v| v.is_model_part()))?;
         let side = CutSide { keep: true, flip: false, place: false };
         Some(Self {
             id,
@@ -201,24 +235,32 @@ impl Gizmo {
                 upper: CutSide { place: true, ..side },
                 lower: side,
                 as_parts: false,
-                keep_paint: true,
+                keep_paint: false,
                 create_dowels: false,
                 connector_start: None,
             },
             center: o.raw_bounding_box()?.center(),
             angles: [0.; 3],
-            drag: None,
+            hold: None,
+            hover: None,
             line: None,
             boolean: Default::default(),
             ratio: 50.,
             by_count: false,
             detail: 2,
             max_error: 1.,
+            simplifier: Default::default(),
             units: Default::default(),
             picks: vec![],
+            aim: Default::default(),
+            pressed: false,
+            scaling: None,
             points: false,
-            centers: false,
             offset: 0.,
+            assembly_mode: 0,
+            assembly_flip: false,
+            wrong_feature: false,
+            promoted: false,
             target: o.volumes[volume].mesh.indices().len().div_ceil(2),
             volume,
         })
@@ -236,11 +278,23 @@ impl Gizmo {
         true
     }
     pub(crate) fn restart_measure(&mut self) -> bool {
-        if !matches!(self.id, "gizmo_measure" | "gizmo_assembly") {
+        if !self.measures() {
             return false;
         }
         self.picks.clear();
+        self.promoted = false;
+        self.wrong_feature = false;
         true
+    }
+    pub(super) fn escape_measure(&mut self) -> bool {
+        if self.picks.is_empty() {
+            return false;
+        }
+        self.reset_pick(self.picks.len() - 1);
+        true
+    }
+    pub(super) fn measure_units(&mut self, inches: bool) {
+        self.units = readout::Units(inches);
     }
     pub(super) fn with_zoom(mut self, zoom: f64) -> Self {
         let depth = (16. / zoom) as f32;
@@ -295,7 +349,7 @@ impl Gizmo {
         match self.id {
             "gizmo_cut" => {
                 let cut = Cut { plane: self.cut_plane(), ..self.cut };
-                let mut parts = if let Some(parts) = self.parts.as_ref().filter(|p| p.valid(self)) {
+                let mut parts = if let Some(parts) = self.parts.as_ref().filter(|p| p.valid(self) && p.chosen()) {
                     parts.perform(cut, o)?
                 } else {
                     self.joinery.perform(cut, o)?
@@ -322,159 +376,50 @@ impl Gizmo {
                 }
             }
             "simplify" => {
-                orca_edit::simplify(
-                    &mut o.volumes[self.volume],
-                    if self.by_count { self.target } else { 0 },
-                    if self.by_count { f32::MAX } else { self.max_error },
-                    self.cut.keep_paint,
-                    crate::edit_worker::progress,
-                )?;
+                if let Some(preview) = &self.simplifier.scene {
+                    let mesh = preview.model.objects[self.selected].volumes[self.volume].mesh.clone();
+                    orca_edit::apply_simplified_mesh(&mut o.volumes[self.volume], mesh, self.cut.keep_paint);
+                } else {
+                    orca_edit::simplify(
+                        &mut o.volumes[self.volume],
+                        if self.by_count { self.target } else { 0 },
+                        if self.by_count { f32::MAX } else { self.max_error },
+                        self.cut.keep_paint,
+                        crate::edit_worker::progress,
+                    )?;
+                }
+                o.ensure_on_bed(false);
             }
-            "gizmo_mesh_boolean" => self.boolean.apply(o)?,
+            "gizmo_mesh_boolean" => self.boolean.apply(o, self.cut.keep_paint)?,
             "gizmo_assembly" => self.assemble(s)?,
             _ => return Err("Select an edit tool".into()),
         }
         Ok(())
     }
     fn assemble(&self, s: &mut Scene) -> Result<(), String> {
-        let [first, second] = self.picks.as_slice() else { return Err("Pick two faces".into()) };
-        let key = |p: &Selection| (p.hit.object, p.hit.instance);
-        if key(first) == key(second) && first.hit.volume == second.hit.volume {
-            return Err("Pick faces on separate parts".into());
-        }
-        let plane = |p: &Selection| match p.feature {
-            Picked::Plane { origin, normal, .. } => Ok((DVec3::from(origin), DVec3::from(normal).normalize())),
-            _ => Err("Pick planar faces"),
-        };
-        let (a, n) = plane(first)?;
-        let (b, m) = plane(second)?;
-        let q = DQuat::from_rotation_arc(m, -n);
-        let mut delta = Transformation::from_linear(glam::DMat3::from_quat(q).transpose().to_cols_array_2d());
-        delta.set_offset((a + self.offset * n - q * b).to_array());
-        let object = &mut s.model.objects[second.hit.object];
-        let inst = &mut object.instances[second.hit.instance];
-        if key(first) == key(second) {
-            let part = &mut object.volumes[second.hit.volume];
-            part.transform = inst.transform.inverse().compose(delta).compose(inst.transform).compose(part.transform);
-        } else {
-            inst.transform = delta.compose(inst.transform);
-        }
-        Ok(())
+        self.apply_assembly(s, readout::AssemblyEdit::Coincide, false).map(|_| ())
     }
-    pub(super) fn draw_picks(&self, painter: &Painter, project: impl Fn([f64; 3]) -> Pos2) {
-        let positions: Vec<_> = self.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
-        for &p in &positions {
-            painter.circle_filled(p, 4., Color32::YELLOW);
-        }
-        if let [a, b] = positions.as_slice() {
-            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
-        }
-    }
-    pub(super) fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
-        let mesh = &s.model.objects[h.object].volumes[h.volume].mesh;
-        let feature = if self.points {
-            Picked::Point(h.world.transform_point(h.local))
-        } else {
-            measure::pick(
-                &measure::patches(mesh, crate::edit_worker::progress)?,
-                h.face,
-                h.local,
-                h.world,
-                self.id == "gizmo_assembly",
-            )?
-            .ok_or("No feature on this face")?
-        };
-        if matches!(feature, Picked::Plane{origin,..} if !DVec3::from(origin).is_finite()) {
-            return Err("The selected plane has an open boundary".into());
-        }
-        if self.picks.len() == 2 {
-            self.picks.clear()
-        }
-        self.picks.push(Selection { hit: h, feature });
-        Ok(())
-    }
-    pub(super) fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
-        let o = &s.model.objects[self.selected];
-        match self.id {
-            "simplify" => {
-                for (i, v) in o.volumes.iter().enumerate().filter(|(_, v)| v.is_model_part()) {
-                    if ui
-                        .selectable_value(
-                            &mut self.volume,
-                            i,
-                            format!("{} · {} triangles", i + 1, v.mesh.indices().len()),
-                        )
-                        .changed()
-                    {
-                        self.count_by_ratio(v.mesh.indices().len())
-                    }
-                }
-                let count = o.volumes[self.volume].mesh.indices().len();
-                ui.label(format!("Triangles   {count}"));
-                crate::controls::radio_value(ui, &mut self.by_count, false, "Detail level");
-                ui.add_enabled_ui(!self.by_count, |ui| {
-                    let text = ["Extra high", "High", "Medium", "Low", "Extra low"][self.detail];
-                    if ui.add(Slider::new(&mut self.detail, 0..=4).show_value(false).text(text)).changed() {
-                        self.max_error = ERRORS[self.detail];
-                    }
-                });
-                crate::controls::radio_value(ui, &mut self.by_count, true, "Decimate ratio");
-                if ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%")).changed() {
-                    self.count_by_ratio(count);
-                }
-                if ui
-                    .add_enabled(self.by_count, DragValue::new(&mut self.target).range(0..=count).suffix(" triangles"))
-                    .changed()
-                {
-                    self.ratio = 100. * (1. - self.target as f32 / count.max(1) as f32);
-                }
-                crate::controls::tick(ui, &mut self.cut.keep_paint, "Keep painting");
-                return Ok(ui.add_enabled(!self.by_count || self.target < count, Button::new("Apply")).clicked());
-            }
-            "gizmo_mesh_boolean" => return Ok(self.boolean.controls(ui, o)),
-            "gizmo_measure" | "gizmo_assembly" => {
-                let assembly = self.id == "gizmo_assembly";
-                if assembly {
-                    ui.label("Pick two faces on separate parts");
-                }
-                self.selection_rows(ui, assembly);
-                if let [a, b] = self.picks.as_slice() {
-                    if !assembly {
-                        let result = measure::measure(a.feature.feature(), b.feature.feature(), self.centers)?;
-                        self.results(ui, &result);
-                    }
-                    if assembly {
-                        let pose = measure::assembly(a.feature.feature(), b.feature.feature());
-                        if let Some(d) = pose.parallel_distance {
-                            ui.label(format!("Signed distance   {d:.4} mm"));
-                        }
-                        if pose.set_parallel {
-                            ui.label(format!("Rotation   {:.3}°", pose.angle.to_degrees()));
-                        }
-                        ui.add(DragValue::new(&mut self.offset).speed(0.1).prefix("Gap ").suffix(" mm"));
-                        if ui.button("Align face centers").clicked() {
-                            return Ok(true);
-                        }
-                    }
-                }
-                if !self.picks.is_empty() && ui.button("Restart selection").clicked() {
-                    self.picks.clear()
-                }
-            }
-            _ => return Err("Unknown operation".into()),
-        }
-        Ok(false)
+    fn reset_pick(&mut self, index: usize) {
+        self.promoted = index == 0 && self.picks.len() == 2;
+        self.wrong_feature = false;
+        self.picks.remove(index);
     }
 }
 
 impl App {
     pub(super) fn gizmo_enabled(&self, id: &str) -> bool {
         let s = &self.editor.scene;
-        if self.home || self.preview.active || s.calibration.is_some() || s.selected.is_empty() {
+        if self.home || self.preview.active || s.calibration.is_some() {
             return false;
+        }
+        // Without a selection it makes a text on the bed.
+        if id == "gizmo_emboss" {
+            return true;
         }
         let Some(o) = s.selected.first().and_then(|i| s.model.objects.get(*i)) else { return false };
         let single = s.selected.len() == 1 && o.instances.len() == 1;
+        // `Selection::is_single_full_instance`
+        let whole = single || s.selected.len() == 1 && o.instances.iter().filter(|c| s.picks(c.id)).count() == 1;
         let volumes = || {
             s.selected
                 .iter()
@@ -486,8 +431,8 @@ impl App {
         };
         match id {
             "gizmo_move" | "gizmo_rotate" | "gizmo_scale" => true,
-            "gizmo_flatten" | "gizmo_brim_ears" | "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin"
-            | "gizmo_displacement" | "gizmo_emboss" | "svg" => single,
+            "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin" | "gizmo_displacement" => whole,
+            "gizmo_flatten" | "gizmo_brim_ears" | "svg" => single,
             "gizmo_cut" => {
                 // Simple mode only hides the icon: the key still opens the tool.
                 single
@@ -496,18 +441,27 @@ impl App {
                         && o.volumes[0].cut_info.as_ref().is_some_and(|c| c.connector_type == 1))
             }
             "gizmo_mmu_segmentation" => {
-                single && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
+                whole && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
             }
-            "gizmo_mesh_boolean" => single && o.volumes.len() > 1,
+            "gizmo_mesh_boolean" => whole && !o.volumes.iter().any(|v| s.picks(v.id)) && o.volumes.len() > 1,
             "gizmo_measure" => volumes() > 0,
             "gizmo_assembly" => volumes() >= 2,
-            "simplify" => s.selected.len() == 1,
+            "simplify" => {
+                s.selected.len() == 1
+                    && (o.volumes.len() == 1 || o.volumes.iter().filter(|v| s.picks(v.id)).count() == 1)
+            }
             _ => false,
         }
     }
-    /// Whether the press was on a connector, or starts a cut line: the view then stays as it is.
-    pub(super) fn grab_cut(&mut self, ui: &Ui, r: &Response, m: Mat4) -> bool {
+    /// Whether the press was on a connector or a feature, or starts a cut line: the view then stays as it is.
+    pub(super) fn grab_tool(&mut self, ui: &Ui, r: &Response, m: Mat4) -> bool {
         let Some((_, _, operations::Operation::Window(g))) = &mut self.prepare.operation else { return false };
+        if g.measures() {
+            return g.measure_pointer(&self.editor.scene, &self.camera, r).unwrap_or_else(|e| {
+                self.message = e;
+                true
+            });
+        }
         if g.id != "gizmo_cut" {
             return false;
         }
@@ -535,33 +489,19 @@ impl App {
         let had_preview = g.parts.is_some();
         let old_plane = g.cut_plane();
         let rect = r.rect;
-        let project = |world: [f64; 3]| {
-            let q = m.project_point3(DVec3::from(world).as_vec3());
-            rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
-        };
         let painter = ui.painter_at(rect);
         if r.clicked()
+            && g.id == "gizmo_mesh_boolean"
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
-            if let Some(h) = pick(&self.editor.scene, m, V2::new(2. * p.x, -2. * p.y)) {
-                let result = if matches!(g.id, "gizmo_measure" | "gizmo_assembly")
-                    && self.editor.scene.selected.contains(&h.object)
-                {
-                    // Shift picks a point instead of the feature under the pointer.
-                    g.points = ui.input(|i| i.modifiers.shift);
-                    g.select(&self.editor.scene, h)
-                } else {
-                    if g.id == "gizmo_mesh_boolean" && h.object == i {
-                        g.boolean.pick(h.volume);
-                    }
-                    Ok(())
-                };
+            let only = self.editor.scene.active_instance();
+            if let Some(h) = pick_in(&self.editor.scene, m, V2::new(2. * p.x, -2. * p.y), only) {
+                if h.object == i {
+                    g.boolean.pick(h.volume);
+                }
                 // Geometry was already submitted for this frame.
                 ui.ctx().request_repaint();
-                if let Err(e) = result {
-                    self.message = e
-                }
             }
         }
         if g.id == "gizmo_cut" {
@@ -582,9 +522,6 @@ impl App {
             }
             let o = &self.editor.scene.model.objects[g.selected];
             let offset = DVec3::from(o.instances[0].transform.offset());
-            let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
-            let corners = [[-size, -size, 0.], [size, -size, 0.], [size, size, 0.], [-size, size, 0.]]
-                .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()));
             let ray = |pos: Pos2| {
                 let p = (pos - rect.center()) / rect.size();
                 V2::new(2. * p.x, -2. * p.y)
@@ -623,69 +560,71 @@ impl App {
                 }
                 ui.ctx().request_repaint();
             }
-            let invalid = g.joinery.invalid(o, g.cut_plane());
-            for (i, c) in g.joinery.placed.iter().enumerate() {
-                let outline = connectors::perimeter(c)
-                    .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
-                    .collect();
-                let colour = if invalid.outside_contour.contains(&i) || invalid.outside_object.contains(&i) {
-                    Color32::from_rgb(255, 77, 77)
-                } else if g.joinery.selected.get(i) == Some(&true) {
-                    Color32::GRAY
-                } else {
-                    Color32::WHITE
-                };
-                painter.add(Shape::closed_line(outline, Stroke::new(2., colour)));
+            g.hover = match (&g.hold, pointer.filter(|_| r.hovered() && !r.dragged())) {
+                (Some(_), _) => g.hover,
+                (None, pointer) => pointer.and_then(|p| g.grip_at(&self.editor.scene, &self.camera, rect, p)),
+            };
+            if let Some(text) = self.cut_tip(&g) {
+                crate::canvas_controls::canvas_tip(r, &text);
             }
-            painter.add(Shape::convex_polygon(
-                corners.to_vec(),
-                Color32::from_white_alpha(48),
-                Stroke::new(1.5, Color32::WHITE),
-            ));
+            g.draw_handles(&painter, &self.editor.scene, &self.camera, rect);
         }
-        g.draw_picks(&painter, project);
-        g.units = readout::Units(self.desktop.flag("use_inches"));
-        let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
-        if !open && g.picks.pop().is_some() {
-            open = true;
+        // Enter and Escape answer the question for a distance first.
+        let asked = g.scaling.is_some();
+        g.measure_units(self.desktop.flag("use_inches"));
+        if g.measures() {
+            let unit = self.tr(if g.units.0 { "in" } else { "mm" });
+            if let Some(distance) = g.draw_dimensions(ui, m, self.camera.zoom, (rect, &unit)) {
+                self.scale_to(ui, &mut g, rect, distance);
+            }
         }
+        let mut open =
+            asked || !ui.input(|i| i.key_pressed(Key::Escape)) || crate::panel::typing(ui.ctx()) && g.id != "gizmo_cut";
+        open = open || g.escape_measure();
         let mut apply = false;
         if g.id == "gizmo_cut" {
             let answer = self.cut_panel(ui.ctx(), rect, &mut g);
             apply = answer == Some(true);
             open &= answer != Some(false);
-        } else {
-            let anchor = self.tool_anchor(rect);
-            crate::panel::show(ui.ctx(), "model_gizmo", anchor, rect, |ui| {
-                match g.controls(ui, &self.editor.scene) {
-                    Ok(value) => apply = value,
-                    Err(e) => self.message = e,
-                }
-                crate::panel::separator(ui);
-                let width = ui.min_rect().width().max(180.);
-                ui.set_min_width(width);
-                ui.horizontal(|ui| {
-                    if g.id == "gizmo_measure" {
-                        let rows = [
-                            ("Left mouse button", "Select"),
-                            ("Shift+Left mouse button", "Select point"),
-                            ("Delete", "Restart selection"),
-                            ("Esc", "Cancel a feature until exit"),
-                        ];
-                        let rows: Vec<_> = rows.map(|(keys, what)| (self.tr(keys), self.tr(what))).into();
-                        let icon = self.icon("toolbar_tooltip");
-                        crate::panel::help(ui, icon, &rows);
+        } else if g.scaling.is_none() {
+            let anchor = if g.id == "simplify" { g.simplify_anchor(ui, rect, self) } else { self.tool_anchor(rect) };
+            crate::panel::im::show(ui.ctx(), g.id, anchor, rect, |im| match g.id {
+                "gizmo_mesh_boolean" => {
+                    let close = self.icon("im_text_search_close:white");
+                    let scene = &self.editor.scene;
+                    let o = &scene.model.objects[i];
+                    g.cut.keep_paint = self.desktop.flag("keep_painting");
+                    if g.boolean.controls(im, o, |s| self.tr(s), close) {
+                        let warning = self.tr(BOOLEAN_WARNING);
+                        if self.editor.edit(|scene| g.apply(scene)).is_ok() {
+                            g.boolean.reset_operands();
+                            self.notices.dismiss(&warning);
+                            open &= self.gizmo_enabled(g.id);
+                            self.view = None;
+                            ui.ctx().request_repaint();
+                        } else {
+                            self.notices.warn(warning);
+                        }
                     }
-                    open &= !crate::panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
-                });
+                }
+                "simplify" => {
+                    let (asked, close) = g.simplify_panel(im, self);
+                    apply = asked;
+                    open &= !close;
+                }
+                _ => open &= !self.measure_panel(im, &mut g),
             });
         }
         if g.parts.as_ref().is_some_and(|p| !p.valid(&g)) {
             g.parts = None;
         }
+        if g.id == "gizmo_cut" && !ui.input(|i| i.pointer.any_down()) && g.show_dovetails(&self.editor.scene) {
+            self.view = None;
+            ui.ctx().request_repaint();
+        }
         if apply {
             ui.ctx().request_repaint();
-            let slow = matches!(g.id, "simplify" | "gizmo_mesh_boolean")
+            let slow = g.id == "simplify"
                 || (g.id == "gizmo_cut"
                     && (g.joinery.mode != Joint::Plane
                         || !g.joinery.placed.is_empty()
@@ -696,19 +635,27 @@ impl App {
                             .map(|v| v.mesh.indices().len())
                             .sum::<usize>()
                             > 1000));
+            self.prepare.cutting = g.id == "gizmo_cut";
+            g.cut.keep_paint = self.desktop.flag("keep_painting");
             if slow {
                 self.view = None;
                 self.run_edit(ui.ctx(), move |s| g.apply(s));
                 return;
             }
             match self.editor.edit(|s| g.apply(s)) {
-                Ok(()) => open = false,
+                Ok(()) => {
+                    open = false;
+                    self.check_cut();
+                }
                 Err(e) => self.message = e,
             }
         }
         if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none() || old_plane != g.cut_plane()) {
             self.view = None;
             ui.ctx().request_repaint();
+        }
+        if !open && g.id == "gizmo_mesh_boolean" {
+            self.notices.dismiss(&self.tr(BOOLEAN_WARNING));
         }
         if open {
             self.prepare.operation = Some((i, self.editor.revision, operations::Operation::Window(g)))

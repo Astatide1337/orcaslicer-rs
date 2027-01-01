@@ -27,11 +27,15 @@ pub(super) struct Prepare {
     pub brush: Option<painting::Brush>,
     /// The lower left corner of the icon of the open tool.
     pub anchor: Option<Pos2>,
+    /// Where the pointer last moved over the canvas. A menu above it does not count.
+    pub pointer: Option<Pos2>,
 
     pub wireframe: bool,
     pub dial: Option<Box<dial::Dial>>,
     pub pending: Option<edit_worker::Pending>,
-    pub ear_drag: Option<ears::Drag>,
+    /// The edit that runs is a cut, whose pieces are checked afterwards.
+    pub cutting: bool,
+    pub ears: ears::Ears,
     /// The object under the right click that opened the menu, and where it was hit.
     pub clicked: Option<(usize, operations::Spot)>,
     pub operation: Option<(usize, u64, operations::Operation)>,

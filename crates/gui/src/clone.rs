@@ -27,21 +27,21 @@ impl Scene {
         };
         let middle = |k: usize| ((bed.min[k] + bed.max[k]) / 2.) as f32;
         let from = if start[0] < 0. && start[1] < 0. { [middle(0), middle(1)] } else { start };
-        let mut best: Option<(f32, [f32; 2])> = None;
-        for x in cells(0) {
-            for y in cells(1) {
-                let distance = (x - from[0]).hypot(y - from[1]);
-                if best.is_some_and(|b| b.0 <= distance) {
-                    continue;
-                }
-                let center = Point::new_scale(scale, f64::from(x), f64::from(y));
-                if outlines.iter().any(|p| !p.points.is_empty() && !p.contains(center, true)) {
-                    best = Some((distance, [x, y]));
-                }
-            }
+        let cells: Vec<_> = cells(0).flat_map(|x| cells(1).map(move |y| [x, y])).collect();
+        let mut free = vec![];
+        for outline in outlines.iter().filter(|p| !p.points.is_empty()) {
+            free.extend(
+                cells
+                    .iter()
+                    .copied()
+                    .filter(|&[x, y]| !outline.contains(Point::new_scale(scale, f64::from(x), f64::from(y)), true)),
+            );
         }
+        // Which of the equally near cells comes first is up to the sort.
+        let distance = |c: &[f32; 2]| ((c[0] - from[0]).powi(2) + (c[1] - from[1]).powi(2)).sqrt();
+        orca_geometry::cxx_sort::sort_by(&mut free, |a, b| distance(a) < distance(b));
         let offset = self.instance_offset() as f32;
-        best.map_or([start[0] + offset, start[1] + offset], |b| b.1)
+        free.first().copied().unwrap_or([start[0] + offset, start[1] + offset])
     }
     pub(super) fn design_cell(&self) -> Result<[f32; 2], String> {
         let [x, y, _] = self.center();
@@ -78,7 +78,11 @@ impl Scene {
                 let height = if inside { offset[2] } else { middle[2] };
                 if i == 0 || sources.len() == 1 {
                     let step = [0, 1].map(|k| (b.max[k] - b.min[k] + 1.) as f32);
+                    // The original looks for the place when the copy is in the scene already, on its source.
+                    let before = outlines.len();
+                    outlines.extend(self.outlines(std::slice::from_ref(source))?);
                     cell = self.nearest_empty_cell(&outlines, start.map(|v| v as f32), step);
+                    outlines.truncate(before);
                 }
                 let target: [f64; 2] = std::array::from_fn(|k| {
                     f64::from(cell[k])
@@ -222,7 +226,7 @@ fn copies_go_to_the_nearest_free_cell() -> Result<(), String> {
     })?;
     e.clone_selected(1)?;
     let place = |e: &Editor, i: usize| e.scene.model.objects[i].instances[0].transform.offset();
-    // One step of the grid is the size of the object and one millimeter. The first of the equally near cells wins.
+    // One step of the grid is the size of the object and one millimeter..
     assert_eq!((place(&e, 1), e.scene.selected.clone()), ([69., 90., 0.], [1].into()));
     assert_ne!(e.scene.model.objects[0].id, e.scene.model.objects[1].id);
     // The original: the cell of the source is not covered by the other object.

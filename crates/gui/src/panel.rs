@@ -3,6 +3,8 @@
 use crate::look::{self, Look, TEAL};
 use eframe::egui::*;
 
+pub(crate) mod im;
+
 /// The text of ImGui's panels.
 pub(crate) const TEXT: f32 = look::CANVAS;
 
@@ -46,22 +48,24 @@ fn style(ui: &mut Ui) {
     style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(0, 156, 136, 64);
     style.visuals.selection.stroke.color = ink(look);
 }
-fn ink(look: Look) -> Color32 {
+pub(crate) fn ink(look: Look) -> Color32 {
     look.pick(0x323A3D, 0xE6E6E7)
 }
 /// `ImGuiCol_Border` of ImGui's dark colours, which no style replaces.
 fn border() -> Color32 {
     Color32::from_rgba_unmultiplied(110, 110, 128, 128)
 }
-/// The width of a text in the panels as `ImGui::CalcTextSize` gives it, where each letter takes whole pixels.
+/// The width of a text in the panels as `ImGui::CalcTextSize` gives it, rounded up to whole pixels.
 pub(crate) fn width(ui: &Ui, text: &str) -> f32 {
     let font = FontId::proportional(TEXT);
-    ui.fonts_mut(|f| text.chars().map(|c| f.glyph_width(&font, c).round()).sum())
+    ui.fonts_mut(|f| text.chars().map(|c| f.glyph_width(&font, c)).sum::<f32>() + 0.999).floor()
 }
+/// ImGui rounds the height above the base line up.
+const LOWER: f32 = 1.;
 /// Writes at the left end of a row of 24.
 pub(crate) fn write(ui: &Ui, row: Pos2, text: &str) {
     let colour = ink(Look::of(ui));
-    ui.painter().text(row + vec2(0., 12.), Align2::LEFT_CENTER, text, FontId::proportional(TEXT), colour);
+    ui.painter().text(row + vec2(0., 12. + LOWER), Align2::LEFT_CENTER, text, FontId::proportional(TEXT), colour);
 }
 
 /// Whether a field of a panel had the cursor in this frame or the one before, so that Escape is for the field.
@@ -71,7 +75,17 @@ pub(crate) fn typing(ctx: &Context) -> bool {
 }
 /// `ImGui::BBLInputDouble` in a box of 24. Gives the number once it is typed.
 pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, Option<f64>) {
-    let shown = format!("{value:.2}");
+    number_in(ui, rect, id, value, Format { decimals: 2, unit: "", centred: false })
+}
+struct Format<'a> {
+    decimals: usize,
+    /// Written behind the number.
+    unit: &'a str,
+    centred: bool,
+}
+fn number_in(ui: &mut Ui, rect: Rect, id: Id, value: f64, format: Format<'_>) -> (Response, Option<f64>) {
+    let Format { decimals, unit, centred } = format;
+    let shown = if value.is_nan() { String::new() } else { format!("{value:.decimals$}{unit}") };
     let frame = ui.ctx().cumulative_pass_nr();
     // What the field holds since it took the cursor, and what it said then. It is left when another field is clicked.
     let kept = ui.data_mut(|d| d.remove_temp::<(String, String, u64)>(id)).filter(|k| k.2 + 1 >= frame);
@@ -90,8 +104,10 @@ pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, 
             });
         });
     }
-    let edit = TextEdit::singleline(&mut text).id(id).frame(false).margin(Margin::symmetric(4, 3));
+    let edit =
+        TextEdit::singleline(&mut text).id(id).frame(false).margin(Margin { left: 4, right: 4, top: 4, bottom: 2 });
     let edit = edit.font(FontId::proportional(TEXT)).vertical_align(Align::Center);
+    let edit = if centred { edit.horizontal_align(Align::Center) } else { edit };
     let r = ui.put(rect, edit.desired_width(rect.width()));
     if r.gained_focus() {
         crate::controls::select_all(ui, &r, &text);
@@ -103,7 +119,7 @@ pub(crate) fn number(ui: &mut Ui, rect: Rect, id: Id, value: f64) -> (Response, 
         return (r, None);
     }
     let typed = open && text != first && !ui.input(|i| i.key_pressed(Key::Escape));
-    let next = if typed { calculate(&text, value) } else { None };
+    let next = if typed { calculate(text.trim_end().trim_end_matches(unit), value) } else { None };
     (r, next)
 }
 /// `ImGui::DataTypeApplyOpFromText`: a sign in front adds to, multiplies or divides what was there.
@@ -126,6 +142,9 @@ fn calculate(text: &str, now: f64) -> Option<f64> {
 
 /// `ImGui::BBLBeginCombo` in `push_combo_style`. Gives the row that was picked.
 pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize) -> (Response, Option<usize>) {
+    combo_in(ui, rect, id, rows, now, false)
+}
+fn combo_in(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize, plain: bool) -> (Response, Option<usize>) {
     let r = ui.interact(rect, ui.id().with(id), Sense::click());
     let look = Look::of(ui);
     let teal = Color32::from_rgba_unmultiplied(0, 150, 136, 153);
@@ -138,8 +157,22 @@ pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usi
     }
     let line = if hovered { teal } else { border() };
     ui.painter().rect_stroke(rect, 1., Stroke::new(1., line), StrokeKind::Inside);
-    look::chevron(ui.painter(), rect.left_center() + vec2(12., 0.), ink(look));
-    write(ui, rect.min + vec2(28., 0.), rows.get(now).map_or("", |s| s));
+    // The boxes of 24 have a padding of 4 beside the text, those of 26 one of 6.
+    let (high, pad) = (rect.height(), if rect.height() > 25. { 6. } else { 4. });
+    let text = if plain {
+        // `ImGui::RenderArrow`, 0.4 of the font in size
+        let middle = pos2(rect.right() - 0.5 * high, rect.center().y);
+        let corners = [vec2(0., 5.4), vec2(-6.24, -5.4), vec2(6.24, -5.4)].map(|v| middle + v).to_vec();
+        ui.painter().add(Shape::convex_polygon(corners, ink(look), Stroke::NONE));
+        pad
+    } else {
+        // `ImGui::BBLRenderArrow`
+        let middle = rect.left_center() + vec2(0.5 * high, 0.);
+        let corners = [vec2(-6.24, -1.8), vec2(0., 1.8), vec2(6.24, -1.8)].map(|v| middle + v).to_vec();
+        ui.painter().add(Shape::line(corners, Stroke::new(1., ink(look))));
+        high + pad
+    };
+    write(ui, rect.min + vec2(text, 0.5 * high - 12.), rows.get(now).map_or("", |s| s));
     r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, rows.get(now).map_or("", |s| s)));
     let mut picked = None;
     let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., border())).inner_margin(Margin::symmetric(3, 6));
@@ -168,7 +201,11 @@ pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usi
 pub(crate) fn tick(ui: &mut Ui, at: Pos2, on: &mut bool, text: &str) -> Response {
     let square = 18.72;
     let size = vec2(square + 4. + width(ui, text), 24.);
-    let mut r = ui.allocate_rect(Rect::from_min_size(at, size), Sense::click());
+    tick_in(ui, Rect::from_min_size(at, size), square, on, text)
+}
+fn tick_in(ui: &mut Ui, place: Rect, square: f32, on: &mut bool, text: &str) -> Response {
+    let at = place.min;
+    let mut r = ui.allocate_rect(place, Sense::click());
     if r.clicked() {
         *on = !*on;
         r.mark_changed();
@@ -199,20 +236,24 @@ pub(crate) fn tick(ui: &mut Ui, at: Pos2, on: &mut bool, text: &str) -> Response
 
 /// `ImGuiWrapper::tooltip` while a panel is drawn: beside the pointer, or below it if there is no room.
 pub(crate) fn tip(r: &Response, canvas: Rect, text: &str) {
+    tip_in(r, canvas, text, im::MARGIN);
+}
+/// A tooltip takes the margins of the window it belongs to.
+fn tip_in(r: &Response, canvas: Rect, text: &str, margin: Vec2) {
     // An open list keeps the pointer to itself.
-    let over = r.contains_pointer() && !Popup::is_any_open(&r.ctx);
+    let over = r.enabled() && r.contains_pointer() && !Popup::is_any_open(&r.ctx);
     let (Some(at), false) = (r.ctx.pointer_hover_pos().filter(|_| over), text.is_empty()) else {
         return;
     };
     let painter = r.ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("panel tip")));
     let galley = painter.layout_no_wrap(text.into(), FontId::proportional(TEXT), Color32::WHITE);
-    let size = galley.size() + vec2(40., 20.);
+    let size = galley.size() + 2. * margin;
     let most = canvas.max - size - vec2(3., 3.);
     let place = if at.x + 24. <= most.x { vec2(24., 0.) } else { vec2(0., 24.) };
     let rect = Rect::from_min_size((at + place).min(most).max(canvas.min), size);
     let stroke = Stroke::new(1., border());
     painter.rect(rect, 3., Color32::from_rgba_unmultiplied(20, 20, 20, 240), stroke, StrokeKind::Inside);
-    painter.galley(rect.min + vec2(20., 10.), galley, Color32::WHITE);
+    painter.galley(rect.min + margin, galley, Color32::WHITE);
 }
 
 /// `ImGui::Separator` with the spacing around it.
@@ -226,13 +267,6 @@ pub(crate) fn rule(ui: &Ui, x: Rangef, y: f32) {
     ui.painter().rect_filled(line, 0., Look::of(ui).pick(0xEDEDED, 0x3D3D45));
 }
 
-/// A button in the teal of `GLGizmoUtils::push_orca_button_style`.
-pub(crate) fn primary(ui: &mut Ui, text: String, on: bool) -> Response {
-    let fill = if on { TEAL } else { Look::of(ui).track };
-    let button = Button::new(RichText::new(text).color(Color32::WHITE)).fill(fill).stroke(Stroke::NONE);
-    ui.add_enabled(on, button)
-}
-
 /// The buttons at the right end of the last row.
 pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     // `width` is that of the panel before this row.
@@ -241,44 +275,12 @@ pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) 
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add).inner
 }
 
-/// `bbl_slider_float_style` with the `BBLDragFloat` behind it.
-pub(crate) fn slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, decimals: usize) -> bool {
-    gauge(ui, value, range, decimals, [130., 52.], "")
-}
-
-/// A slider and its field of the given widths, with a unit behind the number.
-pub(crate) fn gauge(
-    ui: &mut Ui,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    decimals: usize,
-    [track, field]: [f32; 2],
-    unit: &str,
-) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(track, 24.), Sense::click_and_drag());
-    let (low, high) = (*range.start(), *range.end());
-    let before = *value;
-    if let Some(at) = r.interact_pointer_pos().filter(|_| r.dragged() || r.clicked()) {
-        *value = low + ((at.x - rect.left()) / rect.width()).clamp(0., 1.) * (high - low);
-    }
-    let x = rect.left() + ((*value - low) / (high - low).max(f32::EPSILON)).clamp(0., 1.) * rect.width();
-    let y = rect.center().y;
-    let look = Look::of(ui);
-    ui.painter().hline(rect.x_range(), y, Stroke::new(2., look.track));
-    ui.painter().hline(rect.left()..=x, y, Stroke::new(2., TEAL));
-    let handle = vec![pos2(x, y + 1.), pos2(x + 5., y + 11.), pos2(x - 5., y + 11.)];
-    ui.painter().add(Shape::convex_polygon(handle, TEAL, Stroke::NONE));
-    let number = DragValue::new(value).speed(0.).range(range).fixed_decimals(decimals).suffix(unit);
-    ui.add_sized([field, 24.], number);
-    *value != before
-}
-
 /// The round button that lists what keys and pointer do, in `render_tooltip_button`.
 pub(crate) fn help(ui: &mut Ui, icon: Option<Image<'static>>, rows: &[(String, String)]) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(21.), Sense::hover());
-    help_at(ui, rect, r, icon, rows);
+    help_at(ui, (rect, ui.min_rect().left()), r, icon, rows);
 }
-fn help_at(ui: &Ui, rect: Rect, r: Response, icon: Option<Image<'static>>, rows: &[(String, String)]) {
+fn help_at(ui: &Ui, (rect, left): (Rect, f32), r: Response, icon: Option<Image<'static>>, rows: &[(String, String)]) {
     ui.painter().circle_filled(rect.center(), 10.5, Look::of(ui).accent());
     if let Some(icon) = icon {
         icon.paint_at(ui, rect.shrink(3.));
@@ -286,16 +288,26 @@ fn help_at(ui: &Ui, rect: Rect, r: Response, icon: Option<Image<'static>>, rows:
     if rows.is_empty() {
         return;
     }
-    r.on_hover_ui(|ui| {
-        ui.style_mut().override_font_id = Some(FontId::proportional(TEXT));
-        Grid::new("panel_help").num_columns(2).show(ui, |ui| {
-            for (keys, what) in rows {
-                ui.colored_label(TEAL, format!("{keys}: "));
-                ui.label(what);
-                ui.end_row();
-            }
-        });
-    });
+    if !r.contains_pointer() {
+        return;
+    }
+    // `BeginTooltip2` at the left of the panel, one row below its content
+    let keys: Vec<String> = rows.iter().map(|(key, _)| format!("{key}: ")).collect();
+    let second = rows.iter().map(|(key, _)| width(ui, key)).fold(0., f32::max) + width(ui, ": ") + 35.;
+    let wide = second + rows.iter().map(|(_, what)| width(ui, what)).fold(0., f32::max) + im::MARGIN.x;
+    let size = vec2(wide, 28. * rows.len() as f32 - 10. + 2. * im::MARGIN.y);
+    let most = ui.ctx().content_rect().max - size - vec2(3., 3.);
+    let at = pos2(left - im::MARGIN.x, rect.top() + 52.).min(most);
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::new("panel help")));
+    let place = Rect::from_min_size(at, size);
+    painter.rect_filled(place, 3., Color32::from_rgba_unmultiplied(20, 20, 20, 240));
+    for (i, (key, (_, what))) in keys.iter().zip(rows).enumerate() {
+        let y = place.top() + im::MARGIN.y + 28. * i as f32 + 9. + LOWER;
+        for (x, text, gray) in [(im::MARGIN.x, key, 172), (second, what, 255)] {
+            let at = pos2(place.left() + x, y);
+            painter.text(at, Align2::LEFT_CENTER, text, FontId::proportional(TEXT), Color32::from_gray(gray));
+        }
+    }
 }
 
 #[cfg(test)]

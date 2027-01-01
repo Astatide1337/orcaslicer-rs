@@ -8,12 +8,12 @@ const SIZE: f64 = 16.;
 const PART: f64 = 0.75 * SIZE;
 
 /// A flat side, seen from outside.
-pub(super) struct Side {
+pub(crate) struct Side {
     corners: Vec<DVec3>,
 }
 
 /// A cube along three axes.
-pub(super) fn cube(center: DVec3, axes: [DVec3; 3], zoom: f64) -> Vec<Side> {
+pub(crate) fn cube(center: DVec3, axes: [DVec3; 3], zoom: f64) -> Vec<Side> {
     let half = axes.map(|a| a * SIZE / zoom / 2.);
     let mut out = vec![];
     for k in 0..3 {
@@ -26,7 +26,7 @@ pub(super) fn cube(center: DVec3, axes: [DVec3; 3], zoom: f64) -> Vec<Side> {
     out
 }
 /// The cone at the end of an arrow. `long` is in parts of the size of a handle.
-pub(super) fn cone(base: DVec3, along: DVec3, long: f64, zoom: f64) -> Vec<Side> {
+pub(crate) fn cone(base: DVec3, along: DVec3, long: f64, zoom: f64) -> Vec<Side> {
     const N: usize = 36;
     let along = along.normalize_or_zero();
     let u = along.any_orthonormal_vector();
@@ -40,13 +40,18 @@ pub(super) fn cone(base: DVec3, along: DVec3, long: f64, zoom: f64) -> Vec<Side>
     out.push(Side { corners: (0..N).rev().map(on).collect() });
     out
 }
+/// The triangles of a mesh.
+pub(crate) fn solid(mesh: &orca_mesh::IndexedTriangleSet, at: glam::DMat4) -> Vec<Side> {
+    let corner = |k: usize| at.transform_point3(Vec3::from(mesh.vertices()[k]).as_dvec3());
+    mesh.indices().iter().map(|f| Side { corners: f.iter().map(|&k| corner(k)).collect() }).collect()
+}
 /// The two arrows of a handle that turns.
-pub(super) fn arrows(center: DVec3, along: DVec3, zoom: f64) -> [Vec<Side>; 2] {
+pub(crate) fn arrows(center: DVec3, along: DVec3, zoom: f64) -> [Vec<Side>; 2] {
     [along, -along].map(|a| cone(center + a * 2. * PART / zoom, a, 3., zoom))
 }
 
 /// `AXES_HOVER_COLOR` and `GRABBER_UNIFORM_HOVER_COL`
-pub(super) fn hovered(axis: Option<usize>) -> Color32 {
+pub(crate) fn hovered(axis: Option<usize>) -> Color32 {
     match axis {
         Some(0) => Color32::from_rgb(255, 84, 127),
         Some(1) => Color32::from_rgb(120, 240, 29),
@@ -55,11 +60,12 @@ pub(super) fn hovered(axis: Option<usize>) -> Color32 {
     }
 }
 
-/// How the lights fall on a side with this normal in the space of the camera.
-fn light(n: Vec3) -> [f32; 2] {
+/// How the lights fall on a side with this normal in the space of the camera, which glows by itself (`emission_factor`).
+/// `gouraud_light.vs`. Without a normal only the glow is left, as `GLGizmoCut3D::render_model` has it.
+pub(crate) fn light(n: Vec3, glow: f32) -> [f32; 2] {
     let top = Vec3::new(-0.457_495_7, 0.457_495_7, 0.762_492_9);
     let front = Vec3::new(0.698_507_4, 0.139_701_5, 0.698_507_4);
-    let shown = 0.4 + 0.48 * n.dot(top).max(0.) + 0.18 * n.dot(front).max(0.);
+    let shown = 0.3 + glow + 0.48 * n.dot(top).max(0.) + 0.18 * n.dot(front).max(0.);
     let mirrored = 2. * n.dot(top) * n - top;
     [shown, 0.075 * mirrored.z.max(0.).powi(20)]
 }
@@ -85,14 +91,30 @@ fn outline(mut points: Vec<Pos2>) -> Vec<Pos2> {
 }
 
 /// The box around some sides on the screen.
-pub(super) fn area<'a>(sides: impl Iterator<Item = &'a Side>, place: &impl Fn(DVec3) -> Pos2) -> Rect {
+pub(crate) fn area<'a>(sides: impl Iterator<Item = &'a Side>, place: &impl Fn(DVec3) -> Pos2) -> Rect {
     let mut area = Rect::NOTHING;
     sides.flat_map(|s| &s.corners).for_each(|&p| area.extend_with(place(p)));
     area
 }
 
-/// Draws the sides that face the camera.
-pub(super) fn paint(painter: &Painter, sides: &[Side], colour: Color32, turn: Mat4, place: &impl Fn(DVec3) -> Pos2) {
+/// Whether a convex body covers a point of the screen.
+pub(crate) fn covers(sides: &[Side], place: &impl Fn(DVec3) -> Pos2, pos: Pos2) -> bool {
+    let around = outline(sides.iter().flat_map(|s| &s.corners).map(|&p| place(p)).collect());
+    around.len() > 2
+        && (0..around.len()).all(|i| {
+            let (a, b) = (around[i], around[(i + 1) % around.len()]);
+            (b - a).rot90().dot(pos - a) >= 0.
+        })
+}
+
+/// Draws the sides that face the camera, which has turned the scene. They glow by themselves.
+pub(crate) fn paint(
+    painter: &Painter,
+    sides: &[Side],
+    colour: Color32,
+    (turn, glow): (Option<Mat4>, f32),
+    place: &impl Fn(DVec3) -> Pos2,
+) {
     let mut mesh = Mesh::default();
     let (mut around, mut middle) = (vec![], [0u32; 3]);
     let mut count = 0;
@@ -106,7 +128,7 @@ pub(super) fn paint(painter: &Painter, sides: &[Side], colour: Color32, turn: Ma
         }
         let c = &side.corners;
         let normal = (c[1] - c[0]).cross(c[2] - c[1]).as_vec3();
-        let [shown, shine] = light(turn.transform_vector3(normal).normalize_or_zero());
+        let [shown, shine] = light(turn.map_or(Vec3::ZERO, |t| t.transform_vector3(normal).normalize_or_zero()), glow);
         let [r, g, b, _] = colour.to_array().map(|v| (f32::from(v) * shown + 255. * shine).round() as u8);
         let first = mesh.vertices.len() as u32;
         for &p in &at {

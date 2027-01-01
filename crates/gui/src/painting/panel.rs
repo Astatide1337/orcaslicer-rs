@@ -1,14 +1,17 @@
 //! The panels of the four painting tools: GLGizmoFdmSupports.cpp, GLGizmoSeam.cpp,
 //! GLGizmoFuzzySkin.cpp and GLGizmoMmuSegmentation.cpp.
 use super::Brush;
-use crate::{App, controls::Tip, look, look::TEAL, panel};
+use crate::{
+    App,
+    panel::{
+        self,
+        im::{self, FONT, Im, NUMBER},
+    },
+};
 use eframe::egui::*;
 use orca_config::{Value, enums::FuzzySkinType};
 use orca_edit::{PaintChannel, PaintStroke, PaintTool};
 
-const RADIUS: std::ops::RangeInclusive<f32> = 0.4..=8.;
-/// The colour tool takes a finer brush.
-const COLOUR_RADIUS: std::ops::RangeInclusive<f32> = 0.1..=8.;
 const HEIGHT: std::ops::RangeInclusive<f32> = 0.1..=8.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=90.;
 const GAP: std::ops::RangeInclusive<f32> = 0.0..=5.;
@@ -77,8 +80,13 @@ impl Brush {
             _ => (),
         }
     }
+    /// `CursorRadiusMin` and `CursorRadiusMax` of each tool
     fn radius_range(&self) -> std::ops::RangeInclusive<f32> {
-        if self.channel == Some(PaintChannel::Colour) { COLOUR_RADIUS } else { RADIUS }
+        match self.channel {
+            Some(PaintChannel::Colour) => 0.1..=8.,
+            Some(PaintChannel::Seam) => 0.05..=8.,
+            _ => 0.4..=8.,
+        }
     }
 }
 
@@ -140,155 +148,174 @@ impl App {
             }
         }
         let anchor = self.tool_anchor(canvas);
-        let mut done = false;
-        panel::show(ctx, "paint_panel", anchor, canvas, |ui| {
+        let done = im::show(ctx, brush.tool(), anchor, canvas, |im| {
             if channel == PaintChannel::Colour {
-                self.filament_buttons(ui, &mut brush, object, &palette);
+                self.filament_buttons(im, &mut brush, object, &palette);
             }
-            self.tool_buttons(ui, &mut brush, channel);
-            self.tool_values(ui, &mut brush, object, channel);
-            panel::separator(ui);
-            done = self.paint_footer(ui, &brush, object, channel);
+            self.tool_buttons(im, &mut brush, channel, canvas);
+            self.tool_values(im, &mut brush, object, channel, canvas);
+            im.separator();
+            let done = self.paint_footer(im, &brush, object, channel);
             if channel == PaintChannel::FuzzySkin {
-                self.fuzzy_warning(ui, object);
+                self.fuzzy_warning(im, object);
             }
+            done
         });
         if !done {
             self.prepare.brush = Some(brush);
         }
     }
 
-    fn filament_buttons(&mut self, ui: &mut Ui, brush: &mut Brush, object: usize, palette: &[Color32]) {
-        ui.label(self.tr("Filaments"));
+    fn filament_buttons(&mut self, im: &mut Im<'_>, brush: &mut Brush, object: usize, palette: &[Color32]) {
+        im.text(&self.tr("Filaments"));
         brush.state = brush.state.clamp(1, palette.len().max(1) as u8);
-        ui.horizontal(|ui| {
-            for (i, colour) in palette.iter().enumerate() {
-                let slot = i as u8 + 1;
-                let hint = self.tr("Shortcut Key %d").replace("%d", &slot.to_string());
-                if swatch(ui, slot, *colour, brush.state == slot).tip(hint).clicked() {
-                    brush.state = slot;
-                }
+        let canvas = im.ui.ctx().content_rect();
+        im.space = Vec2::splat(7.);
+        if let Some((slot, r)) = swatches(im, palette, brush.state) {
+            let hint = self.tr("Shortcut Key %d").replace("%d", &slot.to_string());
+            panel::tip(&r, canvas, &hint);
+            if r.clicked() {
+                brush.state = slot;
             }
-        });
-        CollapsingHeader::new(self.tr("Remap filaments")).id_salt("remap").show(ui, |ui| {
-            self.remap(ui, brush, object, palette);
-        });
+        }
+        if im.tree(&self.tr("Remap filaments")) {
+            self.remap(im, brush, object, palette);
+        }
+        im.space = Vec2::splat(10.);
+        im.dummy(vec2(0., FONT * 0.1));
     }
 
     /// `render_filament_remap_ui`: which filament takes the place of each that the object uses.
-    fn remap(&mut self, ui: &mut Ui, brush: &mut Brush, object: usize, palette: &[Color32]) {
-        let o = &self.editor.scene.model.objects[object];
-        let used = used_filaments(o);
+    fn remap(&mut self, im: &mut Im<'_>, brush: &mut Brush, object: usize, palette: &[Color32]) {
+        let used = used_filaments(&self.editor.scene.model.objects[object]);
         brush.remap.resize(palette.len(), 0);
         for (i, to) in brush.remap.iter_mut().enumerate() {
             if *to == 0 || *to > palette.len() as u8 {
                 *to = i as u8 + 1;
             }
         }
-        ui.horizontal(|ui| {
-            for from in used.into_iter().filter(|&f| usize::from(f) <= palette.len()) {
-                let i = usize::from(from) - 1;
-                let to = brush.remap[i];
-                let shown = palette[usize::from(to) - 1];
-                let mut r = swatch(ui, from, shown, false);
-                if to != from {
-                    r = r.tip(format!("{from} >> {to}"));
-                }
-                Popup::menu(&r).show(|ui| {
-                    ui.label(self.tr("To:"));
-                    ui.horizontal(|ui| {
-                        for (j, colour) in palette.iter().enumerate() {
-                            let slot = j as u8 + 1;
-                            if swatch(ui, slot, *colour, brush.remap[i] == slot).clicked() {
-                                brush.remap[i] = slot;
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+        let colour = |slot: u8| palette[usize::from(slot) - 1];
+        for (i, from) in used.into_iter().filter(|&f| usize::from(f) <= palette.len()).enumerate() {
+            if i % ROW != 0 {
+                im.same_line(0.);
             }
-        });
+            let to = &mut brush.remap[usize::from(from) - 1];
+            let open = im.ui.ctx().data(|d| d.get_temp(Id::new("remap"))) == Some(from);
+            let r = im.swatch("from", from, colour(from), colour(*to), open);
+            if *to != from {
+                panel::tip(&r, im.ui.ctx().content_rect(), &format!("{from} >> {to}"));
+            }
+            let mut shown = false;
+            im.popup(&r, |im| {
+                shown = true;
+                im.space = Vec2::splat(7.);
+                im.text(&self.tr("To:"));
+                if let Some((slot, r)) = swatches(im, palette, *to)
+                    && r.clicked()
+                {
+                    *to = slot;
+                    im.ui.close();
+                }
+            });
+            if shown {
+                im.ui.ctx().data_mut(|d| d.insert_temp(Id::new("remap"), from));
+            } else if open {
+                im.ui.ctx().data_mut(|d| d.remove::<u8>(Id::new("remap")));
+            }
+        }
+        im.dummy(Vec2::ZERO);
         let mapped = brush.remap.iter().enumerate().any(|(i, &to)| usize::from(to) != i + 1);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(mapped, Button::new(self.tr("Remap"))).clicked() {
-                let map = brush.remap.clone();
-                let result = self.editor.edit(|s| {
-                    remap_filaments(&mut s.model.objects[object], &map);
-                    Ok::<_, String>(())
-                });
-                if let Err(e) = result {
-                    self.message = e;
-                }
-                brush.remap.clear();
-                self.view = None;
-            }
-            if ui.add_enabled(mapped, Button::new(self.tr("Reset"))).clicked() {
+        if im.button(&self.tr("Remap"), mapped).clicked() {
+            let map = std::mem::take(&mut brush.remap);
+            self.edit_paint(|s| {
+                remap_filaments(&mut s.model.objects[object], &map);
+                Ok(())
+            });
+        }
+        if mapped {
+            im.same_line(0.);
+            if im.button(&self.tr("Reset"), true).clicked() {
                 brush.remap.clear();
             }
-        });
+        }
     }
 
-    fn tool_buttons(&mut self, ui: &mut Ui, brush: &mut Brush, channel: PaintChannel) {
-        ui.label(self.tr("Tool type"));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 20.;
-            for &(kind, icon, name) in tools(channel) {
-                let on = brush.kind == kind;
-                let (rect, r) = ui.allocate_exact_size(Vec2::splat(26.), Sense::click());
-                if on {
-                    let fill = Color32::from_rgba_unmultiplied(0, 150, 136, 64);
-                    ui.painter().rect(rect, 3., fill, Stroke::new(1., TEAL), StrokeKind::Inside);
-                } else if r.hovered() {
-                    ui.painter().rect_filled(rect, 3., Color32::from_rgba_unmultiplied(153, 153, 153, 51));
-                }
-                let dark = if self.dark { "_dark" } else { "" };
-                if let Some(image) = self.icon(&format!("{icon}{dark}")).or_else(|| self.icon(icon)) {
-                    image.paint_at(ui, rect.shrink(4.));
-                }
-                let name = self.tr(name);
-                r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, &name));
-                if r.tip(name).clicked() {
-                    brush.kind = kind;
-                }
-            }
-        });
+    /// One step that changes what is painted.
+    fn edit_paint(&mut self, edit: impl FnOnce(&mut crate::scene::Scene) -> Result<(), String>) {
+        if let Err(e) = self.editor.edit(edit) {
+            self.message = e;
+        }
+        self.view = None;
     }
 
-    fn tool_values(&mut self, ui: &mut Ui, brush: &mut Brush, object: usize, channel: PaintChannel) {
-        let row = |ui: &mut Ui, name: String, value: &mut f32, range, decimals| {
-            ui.horizontal(|ui| {
-                let width = 130.;
-                let (rect, _) = ui.allocate_exact_size(vec2(width, 24.), Sense::hover());
-                let font = FontId::proportional(panel::TEXT);
-                let ink = look::Look::of(ui).text;
-                ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, font, ink);
-                panel::slider(ui, value, range, decimals)
-            })
-            .inner
+    fn tool_buttons(&mut self, im: &mut Im<'_>, brush: &mut Brush, channel: PaintChannel, canvas: Rect) {
+        let first = match channel {
+            PaintChannel::Support | PaintChannel::Seam => 1.3,
+            PaintChannel::FuzzySkin | PaintChannel::Colour => 1.5,
         };
+        if channel != PaintChannel::Colour {
+            im.align();
+        }
+        im.text(&self.tr("Tool type"));
+        for (i, &(kind, icon, name)) in tools(channel).iter().enumerate() {
+            if i > 0 {
+                im.same_line((12. + 1.75 * FONT) * i as f32 + first * FONT);
+            }
+            let dark = if self.dark { "_dark" } else { "" };
+            let icon = self.icon(&format!("{icon}{dark}")).or_else(|| self.icon(icon));
+            let name = self.tr(name);
+            let r = im.choice(icon, &name, brush.kind == kind);
+            panel::tip(&r, canvas, &name);
+            if r.clicked() {
+                brush.kind = kind;
+            }
+        }
+        im.dummy(vec2(0., FONT * 0.1));
+    }
+
+    fn tool_values(&mut self, im: &mut Im<'_>, brush: &mut Brush, object: usize, channel: PaintChannel, canvas: Rect) {
+        const NAMES: [&str; 6] =
+            ["Brush size", "Smart fill angle", "Gap area", "Edge detection", "Height range", "Highlight overhangs"];
+        let names = NAMES.map(|name| self.tr(name));
+        let [size, angle, gap, edge, height, overhang] = &names;
+        let past = |name: &str, em: f32| im.width(name) + em * FONT;
+        let [size_left, angle_left, gap_left] = [size, angle, gap].map(|name| past(name, 1.5));
+        // Where the sliders of the tool begin
+        let left = match channel {
+            PaintChannel::Support => {
+                size_left.max(angle_left).max(gap_left).max(past(overhang, 1.5)).max(past(&self.tr("Gap fill"), 1.5))
+            }
+            PaintChannel::Seam => past(size, 1.),
+            PaintChannel::FuzzySkin if brush.kind == "smart_fill" => angle_left.max(size_left),
+            PaintChannel::FuzzySkin => size_left,
+            PaintChannel::Colour => {
+                size_left.max(angle_left).max(gap_left + 8.).max(past(edge, 1.)).max(past(height, 2.)) + 8.
+            }
+        };
+        let colon = if channel == PaintChannel::Colour { ":" } else { "" };
         let range = brush.radius_range();
         match brush.kind {
             "paint_tool_circle" | "paint_tool_sphere" => {
-                row(ui, self.tr("Brush size"), &mut brush.radius, range, 2);
+                row(im, size, left, &mut brush.radius, range);
             }
             "paint_tool_height_range" => {
-                let name = format!("{}:", self.tr("Height range"));
-                row(ui, name, &mut brush.height, HEIGHT, 2);
+                row(im, &format!("{height}:"), left, &mut brush.height, HEIGHT);
             }
             "smart_fill" => {
-                row(ui, self.tr("Smart fill angle"), &mut brush.angle, ANGLE, 0);
+                row(im, angle, left, &mut brush.angle, ANGLE);
             }
-            "paint_tool_fill" if brush.edge_detection => {
-                row(ui, self.tr("Smart fill angle"), &mut brush.angle, ANGLE, 0);
+            "paint_tool_fill" => {
+                if brush.edge_detection {
+                    row(im, angle, left, &mut brush.angle, ANGLE);
+                } else {
+                    // The original keeps -1 here, which the slider then takes for its lowest value.
+                    brush.angle = 0.;
+                }
+                im.check(edge, &mut brush.edge_detection);
             }
             "paint_tool_gap_fill" => {
-                let name = if channel == PaintChannel::Colour {
-                    format!("{}:", self.tr("Gap area"))
-                } else {
-                    self.tr("Gap area")
-                };
-                row(ui, name, &mut brush.gap, GAP, 2);
-                if ui.button(self.tr("Apply")).clicked() {
+                row(im, &format!("{gap}{colon}"), left, &mut brush.gap, GAP);
+                if im.button(&self.tr("Apply"), true).clicked() {
                     self.fill_gaps(brush, object, channel);
                 }
             }
@@ -297,48 +324,36 @@ impl App {
         let both = channel == PaintChannel::Support || channel == PaintChannel::Colour;
         let directed = matches!(brush.kind, "paint_tool_circle" | "paint_tool_sphere" | "paint_tool_triangle");
         if directed && (both || channel == PaintChannel::Seam) {
-            if crate::controls::tick(ui, &mut brush.vertical, self.tr("Vertical")).changed() && brush.vertical {
+            if im.check(&self.tr("Vertical"), &mut brush.vertical).changed() && brush.vertical {
                 brush.horizontal = false;
             }
             // The seam tool has no horizontal brush.
-            if both
-                && crate::controls::tick(ui, &mut brush.horizontal, self.tr("Horizontal")).changed()
-                && brush.horizontal
-            {
+            if both && im.check(&self.tr("Horizontal"), &mut brush.horizontal).changed() && brush.horizontal {
                 brush.vertical = false;
             }
         }
-        if channel == PaintChannel::Colour && brush.kind == "paint_tool_fill" {
-            crate::controls::tick(ui, &mut brush.edge_detection, self.tr("Edge detection"));
+        if channel != PaintChannel::Support {
+            return;
         }
-        if channel == PaintChannel::Support {
-            self.overhang_rows(ui, brush, object);
-        }
-    }
-
-    fn overhang_rows(&mut self, ui: &mut Ui, brush: &mut Brush, object: usize) {
-        let threshold = self.support_threshold(object);
-        let highlight = self.tr("Highlight overhangs");
         if brush.kind != "paint_tool_gap_fill" {
-            let label = self.tr("On highlighted overhangs only");
-            let hint = self.tr("Allows painting only on facets selected by: \"%1%\"").replace("%1%", &highlight);
-            crate::controls::tick(ui, &mut brush.overhang_only, label).tip(hint);
+            let r = im.check(&self.tr("On highlighted overhangs only"), &mut brush.overhang_only);
+            let hint = self.tr("Allows painting only on facets selected by: \"%1%\"").replace("%1%", overhang);
+            panel::tip(&r, canvas, &hint);
         }
-        panel::separator(ui);
-        ui.horizontal(|ui| {
-            ui.label(highlight);
-            let mut angle = *brush.overhang.get_or_insert(threshold as f32);
-            if panel::slider(ui, &mut angle, ANGLE, 0) {
-                brush.overhang = Some(angle);
-                self.view = None;
-            }
-        })
-        .response
-        .tip(if threshold != 0 {
+        im.separator();
+        let threshold = self.support_threshold(object);
+        let mut angle = *brush.overhang.get_or_insert(threshold as f32);
+        let (slide, r) = row(im, overhang, left, &mut angle, ANGLE);
+        let auto = if threshold != 0 {
             format!("{}{threshold}", self.tr("Auto support threshold angle: "))
         } else {
             self.tr("No auto support")
-        });
+        };
+        panel::tip(&r, canvas, &format!("{}\n{auto}", self.tr("Highlight faces according to overhang angle.")));
+        if slide {
+            brush.overhang = Some(angle);
+            self.view = None;
+        }
     }
 
     /// `get_selection_support_threshold_angle`: nothing unless the object gets automatic supports.
@@ -353,7 +368,7 @@ impl App {
 
     fn fill_gaps(&mut self, brush: &Brush, object: usize, channel: PaintChannel) {
         let gap = brush.gap;
-        let result = self.editor.edit(|s| {
+        self.edit_paint(|s| {
             for v in s.model.objects[object].volumes.iter_mut().filter(|v| v.is_model_part()) {
                 let stroke = PaintStroke {
                     tool: PaintTool::GapFill(gap),
@@ -368,18 +383,14 @@ impl App {
                     highlight_degrees: 0.,
                     up: [0., 0., 1.],
                 };
-                orca_edit::paint(v, channel, stroke, |_, _| true).map_err(str::to_owned)?;
+                orca_edit::paint(v, channel, stroke, |_, _| true)?;
             }
-            Ok::<_, String>(())
+            Ok(())
         });
-        if let Err(e) = result {
-            self.message = e;
-        }
-        self.view = None;
     }
 
     /// The help, "Erase all" and "Done". True if the tool is to close.
-    fn paint_footer(&mut self, ui: &mut Ui, brush: &Brush, object: usize, channel: PaintChannel) -> bool {
+    fn paint_footer(&mut self, im: &mut Im<'_>, brush: &Brush, object: usize, channel: PaintChannel) -> bool {
         let rows: Vec<_> = shortcuts(channel, brush.kind)
             .into_iter()
             .map(|(keys, what)| {
@@ -387,70 +398,80 @@ impl App {
                 (keys.join("+"), self.tr(what))
             })
             .collect();
-        let icon = self.icon("toolbar_tooltip");
-        let painted = self.editor.scene.model.objects[object]
-            .volumes
-            .iter()
-            .any(|v| !super::facets(v, Some(channel), 0).is_empty());
-        let mut done = false;
-        let width = ui.min_rect().width();
-        ui.horizontal(|ui| {
-            panel::help(ui, icon, &rows);
-            if ui.add_enabled(painted, Button::new(self.tr("Erase all"))).clicked() {
-                let result = self.editor.edit(|s| {
-                    for v in s.model.objects[object].volumes.iter_mut().filter(|v| v.is_model_part()) {
-                        *super::facets_mut(v, channel) = Default::default();
-                    }
-                    Ok::<_, String>(())
-                });
-                if let Err(e) = result {
-                    self.message = e;
+        let volumes = &self.editor.scene.model.objects[object].volumes;
+        let painted = volumes.iter().any(|v| !super::facets(v, Some(channel), 0).is_empty());
+        im.help(self.icon("toolbar_tooltip"), &rows);
+        im.same_line(0.);
+        if im.button(&self.tr("Erase all"), painted).clicked() {
+            self.edit_paint(|s| {
+                for v in s.model.objects[object].volumes.iter_mut().filter(|v| v.is_model_part()) {
+                    *super::facets_mut(v, channel) = Default::default();
                 }
-                self.view = None;
-            }
-            done = panel::right(ui, width, |ui| ui.button(self.tr("Done")).clicked());
-        });
-        done
+                Ok(())
+            });
+        }
+        im.same_line(0.);
+        let done = self.tr("Done");
+        im.right_aligned([done.as_str()]);
+        im.button(&done, true).clicked()
     }
 
-    fn fuzzy_warning(&mut self, ui: &mut Ui, object: usize) {
+    fn fuzzy_warning(&mut self, im: &mut Im<'_>, object: usize) {
         let o = &self.editor.scene.model.objects[object];
         let value = |c: &orca_config::DynamicConfig| c.get("fuzzy_skin").and_then(|v| v.serialize().ok());
         let now = value(&o.config).or_else(|| value(&self.editor.scene.config));
         if now.as_deref() != Some("disabled_fuzzy") {
             return;
         }
-        panel::separator(ui);
+        im.separator();
         let warning = self.tr("Warning: Fuzzy skin is disabled, painted fuzzy skin will not take effect!");
-        let colour = ui.visuals().warn_fg_color;
-        ui.set_max_width(ui.min_rect().width());
-        ui.add(Label::new(RichText::new(warning).color(colour)).wrap());
-        let link = RichText::new(self.tr("Enable painted fuzzy skin for this object")).color(TEAL).underline();
-        if ui.add(Label::new(link).sense(Sense::click())).clicked() {
-            let result = self.editor.edit(|s| {
+        if im.repair(&warning, FONT * 1.3, &self.tr("Enable painted fuzzy skin for this object")) {
+            self.edit_paint(|s| {
                 let config = &mut s.model.objects[object].config;
                 config.insert("fuzzy_skin", Value::Enum(FuzzySkinType::None as i32));
-                Ok::<_, String>(())
+                Ok(())
             });
-            if let Err(e) = result {
-                self.message = e;
-            }
         }
     }
 }
 
-/// `draw_color_button`: the number of a filament on its colour.
-fn swatch(ui: &mut Ui, number: u8, colour: Color32, active: bool) -> Response {
-    let (rect, r) = ui.allocate_exact_size(Vec2::splat(27.), Sense::click());
-    let line = if active { TEAL } else { look::Look::of(ui).line };
-    ui.painter().rect_stroke(rect, 4., Stroke::new(if active { 2. } else { 1. }, line), StrokeKind::Inside);
-    ui.painter().rect_filled(rect.shrink(3.), 2., colour);
-    let light = 299 * u32::from(colour.r()) + 587 * u32::from(colour.g()) + 114 * u32::from(colour.b());
-    let ink = if light < 130_000 { Color32::WHITE } else { Color32::BLACK };
-    let font = FontId::proportional(panel::TEXT);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, number, font, ink);
-    r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, number.to_string()));
-    r
+/// The filaments in one line of a panel.
+const ROW: usize = 8;
+
+/// A button for each filament. Gives the one under the pointer.
+fn swatches(im: &mut Im<'_>, palette: &[Color32], active: u8) -> Option<(u8, Response)> {
+    let mut over = None;
+    for (i, &colour) in palette.iter().enumerate() {
+        if i % ROW != 0 {
+            im.same_line(0.);
+        }
+        let slot = i as u8 + 1;
+        let r = im.swatch("filament", slot, colour, colour, active == slot);
+        if r.hovered() || r.clicked() {
+            over = Some((slot, r));
+        }
+    }
+    over
+}
+
+/// A name, its slider and the number behind it. Tells whether the value changed, and gives the slider.
+fn row(
+    im: &mut Im<'_>,
+    name: &str,
+    left: f32,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> (bool, Response) {
+    const SLIDER: f32 = 7. * FONT;
+    im.align();
+    im.text(name);
+    im.same_line(left);
+    let (low, high) = (*range.start(), *range.end());
+    let slide = im.slider(name, value, range, SLIDER);
+    im.same_line(left + SLIDER + 12.);
+    let typed = im.drag(name, value, NUMBER, 2, "");
+    *value = value.clamp(low, high);
+    (slide.changed || typed, slide.r)
 }
 
 /// The filaments that the parts and the paint of an object use, in order.

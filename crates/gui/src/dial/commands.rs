@@ -141,10 +141,7 @@ impl App {
             "calib_input_shaping_freq" => test(self, Some(Test::Frequency)),
             "calib_input_shaping_damp" => test(self, Some(Test::Damping)),
             "calib_vfa" => test(self, Some(Test::Vfa)),
-            "view_default" => {
-                self.camera.select_view("view_plate", &mut self.desktop);
-                self.fit = Some(crate::camera::Fit::Bed);
-            }
+            "view_default" => self.action("view_default", ctx),
             "view_fit_bed" => self.fit = Some(crate::camera::Fit::Bed),
             "view_toggle_perspective" => {
                 self.camera.set_type(!self.camera.perspective, &mut self.desktop);

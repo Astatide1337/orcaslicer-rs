@@ -155,6 +155,11 @@ impl Editor {
         self.dragging = drag;
         Ok(())
     }
+    /// Goes on with the edit before, so that one step of undo takes back both.
+    pub fn amend(&mut self, f: impl FnOnce(&mut Scene)) {
+        f(&mut self.scene);
+        self.changed();
+    }
     /// Says whether a tower changed.
     fn settle(&mut self, compare: bool) -> bool {
         let before = compare.then(|| (self.scene.towers.clone(), self.scene.config.clone()));
@@ -650,6 +655,12 @@ impl Scene {
         o.ensure_on_bed(false);
         self.focus = None;
         Ok(())
+    }
+    /// The copy that a tool works on, if one object is selected.
+    pub(crate) fn active_instance(&self) -> Option<(usize, usize)> {
+        let object = *self.selected.first().filter(|_| self.selected.len() == 1)?;
+        let copies = &self.model.objects.get(object)?.instances;
+        Some((object, copies.iter().position(|v| self.picks(v.id)).unwrap_or(0)))
     }
     /// One instance is selected, and it is not a part of a cut object.
     pub fn can_mirror(&self) -> bool {

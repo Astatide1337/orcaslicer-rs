@@ -463,6 +463,14 @@ pub(super) fn menu_style(ui: &mut Ui, width: f32) {
     ui.spacing_mut().item_spacing.y = 0.;
     ui.spacing_mut().interact_size.y = 27.;
     ui.spacing_mut().button_padding = vec2(8., 2.);
+    // The boxes of the menus that open from it
+    ui.spacing_mut().menu_margin = Margin::symmetric(0, 3);
+    let look = Look::of(ui);
+    let visuals = ui.visuals_mut();
+    visuals.window_fill = look.menu_fill();
+    visuals.window_stroke = Stroke::new(1., look.menu_border());
+    visuals.menu_corner_radius = CornerRadius::ZERO;
+    visuals.popup_shadow = Shadow::NONE;
 }
 
 pub(super) fn menu_label(ui: &mut Ui, label: &str, key: &str, on: bool) -> (Rect, Response) {

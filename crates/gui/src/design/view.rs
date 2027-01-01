@@ -350,7 +350,11 @@ impl App {
                     ui.painter(),
                     rect,
                     screen.m,
-                    crate::render::Extra { section: self.design.section.map(files::Cut::plane), shown, lines: &[] },
+                    crate::render::Extra {
+                        section: self.design.section.map(files::Cut::plane),
+                        shown,
+                        ..Default::default()
+                    },
                 );
             }
         }

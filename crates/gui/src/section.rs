@@ -53,6 +53,23 @@ impl Section {
     }
 }
 
+/// `InstancesHider::render_cut`: a line of 0.4 mm around an object where it goes through the plate.
+pub(crate) fn sunk_outline(o: &orca_model::ModelObject, index: usize) -> Vec<Vec3> {
+    const BELOW: f64 = -0.001;
+    let [x, y, z] = o.instances[index].transform.offset();
+    let mut plane = Transformation::default();
+    plane.set_offset([0., 0., BELOW - z]);
+    let corners = ring(&orca_edit::cut_contours(o, index, plane));
+    corners.into_iter().map(|p| Vec3::new(p[0] + x as f32, p[1] + y as f32, BELOW as f32)).collect()
+}
+
+/// The triangles of a line of 0.4 mm around some areas: `m_contour_width`
+pub(crate) fn ring(inside: &[orca_geometry::ExPolygon]) -> Vec<[f32; 2]> {
+    let s = Scale::Standard;
+    let around = orca_geometry::offset_ex(inside, s.scale(0.4) as f32, orca_geometry::Join::MITER);
+    orca_geometry::triangulate_expolygons_2f(&orca_geometry::diff_ex(&around, inside), false, s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

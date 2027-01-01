@@ -636,7 +636,7 @@ fn extract_ring(ring: &[V], normal: V, out: &mut Vec<Outline>) {
 }
 /// A selection owns the transformed boundary so callers can borrow both
 /// picked features while computing distances between them.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Picked {
     Point(V),
     Edge(Edge, Option<V>),
@@ -650,6 +650,54 @@ impl Picked {
             Self::Edge(e, _) => Edge(*e),
             Self::Circle { center, normal, radius } => Circle { center: *center, normal: *normal, radius: *radius },
             Self::Plane { origin, normal, edges, .. } => Plane { origin: *origin, normal: *normal, edges },
+        }
+    }
+    /// The point that stands for it, where it has one: `get_feature_offset`.
+    pub fn middle(&self) -> Option<V> {
+        match self {
+            Self::Point(p) | Self::Circle { center: p, .. } => Some(*p),
+            Self::Edge(_, center) => *center,
+            Self::Plane { .. } => None,
+        }
+    }
+    /// `SurfaceFeature::operator==`
+    pub fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Point(a), Self::Point(b)) => approx(*a, *b),
+            (Self::Edge([a, b], _), Self::Edge([c, d], _)) => {
+                approx(*a, *c) && approx(*b, *d) || approx(*a, *d) && approx(*b, *c)
+            }
+            (Self::Circle { center: a, normal: n, radius: r }, Self::Circle { center: b, normal: m, radius: s }) => {
+                approx(*a, *b) && approx(*n, *m) && (r - s).abs() < 1e-4
+            }
+            (
+                Self::Plane { index: i, origin: a, normal: n, .. },
+                Self::Plane { index: j, origin: b, normal: m, .. },
+            ) => i == j && approx(*a, *b) && approx(*n, *m),
+            _ => false,
+        }
+    }
+    /// Moves it with its part, which turns, grows or shrinks alike in all directions.
+    pub fn carry(&mut self, by: orca_geometry::Transformation) {
+        let at = |p| by.transform_point(p);
+        let along = |v| unit(sub(at(v), at([0.; 3])));
+        match self {
+            Self::Point(p) => *p = at(*p),
+            Self::Edge(e, center) => {
+                *e = e.map(at);
+                *center = center.map(at);
+            }
+            Self::Circle { center, normal, radius } => {
+                let rim = at(add(*center, mul(orthogonal(*normal), *radius)));
+                *center = at(*center);
+                *normal = along(*normal);
+                *radius = norm(sub(rim, *center));
+            }
+            Self::Plane { origin, normal, edges, .. } => {
+                *origin = at(*origin);
+                *normal = along(*normal);
+                edges.iter_mut().for_each(|e| *e = e.map(at));
+            }
         }
     }
 }

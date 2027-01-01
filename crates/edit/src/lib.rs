@@ -34,6 +34,8 @@ pub use simplify::*;
 
 mod face;
 pub use face::*;
+mod ears;
+pub use ears::*;
 mod layout;
 pub use layout::*;
 

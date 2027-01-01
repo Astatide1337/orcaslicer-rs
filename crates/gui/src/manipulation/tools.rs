@@ -426,7 +426,7 @@ impl App {
         }
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, color, sides) in order {
-            grabber::paint(&painter, &sides, color, self.camera.rotation(), &place);
+            grabber::paint(&painter, &sides, color, (Some(self.camera.rotation()), 0.1), &place);
         }
         self.align_preview(&painter, &place);
         let mut error = None;

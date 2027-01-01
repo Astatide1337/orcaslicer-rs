@@ -44,7 +44,7 @@ fn surface_picks() {
     let a = top(&e, V2::new(-0.2, 0.1));
     let b = top(&e, V2::new(0.2, 0.1));
     for h in [a, b] {
-        g.select(&e.scene, h).unwrap()
+        choose(&mut g, &e.scene, h).unwrap()
     }
     let m = measure::measure(g.picks[0].feature.feature(), g.picks[1].feature.feature(), false).unwrap();
     assert!((m.strict.unwrap().length - 8.).abs() < 0.001);
@@ -61,8 +61,8 @@ fn face_assembly() {
     inst.transform.set_offset(offset);
     let world = inst.transform.compose(second.volumes[0].transform);
     e.scene.model.objects.push(second);
-    g.select(&e.scene, first).unwrap();
-    g.select(&e.scene, Hit { object: 1, world, ..first }).unwrap();
+    choose(&mut g, &e.scene, first).unwrap();
+    choose(&mut g, &e.scene, Hit { object: 1, world, ..first }).unwrap();
     e.edit(|s| g.apply(s)).unwrap();
     let objects = &e.scene.model.objects;
     assert!((objects[0].bounding_box_exact().max[2] - objects[1].bounding_box_exact().min[2]).abs() < 0.001);
@@ -122,7 +122,7 @@ fn keyboard_opens_tools_and_pointer_commits_cut() {
             let Some((_, _, operations::Operation::Window(g))) = &mut app.prepare.operation else { unreachable!() };
             g.points = true;
             for x in [-0.2, 0.2] {
-                g.select(&app.editor.scene, top(&app.editor, V2::new(x, 0.1))).unwrap();
+                choose(g, &app.editor.scene, top(&app.editor, V2::new(x, 0.1))).unwrap();
             }
             key(&mut app, Key::Escape);
             assert_eq!(app.prepare.window().unwrap().picks.len(), 1);
@@ -248,8 +248,8 @@ fn multipart_boolean_and_assembly_undo() {
         o.volumes.push(second);
         let mut g = tool(&e, id);
         if id == "gizmo_assembly" {
-            g.select(&e.scene, first).unwrap();
-            g.select(&e.scene, Hit { volume: 1, world, ..first }).unwrap();
+            choose(&mut g, &e.scene, first).unwrap();
+            choose(&mut g, &e.scene, Hit { volume: 1, world, ..first }).unwrap();
         } else {
             g.boolean.pick(0);
             g.boolean.pick(1);
@@ -357,7 +357,8 @@ fn reference_controls_and_selection_rules() {
     assert!(app.gizmo_enabled("gizmo_mesh_boolean"));
     assert!(app.gizmo_enabled("gizmo_assembly"));
     app.editor.scene.selected.clear();
-    assert!(tools().all(|t| !app.gizmo_enabled(t.0)));
+    // The text tool needs no selection.
+    assert!(tools().all(|t| app.gizmo_enabled(t.0) == (t.0 == "gizmo_emboss")));
 }
 
 #[test]
@@ -414,8 +415,10 @@ fn direct_triangle_count_survives_render() {
     g.by_count = true;
     g.target = 8;
     let _ = Context::default().run(Default::default(), |ctx| {
-        CentralPanel::default().show(ctx, |ui| {
-            g.controls(ui, &e.scene).unwrap();
+        let mut app = App::new(std::path::Path::new(""));
+        app.editor.scene = e.scene.clone();
+        crate::panel::im::show(ctx, "simplify", Pos2::ZERO, ctx.content_rect(), |im| {
+            g.simplify_panel(im, &mut app);
         });
     });
     assert_eq!(g.target, 8);
@@ -443,7 +446,7 @@ fn connector_conflict_replay() {
     assert!(!cases.is_empty());
     for row in cases.lines() {
         let mut fields = row.split_whitespace();
-        j.shape = fields.next().unwrap().parse().unwrap();
+        j.shape = Some(fields.next().unwrap().parse().unwrap());
         j.xy = std::array::from_fn(|_| fields.next().unwrap().parse().unwrap());
         j.radius = fields.next().unwrap().parse().unwrap();
         j.height = fields.next().unwrap().parse().unwrap();
@@ -586,7 +589,7 @@ fn open_plane_cannot_enter_assembly() {
     let vertices = v.mesh.indices()[h.face].map(|idx| v.mesh.vertices()[idx]);
     v.mesh = Arc::new(orca_mesh::IndexedTriangleSet::new(vertices.to_vec(), vec![[0, 1, 2]]).unwrap());
     h.face = 0;
-    assert!(g.select(&e.scene, h).unwrap_err().contains("open boundary"));
+    assert!(choose(&mut g, &e.scene, h).unwrap_err().contains("open boundary"));
     assert!(g.picks.is_empty());
 }
 
@@ -611,7 +614,7 @@ fn cut_plane_pointer_and_reset() -> Result<(), String> {
             |ctx| {
                 CentralPanel::default().show(ctx, |ui| {
                     let (_, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-                    g.plane_input(&editor.scene, cam.matrix(V2::new(r.rect.width(), r.rect.height())), &r);
+                    g.plane_input(&editor.scene, &cam, &r);
                 });
             },
         );
@@ -630,9 +633,12 @@ fn cut_plane_pointer_and_reset() -> Result<(), String> {
     frame(&mut g, vec![press(end, false)]);
     let delta = DVec3::from(g.center) - DVec3::from(origin);
     assert!((delta - DVec3::new(0., -2., 2.)).length() < 0.001, "{delta:?}");
-    frame(&mut g, vec![Event::PointerMoved(p), press(p, true)]);
-    frame(&mut g, vec![press(p, false)]);
-    assert_eq!(g.angles, [225., 0., 0.]);
+    // `m_was_contour_selected`: a click turns the plane over only beside the object.
+    for (click, angle) in [(p, 45.), (p + vec2(150., 0.), 225.)] {
+        frame(&mut g, vec![Event::PointerMoved(click), press(click, true)]);
+        frame(&mut g, vec![press(click, false)]);
+        assert_eq!(g.angles, [angle, 0., 0.]);
+    }
     g.reset_plane(origin);
     assert_eq!(g.angles, [0.; 3]);
     assert_eq!(g.center, origin);
@@ -671,11 +677,15 @@ fn placed_connectors_are_selected_moved_changed_and_deleted() {
     assert_eq!(j.selected, [true, true]);
     j.click([4., 0.], false, true);
     assert_eq!(j.selected, [true, false]);
-    let before = j.settings();
-    j.height = 5.;
-    j.apply_changes(before);
+    j.apply(|c| c.height = 5.);
     assert_eq!([j.placed[0].height, j.placed[1].height], [5., 3.]);
+    // What differs among the selected ones is left open, and a new one starts from the first value again.
+    j.select_all();
+    assert!(j.height < 0. && j.kind == Some(ConnectorKind::Plug) && j.radius == 1.25);
+    j.known();
+    assert_eq!(j.height, 3.);
     j.hold([4., 0.]);
+    j.selected = vec![true, false];
     j.drag_held([2., 1.]);
     assert_eq!(j.placed[1].position, [2., 1., 0.]);
     assert!(!g.connector_key("delete_selected"));
@@ -712,4 +722,119 @@ fn the_cut_plane_is_under_the_pointer_in_perspective() {
     let plane = assemble_transform(camera.target.as_dvec3().to_array(), [0.; 3], [1.; 3], [1.; 3]);
     let [x, y] = connectors::plane_hit(m, V2::ZERO, DVec3::ZERO, plane).unwrap();
     assert!(x.abs() < 1e-3 && y.abs() < 1e-3, "{x} {y}");
+}
+/// Presses where a place was hit, seen from above.
+fn choose(g: &mut Gizmo, scene: &Scene, h: Hit) -> Result<(), String> {
+    let at = DVec3::from(h.world.transform_point(h.local));
+    g.over(scene, Some(h), [at + DVec3::Z, DVec3::NEG_Z], 10.)?;
+    g.press();
+    Ok(())
+}
+/// Pointing at the middle of a picked circle switches to its center, and its rim switches back.
+#[test]
+fn circle_and_its_center() {
+    let mut e = cube();
+    e.scene.model.objects[0].volumes[0].mesh =
+        Arc::new(orca_mesh::its_make_cylinder(10., 5., std::f64::consts::TAU / 64.));
+    let o = &e.scene.model.objects[0];
+    let world = o.instances[0].transform.compose(o.volumes[0].transform);
+    let mesh = &o.volumes[0].mesh;
+    let top = (0..mesh.indices().len()).find(|&f| mesh.face_normal(f)[2] > 0.9).unwrap();
+    let hit = |x| Hit { object: 0, instance: 0, volume: 0, face: top, local: [x, 0., 5.], world };
+    let mut g = tool(&e, "gizmo_measure");
+    choose(&mut g, &e.scene, hit(9.9)).unwrap();
+    assert!(matches!(g.picks[0].feature, Picked::Circle { .. }), "{:?}", g.picks[0].feature);
+    choose(&mut g, &e.scene, hit(0.1)).unwrap();
+    assert_eq!(g.picks.len(), 1);
+    assert!(g.picks[0].center && matches!(g.picks[0].feature, Picked::Point(_)));
+    choose(&mut g, &e.scene, hit(9.9)).unwrap();
+    assert!(g.picks.len() == 1 && !g.picks[0].center);
+    // The same again lets it go.
+    choose(&mut g, &e.scene, hit(9.9)).unwrap();
+    assert!(g.picks.is_empty());
+}
+/// The pencil beside a distance asks for a new one, and the part grows to it.
+#[test]
+fn a_distance_can_be_typed() {
+    let ctx = Context::default();
+    let mut app = App::new(Path::new("."));
+    app.editor = cube();
+    let mut time = 0.;
+    let mut frame =
+        |app: &mut App, events| {
+            time += 0.1;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.)));
+            drop(ctx.run(RawInput { screen_rect, events, time: Some(time), ..Default::default() }, |ctx| {
+                app.draw(ctx, None)
+            }));
+        };
+    frame(&mut app, vec![]);
+    app.action("gizmo_measure", &ctx);
+    frame(&mut app, vec![]);
+    let h = top(&app.editor, V2::new(0., 0.));
+    let size = app.editor.scene.model.objects[0].bounding_box_exact().size();
+    let Some((_, _, operations::Operation::Window(g))) = &mut app.prepare.operation else { unreachable!() };
+    for x in [0., 10.] {
+        let feature = Picked::Point([x, 0., 20.]);
+        g.picks.push(Selection { hit: h, feature, source: None, center: false });
+    }
+    frame(&mut app, vec![]);
+    frame(&mut app, vec![]);
+    let pos = ctx.memory(|m| m.area_rect("distance")).unwrap().center();
+    frame(&mut app, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        let button = PointerButton::Primary;
+        frame(&mut app, vec![Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]);
+    }
+    assert!(app.prepare.window().unwrap().scaling.is_some());
+    for _ in 0..3 {
+        frame(&mut app, vec![]);
+    }
+    frame(&mut app, vec![Event::Text("20".into())]);
+    let (key, modifiers) = (Key::Enter, Modifiers::NONE);
+    frame(&mut app, vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]);
+    let now = app.editor.scene.model.objects[0].bounding_box_exact().size();
+    assert!((now[0] - 2. * size[0]).abs() < 1e-3, "{size:?} {now:?}");
+    let g = app.prepare.window().unwrap();
+    assert!(g.scaling.is_none() && g.picks.len() == 2);
+}
+
+#[test]
+fn a_tool_outlives_its_object() {
+    for (id, key) in [("gizmo_cut", Key::C), ("gizmo_measure", Key::U)] {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        app.editor = cube();
+        let press = |key, modifiers: Modifiers| {
+            [true, false].map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
+        };
+        let frame = |app: &mut App, events: Vec<Event>, modifiers| {
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.)));
+            let _ =
+                ctx.run(RawInput { screen_rect, events, modifiers, ..Default::default() }, |ctx| app.draw(ctx, None));
+        };
+        let second = app.editor.scene.model.objects[0].clone();
+        app.editor
+            .edit(|s| {
+                s.model.objects.push(second);
+                s.selected = [1].into();
+                Ok(())
+            })
+            .unwrap();
+        frame(&mut app, vec![], Modifiers::NONE);
+        frame(&mut app, press(key, Modifiers::NONE).into(), Modifiers::NONE);
+        frame(&mut app, vec![], Modifiers::NONE);
+        assert_eq!(app.prepare.window().map(|g| g.id), Some(id));
+        if id == "gizmo_measure" {
+            let hit = top(&app.editor, V2::ZERO);
+            let Some((_, _, operations::Operation::Window(g))) = &mut app.prepare.operation else { unreachable!() };
+            choose(g, &app.editor.scene, hit).unwrap();
+            g.picks[0].hit.object = 1;
+        }
+        app.editor.command("undo").unwrap();
+        for _ in 0..3 {
+            frame(&mut app, vec![], Modifiers::NONE);
+        }
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
+    }
 }

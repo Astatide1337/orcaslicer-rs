@@ -6,6 +6,8 @@ struct Camera {
     right: vec4f,
     up: vec4f,
     back: vec4f,
+    // The plane of a cut: its normal, twice as long if both sides are grey, and its distance.
+    split: vec4f,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var artwork: texture_2d<f32>;
@@ -30,10 +32,13 @@ fn lit(color: vec3f, normal: vec3f) -> vec3f {
         let model = mix(vec3f(0.3255, 0.337, 0.337), vec3f(0.255, 0.255, 0.283), camera.right.w);
         return Vertex(uv, camera.projection * vec4f(p, 1.), lit(model, color.rgb), p, 1.4);
     }
-    return Vertex(uv, camera.projection * vec4f(p, 1.), color.rgb, p, color.a);
+    var at = camera.projection * vec4f(p, 1.);
+    // What a tool points at shows through the model.
+    if (color.a > 3.5 && uv.y > 0.5) { at.z *= 0.01; }
+    return Vertex(uv, at, color.rgb, p, color.a);
 }
-@vertex fn vs_line(@location(0) p: vec4f) -> Vertex {
-    return Vertex(vec2f(0.), p, vec3f(1.), vec3f(0.), 1.4);
+@vertex fn vs_line(@location(0) p: vec4f, @location(1) color: vec3f) -> Vertex {
+    return Vertex(vec2f(0.), p, color, vec3f(0.), 1.4);
 }
 // A part of a mesh, placed by its own matrix. The normals belong to whole triangles.
 struct Part {
@@ -51,9 +56,18 @@ struct Part {
     var color = part.color.rgb;
     let below = camera.projection * vec4f(world, 1.);
     if (camera.back.w > -1.5 && normal.z < camera.back.w - 0.0001) { color = color * 0.5 + vec3f(0.39, 0., 0.); }
-    return Vertex(corner, below, lit(color, normal), world, part.color.a);
+    // What is below the plate is seen from outside only. A mirrored part turns its triangles around.
+    let clear = part.color.a > 5.5;
+    let uv = select(corner, vec2f(0., determinant(part.turn)), clear);
+    if (length(camera.split.xyz) > 0.5) {
+        // The colour depends on the place: leave the light and the shine for it.
+        let shine = lit(vec3f(0.), normal).x;
+        return Vertex(uv, below, vec3f(lit(vec3f(1.), normal).x - shine, shine, -1.), world, part.color.a);
+    }
+    return Vertex(uv, below, lit(color, normal), world, part.color.a);
 }
-@fragment fn fs(v: Vertex) -> @location(0) vec4f {
+@fragment fn fs(seen: Vertex, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    var v = seen;
     // Lines of one pixel, and each fifth of two
     let width = max(fwidth(v.color.xy), vec2f(0.00001));
     let line = round(v.color.xy);
@@ -65,7 +79,23 @@ struct Part {
     let tex = textureSample(artwork, filtering, v.uv);
     let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
     let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
+    if (v.color.z < -0.5) {
+        // `UPPER_PART_COLOR`, `LOWER_PART_COLOR` or, for dovetails, `CUT_PLANE_DEF_COLOR`
+        let grey = length(camera.split.xyz) > 1.5;
+        let above = dot(normalize(camera.split.xyz), v.world) > camera.split.w;
+        let side = select(vec3f(1., 0., 1.), vec3f(0., 1., 1.), above);
+        v.color = select(side, vec3f(0.9), grey) * v.color.x + v.color.y;
+    }
     // Interpolation may miss the exact number.
+    if (v.bed > 5.5 || v.bed < -1.5) {
+        // One copy, cut at the plate, or the ghost of what is below it
+        let ghost = v.bed > 5.5 && v.bed < 7.5;
+        if ((v.world.z < -0.001) != ghost || dot(v.world, camera.section.xyz) > camera.section.w) { discard; }
+        if (ghost && front != (v.uv.y > 0.)) { discard; }
+        v.bed += select(-2., 2., v.bed < 0.);
+        if (v.bed > 5.5) { v.bed -= 2.; }
+        if (abs(v.bed) < 0.5) { v.bed = 0.; }
+    }
     // The section view of the Design tab cuts its faces, which are marked in `uv`.
     if (v.bed > 3.5) {
         if (v.uv.x > 0.5 && dot(v.world,camera.section.xyz) > camera.section.w) { discard; }
@@ -89,7 +119,7 @@ struct Part {
         return vec4f(tex.rgb / tex.a, tex.a);
     }
     let dark = camera.right.w;
-    let chosen = v.color.z;
+    let chosen = min(v.color.z, 1.);
     let usual = mix(vec3f(0.82), vec3f(0.384, 0.384, 0.412), dark);
     let model = mix(vec3f(0.3255, 0.337, 0.337), vec3f(0.255, 0.255, 0.283), dark) * 0.8;
     let plate = mix(usual, model, chosen);
@@ -102,6 +132,13 @@ struct Part {
         // `PartPlate::render_exclude_area`, with the grid above it.
         let area = mix(vec4f(0.6, 0.6, 0.6, 0.3), vec4f(0.9, 0.86, 0.82, 0.7), chosen);
         return mix(area, vec4f(lines, 1.), max(cover.x, cover.y) * camera.up.w);
+    }
+    if (v.color.z > 1.5) {
+        // The grid alone, over the texture
+        let shown = grid * camera.up.w;
+        let alpha = mix(select(0., tex.a, v.bed < 1.05), 1., shown);
+        if (alpha < 0.01) { discard; }
+        return vec4f(mix(select(vec3f(0.), tex.rgb, v.bed < 1.05), lines, shown) / alpha, alpha);
     }
     let ground = select(plate, tex.rgb + plate * (1. - tex.a), v.bed < 1.05);
     return vec4f(mix(ground, lines, grid * camera.up.w), 1.);
