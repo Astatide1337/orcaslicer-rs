@@ -798,3 +798,43 @@ fn a_distance_can_be_typed() {
     let g = app.prepare.window().unwrap();
     assert!(g.scaling.is_none() && g.picks.len() == 2);
 }
+
+#[test]
+fn a_tool_outlives_its_object() {
+    for (id, key) in [("gizmo_cut", Key::C), ("gizmo_measure", Key::U)] {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        app.editor = cube();
+        let press = |key, modifiers: Modifiers| {
+            [true, false].map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
+        };
+        let frame = |app: &mut App, events: Vec<Event>, modifiers| {
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.)));
+            let _ =
+                ctx.run(RawInput { screen_rect, events, modifiers, ..Default::default() }, |ctx| app.draw(ctx, None));
+        };
+        let second = app.editor.scene.model.objects[0].clone();
+        app.editor
+            .edit(|s| {
+                s.model.objects.push(second);
+                s.selected = [1].into();
+                Ok(())
+            })
+            .unwrap();
+        frame(&mut app, vec![], Modifiers::NONE);
+        frame(&mut app, press(key, Modifiers::NONE).into(), Modifiers::NONE);
+        frame(&mut app, vec![], Modifiers::NONE);
+        assert_eq!(app.prepare.window().map(|g| g.id), Some(id));
+        if id == "gizmo_measure" {
+            let hit = top(&app.editor, V2::ZERO);
+            let Some((_, _, operations::Operation::Window(g))) = &mut app.prepare.operation else { unreachable!() };
+            choose(g, &app.editor.scene, hit).unwrap();
+            g.picks[0].hit.object = 1;
+        }
+        app.editor.command("undo").unwrap();
+        for _ in 0..3 {
+            frame(&mut app, vec![], Modifiers::NONE);
+        }
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
+    }
+}

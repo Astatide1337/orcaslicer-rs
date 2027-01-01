@@ -132,7 +132,9 @@ impl App {
                 brush.start = r.interact_pointer_pos();
             }
             let paints = !secondary || brush.channel != Some(orca_edit::PaintChannel::Colour);
-            let begins = pressed && r.is_pointer_button_down_on() && brush.stroke.is_none() && paints;
+            // A quick click goes down and up again within a frame.
+            let pressed_here = r.is_pointer_button_down_on() || r.clicked() || r.secondary_clicked();
+            let begins = pressed && pressed_here && brush.stroke.is_none() && paints;
             if !down && !pressed || keys.command {
                 (brush.stroke, brush.previous) = (None, None);
             } else if (begins || moved && brush.stroke.is_some())
@@ -218,7 +220,9 @@ impl App {
         let cutting = window.is_some_and(|g| g.id == "gizmo_cut");
         let preview_wireframe = window.and_then(|g| g.simplify_wireframe());
         let scene = &mut self.editor.scene;
-        let cut = self.prepare.window().and_then(|g| g.look(scene, &self.camera, m));
+        // After an undo the tool may still hold an object that is gone.
+        let fresh = self.prepare.operation.as_ref().is_some_and(|(_, rev, _)| *rev == self.editor.revision);
+        let cut = self.prepare.window().filter(|_| fresh).and_then(|g| g.look(scene, &self.camera, m));
         let only = scene.active_instance().filter(|_| ears || cutting || boolean || self.prepare.brush.is_some());
         let copies: usize = scene.model.objects.iter().map(|o| o.instances.len()).sum();
         self.notices.hiding(only.is_some() && copies > 1, &self.cat);

@@ -577,6 +577,11 @@ fn a_press_on_the_object_paints_and_one_beside_it_turns_the_view() {
     assert_eq!(b.app.camera.yaw, view);
     b.undo();
     assert!(!painted(&b), "a stroke is one step");
+    b.frame(vec![Event::PointerMoved(on)]);
+    b.frame(vec![press(on, true), press(on, false)]);
+    b.settle();
+    assert!(painted(&b), "a click within one frame paints");
+    b.undo();
     b.frame(vec![Event::PointerMoved(aside)]);
     b.frame(vec![press(aside, true)]);
     for k in 1..5 {
