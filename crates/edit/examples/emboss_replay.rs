@@ -7,6 +7,14 @@ fn polygon(out: &mut String, p: &Polygon) {
         write!(out, " {} {}", q.x, q.y).unwrap()
     }
 }
+fn bits(out: &mut String, mesh: &orca_mesh::IndexedTriangleSet) {
+    for v in mesh.vertices().iter().flatten() {
+        write!(out, " {:x}", v.to_bits()).unwrap()
+    }
+    for f in mesh.indices().iter().flatten() {
+        write!(out, " {f:x}").unwrap()
+    }
+}
 fn replay(line: &str) -> String {
     let mut it = line.split_whitespace();
     let mode = it.next().unwrap();
@@ -56,6 +64,41 @@ fn replay(line: &str) -> String {
                 }
             }
         }
+        "joined" | "glyphs" => {
+            use orca_model::{HorizontalAlign as H, VerticalAlign as V};
+            let size = it.next().unwrap().parse().unwrap();
+            let [gap, lines, x, y] = std::array::from_fn(|_| it.next().unwrap().parse::<i32>().unwrap());
+            let word = it.next().unwrap().replace('|', "\n").replace('~', "\t").replace('_', " ");
+            let props = orca_model::FontProperties {
+                char_gap: Some(gap),
+                line_gap: Some(lines),
+                align: ([H::Left, H::Center, H::Right][x as usize], [V::Top, V::Center, V::Bottom][y as usize]),
+                ..Default::default()
+            };
+            if mode == "joined" {
+                let font = std::fs::read(it.next().unwrap()).unwrap();
+                let (shape, healed) = heal::joined(&layout_text(&font, &word, size, &props, |_, _| true).unwrap());
+                shape.iter().flat_map(ExPolygon::contours).for_each(|r| polygon(&mut out, r));
+                write!(out, " {}", i32::from(healed)).unwrap();
+                return out;
+            }
+            let kind = it.next().unwrap();
+            let [a, b, c, mx, my, mz, px, py, pz, depth, offset] =
+                std::array::from_fn(|_| it.next().unwrap().parse::<f64>().unwrap());
+            let mut mesh = match kind {
+                "0" => orca_mesh::its_make_cube(a, b, c),
+                "1" => orca_mesh::its_make_sphere(a, c),
+                _ => orca_mesh::its_make_cylinder(a, b, c),
+            };
+            mesh.translate([mx, my, mz].map(|v| v as f32));
+            let place = Transformation { matrix: [[1., 0., 0., px], [0., 0., -1., py], [0., 1., 0., pz]] };
+            let font = std::fs::read(it.next().unwrap()).unwrap();
+            let glyphs = layout_text(&font, &word, size, &props, |_, _| true).unwrap();
+            let count = word.matches('\n').count() + 1;
+            let lines = path::text_lines(&font, size, &props, count, &[(&mesh, place.inverse())]).unwrap();
+            let scale = text_scale(&font, size).unwrap();
+            bits(&mut out, &path::flat(&glyphs, &lines, scale, depth, offset, |_, _| true).unwrap());
+        }
         "model" => {
             let [x, y, z, a, b, c, s] = std::array::from_fn(|_| it.next().unwrap().parse::<f64>().unwrap());
             let front = Transformation { matrix: [[s, 0., 0., x], [0., s, 0., y], [0., 0., s, z]] };
@@ -67,12 +110,7 @@ fn replay(line: &str) -> String {
             );
             let mesh =
                 polygons_to_model(&[ExPolygon { contour, holes: vec![] }], front, [a, b, c], |_, _| true).unwrap();
-            for v in mesh.vertices().iter().flatten() {
-                write!(out, " {:x}", v.to_bits()).unwrap()
-            }
-            for f in mesh.indices().iter().flatten() {
-                write!(out, " {f:x}").unwrap()
-            }
+            bits(&mut out, &mesh);
         }
         _ => panic!(),
     }

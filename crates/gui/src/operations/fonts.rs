@@ -1,6 +1,7 @@
 //! GLGizmoEmboss.cpp, FontConfigHelp.cpp and WxFontUtils.cpp.
 use super::*;
-use ab_glyph::{Font, FontVec, ScaleFont, point};
+use crate::look::Look;
+use crate::panel::{self, im::Im};
 use orca_model::{FontProperties, FontSource, TextConfiguration};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::{self, Receiver};
@@ -46,6 +47,12 @@ fn description_weight(word: &str) -> Option<i32> {
 }
 
 impl Face {
+    /// Whether the file has outlines that the original can read, `create_font_file`.
+    pub fn letters(&self) -> bool {
+        let Ok(bytes) = std::fs::read(&self.path) else { return false };
+        ttf_parser::Face::parse(&bytes, self.index).is_ok_and(|f| f.tables().glyf.is_some() || f.tables().cff.is_some())
+    }
+
     pub fn italic(&self) -> bool {
         self.slant != 0
     }
@@ -150,7 +157,7 @@ fn is_style_word(word: &str) -> bool {
         || word.ends_with("Expanded")
 }
 
-fn description_parts(description: &str, source: FontSource) -> (&str, i32, i32, i32) {
+pub(super) fn description_parts(description: &str, source: FontSource) -> (&str, i32, i32, i32) {
     if source == FontSource::Windows {
         let mut fields = description.split(';');
         let v1 = fields.next() == Some("1");
@@ -489,6 +496,24 @@ impl Fonts {
     }
 }
 
+/// The height of a row in the lists of styles and fonts, `scaled(32.f / 15.f)`.
+const ROW: f32 = 38.;
+/// The height of the letters in a picture
+const TALL: f32 = 28.;
+
+/// The text in a face, for a row of a list.
+#[derive(Clone)]
+struct Sample {
+    path: PathBuf,
+    text: String,
+    config: FontProperties,
+    size: f32,
+    wide: f32,
+    /// Free pixels above the letters
+    pad: f32,
+}
+
+/// The lists of fonts and styles with their pictures, which are drawn in the background.
 #[derive(Default)]
 pub(super) struct Picker {
     filter: String,
@@ -504,7 +529,7 @@ impl Picker {
                 if self.images.len() == 32 {
                     self.images.pop_front();
                 }
-                let texture = image.map(|image| ctx.load_texture(name, image, egui::TextureOptions::LINEAR));
+                let texture = image.map(|image| ctx.load_texture(name, image, egui::TextureOptions::NEAREST));
                 self.images.push_back((name.clone(), texture));
                 false
             }
@@ -513,122 +538,289 @@ impl Picker {
         });
     }
 
-    fn queue(&mut self, face: &Face, ctx: &Context) {
-        if self.pending.len() >= 2 || self.pending.contains_key(&face.name) {
+    fn queue(&mut self, name: &str, sample: Sample, ctx: &Context) {
+        if self.pending.len() >= 2 || self.pending.contains_key(name) {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        let (sample, face, ctx) = (self.text.clone(), face.clone(), ctx.clone());
-        let name = face.name.clone();
-        if std::thread::Builder::new()
-            .name("emboss-preview".into())
-            .spawn(move || {
-                let _ = tx.send(preview(&face, &sample));
-                ctx.request_repaint();
-            })
-            .is_ok()
-        {
-            self.pending.insert(name, rx);
+        let ctx = ctx.clone();
+        let thread = std::thread::Builder::new().name("emboss-preview".into());
+        let spawned = thread.spawn(move || {
+            let _ = tx.send(sample.draw());
+            ctx.request_repaint();
+        });
+        if spawned.is_ok() {
+            self.pending.insert(name.into(), rx);
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, cat: &Language, catalog: &Catalog, selected: &str, text: &str) -> Option<Face> {
-        let text: String = text.lines().find(|line| !line.trim().is_empty()).unwrap_or("").chars().take(24).collect();
+    /// Draws the picture `name` at a place, and asks for it if it is not there. Gives what to write instead.
+    fn picture(&mut self, ui: &Ui, name: &str, at: Pos2, share: f32, sample: impl FnOnce() -> Sample) -> &'static str {
+        if let Some((_, image)) = self.images.iter().find(|(key, _)| key == name) {
+            let Some(image) = image else { return "No symbol" };
+            let rect = Rect::from_min_size(at, image.size_vec2());
+            egui::Image::new(image).tint(panel::ink(Look::of(ui)).gamma_multiply(share)).paint_at(ui, rect);
+            return "";
+        }
+        let waits = self.pending.len() >= 2 && !self.pending.contains_key(name);
+        self.queue(name, sample(), ui.ctx());
+        if waits { "In queue" } else { "Loading" }
+    }
+
+    fn renew(&mut self, ctx: &Context, text: &str) {
         if self.text != text {
-            self.text = text;
+            self.text = text.into();
             self.images.clear();
             self.pending.clear();
         }
-        self.poll(ui.ctx());
-        let mut result = None;
-        let opening = !egui::ComboBox::is_open(ui.ctx(), ui.make_persistent_id(Id::new("emboss font")));
-        if opening {
+        self.poll(ctx);
+    }
+
+    /// `draw_font_list`. Gives the face that was picked.
+    pub fn fonts(
+        &mut self,
+        im: &mut Im<'_>,
+        (cat, [arrow, cross]): (&Language, [Option<egui::Image<'static>>; 2]),
+        catalog: &Catalog,
+        selected: &str,
+        text: &str,
+    ) -> Option<Face> {
+        self.renew(im.ui.ctx(), text);
+        let input = 12. * im.width("M");
+        let r = im.combo_box("emboss font", 2. * input, selected, true);
+        let opens = r.clicked();
+        if opens {
             self.filter.clear();
         }
-        egui::ComboBox::from_id_salt("emboss font")
-            .width(336.)
-            .selected_text(selected)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show_ui(ui, |ui| {
-                let search = ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text(cat.tr("Search")));
-                if opening || ui.ctx().memory(|memory| memory.focused().is_none()) {
-                    search.request_focus();
-                }
-                let query = self.filter.to_lowercase();
-                let names: Vec<_> = catalog.0.keys().filter(|name| name.to_lowercase().contains(&query)).collect();
-                ScrollArea::vertical().max_height(240.).show_rows(ui, 27., names.len(), |ui, rows| {
-                    for name in &names[rows] {
-                        let Some(face) = catalog.regular(name) else { continue };
-                        ui.horizontal(|ui| {
-                            let response =
-                                ui.add_sized([150., 27.], Button::selectable(selected == *name, *name).truncate());
-                            if response.clicked() {
-                                result = Some(face.clone());
-                                ui.close();
-                            }
-                            match self.images.iter().find(|(key, _)| key == *name) {
-                                Some((_, Some(image))) => {
-                                    let response = ui.add(
-                                        egui::Image::new((image.id(), vec2(132., 24.)))
-                                            .tint(ui.visuals().text_color())
-                                            .sense(egui::Sense::click()),
-                                    );
-                                    if response.clicked() {
-                                        result = Some(face.clone());
-                                        ui.close();
-                                    }
-                                }
-                                Some((_, None)) => {
-                                    ui.label(cat.tr("No symbol"));
-                                }
-                                None => {
-                                    ui.label(cat.tr("Loading"));
-                                    self.queue(face, ui.ctx());
-                                }
-                            }
-                        });
-                    }
-                });
+        let look = Look::of(im.ui);
+        let line = Color32::from_rgba_unmultiplied(110, 110, 128, 128);
+        let frame = egui::Frame::new().fill(look.panel).stroke(Stroke::new(1., line)).corner_radius(4);
+        let (wide, mut picked) = (r.rect.width(), None);
+        Popup::menu(&r).gap(4.).width(wide - 2.).frame(frame).close_behavior(CLOSE).show(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let (top, _) = ui.allocate_exact_size(vec2(wide - 2., ROW - 1.), Sense::hover());
+            let edit = egui::TextEdit::singleline(&mut self.filter).frame(false).margin(Margin::ZERO);
+            let inner = Rect::from_min_size(top.min + vec2(4., 9.), vec2(wide - 34., 18.));
+            let mut field = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+            slim(&mut field);
+            // Its own area, as the list would scroll to the cursor.
+            let search = ScrollArea::horizontal().show(&mut field, |ui| {
+                ui.add(edit.font(FontId::proportional(panel::TEXT)).desired_width(inner.width()))
             });
-        if result.is_some() {
-            self.filter.clear();
+            if opens {
+                search.inner.request_focus();
+            }
+            let place = Rect::from_min_size(top.right_top() + vec2(-24., 9.), Vec2::splat(18.));
+            if let Some(icon) = if self.filter.is_empty() { arrow } else { cross } {
+                icon.tint(panel::ink(look)).paint_at(ui, place);
+            }
+            let clear = ui.interact(place, ui.id().with("clear"), Sense::click());
+            clear.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Clear"));
+            if clear.clicked() {
+                self.filter.clear();
+            }
+            let query = self.filter.to_lowercase();
+            // Names that begin with the words come first.
+            let mut names: Vec<(usize, &String)> = catalog
+                .0
+                .keys()
+                .filter_map(|name| Some((name.to_lowercase().find(&query).filter(|_| !query.is_empty())?, name)))
+                .collect();
+            names.sort_by_key(|(at, _)| *at);
+            if query.is_empty() {
+                names = catalog.0.keys().map(|name| (0, name)).collect();
+            }
+            ui.painter().hline(top.x_range(), top.bottom(), Stroke::new(1., line));
+            let high = 7.75 * ROW;
+            let mut list = ScrollArea::vertical().max_height(high).min_scrolled_height(high).auto_shrink([false; 2]);
+            if opens && let Some(now) = names.iter().position(|(_, name)| *name == selected) {
+                list = list.vertical_scroll_offset((now as f32 * ROW - 3.4 * ROW).max(0.));
+            }
+            slim(ui);
+            ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_left_of(top.right())));
+            list.show_rows(ui, ROW, names.len(), |ui, rows| {
+                for (_, name) in &names[rows] {
+                    let Some(face) = catalog.regular(name) else { continue };
+                    let (row, r) = ui.allocate_exact_size(vec2(wide - 5., ROW), Sense::click());
+                    panel::choice(ui, row, &r, *name == selected);
+                    panel::write(ui, row.min + vec2(28., 0.5 * ROW - 12.), &truncated(ui, name, input));
+                    let first = self.text.lines().next().unwrap_or_default();
+                    let text = if first.trim().is_empty() { "AaBbCc 123" } else { first }.to_owned();
+                    let config = FontProperties {
+                        collection_number: (face.index != 0).then_some(face.index),
+                        ..Default::default()
+                    };
+                    let sample = || Sample { path: face.path.clone(), text, config, size: 10., wide: input, pad: 0. };
+                    let at = pos2(row.left() + input + 29., row.top());
+                    let state = self.picture(ui, name, at, 0.2, sample);
+                    if !state.is_empty() {
+                        let dots = if state == "No symbol" { " " } else { " ... " };
+                        panel::write(ui, at, &format!("{dots}{}", cat.tr(state)));
+                    }
+                    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, *name == selected, *name));
+                    panel::tip_over(&r, ui.ctx().content_rect(), name);
+                    if r.clicked() {
+                        picked = Some(face.clone());
+                        ui.close();
+                    }
+                }
+            });
+        });
+        picked
+    }
+
+    /// The list of `draw_style_list`, whose rows can be dragged to another place.
+    pub fn styles(
+        &mut self,
+        im: &mut Im<'_>,
+        catalog: &Catalog,
+        styles: &mut super::styles::Styles,
+        (stored, shown): (Option<usize>, &str),
+        text: &str,
+    ) -> (Response, Option<usize>) {
+        self.renew(im.ui.ctx(), text);
+        let wide = 24. * im.width("M");
+        let name_width = im.width("Maximal style name..");
+        let r = im.combo_box("emboss style", wide, shown, false);
+        let look = Look::of(im.ui);
+        let line = Color32::from_rgba_unmultiplied(110, 110, 128, 128);
+        let frame = egui::Frame::new().fill(look.panel).stroke(Stroke::new(1., line));
+        let frame = frame.inner_margin(Margin { left: 3, right: 0, top: 0, bottom: 0 });
+        let (wide, mut picked, mut moved) = (r.rect.width(), None, None);
+        // `max_height` of the popup, with the window padding around the rows and the bar behind them
+        let (high, all) = (204., 20. + styles.items.len() as f32 * ROW);
+        let across = wide + if all > high { 11. } else { 7. };
+        Popup::menu(&r).gap(0.).width(across).frame(frame).show(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            slim(ui);
+            ScrollArea::vertical().max_height(high).show(ui, |ui| {
+                ui.allocate_space(vec2(across - 3., 9.));
+                for (i, style) in styles.items.iter().enumerate() {
+                    let (row, r) = ui.allocate_exact_size(vec2(wide, ROW), Sense::click_and_drag());
+                    panel::choice(ui, row, &r, stored == Some(i));
+                    let name = &style.config.name;
+                    panel::write(ui, row.min + vec2(18., 0.5 * ROW - 12.), &truncated(ui, name, name_width));
+                    if let Some(face) = catalog.resolve(&style.config) {
+                        let config = style.config.properties.clone();
+                        let (path, size) = (face.path.clone(), style.config.size_in_mm);
+                        let text = self.text.clone();
+                        let sample = || Sample { path, text, config, size, wide: name_width - 8., pad: 4. };
+                        let key = format!("style {}", style.write());
+                        self.picture(ui, &key, pos2(row.left() + name_width - 4., row.top()), 1., sample);
+                    }
+                    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, stored == Some(i), name));
+                    panel::tip_over(&r, ui.ctx().content_rect(), name);
+                    if r.clicked() {
+                        picked = Some(i);
+                        ui.close();
+                    }
+                    if r.dragged()
+                        && let Some(at) = ui.ctx().pointer_latest_pos()
+                        && !row.contains(at)
+                    {
+                        moved = match at.y < row.top() {
+                            true => i.checked_sub(1),
+                            false => Some(i + 1).filter(|n| *n < styles.items.len()),
+                        }
+                        .map(|to| (i, to));
+                    }
+                }
+                ui.add_space(11.);
+            });
+        });
+        if let Some((from, to)) = moved {
+            styles.swap(from, to);
         }
-        result
+        (r, picked)
     }
 }
 
-fn preview(face: &Face, text: &str) -> Option<egui::ColorImage> {
-    let bytes = std::fs::read(&face.path).ok()?;
-    let font = FontVec::try_from_vec_and_index(bytes, face.index).ok()?;
-    let scaled = font.as_scaled(21.);
-    let mut x = 1.;
-    let baseline = scaled.ascent() + 2.;
-    let mut pixels = vec![0u8; 132 * 24];
-    for c in if text.is_empty() { &face.name } else { text }.chars().take(24) {
-        let id = font.glyph_id(c);
-        if id.0 == 0 {
-            continue;
-        }
-        let glyph = id.with_scale_and_position(21., point(x, baseline));
-        if let Some(outline) = font.outline_glyph(glyph) {
-            let bounds = outline.px_bounds();
-            outline.draw(|a, b, coverage| {
-                let (a, b) = (a as i32 + bounds.min.x as i32, b as i32 + bounds.min.y as i32);
-                if (0..132).contains(&a) && (0..24).contains(&b) {
-                    let pixel = &mut pixels[b as usize * 132 + a as usize];
-                    *pixel = (*pixel).max((coverage * 255.) as u8);
-                }
-            });
-        }
-        x += scaled.h_advance(id);
-        if x >= 132. {
-            break;
-        }
+const CLOSE: egui::PopupCloseBehavior = egui::PopupCloseBehavior::CloseOnClickOutside;
+
+/// Bars that take no room from what they scroll.
+pub(super) fn slim(ui: &mut Ui) {
+    panel::im::thin_bars(ui);
+    let scroll = &mut ui.spacing_mut().scroll;
+    (scroll.floating, scroll.floating_width) = (true, scroll.bar_width);
+}
+
+/// `ImGuiWrapper::trunc`
+pub(super) fn truncated(ui: &Ui, text: &str, wide: f32) -> String {
+    if panel::width(ui, text) < wide {
+        return text.into();
     }
-    pixels.iter().any(|&v| v != 0).then(|| {
-        let rgba: Vec<_> = pixels.into_iter().flat_map(|a| [255, 255, 255, a]).collect();
-        egui::ColorImage::from_rgba_unmultiplied([132, 24], &rgba)
-    })
+    let room = wide - panel::width(ui, " ..");
+    let mut kept = text.to_owned();
+    while !kept.is_empty() && panel::width(ui, &kept) > room {
+        kept.pop();
+    }
+    kept + " .."
+}
+
+impl Sample {
+    /// `CreateFontImageJob` and `CreateFontStyleImagesJob`: the letters as high as the picture.
+    fn draw(&self) -> Option<egui::ColorImage> {
+        let bytes = std::fs::read(&self.path).ok()?;
+        let letters = |text| orca_edit::emboss::layout_text(&bytes, text, self.size, &self.config, |_, _| true).ok();
+        let shown = letters(&self.text).filter(|l| l.iter().any(|g| !g.shape.is_empty()));
+        let letters = shown.or_else(|| letters("AaBbCc 123"))?;
+        let rings: Vec<&[orca_geometry::Point]> = letters
+            .iter()
+            .flat_map(|g| &g.shape)
+            .flat_map(|e| std::iter::once(&e.contour).chain(&e.holes))
+            .map(|r| r.points.as_slice())
+            .collect();
+        let points = || rings.iter().flat_map(|r| r.iter());
+        let (left, right) = (points().map(|p| p.x).min()?, points().map(|p| p.x).max()?);
+        let (low, high) = (points().map(|p| p.y).min()?, points().map(|p| p.y).max()?);
+        if right <= left || high <= low {
+            return None;
+        }
+        let scale = f64::from(TALL) / (high - low) as f64;
+        let wide = ((right - left) as f64 * scale).ceil().min(f64::from(self.wide)) as usize;
+        let tall = (TALL + self.pad) as usize;
+        let place =
+            |p: &orca_geometry::Point| [(p.x - left) as f64 * scale, (high - p.y) as f64 * scale + f64::from(self.pad)];
+        let edges: Vec<[[f64; 2]; 2]> = rings
+            .iter()
+            .flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)).map(|(a, b)| [place(a), place(b)]))
+            .collect();
+        Some(egui::ColorImage::new([wide, tall], coverage([wide, tall], &edges)))
+    }
+}
+
+/// The share of each pixel that is within closed lines, as white that is that much clear.
+fn coverage([wide, tall]: [usize; 2], edges: &[[[f64; 2]; 2]]) -> Vec<Color32> {
+    const LINES: usize = 8;
+    let mut out = Vec::with_capacity(wide * tall);
+    for y in 0..tall {
+        let mut row = vec![0.; wide];
+        for line in 0..LINES {
+            let y = y as f64 + (line as f64 + 0.5) / LINES as f64;
+            let mut cuts: Vec<f64> = edges
+                .iter()
+                .filter(|[a, b]| (a[1] <= y) != (b[1] <= y))
+                .map(|[a, b]| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+                .collect();
+            cuts.sort_by(f64::total_cmp);
+            for pair in cuts.chunks_exact(2) {
+                let end = pair[1].min(wide as f64);
+                for (x, share) in row.iter_mut().enumerate().take(end.ceil() as usize).skip(pair[0].max(0.) as usize) {
+                    *share += (end.min(x as f64 + 1.) - pair[0].max(x as f64)).max(0.);
+                }
+            }
+        }
+        out.extend(row.iter().map(|s| Color32::from_white_alpha((s / LINES as f64 * 255.).round() as u8)));
+    }
+    out
+}
+
+#[test]
+fn a_picture_shows_how_much_of_a_pixel_is_covered() {
+    let square = [[0.5, 0.], [2., 0.], [2., 1.], [0.5, 1.]];
+    let edges: Vec<_> = (0..4).map(|i| [square[i], square[(i + 1) % 4]]).collect();
+    let alpha: Vec<u8> = coverage([3, 2], &edges).iter().map(|c| c.a()).collect();
+    assert_eq!(alpha, [128, 255, 0, 0, 0, 0]);
 }
 
 #[test]

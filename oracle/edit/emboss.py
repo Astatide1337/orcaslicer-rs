@@ -26,6 +26,22 @@ for i in range(int(sys.argv[2])):
     word = '|'.join(''.join(rng.choices('AgyFoT2', k=rng.randrange(1, 6))) for _ in range(3))
     print("align", font, rng.randrange(5, 30), rng.randrange(-40, 30), rng.randrange(-100, 100), i % 3, i // 3 % 3, word)
 
+for i in range(int(sys.argv[2])):
+    # Letters that touch each other, and letters that follow a box, a ball or an upright tube.
+    word = '|'.join(''.join(rng.choices('AgyFoT2&8%_', k=rng.randrange(1, 8))) for _ in range(rng.randrange(1, 4)))
+    print("joined", rng.randrange(5, 30), rng.randrange(-500, 100), rng.randrange(-900, 100), i % 3, i // 3 % 3, word, font)
+    a, b, c = rng.uniform(15, 60), rng.uniform(15, 60), rng.uniform(20, 60)
+    kind = i % 3
+    if kind == 0:
+        size, mid = (a, b, c), (-a / 2, -b / 2, 0)
+    elif kind == 1:
+        size, mid = (a, 0, rng.uniform(.05, .3)), (0, 0, a)
+    else:
+        size, mid = (a, c, rng.uniform(.05, .3)), (0, 0, 0)
+    place = (rng.uniform(-10, 10), -(b / 2 if kind == 0 else a) + rng.uniform(-2, 2), rng.uniform(5, 15))
+    print("glyphs", rng.randrange(3, 12), rng.randrange(-100, 100), rng.randrange(-100, 100), rng.randrange(3),
+          rng.randrange(3), word, kind, *size, *mid, *place, rng.uniform(.5, 4), rng.uniform(-2, 2), font)
+
 if "--installed" in sys.argv[3:]:
     # Use installed outlines and nonzero collection faces. Fail explicitly on
     # machines missing the requested fonts instead of quietly testing a fallback.

@@ -94,13 +94,20 @@ impl Bench {
         let value = |s: &str| s.ends_with(" mm") || s.ends_with(" °");
         let hit = |r: &Rect| (r.center().y - name.center().y).abs() < 4. && r.left() > name.right();
         let text = self.shown.iter().find(|(s, r)| value(s) && hit(r)).expect("no slider").1;
-        Rect::from_center_size(text.center(), vec2(168., 28.))
+        // The narrowest thing at the number that can be dragged.
+        let at = text.center();
+        self.ctx.viewport(|v| {
+            let all = v.prev_pass.widgets.layers().flat_map(|(_, w)| w);
+            let bars = all.filter(|w| w.sense.senses_drag() && w.rect.contains(at)).map(|w| w.rect);
+            bars.min_by(|a, b| a.width().total_cmp(&b.width())).expect("no slider")
+        })
     }
 
     /// Drags a slider to a share of its range over several frames. The last movement comes with the release.
     fn drag(&mut self, row: &str, to: f32) {
         let bar = self.slider(row);
-        let at = |t: f32| pos2(bar.left() + t * bar.width(), bar.center().y);
+        // The handle is 10 wide and stays 2 from the edges.
+        let at = |t: f32| pos2(bar.left() + 7. + t * (bar.width() - 14.), bar.center().y);
         self.frame(vec![Event::PointerMoved(at(0.5))]);
         self.frame(vec![Self::button(at(0.5), PointerButton::Primary, true)]);
         for k in 1..6 {
@@ -537,7 +544,8 @@ fn a_menu_of_the_list_does_not_use_an_old_click() {
     let row = b.find(|s| s.starts_with("20mm_cube")).center();
     b.click(row, PointerButton::Secondary);
     b.add_here();
-    near(b.world(0).offset(), [x + 30., y, 20.], 1e-3);
+    // The original looks for the middle in whole pixels, and one is a sixth of a millimetre here.
+    near(b.world(0).offset(), [x + 30., y, 20.], 0.17);
 }
 
 #[test]

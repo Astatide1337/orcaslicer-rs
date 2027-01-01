@@ -79,7 +79,7 @@ pub(super) fn section_hit(
     section: Option<Section>,
     only: Option<(usize, usize)>,
 ) -> Option<Hit> {
-    hit_volumes(scene, m, p, section, only, false)
+    hit_volumes(scene, m, p, section, only, &|_, v| v.is_model_part())
 }
 /// As many triangles as one box holds
 const CHUNK: usize = 64;
@@ -124,7 +124,7 @@ pub(super) fn hit_volumes(
     p: V2,
     section: Option<Section>,
     only: Option<(usize, usize)>,
-    modifiers: bool,
+    take: &dyn Fn(usize, &ModelVolume) -> bool,
 ) -> Option<Hit> {
     let mut nearest = 1.;
     let mut found = None;
@@ -134,7 +134,7 @@ pub(super) fn hit_volumes(
             if only.is_some_and(|only| only != (object, instance)) {
                 continue;
             }
-            for (volume, v) in o.volumes.iter().enumerate().filter(|(_, v)| modifiers || v.is_model_part()) {
+            for (volume, v) in o.volumes.iter().enumerate().filter(|(j, v)| take(*j, v)) {
                 let transform = inst.transform.compose(v.transform);
                 let back = transform.inverse();
                 // With perspective a depth of 1 is infinitely far away.

@@ -55,7 +55,7 @@ pub(super) fn pick(scene: &Scene, m: Mat4, p: V2) -> Option<Hit> {
     pick_in(scene, m, p, None)
 }
 fn pick_in(scene: &Scene, m: Mat4, p: V2, only: Option<(usize, usize)>) -> Option<Hit> {
-    let h = painting::hit_volumes(scene, m, p, None, only, only.is_some())?;
+    let h = painting::hit_volumes(scene, m, p, None, only, &|_, v| only.is_some() || v.is_model_part())?;
     let o = &scene.model.objects[h.object];
     let world = o.instances[h.instance].transform.compose(o.volumes[h.volume].transform);
     Some(Hit {
@@ -417,10 +417,18 @@ impl App {
             return true;
         }
         let Some(o) = s.selected.first().and_then(|i| s.model.objects.get(*i)) else { return false };
-        let single = s.selected.len() == 1 && o.instances.len() == 1;
+        // A chosen part is not a whole object, unless it is the only one.
+        let parts = o.volumes.iter().filter(|v| s.picks(v.id)).count();
+        let part = parts > 0 && o.volumes.len() > 1;
+        let alone = s.selected.len() == 1 && o.instances.len() == 1;
+        let single = alone && !part;
         // `Selection::is_single_full_instance`
-        let whole = single || s.selected.len() == 1 && o.instances.iter().filter(|c| s.picks(c.id)).count() == 1;
+        let whole =
+            single || !part && s.selected.len() == 1 && o.instances.iter().filter(|c| s.picks(c.id)).count() == 1;
         let volumes = || {
+            if part {
+                return parts;
+            }
             s.selected
                 .iter()
                 .map(|&i| {
@@ -432,7 +440,8 @@ impl App {
         match id {
             "gizmo_move" | "gizmo_rotate" | "gizmo_scale" => true,
             "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin" | "gizmo_displacement" => whole,
-            "gizmo_flatten" | "gizmo_brim_ears" | "svg" => single,
+            "gizmo_flatten" | "gizmo_brim_ears" => single,
+            "svg" => alone,
             "gizmo_cut" => {
                 // Simple mode only hides the icon: the key still opens the tool.
                 single
@@ -441,15 +450,12 @@ impl App {
                         && o.volumes[0].cut_info.as_ref().is_some_and(|c| c.connector_type == 1))
             }
             "gizmo_mmu_segmentation" => {
-                whole && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
+                (whole || part) && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
             }
-            "gizmo_mesh_boolean" => whole && !o.volumes.iter().any(|v| s.picks(v.id)) && o.volumes.len() > 1,
+            "gizmo_mesh_boolean" => whole && o.volumes.len() > 1,
             "gizmo_measure" => volumes() > 0,
             "gizmo_assembly" => volumes() >= 2,
-            "simplify" => {
-                s.selected.len() == 1
-                    && (o.volumes.len() == 1 || o.volumes.iter().filter(|v| s.picks(v.id)).count() == 1)
-            }
+            "simplify" => s.selected.len() == 1 && (o.volumes.len() == 1 || parts == 1),
             _ => false,
         }
     }

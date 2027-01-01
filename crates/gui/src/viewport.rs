@@ -119,7 +119,7 @@ impl App {
         if !tool && let Some(target) = self.prepare.context {
             self.context_menu(r, target);
         }
-        let faces = if ears { self.ear_faces(m) } else { vec![] };
+        let faces = if ears { self.ear_faces(m) } else { self.text_guides().unwrap_or_default() };
         let scene = &mut self.editor.scene;
         if let Some(brush) = &mut self.prepare.brush {
             // A press on the object starts a stroke. One beside it or with Ctrl moves the view instead.

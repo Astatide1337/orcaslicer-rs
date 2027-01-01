@@ -300,6 +300,20 @@ impl Operation {
 }
 
 impl App {
+    /// The rings that the letters of the open text follow.
+    pub(super) fn text_guides(&self) -> Option<Vec<render::Corner>> {
+        let Some((_, _, Operation::Text(tool))) = &self.prepare.operation else { return None };
+        tool.guides().cloned()
+    }
+
+    /// Where a new text or drawing goes on an object that was not clicked.
+    fn facing(&self, object: usize) -> Option<Spot> {
+        let size = self.previous_size?;
+        let size = V2::new(size.x, size.y);
+        let copy = self.editor.scene.active_instance().filter(|a| a.0 == object).map_or(0, |a| a.1);
+        emboss::facing(&self.editor.scene, (object, copy), self.camera.matrix(size), size)
+    }
+
     /// Opens the Text panel: on the chosen text, else on a new one in the chosen object or on the bed.
     pub(crate) fn open_text(&mut self, kind: Option<orca_model::ModelVolumeType>, at: Option<Spot>) {
         let scene = &self.editor.scene;

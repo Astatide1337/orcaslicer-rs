@@ -356,6 +356,12 @@ fn reference_controls_and_selection_rules() {
     o.volumes.push(second);
     assert!(app.gizmo_enabled("gizmo_mesh_boolean"));
     assert!(app.gizmo_enabled("gizmo_assembly"));
+    // One chosen part is not a whole object.
+    app.editor.scene.focus = Some(app.editor.scene.model.objects[0].volumes[0].id);
+    let whole = ["gizmo_flatten", "gizmo_mesh_boolean", "gizmo_cut", "gizmo_seam", "gizmo_brim_ears", "gizmo_assembly"];
+    assert!(whole.iter().all(|id| !app.gizmo_enabled(id)));
+    assert!(["gizmo_move", "gizmo_emboss", "gizmo_measure"].iter().all(|id| app.gizmo_enabled(id)));
+    app.editor.scene.focus = None;
     app.editor.scene.selected.clear();
     // The text tool needs no selection.
     assert!(tools().all(|t| app.gizmo_enabled(t.0) == (t.0 == "gizmo_emboss")));
