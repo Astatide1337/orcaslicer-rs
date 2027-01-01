@@ -478,23 +478,39 @@ fn rectangular_step_trims() {
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/plane.txt"));
 }
 
+/// Recorded with oracle/formats/svg_outlines.py
+#[test]
+fn reference_svg_outlines() {
+    let path = std::env::temp_dir().join(format!("orca-outlines-{}.svg", std::process::id()));
+    for line in include_str!("fixtures/svg_outlines.txt").lines() {
+        let (hash, d) = line.split_once(' ').unwrap();
+        let text = format!(r#"<svg width="100mm" height="100mm" viewBox="0 0 100 100"><path d="{d}"/></svg>"#);
+        std::fs::write(&path, text).unwrap();
+        let text = dump(&load("svg", &path).unwrap());
+        let lines = text.lines().filter(|l| ["@o", "@v", "@f"].iter().any(|k| l.starts_with(k)));
+        let fnv = |h: u64, c: u8| (h ^ c as u64).wrapping_mul(0x100000001b3);
+        let mesh = lines.flat_map(|l| l.trim_end().bytes().chain([b'\n'])).fold(0xcbf29ce484222325, fnv);
+        assert_eq!(format!("{mesh:016x}"), hash, "{d}");
+    }
+    std::fs::remove_file(path).unwrap();
+}
 #[test]
 fn reference_svg_prism() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join("fixtures").join("");
     let p = load("svg", &folder.join("rect.svg")).unwrap();
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/rect.txt"));
-    let model = load_svg_exact(&folder.join("compound.svg")).unwrap();
+    let model = load_svg(&folder.join("compound.svg")).unwrap();
     assert_eq!(
         dump(&Project { model, ..Default::default() }).replace(folder.to_str().unwrap(), ""),
         include_str!("fixtures/compound.txt")
     );
-    let model = load_svg_exact(&folder.join("polyline.svg")).unwrap();
+    let model = load_svg(&folder.join("polyline.svg")).unwrap();
     assert_eq!(
         dump(&Project { model, ..Default::default() }).replace(folder.to_str().unwrap(), ""),
         include_str!("fixtures/polyline.txt")
     );
     // Seed 50111, case 105. Closing the projected wire changes the cap diagonal.
-    let model = load_svg_exact(&folder.join("circle.svg")).unwrap();
+    let model = load_svg(&folder.join("circle.svg")).unwrap();
     assert_eq!(
         dump(&Project { model, ..Default::default() }).replace(folder.to_str().unwrap(), ""),
         include_str!("fixtures/circle.txt")

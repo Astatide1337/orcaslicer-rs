@@ -6,7 +6,10 @@ use crate::panel::{
     self, Format,
     im::{self, Im, MARGIN},
 };
+use orca_config::cxx::format_g;
+use orca_edit::emboss::drawing::Drawn;
 use orca_model::{ModelVolumeType as Kind, ObjectId};
+use orca_project::nanosvg::{self, Image, Paint};
 
 /// `GuiCfg::icon_width`
 const ICON: f32 = 16.;
@@ -18,7 +21,12 @@ pub(crate) struct SvgTool {
     /// Width and height in the world as multiples of the drawing's own.
     factor: [f64; 2],
     own: [f64; 2],
-    outlines: Vec<orca_geometry::ExPolygon>,
+    image: Image,
+    /// The shapes, as fine as `factor` needs them.
+    shapes: Vec<Drawn>,
+    /// What is wrong with the shapes, by their ids. Empty when nothing is.
+    warnings: Vec<String>,
+    picture: Option<TextureHandle>,
     depth: f64,
     surface: bool,
     angle: f32,
@@ -37,7 +45,10 @@ impl Default for SvgTool {
             data: Vec::new().into(),
             factor: [1.; 2],
             own: [0.; 2],
-            outlines: vec![],
+            image: Image::default(),
+            shapes: vec![],
+            warnings: vec![],
+            picture: None,
             depth: 10.,
             surface: false,
             angle: 0.,
@@ -58,27 +69,35 @@ impl SvgTool {
         emboss::Settings { source, depth: self.depth, surface: self.surface, above: 0. }
     }
 
+    /// `get_scale_for_tolerance`
+    fn scale(&self) -> f64 {
+        self.factor[0].max(self.factor[1])
+    }
+
     fn take(&mut self, data: Arc<[u8]>) -> Result<(), String> {
-        self.outlines = emboss::svg_outlines(&data, 1.)?;
-        self.own = emboss::svg_size(&data)?;
-        self.data = data;
+        let image = nanosvg::parse(&data, "mm", 96.);
+        self.shapes = emboss::drawn(&image, self.scale())?;
+        self.own = emboss::size(&self.shapes);
+        (self.image, self.data) = (image, data);
         Ok(())
     }
 
     /// Reads the volume. `false` when it is no drawing that can be edited.
-    pub(super) fn load(&mut self, scene: &scene::Scene, revision: u64) -> bool {
+    pub(super) fn load(&mut self, scene: &scene::Scene, revision: u64, cat: &orca_i18n::Language) -> bool {
         let Some((i, j)) = emboss::find(scene, self.volume) else { return false };
         let o = &scene.model.objects[i];
         let v = &o.volumes[j];
         let Some(shape) = &v.emboss_shape else { return false };
         let Some(file) = &shape.svg_file else { return false };
         let Some(data) = &file.file_data else { return false };
-        if *data != self.data && self.take(data.clone()).is_err() {
-            return false;
-        }
         self.path = PathBuf::from(&file.path);
         let world = o.instances[0].transform.compose(emboss::placed(v));
-        self.factor = emboss::svg_factor(world, shape.scale);
+        let before = std::mem::replace(&mut self.factor, emboss::svg_factor(world, shape.scale));
+        if (*data != self.data || before != self.factor) && self.take(data.clone()).is_err() {
+            return false;
+        }
+        self.warnings = warnings(&self.image, &self.shapes, shape.is_healed, self.scale(), cat);
+        self.picture = None;
         self.depth = shape.depth;
         self.surface = shape.use_surface;
         self.angle = emboss::angle(world);
@@ -105,6 +124,23 @@ struct Asked {
 }
 
 impl App {
+    /// Why a file is no drawing, `select_shape`.
+    fn drawing(&self, path: &Path) -> Result<Arc<[u8]>, String> {
+        let file = path.to_string_lossy();
+        let wrong = |text| Err(self.tr(text).replace("%1%", &file));
+        if !path.exists() {
+            return wrong("File does NOT exist (%1%).");
+        }
+        if !file.to_ascii_lowercase().ends_with(".svg") {
+            return wrong("Filename has to end with \".svg\" but you selected %1%");
+        }
+        let Ok(data) = std::fs::read(path) else { return wrong("Nano SVG parser can't load from file (%1%).") };
+        match emboss::drawn(&nanosvg::parse(&data, "mm", 96.), 1.) {
+            Ok(_) => Ok(data.into()),
+            Err(_) => wrong("SVG file does NOT contain a single path to be embossed (%1%)."),
+        }
+    }
+
     /// "Add SVG": a new part of the chosen object, or an object of its own, from a drawing on disk.
     pub(crate) fn add_svg(
         &mut self,
@@ -113,11 +149,23 @@ impl App {
         kind: Kind,
         at: Option<Spot>,
     ) -> Result<(), String> {
+        let position = emboss_position(&self.editor.scene, self.camera.middle());
+        self.add_svg_at(path, object, kind, at, position)
+    }
+
+    /// `position` is for a new object.
+    pub(crate) fn add_svg_at(
+        &mut self,
+        path: PathBuf,
+        object: Option<usize>,
+        kind: Kind,
+        at: Option<Spot>,
+        position: [f64; 3],
+    ) -> Result<(), String> {
+        let data = self.drawing(&path)?;
         let mut tool = SvgTool { path, ..Default::default() };
-        let data = std::fs::read(&tool.path).map_err(|e| e.to_string())?;
-        tool.take(data.into())?;
+        tool.take(data)?;
         let settings = tool.settings(self.tr("SVG shape"));
-        let position = emboss_position(&self.editor.scene, &self.camera);
         let mut id = None;
         let at = at.or_else(|| self.facing(object?));
         self.editor.edit(|s| {
@@ -132,7 +180,7 @@ impl App {
             Ok(())
         })?;
         tool.volume = id.ok_or("No editable volume")?;
-        tool.load(&self.editor.scene, self.editor.revision);
+        tool.load(&self.editor.scene, self.editor.revision, &self.cat);
         let i = self.editor.scene.selected.first().copied().unwrap_or(0);
         self.prepare.operation = Some((i, self.editor.revision, Operation::Svg(Box::new(tool))));
         self.view = None;
@@ -153,7 +201,7 @@ impl App {
         match picked {
             Ok(Some(path)) => {
                 if let Err(e) = self.add_svg(path, object, kind, at) {
-                    self.message = self.tr(&e);
+                    self.connection_error(self.tr(&e));
                 }
             }
             Ok(None) => {}
@@ -172,14 +220,14 @@ impl App {
         };
         let Some(v) = v else { return };
         let mut tool = SvgTool { volume: v.id, ..Default::default() };
-        if tool.load(scene, self.editor.revision) {
+        if tool.load(scene, self.editor.revision, &self.cat) {
             self.prepare.operation = Some((i, self.editor.revision, Operation::Svg(Box::new(tool))));
         }
     }
 
     /// The panel. `false` when it is to close.
     pub(super) fn svg_panel(&mut self, ctx: &Context, tool: &mut SvgTool) -> bool {
-        if tool.revision != self.editor.revision && !tool.load(&self.editor.scene, self.editor.revision) {
+        if tool.revision != self.editor.revision && !tool.load(&self.editor.scene, self.editor.revision, &self.cat) {
             return false;
         }
         let Some((i, j)) = emboss::find(&self.editor.scene, tool.volume) else { return false };
@@ -204,7 +252,7 @@ impl App {
             let widest = im.widest(names.iter().map(String::as_str));
             let widest = widest.max(im.widest(locked.iter().map(String::as_str)) + ICON + 30.);
             let (input, wide) = (MARGIN.x + widest + 10. + ICON, 12. * im.width("M"));
-            preview(im, &tool.outlines, ((wide + input + ICON + 10.) / 8.).round() * 8.);
+            preview(im, tool, ((wide + input + ICON + 10.) / 8.).round() * 8.);
             self.file_row(im, tool, wide, &mut asked);
             im.separator();
             im.indent = ICON;
@@ -232,7 +280,7 @@ impl App {
         self.svg_files(tool, &mut asked);
         if asked.face_camera {
             self.face_camera(tool.volume);
-            tool.load(&self.editor.scene, self.editor.revision);
+            tool.load(&self.editor.scene, self.editor.revision, &self.cat);
             asked.rebuild |= tool.surface;
         }
         if let Some(axis) = asked.mirror {
@@ -246,7 +294,7 @@ impl App {
                 Ok(())
             }) {
                 Ok(()) => {
-                    tool.load(&self.editor.scene, self.editor.revision);
+                    tool.load(&self.editor.scene, self.editor.revision, &self.cat);
                     asked.rebuild |= tool.surface;
                 }
                 Err(e) => self.message = e,
@@ -266,7 +314,7 @@ impl App {
                 Err(e) => {
                     self.message = self.tr(&e);
                     tool.revision = 0;
-                    tool.load(&self.editor.scene, self.editor.revision);
+                    tool.load(&self.editor.scene, self.editor.revision, &self.cat);
                 }
             }
             self.view = None;
@@ -284,46 +332,47 @@ impl App {
             asked.reload.then(|| tool.path.clone())
         };
         if let Some(path) = from {
-            match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| tool.take(data.into())) {
-                Ok(()) => {
-                    tool.path = path;
-                    asked.rebuild = true;
+            if asked.reload && !path.exists() {
+                asked.forget = true;
+            } else {
+                match self.drawing(&path).and_then(|data| tool.take(data)) {
+                    Ok(()) => {
+                        tool.path = path;
+                        asked.rebuild = true;
+                    }
+                    Err(e) => self.connection_error(e),
                 }
-                // A file that is gone cannot be read again.
-                Err(e) if asked.reload => {
-                    self.message = e;
-                    asked.forget = true;
-                }
-                Err(e) => self.message = self.tr(&e),
             }
         }
-        if asked.forget {
+        if asked.save_as {
+            let name = tool.path.file_stem().map(|n| n.to_string_lossy()).unwrap_or_default();
+            let dialog = dialog::Chooser::new(self.tr("Save SVG file")).kind(self.tr("SVG files"));
+            match dialog.save(&format!("{name}.svg"), "svg") {
+                Ok(Some(path)) => match std::fs::write(&path, &tool.data) {
+                    Ok(()) => (tool.path, asked.forget) = (path, true),
+                    Err(e) => self.message = e.to_string(),
+                },
+                Ok(None) => {}
+                Err(e) => self.message = e,
+            }
+        } else if asked.forget {
             tool.path = PathBuf::new();
+        }
+        if asked.forget {
+            let path = tool.path.to_string_lossy().into_owned();
             let id = tool.volume;
             if let Err(e) = self.editor.edit(|s| {
                 let (i, j) = emboss::find(s, id).ok_or("No editable volume")?;
                 if let Some(file) =
                     s.model.objects[i].volumes[j].emboss_shape.as_mut().and_then(|e| e.svg_file.as_mut())
                 {
-                    file.path.clear();
+                    file.path = path;
                 }
                 Ok(())
             }) {
                 self.message = e;
             }
             tool.revision = self.editor.revision;
-        }
-        if asked.save_as {
-            let name = tool.path.file_name().map_or_else(|| "shape.svg".into(), |n| n.to_string_lossy().into_owned());
-            match dialog::save(&name, "svg") {
-                Ok(Some(path)) => {
-                    if let Err(e) = std::fs::write(&path, &tool.data) {
-                        self.message = e.to_string();
-                    }
-                }
-                Ok(None) => {}
-                Err(e) => self.message = e,
-            }
         }
     }
 
@@ -332,6 +381,12 @@ impl App {
         let stem = tool.path.file_stem().and_then(|s| s.to_str()).map(str::to_owned);
         let stem = stem.unwrap_or_else(|| self.tr("Unknown filename"));
         let hint = self.tr("SVG file path is \"%1%\"").replace("%1%", &tool.path.to_string_lossy());
+        if !tool.warnings.is_empty() {
+            let r = im.symbol("warnings", self.icon("obj_warning"), ICON, false);
+            let all: Vec<_> = tool.warnings.iter().filter(|w| !w.is_empty()).map(String::as_str).collect();
+            panel::tip(&r, canvas, &all.join("\n"));
+            im.same_line(0.);
+        }
         im.align();
         let r = im.text(&fonts::truncated(im.ui, &stem, wide));
         im.same_line_after(0.);
@@ -500,8 +555,8 @@ impl App {
         let canvas = im.ui.ctx().content_rect();
         let changed = tool.factor.iter().any(|f| (f - 1.).abs() > 1e-4);
         let r = named(im, &self.tr("Size"), changed, input);
-        let points = tool.outlines.iter().flat_map(|e| std::iter::once(&e.contour).chain(&e.holes));
-        let points: usize = points.map(|ring| ring.points.len()).sum();
+        let rings = tool.shapes.iter().flat_map(|d| &d.shape).flat_map(|e| e.contours());
+        let points: usize = rings.map(|ring| ring.points.len()).sum();
         let hint = self.tr("Scale also changes amount of curve samples (%1%)").replace("%1%", &points.to_string());
         panel::tip(&r, canvas, &hint);
         let [mut w, h] = [0, 1].map(|k| (tool.factor[k] * tool.own[k]) as f32 / per);
@@ -547,30 +602,126 @@ impl App {
     }
 }
 
-/// The filled outlines, as large as the box allows.
-fn preview(im: &mut Im<'_>, outlines: &[orca_geometry::ExPolygon], side: f32) {
+/// `create_shape_warnings`
+fn warnings(image: &Image, shapes: &[Drawn], healed: bool, scale: f64, cat: &orca_i18n::Language) -> Vec<String> {
+    let mut all = vec![];
+    let mut add = |i: usize, text: String| {
+        all.resize(2 * image.shapes.len(), String::new());
+        let one: &mut String = &mut all[i];
+        *one = if one.is_empty() { text } else { format!("{one}\n{text}") };
+    };
+    if !healed {
+        for d in shapes.iter().filter(|d| !d.healed) {
+            add(d.id, cat.tr("Path can't be healed from self-intersection and multiple points.").into());
+        }
+        add(0, cat.tr("Final shape contains self-intersection or multiple points with same coordinate.").into());
+    }
+    for (i, s) in image.shapes.iter().enumerate() {
+        let named = |text, more: &str| cat.tr(text).replace("%1%", &s.id).replace("%2%", more);
+        if !s.visible {
+            add(2 * i, named("Shape is marked as invisible (%1%).", ""));
+            continue;
+        }
+        let wrong = |paint, gradient: &str, undefined, open: bool| {
+            let mut out = vec![];
+            if s.opacity - 1. + 1e-4 <= 0. {
+                out.push(cat.tr("Opacity (%1%)").replace("%1%", &format_g(f64::from(s.opacity), 6)));
+            }
+            if !gradient.is_empty() {
+                out.push(cat.tr("Color gradient (%1%)").replace("%1%", gradient));
+            }
+            match paint {
+                Paint::Named => out.push(cat.tr(undefined).into()),
+                Paint::LinearGradient if gradient.is_empty() => out.push(cat.tr("Linear gradient").into()),
+                Paint::RadialGradient if gradient.is_empty() => out.push(cat.tr("Radial gradient").into()),
+                _ => {}
+            }
+            if open {
+                out.push(cat.tr("Open filled path").into());
+            }
+            out.join(", ")
+        };
+        if s.fill != Paint::None {
+            let open = !s.paths.last().is_some_and(|p| p.closed);
+            let text = wrong(s.fill, &s.fill_gradient, "Undefined fill type", open);
+            if !text.is_empty() {
+                add(2 * i, named("Fill of shape (%1%) contains unsupported: %2%.", &text));
+            }
+        }
+        if s.stroke_width <= 1e-3 * scale as f32 {
+            add(2 * i, named("Stroke of shape (%1%) is too thin (minimal width is %2% mm).", "0.001"));
+        } else if s.stroke != Paint::None {
+            let text = wrong(s.stroke, &s.stroke_gradient, "Undefined stroke type", false);
+            if !text.is_empty() {
+                add(2 * i + 1, named("Stroke of shape (%1%) contains unsupported: %2%.", &text));
+            }
+        }
+    }
+    all
+}
+
+/// `init_texture`: the shapes in gray, and a line around each that something is wrong with.
+fn picture(tool: &SvgTool, side: f32) -> Option<egui::ColorImage> {
+    use resvg::tiny_skia::{FillRule, Mask, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    let points: Vec<_> = tool.shapes.iter().flat_map(|d| &d.shape).flat_map(|e| &e.contour.points).copied().collect();
+    if points.is_empty() {
+        return None;
+    }
+    let bounds = orca_geometry::BoundingBox::from_points(&points, true);
+    let size = bounds.size();
+    let fit = f64::from(side) / size.x.max(size.y) as f64;
+    let [wide, high] = [size.x, size.y].map(|v| (v as f64 * fit).ceil());
+    let mut image = Pixmap::new(wide as u32, high as u32)?;
+    let path = |shape: &[orca_geometry::ExPolygon]| {
+        let mut path = PathBuilder::new();
+        for ring in shape.iter().flat_map(|e| e.contours()) {
+            for (i, p) in ring.points.iter().enumerate() {
+                let p = *p - bounds.min;
+                let (x, y) = ((p.x as f64 * fit) as f32, (high - p.y as f64 * fit) as f32);
+                if i == 0 { path.move_to(x, y) } else { path.line_to(x, y) }
+            }
+            path.close();
+        }
+        path.finish()
+    };
+    let paint = |[r, g, b]: [u8; 3]| {
+        let mut paint = Paint { anti_alias: true, ..Default::default() };
+        paint.set_color_rgba8(r, g, b, 255);
+        paint
+    };
+    let warned = |d: &Drawn| tool.warnings.get(d.id).is_some_and(|w| !w.is_empty());
+    let bad = tool.shapes.iter().filter(|d| !d.healed).map(|d| (d, [237, 28, 36]));
+    let warned = tool.shapes.iter().filter(|d| warned(d)).map(|d| (d, [237, 107, 33]));
+    let all: Vec<_> = tool.shapes.iter().flat_map(|d| d.shape.iter().cloned()).collect();
+    if let Some(path) = path(&orca_geometry::union_ex(&all)) {
+        image.fill_path(&path, &paint([201; 3]), FillRule::EvenOdd, Transform::identity(), None);
+    }
+    // Two pixels wide, inside of the shape
+    let stroke = Stroke { width: 4., ..Default::default() };
+    for (d, colour) in bad.chain(warned) {
+        if let Some(path) = path(&d.shape) {
+            let mut inside = Mask::new(wide as u32, high as u32)?;
+            inside.fill_path(&path, FillRule::EvenOdd, true, Transform::identity());
+            image.stroke_path(&path, &paint(colour), &stroke, Transform::identity(), Some(&inside));
+        }
+    }
+    Some(egui::ColorImage::from_rgba_premultiplied([wide as usize, high as usize], image.data()))
+}
+
+/// `draw_preview`: as large as the box allows.
+fn preview(im: &mut Im<'_>, tool: &mut SvgTool, side: f32) {
     let rect = im.dummy(Vec2::splat(side));
-    let points: Vec<_> = outlines
-        .iter()
-        .flat_map(|p| std::iter::once(&p.contour).chain(&p.holes))
-        .flat_map(|r| r.points.iter().copied())
-        .collect();
-    let mut bounds = Rect::NOTHING;
-    for p in &points {
-        bounds.extend_with(pos2(p.x as f32, -p.y as f32));
+    let ctx = im.ui.ctx().clone();
+    let dense = ctx.pixels_per_point();
+    if tool.picture.is_none()
+        && let Some(image) = picture(tool, side * dense)
+    {
+        tool.picture = Some(ctx.load_texture("drawing", image, TextureOptions::LINEAR));
     }
-    let span = bounds.size().max_elem();
-    if points.is_empty() || span <= 0. {
-        return;
+    if let Some(picture) = &tool.picture {
+        let size = picture.size_vec2() / dense;
+        let at = rect.min + ((rect.size() - size) / 2.).floor();
+        let all = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+        im.ui.painter().image(picture.id(), Rect::from_min_size(at, size), all, Color32::WHITE);
     }
-    let fit = side / span;
-    let mut mesh = egui::Mesh::default();
-    for p in &points {
-        let at = rect.center() + (pos2(p.x as f32, -p.y as f32) - bounds.center()) * fit;
-        mesh.colored_vertex(at, Color32::from_gray(201));
-    }
-    for t in orca_geometry::triangulation::triangulate_expolygons(outlines) {
-        mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
-    }
-    im.ui.painter().add(Shape::mesh(mesh));
 }

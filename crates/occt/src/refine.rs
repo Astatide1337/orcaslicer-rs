@@ -34,16 +34,14 @@ impl Control<'_> {
             minus((self.eval)([u, v + d]), (self.eval)([u, v - d])),
         )
     }
-    pub(super) fn perform(self, m: &mut Mesh) -> Option<()> {
+    pub(super) fn perform(self, m: &mut Delaun, origin: &mut Vec<usize>) -> Option<()> {
         let mut visited = std::collections::HashSet::new();
-        let mut xyz: Vec<_> = self.nodes.iter().copied().map(self.eval).collect();
+        let mut xyz: Vec<_> = origin.iter().map(|&i| (self.eval)(self.nodes[i])).collect();
         let min_size = (self.deflection.chord * 0.1).max(1e-7).powi(2);
         let limit = self.deflection.chord.powi(2);
         for _ in 0..11 {
-            let mut faces: Vec<_> = m.triangles.iter().map(|(&id, t)| (id, t.nodes)).collect();
-            m.domain.order(&mut faces);
             let mut candidates = vec![];
-            for (id, f) in faces {
+            for (id, f) in m.faces() {
                 let uv = f.map(|i| self.unscale(m.points[i]));
                 let p = f.map(|i| xyz[i]);
                 let edges = [0, 1, 2].map(|i| minus(p[(i + 1) % 3], p[i]));
@@ -56,9 +54,10 @@ impl Control<'_> {
                 if dot(n, minus((self.eval)(center), p[0])).powi(2) >= limit {
                     candidates.push(center);
                 }
+                let frontier = m.on_frontier(id);
                 for i in 0..3 {
                     let j = (i + 1) % 3;
-                    if m.triangles[&id].links[i] <= m.n || !visited.insert(key(f[i], f[j])) {
+                    if frontier[i] || !visited.insert([f[i].min(f[j]), f[i].max(f[j])]) {
                         continue;
                     }
                     let mid = [0, 1].map(|k| (uv[i][k] + uv[j][k]) / 2.);
@@ -74,12 +73,12 @@ impl Control<'_> {
                     }
                 }
             }
-            let start = m.points.len();
+            let mut added = vec![];
             for p in candidates {
                 let v = (self.eval)(p);
                 let scaled = self.scale(p);
-                if m.grid.as_ref()?.select(scaled, &m.triangles).iter().any(|id| {
-                    m.triangles[id].nodes.iter().any(|&i| {
+                if m.select(scaled).iter().any(|&id| {
+                    m.nodes(id).iter().any(|&i| {
                         let d = minus(v, xyz[i]);
                         dot(d, d) < min_size
                     })
@@ -89,19 +88,18 @@ impl Control<'_> {
                 if self.nodes.len() >= 16384 || !scaled.iter().all(|x| x.is_finite()) {
                     return None;
                 }
-                self.nodes.push(p);
-                xyz.push(v);
-                m.points.push(scaled);
+                let id = m.add_node(scaled, Kind::Free);
+                if id == origin.len() {
+                    origin.push(self.nodes.len());
+                    self.nodes.push(p);
+                    xyz.push(v);
+                }
+                added.push(id);
             }
-            if start == m.points.len() {
+            if added.is_empty() {
                 break;
             }
-            for i in order(&m.points[start..]) {
-                m.insert(start + i);
-                if m.triangles.len() > 4 * m.points.len() + 10 {
-                    return None;
-                }
-            }
+            m.add_vertices(added)?;
         }
         Some(())
     }

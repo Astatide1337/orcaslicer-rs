@@ -13,7 +13,6 @@ robust = "1.2"
 orca-config.workspace = true
 png = "0.18"
 orca-project = { path = "../project" }
-usvg = { version = "0.45.1", default-features = false }
 ttf-parser = "0.25.1"
 orca-model.workspace = true
 orca-geometry.workspace = true

@@ -256,7 +256,17 @@ impl App {
             i.raw.dropped_files.iter().filter_map(|f| f.path.as_ref()).filter(|p| accepted_path(p)).cloned().collect()
         });
         if !paths.is_empty() && !self.files.modal() {
-            self.import_paths(paths, ctx);
+            // `PlaterDropTarget::OnDropFiles`
+            match &paths[..] {
+                [one]
+                    if one.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+                        && self.preview.external_name().is_none() =>
+                {
+                    (self.home, self.preview.active, self.pages.selected) = (false, false, None);
+                    self.prepare.dropped = Some((one.clone(), std::time::Instant::now()));
+                }
+                _ => self.import_paths(paths, ctx),
+            }
         }
     }
     pub fn import_paths(&mut self, mut paths: Vec<PathBuf>, ctx: &Context) {

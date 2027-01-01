@@ -275,7 +275,7 @@ fn read(
         "drc" => project::load_drc(&mut model, path)?,
         "amf" | "xml" => model = project::load_amf(path)?.0.model,
         "3mf" => model = project::read_archive(path, project::LoadStrategy::LOAD_MODEL)?.model,
-        "svg" => model = project::load_svg_exact(path)?,
+        "svg" => model = project::load_svg(path)?,
         "stp" | "step" => model = project::load_step_with_options(path, step)?,
         "fbx" | "glb" | "gltf" => {
             let (scene, samples) = project::load_textured_scene(path, Some(&mut textures))?;
@@ -1065,7 +1065,7 @@ mod tests {
     fn oltp_extended_header() {
         let root = tempfile::tempdir().unwrap();
         let mut app = App::new(root.path());
-        let source = project::load_svg_exact(&fixture("compound.svg")).unwrap();
+        let source = project::load_svg(&fixture("compound.svg")).unwrap();
         let mesh = orca_mesh::TriangleMesh::new((*source.objects[0].volumes[0].mesh).clone());
         let mut bytes = Vec::new();
         project::store_stl(&mesh, &mut bytes, true).unwrap();

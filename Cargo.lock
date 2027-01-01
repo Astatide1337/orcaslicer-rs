@@ -2206,6 +2206,7 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-occt",
+ "orca-project",
 ]
 
 [[package]]
@@ -2329,7 +2330,6 @@ dependencies = [
  "png 0.18.1",
  "robust",
  "ttf-parser",
- "usvg",
 ]
 
 [[package]]
@@ -2590,7 +2590,6 @@ dependencies = [
  "serde_json",
  "stepmesh",
  "tempfile",
- "usvg",
  "zip",
  "zune-jpeg",
 ]

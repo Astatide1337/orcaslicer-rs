@@ -1,261 +1,216 @@
-//! Format/svg.cpp profile sampling and 10 mm extrusion. The native constrained
-//! triangulator does not reproduce OpenCASCADE face order.
+//! Format/svg.cpp: a drawing as a model, with every shape 10 mm high.
 use super::*;
-use orca_geometry::{EndType, FillRule, Join, JoinType, Point, Polygon, offset_lines, triangulation, union_ex_filled};
-use usvg::tiny_skia_path::{PathSegment, Point as P};
+use nanosvg::{P, Paint};
+use orca_geometry::{EndType, Join, JoinType, Point, Polygon, offset_lines, union};
 
-const MM: f32 = 25.4 / 96.;
-const SCALE: f32 = 1_000_000.;
+/// A line of an outline
+type Line = [[f64; 2]; 2];
+
+/// `get_profile_area`
+fn area(lines: &[Line]) -> f64 {
+    let min = lines.iter().map(|[p, _]| p[0]).fold(0., f64::min);
+    lines.iter().map(|[p, q]| (q[0] + p[0] - 2. * min) * (q[1] - p[1]) / 2.).sum::<f64>().abs()
+}
+
 fn lerp(a: P, b: P, t: f32) -> P {
-    P::from_xy((1. - t) * a.x + t * b.x, (1. - t) * a.y + t * b.y)
-}
-fn sample(out: &mut Vec<Point>, [a, b, c, d]: [P; 4]) -> Result<()> {
-    let mut t = 0.;
-    for _ in 0..9 {
-        let q = lerp(b, c, t);
-        let p = lerp(lerp(lerp(a, b, t), q, t), lerp(q, lerp(c, d, t), t), t);
-        if !p.x.is_finite() || !p.y.is_finite() || p.x.abs().max(p.y.abs()) > 100_000. {
-            return Err(bad());
-        }
-        let point = Point::new((p.x * SCALE) as i64, (-p.y * SCALE) as i64);
-        if out.last().is_none_or(|v| (point.x - v.x).abs() >= 1000 || (point.y - v.y).abs() >= 1000) {
-            out.push(point);
-        }
-        t += 1. / 9.;
-    }
-    Ok(())
+    let s = 1. - t;
+    [s * a[0] + t * b[0], s * a[1] + t * b[1]]
 }
 
-fn profiles(path: &usvg::Path, budget: &mut usize) -> Result<Vec<Polygon>> {
-    let map = |mut p: P| {
-        path.abs_transform().map_point(&mut p);
-        P::from_xy(p.x * MM, p.y * MM)
-    };
+/// Nine lines for every curve, without those that hardly have a length.
+fn outline(path: &[P]) -> Vec<[P; 2]> {
+    let mut lines = vec![];
+    let flip = |[x, y]: P| [x, -y];
+    for i in (0..path.len().saturating_sub(1)).step_by(3) {
+        let [a, b, c, d]: [P; 4] = std::array::from_fn(|k| path[i + k]);
+        let mut t = 0.;
+        let mut prev = flip(a);
+        for k in 1..=9 {
+            t += 1f32 / 9.;
+            let q = lerp(b, c, t);
+            // A curve ends where the next one starts.
+            let next = flip(if k == 9 && i + 4 < path.len() {
+                d
+            } else {
+                lerp(lerp(lerp(a, b, t), q, t), lerp(q, lerp(c, d, t), t), t)
+            });
+            if (0..2).any(|i| (prev[i] as f64 - next[i] as f64).abs() >= 0.001) {
+                lines.push([prev, next]);
+            }
+            prev = next;
+        }
+    }
+    lines
+}
+
+/// The outlines of lines with a width.
+fn stroked(paths: Vec<Vec<[P; 2]>>, width: f32) -> Vec<Vec<Line>> {
+    let width = (width as f64 * 1e6) as f32;
+    let mut closed = false;
     let mut rings = vec![];
-    let mut open = vec![];
-    let finish_open = |mut points: Vec<Point>, end: P| -> Result<Polygon> {
-        if !end.x.is_finite() || !end.y.is_finite() || end.x.abs().max(end.y.abs()) > 100_000. {
-            return Err(bad());
+    for path in paths {
+        let point = |[x, y]: P| Point::new((x as f64 * 1e6).round() as i64, (y as f64 * 1e6).round() as i64);
+        let pts: Vec<_> = path.iter().map(|l| l[0]).chain(path.last().map(|l| l[1])).map(point).collect();
+        closed = pts.first() == pts.last();
+        let end = if closed { EndType::Joined } else { EndType::Square };
+        if width > 0. {
+            rings.extend(offset_lines(&[Polygon::new(pts)][..], width / 2., Join::new(JoinType::Miter, 2.), end, 0.));
         }
-        points.push(Point::new((end.x * SCALE) as i64, (-end.y * SCALE) as i64));
-        Ok(Polygon::new(points))
+    }
+    // Only the last one decides this.
+    if !closed {
+        rings = union(&rings);
+    }
+    let lines = |r: Polygon| {
+        let points: Vec<_> = r.points.into_iter().map(|p| [p.x as f64 / 1e6, p.y as f64 / 1e6]).collect();
+        (0..points.len()).map(|i| [points[i], points[(i + 1) % points.len()]]).collect()
     };
-    let mut points = vec![];
-    let mut a = P::default();
-    let mut start = a;
-    for segment in path.data().segments() {
-        *budget = budget.checked_sub(1).ok_or_else(bad)?;
-        let (b, c, d) = match segment {
-            PathSegment::MoveTo(p) => {
-                if !points.is_empty() {
-                    open.push(finish_open(std::mem::take(&mut points), a)?);
-                }
-                a = map(p);
-                start = a;
-                continue;
-            }
-            PathSegment::LineTo(p) => {
-                let d = map(p);
-                (lerp(a, d, 1. / 3.), lerp(a, d, 2. / 3.), d)
-            }
-            PathSegment::QuadTo(p, q) => {
-                let d = map(q);
-                let p = map(p);
-                (lerp(a, p, 2. / 3.), lerp(d, p, 2. / 3.), d)
-            }
-            PathSegment::CubicTo(p, q, r) => (map(p), map(q), map(r)),
-            PathSegment::Close => (lerp(a, start, 1. / 3.), lerp(a, start, 2. / 3.), start),
-        };
-        sample(&mut points, [a, b, c, d])?;
-        a = d;
-        if matches!(segment, PathSegment::Close) && points.len() >= 3 {
-            rings.push(Polygon::new(std::mem::take(&mut points)));
+    rings.into_iter().map(lines).collect()
+}
+
+/// The last line ends at the start, whatever was left out between them.
+fn filled(mut path: Vec<[P; 2]>) -> Vec<Line> {
+    let last = path.len() - 1;
+    path[last][1] = path[0][0];
+    path.into_iter().map(|l| l.map(|p| p.map(f64::from))).collect()
+}
+
+fn mesh(mut rings: Vec<Vec<Line>>) -> Result<Option<IndexedTriangleSet>> {
+    let mut largest = 0.;
+    let mut outer = 0;
+    for (i, r) in rings.iter().enumerate() {
+        let area = area(r);
+        if area > largest {
+            largest = area;
+            outer = i;
         }
     }
-    if !points.is_empty() {
-        open.push(finish_open(points, a)?);
-    }
-    if path.fill().is_none() {
-        let stroke = path.stroke().ok_or_else(bad)?;
-        let (x, y) = path.abs_transform().get_scale();
-        let width = stroke.width().get() * (x + y) * 0.5 * MM * SCALE;
-        if !width.is_finite() || width > 1e10 {
-            return Err(bad());
-        }
-        let offset = |lines: &[Polygon], end| offset_lines(lines, width / 2., Join::new(JoinType::Miter, 2.), end, 0.);
-        rings = offset(&rings, EndType::Joined);
-        rings.extend(offset(&open, EndType::Square));
-        return Ok(union_ex_filled(&rings, FillRule::NonZero)
-            .into_iter()
-            .flat_map(|p| std::iter::once(p.contour).chain(p.holes))
-            .collect());
-    } else {
-        rings.extend(open);
-    }
-    Ok(rings)
+    rings[..=outer].rotate_right(1);
+    let mut outlines = orca_occt::Outlines::default();
+    rings.iter().for_each(|r| outlines.add(r));
+    // BRepBuilderAPI_MakeEdge refuses a line without a length.
+    let faces = outlines.prism(10.).ok_or_else(|| io::Error::other("BRep_API: command not done"))?;
+    let ends = |&[x, y]: &[f64; 2]| [[x as f32, y as f32, 0.], [x as f32 + 0., y as f32 + 0., 10.]];
+    let vertices = outlines.vertices.iter().flat_map(ends).collect();
+    let its = IndexedTriangleSet::new(vertices, faces).map(|its| its.repair_stl_facets());
+    Ok(its.ok().filter(|its| !its.indices().is_empty()))
 }
 
-fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
-    let mut vertices = vec![];
-    let mut faces = vec![];
-    // Clipping removes collinear interpolation points. Retain them when a
-    // simple outline already satisfies the triangulator's input conditions.
-    let simple = if let [ring] = rings.as_slice() {
-        let pts = &ring.points;
-        let n = pts.len();
-        let edge = |i| orca_geometry::Line::new(pts[i], pts[(i + 1) % n]);
-        (3..=1024).contains(&n)
-            && pts.iter().all(|p| p.x.abs() < 1_000_000_000 && p.y.abs() < 1_000_000_000)
-            && (0..n).all(|i| {
-                pts[i] != pts[(i + 1) % n]
-                    && (i + 2..n)
-                        .all(|j| (i == 0 && j == n - 1) || !orca_geometry::segments_intersect(edge(i), edge(j)))
-            })
-    } else {
-        false
-    };
-    let polygons = if simple {
-        let mut contour = rings.remove(0);
-        contour.set_counter_clockwise(true);
-        vec![orca_geometry::ExPolygon { contour, holes: vec![] }]
-    } else {
-        union_ex_filled(&rings, FillRule::EvenOdd)
-    };
-    for p in polygons {
-        let base = vertices.len();
-        for ring in std::iter::once(&p.contour).chain(&p.holes) {
-            let first = vertices.len();
-            for pt in &ring.points {
-                let i = vertices.len();
-                let j = if i + 2 == first + 2 * ring.points.len() { first } else { i + 2 };
-                for z in [0., 10.] {
-                    vertices.push([pt.x as f32 / SCALE, pt.y as f32 / SCALE, z]);
-                }
-                faces.extend([[i, j, j + 1], [j + 1, i + 1, i]]);
-            }
-        }
-        for [a, b, c] in triangulation::triangulate(&p).into_iter().map(|f| f.map(|i| base + i * 2)) {
-            faces.extend([[c, b, a], [a + 1, b + 1, c + 1]]);
-        }
+fn parse(data: &[u8]) -> Result<Model> {
+    let image = nanosvg::parse(data, "mm", 96.);
+    if image.shapes.is_empty() {
+        return Err(Error::new(io::ErrorKind::InvalidData, "import SVG failed: could not parse imported SVG data."));
     }
-    IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
-}
-
-// An external identifier may contain '>' inside either kind of quote.
-fn no_internal_subset(declaration: &str) -> bool {
-    let mut quote = None;
-    for c in declaration.chars() {
-        match quote {
-            Some(q) if q == c => quote = None,
-            Some(_) => {}
-            None => match c {
-                '\'' | '"' => quote = Some(c),
-                '[' => return false,
-                '>' => return true,
-                _ => {}
-            },
-        }
-    }
-    false
-}
-
-/// Parses the XML and refuses oversized, deeply nested and unsupported documents.
-fn document(data: &[u8], model: bool) -> Result<usvg::roxmltree::Document<'_>> {
-    if data.len() as u64 > LIMIT {
-        return Err(bad());
-    }
-    // NanoSVG ignores an SVG DOCTYPE. roxmltree never fetches the
-    // external identifier. Keep internal subsets and entity declarations
-    // disabled, and preserve the stricter emboss parser.
-    let text = std::str::from_utf8(data).map_err(|_| bad())?;
-    let allow_dtd = model && !text.contains("<!ENTITY") && text.split("<!DOCTYPE").skip(1).all(no_internal_subset);
-    let doc = Document::parse_with_options(text, roxmltree::ParsingOptions { allow_dtd, ..Default::default() })
-        .map_err(|_| bad())?;
-    if doc
-        .descendants()
-        .any(|n| matches!(n.tag_name().name(), "image" | "text") || n.ancestors().take(129).count() > 128)
-    {
-        return Err(bad());
-    }
-    Ok(doc)
-}
-
-/// Shared parser for model import and emboss. External resource resolution is disabled.
-pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
-    outlines(&document(data, false)?)
-}
-
-fn outlines(doc: &usvg::roxmltree::Document) -> Result<usvg::Tree> {
-    // Only the native model reader may ignore <use>. Never let the
-    // fallback renderer expand references.
-    if doc.descendants().any(|n| n.has_tag_name("use")) {
-        return Err(bad());
-    }
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
-        ..Default::default()
-    };
-    usvg::Tree::from_xmltree(doc, &options).map_err(|_| bad())
-}
-
-/// Geometry inspection also permits the approximate outline fallback.
-pub fn load_svg(path: &Path) -> Result<Model> {
-    read_svg(path, false)
-}
-/// CLI import accepts only the native NanoSVG / OCCT path.
-pub fn load_svg_exact(path: &Path) -> Result<Model> {
-    read_svg(path, true)
-}
-fn read_svg(path: &Path, strict: bool) -> Result<Model> {
-    let mut data = vec![];
-    std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
-    let doc = document(&data, true)?;
-    if let Some(model) = super::nano::parse(&doc, path) {
-        return Ok(model);
-    }
-    if strict {
-        let tag = doc.root_element().children().find(|n| n.is_element()).map_or("svg", |n| n.tag_name().name());
-        return Err(Error::new(io::ErrorKind::Unsupported, format!("Unsupported SVG outline in <{tag}>")));
-    }
-    let tree = outlines(&doc)?;
     let mut model = Model::default();
     let obj = model.add_object();
-    obj.input_file = path.to_string_lossy().into_owned();
-    let mut budget = 50000usize;
-    let mut nodes: Vec<_> = tree.root().children().iter().rev().collect();
-    while let Some(node) = nodes.pop() {
-        match node {
-            usvg::Node::Group(g) => nodes.extend(g.children().iter().rev()),
-            usvg::Node::Path(p) => {
-                let mesh = extrude(profiles(p, &mut budget)?)?;
-                if mesh.indices().is_empty() {
-                    continue;
-                }
-                let n = obj.volumes.len();
-                let input = obj.input_file.clone();
-                let v = obj.add_volume(mesh, Kind::ModelPart);
-                v.name = format!("part_{}", n + 1);
-                v.source.input_file = input;
-                v.source.object_idx = Some(0);
-                v.source.volume_idx = Some(n);
-            }
-            _ => return Err(bad()),
+    let mut index = 0;
+    for shape in image.shapes {
+        let paths: Vec<_> = shape.paths.iter().map(|p| outline(&p.points)).filter(|p| !p.is_empty()).collect();
+        let rings = if shape.fill == Paint::None || shape.clear {
+            stroked(paths, shape.stroke_width)
+        } else {
+            paths.into_iter().map(filled).collect()
+        };
+        if rings.is_empty() {
+            continue;
         }
+        index += 1;
+        let Some(mesh) = mesh(rings)? else { continue };
+        // from_stl computes statistics before ModelVolume centers the f32 vertices.
+        let mesh = orca_mesh::TriangleMesh::new(mesh);
+        let stats = *mesh.stats();
+        let n = obj.volumes.len();
+        let v = obj.add_volume(mesh.into_its(), Kind::ModelPart);
+        v.loaded_stats = Some(stats);
+        v.name = format!("part_{index}");
+        v.source.object_idx = Some(0);
+        v.source.volume_idx = Some(n);
     }
-    if obj.volumes.is_empty() {
-        return Err(bad());
+    Ok(model)
+}
+
+pub fn load_svg(path: &Path) -> Result<Model> {
+    let mut data = vec![];
+    std::fs::File::open(path)?.take(LIMIT).read_to_end(&mut data)?;
+    let mut model = parse(&data)?;
+    let name = path.to_string_lossy();
+    for obj in &mut model.objects {
+        obj.input_file = name.to_string();
+        for v in &mut obj.volumes {
+            v.source.input_file = name.to_string();
+        }
     }
     Ok(model)
 }
 
 #[test]
+fn separate_strokes_are_not_holes() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="0.85"><path d="M5 9h14M5 15h14"/></svg>"#;
+    let model = parse(svg.as_bytes()).unwrap();
+    let parts = &model.objects[0].volumes;
+    assert_eq!(parts.len(), 1);
+    let stats = parts[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 48);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(stats.open_edges, 0);
+}
+
+#[test]
+fn nested_same_winding_leaves_outer_walls_open() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h49v17h-49Z M1 1h47v15h-47Z"/></svg>"#;
+    let model = parse(svg.as_bytes()).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 212);
+    assert_eq!(stats.open_edges, 72);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(format!("{:.6}", stats.volume), "12603.335938");
+}
+
+#[test]
+fn crossed_wires_leave_only_prism_walls() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h23v28h-23ZM2 2h23v28h-23Z"/></svg>"#;
+    let model = parse(svg.as_bytes()).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 144);
+    assert_eq!(stats.open_edges, 144);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(format!("{:.6}", stats.volume), "8586.659180");
+}
+
+#[test]
+fn a_crossing_within_one_wire_skips_its_caps() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0L20 10L0 10L23 0Z"/></svg>"#;
+    let model = parse(svg.as_bytes()).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 72);
+    assert_eq!(stats.open_edges, 72);
+    assert_eq!(stats.number_of_parts, 1);
+    assert_eq!(format!("{:.6}", stats.volume), "99.999992");
+}
+
+#[test]
+fn nested_wire_preserves_bound_corner_triangles() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h5v6h-5ZM1 1h3v4h-3Z"/></svg>"#;
+    let model = parse(svg.as_bytes()).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 220);
+    assert_eq!(stats.open_edges, 64);
+    assert_eq!(model.objects[0].volumes[0].mesh.indices()[144], [35, 36, 39]);
+}
+
+#[test]
+fn off_center_wire_keeps_surrounded_faces() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h20v11h-20ZM1 1h1v3h-1Z"/></svg>"#;
+    let model = parse(svg.as_bytes()).unwrap();
+    let mesh = &model.objects[0].volumes[0].mesh;
+    assert_eq!(mesh.indices().len(), 266);
+    assert_eq!(&mesh.indices()[168..171], &[[144, 50, 60], [144, 48, 50], [144, 6, 48]]);
+}
+
+#[test]
 fn model_import_ignores_editor_metadata_and_unresolved_copies() {
     let rect = include_str!("../examples/fixtures/rect.svg");
-    let path = Path::new("test.svg");
-    let read = |s: &str| super::nano::parse(&document(s.as_bytes(), true).unwrap(), path).unwrap();
+    let read = |s: &str| parse(s.as_bytes()).unwrap();
     let reference = read(rect);
     let original = &reference.objects[0].volumes[0].mesh;
     assert_eq!(original.indices().len(), 140);
@@ -278,11 +233,35 @@ fn model_import_ignores_editor_metadata_and_unresolved_copies() {
 }
 
 #[test]
-fn external_resources_and_entity_definitions_are_not_resolved() {
-    assert!(document(br#"<!DOCTYPE svg SYSTEM 'a>b'><svg/>"#, true).is_ok());
-    assert!(document(br#"<!DOCTYPE svg SYSTEM "a>b" [<!ELEMENT svg ANY>]><svg/>"#, true).is_err());
-    assert!(document(br#"<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///missing">]><svg/>"#, true).is_err());
-    assert!(document(br#"<!DOCTYPE svg [<!ENTITY x "abc">]><svg/>"#, true).is_err());
-    assert!(parse_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><use href="remote.svg"/></svg>"#).is_err());
-    assert!(parse_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="remote.png"/></svg>"#).is_err());
+fn only_invisible_black_counts_as_no_fill() {
+    for (fill, facets) in [
+        ("black", 32), // An outline of the line around the square
+        ("#000000", 32),
+        ("#0000", 32),
+        ("rgb(0, 0%,0)", 32),
+        ("#010000", 140),
+        ("#00", 140),
+        ("rgb(0,0)", 140),
+        ("Black", 140),
+    ] {
+        let text =
+            format!(r#"<svg width="9" height="9"><path fill="{fill}" fill-opacity="0" d="M1 1h6v6h-6z"/></svg>"#);
+        let model = parse(text.as_bytes()).unwrap();
+        assert_eq!(model.objects[0].volumes[0].mesh.indices().len(), facets, "{fill}");
+    }
+}
+
+#[test]
+fn a_line_without_a_length_is_an_error() {
+    let read = |d: &str| parse(format!(r#"<svg width="9" height="9"><path d="{d}"/></svg>"#).as_bytes());
+    assert_eq!(read("M1 1C1 1 1 1 1.0145 1").map(drop).unwrap_err().to_string(), "BRep_API: command not done");
+    assert_eq!(read("M1 1h4").unwrap().objects[0].volumes.len(), 1);
+}
+
+#[test]
+fn nothing_outside_the_drawing_is_read() {
+    let text = r##"<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///etc/hostname"><!ENTITY r "M1 1h6v6z">]><svg width="9" height="9">
+        <image href="file:///etc/hostname" width="5" height="5"/><style>@import url("file:///etc/hostname");</style>
+        <use href="other.svg#a"/><text>&e;</text><path d="&r;"/></svg>"##;
+    assert!(parse(text.as_bytes()).is_err());
 }

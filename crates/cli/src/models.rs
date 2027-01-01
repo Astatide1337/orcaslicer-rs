@@ -24,7 +24,7 @@ fn read(run: &Run, file: &str) -> std::result::Result<Model, String> {
     let extension = lower.rsplit_once('.').map_or("", |p| p.1);
     if matches!(extension, "amf" | "drc" | "glb" | "gltf" | "fbx" | "svg") {
         match extension {
-            "svg" => model = orca_project::load_svg_exact(path).map_err(|e| e.to_string())?,
+            "svg" => model = orca_project::load_svg(path).map_err(|e| e.to_string())?,
             "amf" => model = orca_project::load_amf(path).map_err(|_| failed)?.0.model,
             "drc" => orca_project::load_drc(&mut model, path).map_err(|_| failed)?,
             "fbx" => model = orca_project::load_fbx(path).map_err(|_| failed)?,

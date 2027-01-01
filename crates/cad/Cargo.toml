@@ -13,4 +13,5 @@ glam = "0.30"
 orca-geometry.workspace = true
 orca-mesh.workspace = true
 orca-edit = { path = "../edit" }
+orca-project = { path = "../project" }
 orca-occt = { path = "../occt" }

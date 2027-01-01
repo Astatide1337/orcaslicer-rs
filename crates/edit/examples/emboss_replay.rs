@@ -23,8 +23,10 @@ fn replay(line: &str) -> String {
         "svg" => {
             let scale = it.next().unwrap().parse().unwrap();
             let tol = it.next().unwrap().parse().unwrap();
-            for p in svg_polygons(&line.as_bytes()[line.find('<').unwrap()..], scale, tol, |_| true).unwrap() {
-                polygon(&mut out, &p)
+            let data = &line.as_bytes()[line.find('<').unwrap()..];
+            for d in drawing::drawn(&orca_project::nanosvg::parse(data, "mm", 96.), scale, tol).unwrap() {
+                write!(out, " s{} {}", d.id, u8::from(d.healed)).unwrap();
+                d.shape.iter().flat_map(ExPolygon::contours).for_each(|p| polygon(&mut out, p));
             }
         }
         "text" | "align" | "font" => {
@@ -121,12 +123,33 @@ fn main() {
         println!("{}", replay(&line.unwrap()));
     }
 }
-#[test]
-fn reference_emboss() {
-    let input = include_str!("../../../oracle/edit/emboss.txt");
-    let expected = include_str!("../../../oracle/edit/emboss_expected.txt");
+#[cfg(test)]
+fn compare(input: &str, expected: &str) {
     assert_eq!(input.lines().count(), expected.lines().count());
     for (line, answer) in input.lines().zip(expected.lines()) {
         assert_eq!(replay(line), answer, "{line}");
     }
+}
+#[test]
+fn reference_emboss() {
+    compare(include_str!("../../../oracle/edit/emboss.txt"), include_str!("../../../oracle/edit/emboss_expected.txt"));
+}
+/// The original answers these alike with glibc 2.39 and 2.44, whose sines and cosines round differently.
+#[test]
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    ignore = "recorded with the math library of Linux; oracle/platforms/native.py compares with the official release"
+)]
+fn reference_drawings() {
+    compare(
+        include_str!("../../../oracle/edit/drawings.txt"),
+        include_str!("../../../oracle/edit/drawings_expected.txt"),
+    );
+}
+/// The widths below zero leave a dash pattern that never reaches its start, where the original hangs.
+#[test]
+fn dashes_below_zero_end() {
+    let text = r#"<svg width="-100mm" height="-100mm" viewBox="0 0 100 100"><path d="M0 0h50v50z" fill="none" stroke="black" stroke-width="-5" stroke-dasharray="5 5"/></svg>"#;
+    let image = orca_project::nanosvg::parse(text.as_bytes(), "mm", 96.);
+    assert_eq!(orca_edit::emboss::drawing::drawn(&image, 1e5, 1e4), Err("SVG too complex"));
 }

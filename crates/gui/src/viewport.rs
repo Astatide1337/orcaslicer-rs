@@ -110,6 +110,7 @@ impl App {
         let tool = self.prepare.brush.is_some()
             || ears && self.prepare.ears.removed
             || self.prepare.window().is_some_and(|g| g.id == "gizmo_cut");
+        self.drop_drawing(ui, rect, m, focus);
         if !tool && r.secondary_clicked() {
             self.prepare.context = r.interact_pointer_pos().map(|pos| {
                 let p = (pos - rect.center()) / rect.size();
@@ -372,26 +373,48 @@ pub(super) fn box_corners(low: Vec3, high: Vec3) -> Vec<[Vec3; 2]> {
     lines
 }
 
-/// The plate under a point of the canvas.
+/// The object under a point of the canvas, and where it is hit.
+fn spot_at(scene: &scene::Scene, m: glam::Mat4, p: V2, focus: bool) -> Option<(usize, operations::Spot)> {
+    let h = painting::hit(scene, m, p).filter(|h| !focus || render::focused_instance(scene, h.object, h.instance))?;
+    let o = &scene.model.objects[h.object];
+    let v = &o.volumes[h.volume];
+    let t = o.instances[h.instance].transform.compose(v.transform);
+    let [a, b, c] =
+        v.mesh.indices()[h.facet].map(|i| glam::DVec3::from(t.transform_point(v.mesh.vertices()[i].map(f64::from))));
+    let normal = (b - a).cross(c - a) * if operations::mirrored(t) { -1. } else { 1. };
+    Some((h.object, operations::Spot { instance: h.instance, point: h.world.as_dvec3(), normal }))
+}
+
 impl App {
+    /// `emboss_svg`: a drawing that was dropped goes on the object under the pointer, or on the bed.
+    fn drop_drawing(&mut self, ui: &Ui, rect: Rect, m: glam::Mat4, focus: bool) {
+        let Some((path, since)) = self.prepare.dropped.take() else { return };
+        // The window learns where the pointer is just after the drop.
+        let wait = std::time::Duration::from_millis(100);
+        if since.elapsed() < wait {
+            self.prepare.dropped = Some((path, since));
+            return ui.ctx().request_repaint_after(wait);
+        }
+        let at = ui.input(|i| i.pointer.latest_pos()).filter(|at| rect.contains(*at)).unwrap_or(rect.center());
+        let p = (at - rect.center()) / rect.size();
+        let p = V2::new(2. * p.x, -2. * p.y);
+        self.close_text();
+        let spot = spot_at(&self.editor.scene, m, p, focus);
+        let position = operations::emboss_position(&self.editor.scene, bed_at(m, p));
+        let (object, spot) = (spot.map(|s| s.0), spot.map(|s| s.1));
+        if let Err(e) = self.add_svg_at(path, object, orca_model::ModelVolumeType::ModelPart, spot, position) {
+            self.connection_error(self.tr(&e));
+        }
+    }
+
     /// The right button selects what it is pressed on, like `GLCanvas3D::on_mouse`.
     fn pick_for_menu(&mut self, m: glam::Mat4, p: V2, focus: bool) -> crate::menus::Target {
         use crate::menus::Target;
+        self.prepare.clicked = spot_at(&self.editor.scene, m, p, focus);
         let scene = &mut self.editor.scene;
-        let hit =
-            painting::hit(scene, m, p).filter(|h| !focus || render::focused_instance(scene, h.object, h.instance));
-        self.prepare.clicked = hit.as_ref().map(|h| {
-            let o = &scene.model.objects[h.object];
-            let v = &o.volumes[h.volume];
-            let t = o.instances[h.instance].transform.compose(v.transform);
-            let [a, b, c] = v.mesh.indices()[h.facet]
-                .map(|i| glam::DVec3::from(t.transform_point(v.mesh.vertices()[i].map(f64::from))));
-            let normal = (b - a).cross(c - a) * if operations::mirrored(t) { -1. } else { 1. };
-            (h.object, operations::Spot { instance: h.instance, point: h.world.as_dvec3(), normal })
-        });
-        if let Some(hit) = hit {
-            if !scene.selected.contains(&hit.object) {
-                (scene.selected, scene.focus) = ([hit.object].into(), None);
+        if let Some((object, _)) = self.prepare.clicked {
+            if !scene.selected.contains(&object) {
+                (scene.selected, scene.focus) = ([object].into(), None);
                 self.view = None;
             }
             return Target::Objects;
@@ -409,15 +432,17 @@ impl App {
         }
     }
 }
-fn plate_at(scene: &scene::Scene, m: glam::Mat4, p: V2) -> Option<usize> {
+/// The point of the bed under one of the canvas.
+fn bed_at(m: glam::Mat4, p: V2) -> Option<Vec3> {
     let inverse = m.inverse();
     // The far plane of the perspective view is at infinity.
     let [near, middle] = [0., 0.5].map(|z| inverse.project_point3(p.extend(z)));
     let t = near.z / (near.z - middle.z);
-    if !(0.0..f32::INFINITY).contains(&t) {
-        return None;
-    }
-    let at = near + (middle - near) * t;
+    (0.0..f32::INFINITY).contains(&t).then(|| near + (middle - near) * t)
+}
+
+fn plate_at(scene: &scene::Scene, m: glam::Mat4, p: V2) -> Option<usize> {
+    let at = bed_at(m, p)?;
     scene.plates.plates.iter().position(|plate| {
         let b = plate.get_build_volume(false);
         (b.min[0]..=b.max[0]).contains(&f64::from(at.x)) && (b.min[1]..=b.max[1]).contains(&f64::from(at.y))

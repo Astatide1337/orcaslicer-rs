@@ -38,6 +38,8 @@ pub(super) struct Prepare {
     pub ears: ears::Ears,
     /// The object under the right click that opened the menu, and where it was hit.
     pub clicked: Option<(usize, operations::Spot)>,
+    /// A drawing that was dropped on the window, and when.
+    pub dropped: Option<(PathBuf, std::time::Instant)>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     pub start: Option<Pos2>,
     pub drag: Option<prime_tower::Drag>,

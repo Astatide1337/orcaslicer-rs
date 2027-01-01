@@ -1,8 +1,7 @@
 //! Emboss.cpp and NSVGUtils.cpp. Shape coordinates are integer font or drawing units.
-use orca_geometry::{ExPolygon, Point, Polygon, Transformation, Vec3d, triangulation, union, union_ex};
+use orca_geometry::{ExPolygon, Point, Polygon, Transformation, Vec3d, triangulation, union_ex};
 use orca_geometry::{Join, Linef, MultiPoint, offset_ex};
 use orca_mesh::IndexedTriangleSet;
-use usvg::tiny_skia_path::PathSegment;
 
 pub fn polygons_to_model(
     shape: &[ExPolygon],
@@ -83,91 +82,6 @@ fn cubic(out: &mut Vec<Point>, [a, b, c, d]: [P; 4], tol: f32, depth: u8) {
     cubic(out, [a, ab, abc, m], tol, depth - 1);
     cubic(out, [m, bcd, cd, d], tol, depth - 1)
 }
-/// Visible filled paths, measured in SVG pixels before scaling. Y increases upwards.
-pub fn svg_polygons(
-    data: &[u8],
-    scale: f64,
-    tolerance: f32,
-    mut progress: impl FnMut(usize) -> bool,
-) -> Result<Vec<Polygon>, &'static str> {
-    if !(scale > 0. && scale.is_finite() && tolerance > 0. && tolerance.is_finite()) {
-        return Err("invalid SVG parameters");
-    }
-    let tree = orca_project::parse_svg(data).map_err(|_| "invalid SVG")?;
-    let mut nodes: Vec<_> = tree.root().children().iter().rev().collect();
-    let mut polygons = vec![];
-    let mut count = 0;
-    while let Some(node) = nodes.pop() {
-        if let usvg::Node::Group(g) = node {
-            nodes.extend(g.children().iter().rev());
-            continue;
-        }
-        let usvg::Node::Path(path) = node else { continue };
-        if !path.is_visible() || path.fill().is_none() {
-            continue;
-        }
-        let map = |mut p: usvg::tiny_skia_path::Point| {
-            path.abs_transform().map_point(&mut p);
-            [p.x, p.y]
-        };
-        let mut points = vec![];
-        let mut prev = [0.; 2];
-        let finish = |points: &mut Vec<Point>, polygons: &mut Vec<Polygon>| {
-            points.dedup();
-            if points.len() > 1 && points.first() == points.last() {
-                points.pop();
-            }
-            for p in points.iter_mut() {
-                p.y = p.y.saturating_neg()
-            }
-            if points.len() >= 3 { polygons.push(Polygon::new(std::mem::take(points))) } else { points.clear() }
-        };
-        let first = polygons.len();
-        for seg in path.data().segments() {
-            if count > 1_000_000 {
-                return Err("SVG too complex");
-            }
-            if !progress(count) {
-                return Err("emboss cancelled");
-            }
-            let before = points.len();
-            match seg {
-                PathSegment::MoveTo(p) => {
-                    finish(&mut points, &mut polygons);
-                    prev = map(p);
-                    points.push(point(prev, scale))
-                }
-                PathSegment::LineTo(p) => {
-                    prev = map(p);
-                    points.push(point(prev, scale))
-                }
-                PathSegment::CubicTo(b, c, d) => {
-                    let d = map(d);
-                    cubic(&mut points, [prev, map(b), map(c), d].map(|p| p.map(|x| x * scale as f32)), tolerance, 10);
-                    prev = d
-                }
-                PathSegment::QuadTo(b, d) => {
-                    let b = map(b);
-                    let d = map(d);
-                    let ctl = |a: P| std::array::from_fn(|i| (a[i] + 2. * b[i]) / 3.);
-                    cubic(
-                        &mut points,
-                        [prev, ctl(prev), ctl(d), d].map(|p| p.map(|x| x * scale as f32)),
-                        tolerance,
-                        10,
-                    );
-                    prev = d
-                }
-                PathSegment::Close => finish(&mut points, &mut polygons),
-            }
-            count += points.len().saturating_sub(before);
-        }
-        finish(&mut points, &mut polygons);
-        polygons[first..].reverse();
-    }
-    Ok(polygons)
-}
-
 struct Outline {
     rings: Vec<Polygon>,
     points: Vec<Point>,
@@ -342,7 +256,7 @@ pub fn layout_text(
             } else if let Some(cff) = tables.cff {
                 let _ = cff.outline(id, &mut path);
             }
-            shape = heal::polygons(&path.rings);
+            shape = heal::polygons(&path.rings, orca_geometry::FillRule::NonZero).0;
             if let Some(boldness) = props.boldness.filter(|v| v.is_finite()) {
                 shape = union_ex(&offset_ex(
                     &shape,
@@ -391,6 +305,8 @@ pub fn layout_text(
     Ok(letters)
 }
 
+pub mod drawing;
 pub mod heal;
+pub use drawing::{Drawn, drawn};
 pub mod path;
 pub mod surface;

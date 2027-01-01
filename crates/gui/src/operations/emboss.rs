@@ -1,10 +1,11 @@
 //! What `EmbossJob.cpp` and the drag helpers of `SurfaceDrag.cpp` do to a text volume.
 use super::scene::Scene;
 use glam::{DMat3, DVec3};
-use orca_edit::emboss::{Glyph, heal, path};
+use orca_edit::emboss::{Drawn, Glyph, drawing, heal, path};
 use orca_geometry::Transformation;
 use orca_mesh::IndexedTriangleSet;
 use orca_model::{EmbossShape, ModelVolume, ModelVolumeType, ObjectId, TextConfiguration};
+use orca_project::nanosvg::{self, Image};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -86,35 +87,21 @@ pub(super) fn svg_factor(world: Transformation, scale: f64) -> [f64; 2] {
     [0, 1].map(|k| axis(world, k).length() * old)
 }
 
-/// The outlines of a drawing around their middle, fine enough for `size` times its own size.
-pub(super) fn svg_outlines(data: &[u8], size: f64) -> Result<Vec<orca_geometry::ExPolygon>, String> {
+/// The shapes of a drawing around their middle, fine enough for `size` times its own size.
+pub(super) fn drawn(image: &Image, size: f64) -> Result<Vec<Drawn>, String> {
     // `get_tesselation_tolerance`: the square of 0.1 mm.
-    let tolerance = (0.1 / SVG_UNIT / size.max(1e-4)).powi(2) as f32;
-    let scale = 25.4 / 96. / SVG_UNIT;
-    let paths = orca_edit::emboss::svg_polygons(data, scale, tolerance, |_| crate::edit_worker::progress(0, 0))?;
-    let mut paths = orca_geometry::union_ex(&paths);
-    let points = || paths.iter().flat_map(|p| &p.contour.points);
-    let range =
-        |axis: fn(&orca_geometry::Point) -> i64| Some((points().map(axis).min()? + points().map(axis).max()?) / 2);
-    let (Some(x), Some(y)) = (range(|p| p.x), range(|p| p.y)) else { return Err("No filled outlines".into()) };
-    for p in &mut paths {
-        for ring in std::iter::once(&mut p.contour).chain(&mut p.holes) {
-            for point in &mut ring.points {
-                (point.x, point.y) = (point.x - x, point.y - y);
-            }
-        }
-    }
-    Ok(paths)
+    let shapes = drawing::drawn(image, 1. / SVG_UNIT, (0.1 / SVG_UNIT / size.max(1e-4)).powi(2))?;
+    if shapes.is_empty() { Err("No filled outlines".into()) } else { Ok(shapes) }
 }
 
-/// The width and height a drawing has at its own size, in millimetres.
-pub(super) fn svg_size(data: &[u8]) -> Result<[f64; 2], String> {
-    let paths = svg_outlines(data, 10.)?;
-    let points = || paths.iter().flat_map(|p| &p.contour.points);
-    let span = |axis: fn(&orca_geometry::Point) -> i64| {
-        (points().map(axis).max().unwrap_or(0) - points().map(axis).min().unwrap_or(0)) as f64 * SVG_UNIT
-    };
-    Ok([span(|p| p.x), span(|p| p.y)])
+/// The width and height of shapes, in millimetres.
+pub(super) fn size(shapes: &[Drawn]) -> [f64; 2] {
+    let points: Vec<_> = shapes.iter().flat_map(|d| &d.shape).flat_map(|p| p.contour.points.iter().copied()).collect();
+    if points.is_empty() {
+        return [0.; 2];
+    }
+    let size = orca_geometry::BoundingBox::from_points(&points, true).size();
+    [size.x, size.y].map(|v| v as f64 * SVG_UNIT)
 }
 
 /// The other parts of an object as solids, and where they are seen from the volume.
@@ -122,12 +109,14 @@ type Parts<'a> = [(&'a IndexedTriangleSet, Transformation)];
 
 /// The letters around the origin of their alignment, millimetres per step, and for letters that follow the surface
 /// one by one the contours under their lines.
-fn outlines(source: &Source, parts: &Parts<'_>) -> Result<(Vec<Glyph>, f64, Vec<path::TextLine>), String> {
+fn outlines(source: &Source, parts: &Parts<'_>) -> Result<(Vec<Glyph>, f64, Vec<path::TextLine>, bool), String> {
     let Source::Text { config, font } = source else {
         let Source::Svg { data, factor, .. } = source else { unreachable!() };
         // The size is in the place of the volume.
-        let shape = svg_outlines(data, factor[0].max(factor[1]))?;
-        return Ok((vec![Glyph { letter: ' ', shape }], SVG_UNIT, vec![]));
+        let shapes = drawn(&nanosvg::parse(data, "mm", 96.), factor[0].max(factor[1]))?;
+        let healed = shapes.iter().all(|d| d.healed);
+        let glyphs = shapes.into_iter().map(|d| Glyph { letter: ' ', shape: d.shape });
+        return Ok((glyphs.collect(), SVG_UNIT, vec![], healed));
     };
     let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
     let (size, props) = (config.size_in_mm, &config.properties);
@@ -142,7 +131,7 @@ fn outlines(source: &Source, parts: &Parts<'_>) -> Result<(Vec<Glyph>, f64, Vec<
         vec![]
     };
     let scale = orca_edit::emboss::text_scale_at(&bytes, size, props.collection_number.unwrap_or(0))?;
-    Ok((glyphs, scale, lines))
+    Ok((glyphs, scale, lines, true))
 }
 
 /// The other solids of object `i` and where they are seen from the volume.
@@ -182,7 +171,7 @@ fn shape(
     outside: bool,
 ) -> Result<(IndexedTriangleSet, EmbossShape), String> {
     let progress = crate::edit_worker::progress;
-    let (glyphs, scale, lines) = outlines(&settings.source, parts)?;
+    let (glyphs, scale, lines, healed) = outlines(&settings.source, parts)?;
     let depth = settings.depth;
     let mut stored = EmbossShape { scale, depth, use_surface: settings.surface, ..Default::default() };
     let no_surface = |e| if e == "No emboss surface" { "There is no valid surface for text projection." } else { e };
@@ -199,6 +188,7 @@ fn shape(
         return Ok((mesh, stored));
     }
     (stored.final_shape, stored.is_healed) = heal::joined(&glyphs);
+    stored.is_healed &= healed;
     let paths = &stored.final_shape;
     let mesh = if settings.surface {
         orca_edit::emboss::surface::cut_surface(paths, scale, [0., 0.], base, progress)
@@ -757,7 +747,7 @@ mod tests {
         let stored = v.emboss_shape.as_ref().unwrap();
         let data = stored.svg_file.as_ref().unwrap().file_data.clone().unwrap();
         assert!(stored.use_surface && v.name == "corner");
-        assert_eq!(svg_size(&data)?.map(|v| (v * 1000.).round()), [6350., 4233.]);
+        assert_eq!(size(&drawn(&nanosvg::parse(&data, "mm", 96.), 1.)?).map(|v| (v * 1000.).round()), [6350., 4233.]);
         let id = if v.id == id { id } else { v.id };
         let mut wide = corner([4., 2.], false);
         wide.depth = 2.;
