@@ -599,3 +599,36 @@ fn a_press_on_the_object_paints_and_one_beside_it_turns_the_view() {
     assert!(!painted(&b));
     assert_ne!(b.app.camera.yaw, view);
 }
+
+#[test]
+fn a_style_is_dragged_to_another_place_and_stays_there() {
+    let mut b = Bench::new();
+    let folder = tempfile::tempdir().unwrap();
+    b.app.desktop.path = Some(folder.path().join("OrcaSlicer.conf"));
+    b.app.desktop.baseline = b.app.desktop.config.settings.clone();
+    b.add_text();
+    let names = |b: &Bench| -> Vec<String> {
+        b.app.emboss_fonts.styles.as_ref().unwrap().items.iter().map(|s| s.config.name.clone()).collect()
+    };
+    let before = names(&b);
+    let (first, third) = (before[0].clone(), before[2].clone());
+    let row = b.find(|s| s == "Style").center();
+    // The name of the style is in the box next to it.
+    let list = b.shown.iter().find(|(s, r)| *s == first && (r.center().y - row.y).abs() < 4.).unwrap().1.center();
+    b.click(list, PointerButton::Primary);
+    let at = |b: &Bench, name: &str| b.shown.iter().rfind(|(s, _)| s == name).unwrap().1.center();
+    let (from, to) = (at(&b, &first), at(&b, &third));
+    b.frame(vec![Event::PointerMoved(from)]);
+    b.frame(vec![Bench::button(from, PointerButton::Primary, true)]);
+    for k in 1..=10 {
+        b.frame(vec![Event::PointerMoved(from + (to - from) * k as f32 / 10.)]);
+    }
+    for _ in 0..3 {
+        b.frame(vec![]);
+    }
+    b.frame(vec![Bench::button(to, PointerButton::Primary, false)]);
+    b.frame(vec![]);
+    let after = names(&b);
+    assert_eq!(after[..3], [before[1].clone(), third, first]);
+    assert_eq!(b.app.desktop.config.settings["font:3"]["name"], after[2].as_str());
+}

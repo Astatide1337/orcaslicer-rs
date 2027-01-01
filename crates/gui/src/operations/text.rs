@@ -608,12 +608,9 @@ impl App {
         let (r, picked) = picker.styles(im, catalog, styles, (stored, &shown), &tool.text);
         let hint = if modified { "Modified style \"%1%\"" } else { "Current style is \"%1%\"" };
         panel::tip(&r, im.ui.ctx().content_rect(), &self.tr(hint).replace("%1%", &name));
-        if let Some(i) = picked {
-            if modified {
-                self.emboss_fonts.prompt = Some(Prompt::Load(i));
-            } else {
-                asked.style = Some(Action::Load(i));
-            }
+        match picked {
+            Some(Action::Load(i)) if modified => self.emboss_fonts.prompt = Some(Prompt::Load(i)),
+            picked => asked.style = picked,
         }
         let usable = |on| if on { Mark::Usable } else { Mark::Off };
         im.same_line(0.);
@@ -1155,12 +1152,14 @@ impl App {
         let mut updated = styles.clone();
         let mut load = false;
         let mut renamed = None;
+        let order = matches!(action, Action::Order);
         match action {
             Action::Load(j) if j < updated.items.len() => {
                 updated.active = j;
                 load = true;
             }
             Action::Load(_) => return false,
+            Action::Order => {}
             Action::Save(j) => {
                 updated.items[j] = current;
                 updated.active = j;
@@ -1187,6 +1186,9 @@ impl App {
             Ok(())
         }) {
             self.message = error.to_string();
+            return false;
+        }
+        if order {
             return false;
         }
         *styles = updated;

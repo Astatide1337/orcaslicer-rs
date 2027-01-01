@@ -1,4 +1,5 @@
 //! GLGizmoEmboss.cpp, FontConfigHelp.cpp and WxFontUtils.cpp.
+use super::styles::Action;
 use super::*;
 use crate::look::Look;
 use crate::panel::{self, im::Im};
@@ -677,7 +678,7 @@ impl Picker {
         styles: &mut super::styles::Styles,
         (stored, shown): (Option<usize>, &str),
         text: &str,
-    ) -> (Response, Option<usize>) {
+    ) -> (Response, Option<Action>) {
         self.renew(im.ui.ctx(), text);
         let wide = 24. * im.width("M");
         let name_width = im.width("Maximal style name..");
@@ -696,7 +697,10 @@ impl Picker {
             ScrollArea::vertical().max_height(high).show(ui, |ui| {
                 ui.allocate_space(vec2(across - 3., 9.));
                 for (i, style) in styles.items.iter().enumerate() {
-                    let (row, r) = ui.allocate_exact_size(vec2(wide, ROW), Sense::click_and_drag());
+                    let (row, _) = ui.allocate_exact_size(vec2(wide, ROW), Sense::hover());
+                    // The drag goes along with the style.
+                    let id = ui.id().with(("style", &style.config.name));
+                    let r = ui.interact(row, id, Sense::click_and_drag());
                     panel::choice(ui, row, &r, stored == Some(i));
                     let name = &style.config.name;
                     panel::write(ui, row.min + vec2(18., 0.5 * ROW - 12.), &truncated(ui, name, name_width));
@@ -711,8 +715,11 @@ impl Picker {
                     r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, stored == Some(i), name));
                     panel::tip_over(&r, ui.ctx().content_rect(), name);
                     if r.clicked() {
-                        picked = Some(i);
+                        picked = Some(Action::Load(i));
                         ui.close();
+                    }
+                    if r.drag_stopped() {
+                        picked = Some(Action::Order);
                     }
                     if r.dragged()
                         && let Some(at) = ui.ctx().pointer_latest_pos()

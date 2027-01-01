@@ -204,6 +204,8 @@ pub(super) enum Action {
     Rename(usize, String),
     Add(String),
     Delete(usize),
+    /// The rows have other places.
+    Order,
 }
 
 /// Why a name cannot be taken.

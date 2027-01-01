@@ -46,7 +46,7 @@ impl Drop for EditorLock {
 #[derive(Default)]
 pub struct Desktop {
     pub config: AppConfig,
-    baseline: serde_json::Value,
+    pub(crate) baseline: serde_json::Value,
     pending_recent: Vec<String>,
     pub path: Option<PathBuf>,
     pub preferences: bool,
