@@ -2,24 +2,33 @@ use super::*;
 use orca_edit::{Connector, ConnectorShape::*};
 use orca_geometry::{Point, Scale};
 
+const SHAPES: [orca_edit::ConnectorShape; 4] = [Triangle, Square, Hexagon, Circle];
+/// Stands for sizes that differ: `UndefFloat`
+const MIXED: f32 = -999.;
+
 #[derive(Default)]
 pub(super) struct Invalid {
     pub outside_contour: Vec<usize>,
     pub outside_object: Vec<usize>,
     pub overlap: bool,
+    /// All of them
+    pub which: Vec<usize>,
 }
+
+/// The plane of a cut, and the mesh, place and kind of each part.
+pub(super) type CutKey = (Transformation, Vec<(usize, Transformation, orca_model::ModelVolumeType)>);
 
 impl Joinery {
     fn current(&self, kind: ConnectorKind) -> Connector {
         let [x, y] = self.xy;
         Connector {
             kind,
-            style: if self.tapered && kind == ConnectorKind::Plug {
+            style: if self.tapered == Some(true) && kind == ConnectorKind::Plug {
                 orca_edit::ConnectorStyle::Frustum
             } else {
                 orca_edit::ConnectorStyle::Prism
             },
-            shape: if kind == ConnectorKind::Snap { Circle } else { [Triangle, Square, Hexagon, Circle][self.shape] },
+            shape: if kind == ConnectorKind::Snap { Circle } else { SHAPES[self.shape.unwrap_or(3)] },
             position: [x, y, 0.],
             rotation: Transformation::default(),
             radius: self.radius,
@@ -31,6 +40,7 @@ impl Joinery {
     }
     /// Places a connector and leaves it as the only selected one.
     pub(super) fn add_pin(&mut self, kind: ConnectorKind) {
+        self.known();
         self.placed.push(self.current(kind));
         self.selected = vec![false; self.placed.len()];
         self.selected[self.placed.len() - 1] = true;
@@ -52,52 +62,70 @@ impl Joinery {
             }
             None if !shift && !alt => {
                 self.xy = xy;
-                self.add_pin(self.kind);
+                self.add_pin(self.kind.unwrap_or(ConnectorKind::Plug));
             }
             None => (),
         }
     }
-    /// The panel shows the settings of the first selected connector.
-    fn show_selected(&mut self) {
-        let Some(c) = self.selected.iter().position(|&s| s).map(|i| self.placed[i]) else { return };
-        self.kind = c.kind;
-        self.tapered = c.style == orca_edit::ConnectorStyle::Frustum;
-        self.shape = [Triangle, Square, Hexagon, Circle].iter().position(|&s| s == c.shape).unwrap_or(3);
-        (self.radius, self.height, self.angle) = (c.radius, c.height, c.z_angle);
-        (self.radial, self.tolerance) = (c.radius_tolerance, c.height_tolerance);
-    }
-    pub(super) fn settings(&self) -> Connector {
-        self.current(self.kind)
-    }
-    /// Gives the selected connectors what was changed in the panel since `before`.
-    pub(super) fn apply_changes(&mut self, before: Connector) {
-        let now = self.settings();
-        for (c, _) in self.placed.iter_mut().zip(&self.selected).filter(|(_, s)| **s) {
-            if now.kind != before.kind {
-                c.kind = now.kind;
-            }
-            if now.style != before.style {
-                c.style = now.style;
-            }
-            if now.shape != before.shape {
-                c.shape = now.shape;
-            }
-            if now.radius != before.radius {
-                c.radius = now.radius;
-            }
-            if now.height != before.height {
-                c.height = now.height;
-            }
-            if now.radius_tolerance != before.radius_tolerance {
-                c.radius_tolerance = now.radius_tolerance;
-            }
-            if now.height_tolerance != before.height_tolerance {
-                c.height_tolerance = now.height_tolerance;
-            }
-            if now.z_angle != before.z_angle {
-                c.z_angle = now.z_angle;
+    /// The panel shows what the selected connectors have in common.
+    pub(super) fn show_selected(&mut self) {
+        let mut all = self.placed.iter().zip(&self.selected).filter(|(_, s)| **s).map(|(c, _)| c);
+        let Some(first) = all.next() else { return };
+        self.kind = Some(first.kind);
+        self.tapered = Some(first.style == orca_edit::ConnectorStyle::Frustum);
+        self.shape = SHAPES.iter().position(|s| *s == first.shape);
+        (self.radius, self.height, self.angle) = (first.radius, first.height, first.z_angle);
+        (self.radial, self.tolerance) = (first.radius_tolerance, first.height_tolerance);
+        for c in all {
+            self.kind = self.kind.filter(|_| c.kind == first.kind);
+            self.tapered = self.tapered.filter(|_| c.style == first.style);
+            self.shape = self.shape.filter(|_| c.shape == first.shape);
+            for (shown, a, b) in [
+                (&mut self.radius, first.radius, c.radius),
+                (&mut self.height, first.height, c.height),
+                (&mut self.angle, first.z_angle, c.z_angle),
+                (&mut self.radial, first.radius_tolerance, c.radius_tolerance),
+                (&mut self.tolerance, first.height_tolerance, c.height_tolerance),
+            ] {
+                if a != b {
+                    *shown = MIXED;
+                }
             }
         }
+    }
+    /// `validate_connector_settings`: what differed gets its first value back.
+    pub(super) fn known(&mut self) {
+        for (value, first) in [
+            (&mut self.height, 3.),
+            (&mut self.tolerance, 0.1),
+            (&mut self.radius, 1.25),
+            (&mut self.radial, 0.),
+            (&mut self.angle, 0.),
+        ] {
+            if *value < 0. {
+                *value = first;
+            }
+        }
+        self.kind.get_or_insert(ConnectorKind::Plug);
+        self.tapered.get_or_insert(false);
+        self.shape.get_or_insert(3);
+    }
+    /// `apply_selected_connectors`
+    pub(super) fn apply(&mut self, change: impl Fn(&mut Connector)) {
+        self.placed.iter_mut().zip(&self.selected).filter(|(_, s)| **s).for_each(|(c, _)| change(c));
+    }
+    /// Gives the selected connectors the type, style and shape of the panel, as far as they are known.
+    pub(super) fn apply_look(&mut self) {
+        let (kind, tapered, shape) = (self.kind, self.tapered, self.shape);
+        self.apply(|c| {
+            c.kind = kind.unwrap_or(c.kind);
+            c.shape = shape.map_or(c.shape, |i| SHAPES[i]);
+            c.style = match tapered {
+                Some(true) => orca_edit::ConnectorStyle::Frustum,
+                Some(false) => orca_edit::ConnectorStyle::Prism,
+                None => c.style,
+            };
+        });
     }
     pub(super) fn hold(&mut self, xy: [f64; 2]) {
         self.held = self.under(xy);
@@ -130,27 +158,52 @@ impl Joinery {
             self.selected.fill(false);
         }
     }
+    /// What the plane cuts of an object, kept until it or a part changes.
+    pub(super) fn slice(
+        &self,
+        o: &orca_model::ModelObject,
+        plane: Transformation,
+    ) -> Arc<Vec<orca_geometry::ExPolygon>> {
+        let parts = o.volumes.iter().map(|v| (Arc::as_ptr(&v.mesh) as usize, v.transform, v.kind)).collect();
+        let key = (plane, parts);
+        let mut kept = self.cut_out.borrow_mut();
+        match &*kept {
+            Some((at, areas)) if *at == key => areas.clone(),
+            _ => {
+                let areas = Arc::new(orca_edit::cut_contours(o, 0, plane));
+                *kept = Some((key, areas.clone()));
+                areas
+            }
+        }
+    }
     /// The connectors that are out of the cut contour or of the object, and whether any overlap.
     pub(super) fn invalid(&self, o: &orca_model::ModelObject, plane: Transformation) -> Invalid {
-        let contours = orca_edit::cut_contours(o, 0, plane);
+        let mut out = Invalid::default();
+        if self.placed.is_empty() {
+            return out;
+        }
+        let contours = self.slice(o, plane);
         let inside = |x, y| {
             let q = Point::new(Scale::Standard.scaled(x), Scale::Standard.scaled(y));
             contours.iter().any(|p| p.contains(q, true))
         };
         let bounds = o.raw_bounding_box();
-        let mut out = Invalid::default();
         for (i, c) in self.placed.iter().enumerate() {
             let [x, y, _] = c.position;
             let b = c.placement_bounds(plane, self.snap_space, self.snap_bulge);
+            let close = |p: &Connector| {
+                (DVec3::from(p.position) - DVec3::from(c.position)).length() < f64::from(p.radius + c.radius)
+            };
             if !inside(x, y) || perimeter(c).any(|[a, b, _]| !inside(a, b)) {
                 out.outside_contour.push(i);
             } else if !bounds.as_ref().is_some_and(|all| all.contains(b.min) && all.contains(b.max)) {
                 out.outside_object.push(i);
+            } else if self.placed.iter().enumerate().any(|(k, p)| k != i && close(p)) {
+                out.overlap = true;
+            } else {
+                continue;
             }
-            let close = |p: &Connector| {
-                (DVec3::from(p.position) - DVec3::from(c.position)).length() < f64::from(p.radius + c.radius)
-            };
-            out.overlap |= self.placed[..i].iter().any(close);
+            out.which.push(i);
         }
         out
     }

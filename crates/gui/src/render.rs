@@ -190,6 +190,8 @@ pub struct Extra<'a> {
     pub lines: &'a [[Vec3; 2]],
     /// Triangles that go over the parts, with their depth.
     pub faces: &'a [Corner],
+    /// The normal of the plane that cuts the object in two colours, and where it is on it. Nothing for no normal.
+    pub split: [f32; 4],
 }
 /// Uniform data of a part starts at multiples of this.
 const STEP: u64 = 256;
@@ -452,6 +454,8 @@ pub(super) struct PrepareView {
     pub focus: bool,
     /// `InstancesHider`: the one copy that a tool shows, without what is below the plate
     pub only: Option<(usize, usize)>,
+    /// The objects are the pieces of a cut, and the selected ones are from above it.
+    pub halves: bool,
 }
 
 pub(super) fn focused_instance(scene: &Scene, object: usize, instance: usize) -> bool {
@@ -474,7 +478,7 @@ impl View {
             revision,
             bed_only,
             brush,
-            PrepareView { wireframe, axes: show_axes, focus: false, only: None },
+            PrepareView { wireframe, axes: show_axes, focus: false, only: None, halves: false },
         )
     }
     /// The Design canvas: the current plate, when it shows, and the bodies of the recipe.
@@ -563,6 +567,12 @@ impl View {
                             _ => [1., 1., 0., 0.6],
                         }
                     };
+                    let usual = match (options.halves, vol.is_model_part(), scene.selected.contains(&i)) {
+                        (false, ..) => usual,
+                        (_, false, _) => [0.75, 0.75, 0.75, 0.5],
+                        (_, _, true) => [0., 1., 1., 1.],
+                        _ => [1., 0., 1., 1.],
+                    };
                     let printable = o.printable && inst.printable;
                     // Supports, seam and fuzzy skin are painted on a grey object (`force_neutral_color`).
                     let neutral = vol.is_model_part()
@@ -575,7 +585,7 @@ impl View {
                     } else {
                         Vec3::from_slice(&usual)
                     };
-                    let selected = selected && brush.is_none();
+                    let selected = selected && brush.is_none() && !options.halves;
                     let shown = |[r, g, b, a]: [f32; 4]| {
                         let (rgb, a) = if printable { (Vec3::new(r, g, b), a) } else { (Vec3::ZERO, 0.5) };
                         (if selected { brighten(rgb) } else { rgb }, a)
@@ -690,7 +700,7 @@ impl View {
         m: Mat4,
         extra: Extra<'_>,
     ) {
-        let Extra { section, shown, lines, faces } = extra;
+        let Extra { section, shown, lines, faces, split } = extra;
         // The rows of the projection are the axes of the view, with the scale of the window.
         let axis = |i: usize| m.row(i).truncate().normalize_or_zero();
         let (x, y) = (axis(0), axis(1));
@@ -699,6 +709,7 @@ impl View {
             [x.extend(dark), y.extend(f32::from(shown.grid)), x.cross(y).extend(shown.overhangs.unwrap_or(-2.))]
                 .map(|v| v.to_array());
         rs.queue.write_buffer(&self.geometry.projection, 80, bytemuck::cast_slice(&light));
+        rs.queue.write_buffer(&self.geometry.projection, 128, bytemuck::cast_slice(&split));
         rs.queue.write_buffer(
             &self.geometry.projection,
             64,

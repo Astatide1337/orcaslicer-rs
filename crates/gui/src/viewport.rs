@@ -54,7 +54,7 @@ impl App {
         }
         let plane = if let Some((_, rev, operations::Operation::Window(g))) = &mut self.prepare.operation
             && *rev == self.editor.revision
-            && g.plane_input(scene, cam.matrix(size), r)
+            && g.plane_input(scene, cam, r)
         {
             self.view = None;
             ui.ctx().request_repaint();
@@ -211,7 +211,8 @@ impl App {
         let section = self.prepare.brush.as_ref().and_then(|b| b.section).or_else(|| self.view_section());
         let shown = self.shown_parts();
         let scene = &mut self.editor.scene;
-        let only = scene.active_instance().filter(|_| ears || self.prepare.brush.is_some());
+        let cut = self.prepare.window().and_then(|g| g.look(scene, m, self.camera.zoom));
+        let only = scene.active_instance().filter(|_| ears || cut.is_some() || self.prepare.brush.is_some());
         let copies: usize = scene.model.objects.iter().map(|o| o.instances.len()).sum();
         self.notices.hiding(only.is_some() && copies > 1, &self.cat);
         ui.painter().rect_filled(rect, 0., look::Look::of(ui).canvas);
@@ -223,6 +224,8 @@ impl App {
         if let Some(rs) = rs {
             let preview = self.prepare.window().and_then(|g| g.preview());
             let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
+            let halves = preview.is_some();
+            let only = only.filter(|_| !halves);
             if self.view.as_ref().is_none_or(|v| (v.revision, v.plate, v.only) != (revision, scene.current, only)) {
                 self.view = Some(Arc::new(render::View::build_scene(
                     rs,
@@ -230,14 +233,24 @@ impl App {
                     revision,
                     false,
                     self.prepare.brush.as_ref(),
-                    render::PrepareView { wireframe: self.prepare.wireframe, axes: shown.axes, focus, only },
+                    render::PrepareView { wireframe: self.prepare.wireframe, axes: shown.axes, focus, only, halves },
                 )));
             }
             if let Some(view) = &self.view {
                 let free =
                     !ears && self.tool.is_none() && self.prepare.window().is_none() && self.prepare.brush.is_none();
                 let lines = if free { selection_box(scene) } else { vec![] };
-                view.paint(rs, ui.painter(), rect, m, render::Extra { section, shown, lines: &lines, faces: &faces });
+                let (section, faces, split) = match cut {
+                    Some(c) => (c.section.or(section), c.faces, c.split),
+                    None => (section, faces, [0.; 4]),
+                };
+                view.paint(
+                    rs,
+                    ui.painter(),
+                    rect,
+                    m,
+                    render::Extra { section, shown, lines: &lines, faces: &faces, split },
+                );
             }
         }
         self.prepare.menu.over = self.plate_icons(ui, r, m);

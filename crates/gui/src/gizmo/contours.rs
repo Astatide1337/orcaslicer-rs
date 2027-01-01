@@ -4,6 +4,8 @@ use super::*;
 
 pub(super) struct Parts {
     plane: Transformation,
+    /// The dovetails that were cut, which are not for choosing.
+    groove: Option<Groove>,
     preview: orca_model::ModelObject,
     pub(super) scene: Scene,
     upper: Vec<bool>,
@@ -15,9 +17,13 @@ impl Parts {
         let plane = g.cut_plane();
         let side = CutSide { keep: true, flip: false, place: false };
         let cut = Cut { upper: side, lower: side, plane, as_parts: true, keep_paint: false, ..g.cut };
-        let mut preview =
-            cut.perform_with_plane(o, crate::edit_worker::progress)?.into_iter().next().ok_or("No cut preview")?;
-        for index in (0..preview.volumes.len()).rev() {
+        let groove = (g.joinery.mode == Joint::Groove).then_some(g.joinery.groove);
+        let pieces = match groove {
+            Some(groove) => cut.perform_with_groove(o, groove, crate::edit_worker::progress),
+            None => cut.perform_with_plane(o, crate::edit_worker::progress),
+        };
+        let mut preview = pieces?.into_iter().next().ok_or("No cut preview")?;
+        for index in (0..preview.volumes.len()).rev().filter(|_| groove.is_none()) {
             preview.split_volume_with_paint(index, false).map_err(|_| "Cannot split cut preview")?;
         }
         let mut scene = scene.clone();
@@ -28,13 +34,12 @@ impl Parts {
         let inverse = plane.inverse();
         for (index, v) in preview.volumes.iter().enumerate() {
             let local = inverse.compose(v.transform);
-            let above = v
-                .mesh
-                .vertices()
-                .iter()
-                .map(|&p| local.transform_point_f32(p)[2])
-                .find(|z| z.abs() > 1e-4)
-                .is_none_or(|z| z > 0.);
+            let side = || {
+                let corners = v.mesh.vertices().iter();
+                let mut heights = corners.map(|&p| local.transform_point_f32(p)[2]);
+                heights.find(|z| z.abs() > 1e-4).is_none_or(|z| z > 0.)
+            };
+            let above = if groove.is_some() { v.from_upper } else { side() };
             upper.push(above);
             if above {
                 scene.selected.insert(index);
@@ -44,7 +49,7 @@ impl Parts {
             part.volumes.push(v.clone());
             scene.model.objects.push(part);
         }
-        Ok(Self { plane, preview, scene, upper })
+        Ok(Self { plane, groove, preview, scene, upper })
     }
 
     pub(super) fn turn_over(&mut self, plane: Transformation) {
@@ -58,9 +63,17 @@ impl Parts {
         }
     }
     pub(super) fn valid(&self, g: &Gizmo) -> bool {
-        self.plane == g.cut_plane() && g.joinery.mode == Joint::Plane && !g.cut.as_parts && g.joinery.placed.is_empty()
+        let groove = (g.joinery.mode == Joint::Groove).then_some(g.joinery.groove);
+        self.plane == g.cut_plane()
+            && self.groove == groove
+            && !g.cut.as_parts
+            && (groove.is_some() || g.joinery.placed.is_empty())
     }
 
+    /// Whether the parts go to the sides that were chosen for them.
+    pub(super) fn chosen(&self) -> bool {
+        self.groove.is_none()
+    }
     pub(super) fn both_sides(&self) -> bool {
         [true, false]
             .into_iter()
@@ -79,6 +92,16 @@ impl Parts {
     }
 }
 impl Gizmo {
+    /// `reset_cut_by_contours`: a cut with dovetails shows its pieces while nothing is being moved.
+    pub(super) fn show_dovetails(&mut self, scene: &Scene) -> bool {
+        let o = &scene.model.objects[self.selected];
+        let (mode, groove) = (self.joinery.mode, self.joinery.groove);
+        if mode != Joint::Groove || self.parts.is_some() || !connectors::groove_fits(o, self.cut_plane(), groove) {
+            return false;
+        }
+        self.parts = Parts::new(self, scene).ok().map(Box::new);
+        self.parts.is_some()
+    }
     pub(super) fn contour_pick(&mut self, scene: &Scene, m: Mat4, p: V2) -> Result<bool, String> {
         if self.joinery.mode != Joint::Plane || self.cut.as_parts {
             return Ok(false);

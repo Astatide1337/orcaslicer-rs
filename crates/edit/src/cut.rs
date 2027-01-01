@@ -280,7 +280,7 @@ fn connector(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Groove {
     pub depth: f32,
     pub width: f32,
@@ -547,7 +547,8 @@ pub struct Connector {
     pub z_angle: f32,
 }
 impl Connector {
-    fn mesh(self, space: f32, bulge: f32) -> Mesh {
+    /// Of radius and height 1.
+    pub fn mesh(self, space: f32, bulge: f32) -> Mesh {
         let sectors = match self.shape {
             ConnectorShape::Triangle => 3,
             ConnectorShape::Square => 4,

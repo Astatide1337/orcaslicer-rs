@@ -31,6 +31,8 @@ pub(super) struct Pending {
     revision: u64,
     receiver: Receiver<Result<(Scene, Option<Report>), String>>,
     repairing: bool,
+    /// Belongs to the step before, as the repair of a cut does.
+    pub amends: bool,
     report: Option<Report>,
     progress: Arc<Progress>,
 }
@@ -70,7 +72,7 @@ impl Pending {
                 ctx.request_repaint();
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { receiver, repairing, report: None, revision: editor.revision, progress })
+        Ok(Self { receiver, repairing, amends: false, report: None, revision: editor.revision, progress })
     }
     pub(super) fn poll(&mut self, editor: &mut Editor) -> Option<Result<(), String>> {
         let result = match self.receiver.try_recv() {
@@ -86,6 +88,10 @@ impl Pending {
             result.and_then(|(next, report)| {
                 self.report = report;
                 if self.report.as_ref().is_some_and(|r| !r.modified) {
+                    return Ok(());
+                }
+                if self.amends {
+                    editor.amend(|s| *s = next);
                     return Ok(());
                 }
                 editor.edit(|s| {
@@ -115,14 +121,14 @@ impl App {
         let Some(task) = &mut self.prepare.pending else { return };
         if let Some(result) = task.poll(&mut self.editor) {
             match (result, task.report.take()) {
-                (Err(e), _) => self.message = e,
+                (Err(e), _) => (self.message, self.prepare.cutting) = (e, false),
                 (Ok(()), Some(report)) => {
                     self.notices.short_info(report.message(&self.cat));
                     if report.modified {
                         self.view = None;
                     }
                 }
-                _ => {}
+                _ => self.check_cut(),
             }
             self.prepare.pending = None;
             ctx.request_repaint();

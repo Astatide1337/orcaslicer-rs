@@ -444,7 +444,7 @@ fn connector_conflict_replay() {
     assert!(!cases.is_empty());
     for row in cases.lines() {
         let mut fields = row.split_whitespace();
-        j.shape = fields.next().unwrap().parse().unwrap();
+        j.shape = Some(fields.next().unwrap().parse().unwrap());
         j.xy = std::array::from_fn(|_| fields.next().unwrap().parse().unwrap());
         j.radius = fields.next().unwrap().parse().unwrap();
         j.height = fields.next().unwrap().parse().unwrap();
@@ -612,7 +612,7 @@ fn cut_plane_pointer_and_reset() -> Result<(), String> {
             |ctx| {
                 CentralPanel::default().show(ctx, |ui| {
                     let (_, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-                    g.plane_input(&editor.scene, cam.matrix(V2::new(r.rect.width(), r.rect.height())), &r);
+                    g.plane_input(&editor.scene, &cam, &r);
                 });
             },
         );
@@ -631,9 +631,12 @@ fn cut_plane_pointer_and_reset() -> Result<(), String> {
     frame(&mut g, vec![press(end, false)]);
     let delta = DVec3::from(g.center) - DVec3::from(origin);
     assert!((delta - DVec3::new(0., -2., 2.)).length() < 0.001, "{delta:?}");
-    frame(&mut g, vec![Event::PointerMoved(p), press(p, true)]);
-    frame(&mut g, vec![press(p, false)]);
-    assert_eq!(g.angles, [225., 0., 0.]);
+    // `m_was_contour_selected`: a click turns the plane over only beside the object.
+    for (click, angle) in [(p, 45.), (p + vec2(150., 0.), 225.)] {
+        frame(&mut g, vec![Event::PointerMoved(click), press(click, true)]);
+        frame(&mut g, vec![press(click, false)]);
+        assert_eq!(g.angles, [angle, 0., 0.]);
+    }
     g.reset_plane(origin);
     assert_eq!(g.angles, [0.; 3]);
     assert_eq!(g.center, origin);
@@ -672,11 +675,15 @@ fn placed_connectors_are_selected_moved_changed_and_deleted() {
     assert_eq!(j.selected, [true, true]);
     j.click([4., 0.], false, true);
     assert_eq!(j.selected, [true, false]);
-    let before = j.settings();
-    j.height = 5.;
-    j.apply_changes(before);
+    j.apply(|c| c.height = 5.);
     assert_eq!([j.placed[0].height, j.placed[1].height], [5., 3.]);
+    // What differs among the selected ones is left open, and a new one starts from the first value again.
+    j.select_all();
+    assert!(j.height < 0. && j.kind == Some(ConnectorKind::Plug) && j.radius == 1.25);
+    j.known();
+    assert_eq!(j.height, 3.);
     j.hold([4., 0.]);
+    j.selected = vec![true, false];
     j.drag_held([2., 1.]);
     assert_eq!(j.placed[1].position, [2., 1., 0.]);
     assert!(!g.connector_key("delete_selected"));

@@ -1,7 +1,7 @@
 //! GLGizmoCut3D plane manipulation in the instance translation frame.
 use super::*;
 
-fn shift(start: DVec3, axis: DVec3, a: DVec3, b: DVec3, snap: bool) -> DVec3 {
+pub(super) fn shift(start: DVec3, axis: DVec3, a: DVec3, b: DVec3, snap: bool) -> DVec3 {
     // Eigen divides each coordinate by the length. Multiplication by
     // its reciprocal changes the final projection by several ulps.
     let unit = |v: DVec3| {
@@ -36,54 +36,14 @@ impl Gizmo {
         self.angles = [0.; 3];
         self.parts = None;
     }
-    pub(crate) fn plane_input(&mut self, scene: &Scene, m: Mat4, r: &Response) -> bool {
-        if self.id != "gizmo_cut" || self.joinery.editing {
-            return false;
-        }
-        let clicked = r.clicked_by(PointerButton::Primary);
-        if !clicked && !r.dragged_by(PointerButton::Primary) {
-            self.drag = None;
-            return false;
-        }
-        let Some(o) = scene.model.objects.get(self.selected) else { return false };
-        let Some(bounds) = o.raw_bounding_box() else { return false };
-        let offset = DVec3::from(o.instances[0].transform.offset());
-        let plane = self.cut_plane();
-        let ndc = |p: Pos2| {
-            let q = (p - r.rect.center()) / r.rect.size();
-            V2::new(2. * q.x, -2. * q.y)
-        };
-        if clicked || r.drag_started_by(PointerButton::Primary) {
-            self.drag = None;
-            let Some(p) = r.ctx.input(|i| i.pointer.press_origin()).or_else(|| r.interact_pointer_pos()) else {
-                return false;
-            };
-            let Some([x, y]) = connectors::plane_hit(m, ndc(p), offset, plane) else { return false };
-            if x.abs().max(y.abs()) > DVec3::from(bounds.size()).length() * 0.55 {
-                return false;
-            }
-            if clicked {
-                self.flip_plane();
-                return true;
-            }
-            self.drag = Some((DVec3::from(self.center), offset + DVec3::from(plane.transform_point([x, y, 0.]))));
-        }
-        let Some((origin, start)) = self.drag else { return false };
-        let Some(p) = r.interact_pointer_pos() else { return true };
-        let inv = m.inverse();
-        let [a, b] = [0., 1.].map(|z| inv.project_point3(ndc(p).extend(z)).as_dvec3());
-        let axis = DVec3::from(plane.linear().map(|row| row[2]));
-        let next = origin + shift(start, axis, a, b, r.ctx.input(|i| i.modifiers.shift));
-        let old = self.center;
-        self.center = next.to_array();
-        let center = DVec3::from(bounds.center());
-        if !self.intersects_with_margin(o, 0.5) && center.distance(next) >= center.distance(old.into()) {
+    /// `set_center_pos`: the plane stays near the object, unless it comes closer.
+    pub(super) fn move_center(&mut self, o: &orca_model::ModelObject, next: [f64; 3]) {
+        let Some(bounds) = o.raw_bounding_box() else { return };
+        let old = std::mem::replace(&mut self.center, next);
+        let far = |p: [f64; 3]| DVec3::from(bounds.center()).distance(p.into());
+        if !self.intersects_with_margin(o, 0.5) && far(next) >= far(old) {
             self.center = old;
         }
-        if self.center != old {
-            self.parts = None;
-        }
-        true
     }
 }
 #[test]

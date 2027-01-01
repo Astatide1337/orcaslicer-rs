@@ -6,6 +6,8 @@ struct Camera {
     right: vec4f,
     up: vec4f,
     back: vec4f,
+    // The plane of a cut: its normal, twice as long if both sides are grey, and its distance.
+    split: vec4f,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var artwork: texture_2d<f32>;
@@ -54,6 +56,11 @@ struct Part {
     // What is below the plate is seen from outside only. A mirrored part turns its triangles around.
     let clear = part.color.a > 5.5;
     let uv = select(corner, vec2f(0., determinant(part.turn)), clear);
+    if (length(camera.split.xyz) > 0.5) {
+        // The colour depends on the place: leave the light and the shine for it.
+        let shine = lit(vec3f(0.), normal).x;
+        return Vertex(uv, below, vec3f(lit(vec3f(1.), normal).x - shine, shine, -1.), world, part.color.a);
+    }
     return Vertex(uv, below, lit(color, normal), world, part.color.a);
 }
 @fragment fn fs(seen: Vertex, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -69,6 +76,13 @@ struct Part {
     let tex = textureSample(artwork, filtering, v.uv);
     let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
     let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
+    if (v.color.z < -0.5) {
+        // `UPPER_PART_COLOR`, `LOWER_PART_COLOR` or, for dovetails, `CUT_PLANE_DEF_COLOR`
+        let grey = length(camera.split.xyz) > 1.5;
+        let above = dot(normalize(camera.split.xyz), v.world) > camera.split.w;
+        let side = select(vec3f(1., 0., 1.), vec3f(0., 1., 1.), above);
+        v.color = select(side, vec3f(0.9), grey) * v.color.x + v.color.y;
+    }
     // Interpolation may miss the exact number.
     if (v.bed > 5.5 || v.bed < -1.5) {
         // One copy, cut at the plate, or the ghost of what is below it

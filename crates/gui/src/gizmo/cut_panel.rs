@@ -1,53 +1,101 @@
 //! `GLGizmoCut3D::render_cut_plane_input_window` and `render_connectors_input_window`.
 use super::*;
-use crate::controls::{ComboBox, Tip, radio_value, row_value, tick};
-use crate::look::Look;
-use crate::panel;
+use crate::panel::im::{self, Im};
+use crate::panel::tip;
 
-const ORANGE: Color32 = Color32::from_rgb(255, 111, 0);
-const SHAPES: [&str; 4] = ["Triangle", "Square", "Hexagon", "Circle"];
-/// The width of the column of names.
-const NAMES: f32 = 130.;
+/// `ColorRGBA::ORANGE`
+const ORANGE: Color32 = Color32::from_rgb(235, 129, 67);
 const MM_PER_INCH: f64 = 25.4;
+/// `m_control_width` and `m_editing_window_width`
+const CONTROL: f32 = 9. * im::FONT;
+const EDITING: f32 = 1.45 * CONTROL + 11.;
 
-fn named(ui: &mut Ui, name: String) {
-    let (rect, _) = ui.allocate_exact_size(vec2(NAMES, 24.), Sense::hover());
-    let font = FontId::proportional(panel::TEXT);
-    let ink = if ui.is_enabled() { Look::of(ui).text } else { Look::of(ui).soft };
-    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, font, ink);
+/// What the rows of the panel share.
+struct Rows {
+    canvas: Rect,
+    /// `m_label_width`
+    names: f32,
+    mm: String,
+    tolerance: String,
+    /// What the reset buttons say.
+    back: String,
+    icon: Option<Image<'static>>,
+    /// The end of the sliders for sizes.
+    mean: f32,
 }
 
-/// A row with a value and its tolerance, each with a slider.
-fn pair(ui: &mut Ui, name: String, hint: String, [value, tolerance]: [&mut f32; 2], size: f32) {
-    ui.horizontal(|ui| pair_in(ui, name, hint, [value, tolerance], size));
-}
-
-fn pair_in(ui: &mut Ui, name: String, hint: String, [value, tolerance]: [&mut f32; 2], size: f32) {
-    named(ui, name);
-    panel::gauge(ui, value, 1.0..=size.max(1.1), 2, [60., 76.], " mm");
-    ui.scope(|ui| {
-        panel::gauge(ui, tolerance, 0.0..=0.5 * size.max(1.1), 2, [60., 76.], " mm");
-    })
-    .response
-    .tip(hint);
-}
-
-fn degrees(ui: &mut Ui, name: String, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> bool {
-    ui.horizontal(|ui| {
-        named(ui, name);
-        panel::gauge(ui, value, range, 0, [60., 76.], "°")
-    })
-    .inner
-}
-
-/// The hexagon in the colour of a part.
-fn marker(ui: &mut Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
-    let points = (0..6).map(|i| {
-        let a = std::f32::consts::TAU * i as f32 / 6.;
-        rect.center() + 9. * vec2(a.cos(), a.sin())
-    });
-    ui.painter().add(Shape::convex_polygon(points.collect(), color, Stroke::NONE));
+impl Rows {
+    fn name(&self, im: &mut Im<'_>, name: &str) {
+        im.align();
+        im.text(name);
+        im.same_line(self.names);
+    }
+    /// A slider of a share of the panel and the number behind it, at `x`. Gives where the next one starts.
+    fn gauge(
+        &self,
+        im: &mut Im<'_>,
+        id: &str,
+        value: &mut f32,
+        [low, high]: [f32; 2],
+        (x, share): (f32, f32),
+        (decimals, unit): (usize, &str),
+    ) -> (f32, Response) {
+        im.same_line(x);
+        let slide = im.slider(id, value, low..=high, (share * EDITING).floor());
+        let x = x + (share + 0.01) * EDITING;
+        im.same_line(x);
+        // A negative value stands for several that differ, and shows nothing.
+        let mut shown = if *value < 0. { f32::NAN } else { *value };
+        if im.drag(id, &mut shown, (0.29 * EDITING).floor(), decimals, unit) {
+            *value = shown;
+        }
+        (x + 0.3 * EDITING, slide.r)
+    }
+    /// `render_slider_two_input`: a size of at least `low` and its tolerance.
+    fn pair(&self, im: &mut Im<'_>, name: &str, [value, loose]: [&mut f32; 2], low: f32, most: f32) -> bool {
+        self.name(im, name);
+        let before = [*value, *loose];
+        let unit = format!(" {}", self.mm);
+        let low = if *value < 0. { -0.1 } else { low };
+        let (x, _) = self.gauge(im, name, value, [low, self.mean], (self.names, 0.24), (2, &unit));
+        let low = if *loose < 0. { -0.1 } else { 0. };
+        let most = most.min(0.5 * self.mean);
+        let id = format!("{name} tolerance");
+        let (_, r) = self.gauge(im, &id, loose, [low, most], (x, 0.24), (2, &unit));
+        tip(&r, self.canvas, &self.tolerance);
+        before != [*value, *loose]
+    }
+    /// `render_angle_input` and `render_snap_specific_input`, for a value that is shown `scale` times as large.
+    fn scaled(
+        &self,
+        im: &mut Im<'_>,
+        [name, hint]: [&str; 2],
+        value: &mut f32,
+        first: f32,
+        [low, high]: [f32; 2],
+        (scale, unit): (f32, &str),
+    ) -> bool {
+        self.name(im, name);
+        let mut shown = *value * scale;
+        let old = shown;
+        let (_, r) = self.gauge(im, name, &mut shown, [low, high], (self.names, 0.24), (0, unit));
+        tip(&r, self.canvas, hint);
+        let changed = (shown - old).abs() > 1e-4;
+        if changed {
+            *value = shown / scale;
+        }
+        let reset = self.reset(im, name, (*value - first).abs() > 1e-4);
+        if reset {
+            *value = first;
+        }
+        changed || reset
+    }
+    fn reset(&self, im: &mut Im<'_>, id: &str, on: bool) -> bool {
+        im.same_line(0.);
+        let r = im.reset(id, self.icon.clone(), on);
+        tip(&r, self.canvas, &self.back);
+        r.clicked()
+    }
 }
 
 impl App {
@@ -59,334 +107,323 @@ impl App {
         let crosses = g.intersects(o);
         let offset = o.instances[0].transform.offset();
         let anchor = self.tool_anchor(canvas);
-        let mut answer = None;
-        panel::show(ctx, "cut_panel", anchor, canvas, |ui| {
+        let icon = self.icon("revert_btn");
+        im::show(ctx, "cut_panel", anchor, canvas, |im| {
+            let names = [
+                "Connectors",
+                "Type",
+                "Style",
+                "Shape",
+                "Depth",
+                "Size",
+                "Rotation",
+                "Groove",
+                "Width",
+                "Flap Angle",
+                "Groove Angle",
+                "Cut position",
+                "Multiple",
+                "Count",
+                "Gap",
+                "Spacing",
+            ];
+            let names = names.map(|n| self.tr(n));
+            let rows = Rows {
+                canvas,
+                names: im.widest(names.iter().map(String::as_str)) + im::FONT + 20.,
+                mm: self.tr("mm"),
+                tolerance: self.tr("Tolerance"),
+                back: self.tr("Reset"),
+                icon,
+                mean: (bounds.size().iter().sum::<f64>() / 9.) as f32,
+            };
+            let mut answer = None;
             if g.joinery.editing {
-                self.connector_controls(ui, g, bounds.size());
+                self.connector_controls(im, g, &rows);
             } else {
-                answer = self.plane_controls(ui, g, &bounds, offset, crosses && invalid_free(&invalid));
+                answer = self.plane_controls(im, g, &rows, (&bounds, offset), invalid_free(&invalid));
             }
-            self.cut_warnings(ui, g, &invalid, crosses);
-        });
-        answer
+            self.cut_warnings(im, g, &invalid, crosses);
+            answer
+        })
     }
 
     fn plane_controls(
         &mut self,
-        ui: &mut Ui,
+        im: &mut Im<'_>,
         g: &mut Gizmo,
-        bounds: &orca_geometry::BoundingBoxf3,
-        offset: [f64; 3],
+        rows: &Rows,
+        (bounds, offset): (&orca_geometry::BoundingBoxf3, [f64; 3]),
         sound: bool,
     ) -> Option<bool> {
         let connected = !g.joinery.placed.is_empty();
         let inches = self.desktop.flag("use_inches");
         let per_unit = if inches { MM_PER_INCH } else { 1. };
-        let unit = if inches { self.cat.context("inches", "in").to_owned() } else { self.tr("mm") };
-        ui.add_enabled_ui(!connected, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, self.tr("Mode"));
-                let names = [self.tr("Planar"), self.tr("Dovetail")];
-                let now = usize::from(g.joinery.mode == Joint::Groove);
-                ComboBox::from_id_salt("cut_mode").width(170.).selected_text(&names[now]).show_ui(ui, |ui| {
-                    for (mode, name) in [Joint::Plane, Joint::Groove].into_iter().zip(&names) {
-                        if row_value(ui, &mut g.joinery.mode, mode, name).changed() {
-                            g.parts = None;
-                        }
-                    }
-                });
-            });
-        });
-        let inverse = g.cut_plane().inverse();
-        let mut low = [f64::MAX; 3];
-        let mut high = [f64::MIN; 3];
-        for i in 0..8 {
-            let corner = std::array::from_fn(|j| if i & (1 << j) == 0 { bounds.min[j] } else { bounds.max[j] });
-            let p = inverse.transform_point(corner);
-            for k in 0..3 {
-                low[k] = low[k].min(p[k]);
-                high[k] = high[k].max(p[k]);
-            }
-        }
-        ui.horizontal(|ui| {
-            named(ui, self.tr("Size"));
-            let size: [f64; 3] = std::array::from_fn(|k| (high[k] - low[k]) / per_unit);
-            ui.label(format!("{:.2} x {:.2} x {:.2} {unit}", size[0], size[1], size[2]));
-        });
-        let initial = g.angles == [0.; 3] && g.center == bounds.center();
-        ui.horizontal(|ui| {
-            named(ui, self.tr("Cut position"));
-            ui.label("Z:");
-            let mut z = (g.center[2] + offset[2]) / per_unit;
-            let field = DragValue::new(&mut z).speed(0.).fixed_decimals(2).update_while_editing(false);
-            if ui.add_sized([60., 24.], field).changed() {
-                g.center[2] = z * per_unit - offset[2];
+        let unit = if inches { self.cat.context("inches", "in").to_owned() } else { rows.mm.clone() };
+        im.disabled(connected, |im| {
+            rows.name(im, &self.tr("Mode"));
+            let modes = [self.tr("Planar"), self.tr("Dovetail")];
+            if let Some(mode) = im.plain_combo("mode", CONTROL, &modes, usize::from(g.joinery.mode == Joint::Groove)) {
+                g.joinery.mode = [Joint::Plane, Joint::Groove][mode];
                 g.parts = None;
             }
-            let icon = self.icon("toolbar_reset:white");
-            if let Some(image) = icon {
-                let button = Button::image(image.fit_to_exact_size(Vec2::splat(16.)).tint(Color32::GRAY)).frame(false);
-                let hint = self.tr("Reset cutting plane");
-                if ui.add_enabled(!initial, button).tip(hint).clicked() {
-                    g.reset_plane(bounds.center());
-                }
-            }
         });
+        let [low, high] = g.seen_box(bounds);
+        let size = (high - low) / per_unit;
+        rows.name(im, &self.tr("Size"));
+        im.text(&format!("{:.2} x {:.2} x {:.2} {unit}", size[0], size[1], size[2]));
+
+        let initial = g.angles == [0.; 3] && g.center == bounds.center();
+        rows.name(im, &self.tr("Cut position"));
+        im.text("Z:");
+        im.same_line(0.);
+        let z = (g.center[2] + offset[2]) / per_unit;
+        if let Some(z) = im.field("z", z, (0.3 * CONTROL).floor()) {
+            let mut center = g.center;
+            center[2] = z * per_unit - offset[2];
+            g.move_center(&self.editor.scene.model.objects[g.selected], center);
+            g.parts = None;
+        }
+        im.same_line(0.);
+        let r = im.reset("plane", rows.icon.clone(), !initial);
+        tip(&r, rows.canvas, &self.tr("Reset cutting plane"));
+        if r.clicked() {
+            g.reset_plane(bounds.center());
+        }
+        im.separator();
         if g.joinery.mode == Joint::Plane {
-            panel::separator(ui);
-            let one_side = !g.cut.upper.keep || !g.cut.lower.keep || g.cut.as_parts;
+            let whole = g.parts.as_ref().is_some_and(|p| !p.both_sides());
+            let off = !g.cut.upper.keep || !g.cut.lower.keep || g.cut.as_parts || whole;
             let name = self.tr(if connected { "Edit connectors" } else { "Add connectors" });
-            if ui.add_enabled(!one_side, Button::new(name)).clicked() {
+            if im.button(&name, !off).clicked() {
                 g.joinery.editing = true;
                 g.parts = None;
             }
         } else {
-            self.groove_controls(ui, g, bounds.size());
+            self.groove_controls(im, g, rows);
         }
-        panel::separator(ui);
-        self.after_cut(ui, g);
-        panel::separator(ui);
-        let width = ui.min_rect().width();
-        let rows = vec![
+        im.separator();
+        self.after_cut(im, g);
+        im.separator();
+        let keys = [
             (self.tr("Drag"), self.tr("Move cut line")),
             (format!("Shift+{}", self.tr("Drag")), self.tr("Draw cut line")),
         ];
-        let keeps =
-            if g.cut.as_parts { g.cut.upper.keep && g.cut.lower.keep } else { g.cut.upper.keep || g.cut.lower.keep };
-        let fits = g.joinery.mode != Joint::Groove
-            || connectors::groove_fits(&self.editor.scene.model.objects[g.selected], g.cut_plane(), g.joinery.groove);
-        let ready = sound && fits && keeps && g.parts.as_ref().is_none_or(|p| p.both_sides());
-        let icon = self.icon("toolbar_tooltip");
-        let mut answer = None;
-        ui.horizontal(|ui| {
-            panel::help(ui, icon, &rows);
-            if g.joinery.mode == Joint::Plane {
-                let changed = !initial || connected || g.parts.is_some();
-                let hint = self.tr("Reset the cutting plane, remove connectors, and clear part assignments.");
-                if ui.add_enabled(changed, Button::new(self.tr("Reset"))).tip(hint).clicked() {
-                    g.reset_plane(bounds.center());
-                    g.joinery.placed.clear();
-                }
+        im.help(self.icon("toolbar_tooltip"), &keys);
+        if g.joinery.mode == Joint::Plane {
+            im.same_line(0.);
+            let r = im.button(&rows.back, !initial || connected || g.parts.is_some());
+            let hint = "Reset the cutting plane, remove connectors, and clear part assignments.";
+            tip(&r, rows.canvas, &self.tr(hint));
+            if r.clicked() {
+                g.reset_plane(bounds.center());
+                g.joinery.placed.clear();
             }
-            panel::right(ui, width, |ui| {
-                if ui.button(self.tr("Cancel")).clicked() {
-                    answer = Some(false);
-                }
-                if panel::primary(ui, self.tr("Perform cut"), ready).clicked() {
-                    answer = Some(true);
-                }
-            });
-        });
-        answer
+        }
+        let ready = g.can_cut(&self.editor.scene.model.objects[g.selected], sound);
+        let words = [self.tr("Perform cut"), self.tr("Cancel")];
+        im.same_line(0.);
+        im.right_aligned(words.iter().map(String::as_str));
+        let cut = im.primary(&words[0], ready).clicked();
+        im.same_line(0.);
+        let cancel = im.button(&words[1], true).clicked();
+        (cut || cancel).then_some(cut)
     }
 
-    fn groove_controls(&mut self, ui: &mut Ui, g: &mut Gizmo, size: [f64; 3]) {
-        panel::separator(ui);
-        let mean = (size.iter().sum::<f64>() / 9.) as f32;
-        let hint = self.tr("Tolerance");
-        let back = self.tr("Reset");
-        let icon = self.icon("toolbar_reset:white");
-        let reset = |ui: &mut Ui, changed: bool| {
-            let Some(image) = icon.clone() else { return false };
-            let button = Button::image(image.fit_to_exact_size(Vec2::splat(16.)).tint(Color32::GRAY)).frame(false);
-            ui.add_enabled(changed, button).tip(back.clone()).clicked()
-        };
+    fn groove_controls(&mut self, im: &mut Im<'_>, g: &mut Gizmo, rows: &Rows) {
+        let [w, h] = self.editor.scene.bed_size().map(|v| v as f32);
         let start = g.joinery.groove_start;
         let groove = &mut g.joinery.groove;
-        ui.colored_label(ORANGE, format!("{}: ", self.tr("Groove")));
-        for (name, value, tolerance, first, size) in [
-            ("Depth", &mut groove.depth, &mut groove.depth_tolerance, start.depth, mean.max(10.)),
-            ("Width", &mut groove.width, &mut groove.width_tolerance, start.width, (4. * mean).max(40.)),
+        im.coloured(&format!("{}: ", self.tr("Groove")), ORANGE);
+        for (name, value, loose, first) in [
+            ("Depth", &mut groove.depth, &mut groove.depth_tolerance, start.depth),
+            ("Width", &mut groove.width, &mut groove.width_tolerance, start.width),
         ] {
-            ui.horizontal(|ui| {
-                pair_in(ui, self.tr(name), hint.clone(), [&mut *value, &mut *tolerance], size);
-                if reset(ui, *value != first || *tolerance != 0.1) {
-                    (*value, *tolerance) = (first, 0.1);
-                }
-            });
+            let most = (0.3 * *value).min(1.5);
+            rows.pair(im, &self.tr(name), [&mut *value, &mut *loose], 1., most);
+            if rows.reset(im, name, *value != first || *loose != 0.1) {
+                (*value, *loose) = (first, 0.1);
+            }
         }
         for (name, value, first, range) in [
             ("Flap Angle", &mut groove.flap_angle, start.flap_angle, FLAP),
             ("Groove Angle", &mut groove.angle, start.angle, ANGLE),
         ] {
-            ui.horizontal(|ui| {
-                named(ui, self.tr(name));
-                let mut shown = value.to_degrees();
-                if panel::gauge(ui, &mut shown, range, 0, [60., 76.], "°") {
-                    *value = shown.to_radians();
-                }
-                if reset(ui, *value != first) {
-                    *value = first;
-                }
-            });
+            let name = self.tr(name);
+            let ends = [*range.start(), *range.end()];
+            rows.scaled(im, [&name, &name], value, first, ends, (1_f32.to_degrees(), "°"));
         }
-        ui.colored_label(ORANGE, format!("{}: ", self.tr("Multiple")));
-        ui.horizontal(|ui| {
-            named(ui, self.tr("Count"));
-            let mut count = groove.count as f32;
-            if panel::gauge(ui, &mut count, 1.0..=*COUNT.end() as f32, 0, [60., 76.], "") {
-                groove.count = count.round() as usize;
-            }
-            if reset(ui, groove.count != start.count) {
-                groove.count = start.count;
+        // `ImGui::Spacing`
+        im.dummy(Vec2::ZERO);
+        im.coloured(&format!("{}: ", self.tr("Multiple")), ORANGE);
+        im.text(&self.tr("Count"));
+        im.same_line(rows.names);
+        if let Some(count) = im.steps("count", groove.count as i32, CONTROL) {
+            groove.count = count.clamp(*COUNT.start() as i32, *COUNT.end() as i32) as usize;
+        }
+        if rows.reset(im, "count", groove.count != start.count) {
+            groove.count = start.count;
+        }
+        im.disabled(groove.count == 1, |im| {
+            let name = self.tr("Gap");
+            rows.name(im, &name);
+            let most = w.max(h) / groove.count.saturating_sub(1).max(1) as f32;
+            let unit = format!("  {}", rows.mm);
+            rows.gauge(im, &name, &mut groove.gap, [1., most], (rows.names, 0.42), (2, &unit));
+            if rows.reset(im, "gap", groove.gap != start.gap || groove.count == 1) {
+                groove.gap = start.gap;
             }
         });
-        ui.add_enabled_ui(groove.count > 1, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, self.tr("Gap"));
-                panel::gauge(ui, &mut groove.gap, 1.0..=100., 2, [60., 76.], " mm");
-                if reset(ui, groove.gap != start.gap) {
-                    groove.gap = start.gap;
-                }
-            });
-        });
-        ui.add_enabled_ui(false, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, self.tr("Spacing"));
-                ui.label(format!("{:.2}mm", groove.gap + groove.width));
-            });
+        im.disabled(true, |im| {
+            im.text(&self.tr("Spacing"));
+            im.same_line(rows.names);
+            im.text(&format!("{:.2}mm", groove.gap + groove.outer_width()));
         });
     }
 
-    fn after_cut(&mut self, ui: &mut Ui, g: &mut Gizmo) {
+    fn after_cut(&mut self, im: &mut Im<'_>, g: &mut Gizmo) {
         let connected = !g.joinery.placed.is_empty();
-        ui.label(format!("{}: ", self.tr("After cut")));
+        im.text(&format!("{}: ", self.tr("After cut")));
         let as_parts = g.cut.as_parts;
+        let names = [self.tr("Upper part"), self.tr("Lower part")];
+        let checks = 3. * im::FONT + im.widest(names.iter().map(String::as_str));
         for (name, color, side) in [
-            ("Upper part", Color32::from_rgb(0, 255, 255), &mut g.cut.upper),
-            ("Lower part", Color32::from_rgb(255, 0, 255), &mut g.cut.lower),
+            (&names[0], Color32::from_rgb(0, 255, 255), &mut g.cut.upper),
+            (&names[1], Color32::from_rgb(255, 0, 255), &mut g.cut.lower),
         ] {
-            ui.horizontal(|ui| {
-                marker(ui, color);
-                let label = self.tr(name);
-                ui.allocate_ui_with_layout(vec2(NAMES - 28., 24.), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_width(NAMES - 28.);
-                    ui.label(label);
-                });
-                let mut kept = side.keep || connected;
-                ui.add_enabled_ui(!connected && !as_parts, |ui| {
-                    if tick(ui, &mut kept, self.tr("Keep")).changed() {
-                        side.keep = kept;
-                    }
-                });
-                ui.add_enabled_ui(side.keep && !as_parts, |ui| {
-                    if tick(ui, &mut side.place, self.tr("Place on cut")).changed() {
-                        side.flip = false;
-                    }
-                    if tick(ui, &mut side.flip, self.tr("Flip")).changed() {
-                        side.place = false;
-                    }
-                });
+            im.align();
+            // `render_color_marker`: a hexagon in the colour of the part
+            let middle = im.at + vec2(9., 12.6);
+            let corners = (0..6).map(|i| middle + 9. * Vec2::angled(std::f32::consts::TAU * i as f32 / 6.));
+            im.ui.painter().add(Shape::convex_polygon(corners.collect(), color, Stroke::NONE));
+            im.text("  ");
+            im.same_line(0.);
+            im.text(name);
+            im.same_line(checks);
+            im.disabled(connected || as_parts, |im| {
+                let mut always = true;
+                im.check(&self.tr("Keep"), if connected { &mut always } else { &mut side.keep });
+            });
+            im.same_line(0.);
+            im.disabled(!side.keep || as_parts, |im| {
+                if im.check(&self.tr("Place on cut"), &mut side.place).changed() {
+                    side.flip = false;
+                }
+                im.same_line(0.);
+                if im.check(&self.tr("Flip"), &mut side.flip).changed() {
+                    side.place = false;
+                }
             });
         }
-        let fixed = connected || g.parts.is_some() || g.joinery.mode == Joint::Groove;
-        ui.add_enabled_ui(!fixed, |ui| {
-            if tick(ui, &mut g.cut.as_parts, self.tr("Cut to parts")).changed() && g.cut.as_parts {
-                g.cut.upper = CutSide { keep: true, place: false, flip: false };
-                g.cut.lower = g.cut.upper;
-            }
+        if g.parts.is_some() {
+            g.cut.as_parts = false;
+        }
+        im.disabled(connected || g.parts.is_some() || g.joinery.mode == Joint::Groove, |im| {
+            im.check(&self.tr("Cut to parts"), &mut g.cut.as_parts);
         });
+        if g.cut.as_parts {
+            g.cut.upper = CutSide { keep: true, place: false, flip: false };
+            g.cut.lower = g.cut.upper;
+        }
     }
 
-    fn connector_controls(&mut self, ui: &mut Ui, g: &mut Gizmo, size: [f64; 3]) {
-        ui.horizontal(|ui| {
-            ui.colored_label(ORANGE, self.tr("Connectors"));
-            let icon = self.icon("toolbar_reset:white");
-            if let Some(image) = icon {
-                let button = Button::image(image.fit_to_exact_size(Vec2::splat(16.)).tint(Color32::GRAY)).frame(false);
-                let hint = self.tr("Remove connectors");
-                if ui.add_enabled(!g.joinery.placed.is_empty(), button).tip(hint).clicked() {
-                    g.joinery.placed.clear();
-                }
-            }
-            if ui.add_enabled(!g.joinery.placed.is_empty(), Button::new(self.tr("Flip cut plane"))).clicked() {
-                g.flip_plane();
-            }
-        });
+    fn connector_controls(&mut self, im: &mut Im<'_>, g: &mut Gizmo, rows: &Rows) {
+        g.joinery.show_selected();
+        im.separator();
+        im.align();
+        im.coloured(&self.tr("Connectors"), ORANGE);
+        im.same_line(rows.names);
+        let any = !g.joinery.placed.is_empty();
+        let r = im.reset("connectors", rows.icon.clone(), any);
+        tip(&r, rows.canvas, &self.tr("Remove connectors"));
+        if r.clicked() {
+            g.joinery.placed.clear();
+        }
+        im.same_line(0.);
+        if im.button(&self.tr("Flip cut plane"), any).clicked() {
+            g.flip_plane();
+        }
         let j = &mut g.joinery;
-        let before = j.kind;
-        let settings = j.settings();
-        ui.horizontal(|ui| {
-            named(ui, self.tr("Type"));
-            for (kind, name) in
-                [(ConnectorKind::Plug, "Plug"), (ConnectorKind::Dowel, "Dowel"), (ConnectorKind::Snap, "Snap")]
-            {
-                radio_value(ui, &mut j.kind, kind, self.tr(name));
+        im.text(&self.tr("Type"));
+        let mut place = rows.names;
+        let mut changed = false;
+        for (kind, name) in
+            [(ConnectorKind::Plug, "Plug"), (ConnectorKind::Dowel, "Dowel"), (ConnectorKind::Snap, "Snap")]
+        {
+            im.same_line(std::mem::take(&mut place));
+            if im.radio(&self.tr(name), j.kind == Some(kind)).clicked() {
+                j.kind = Some(kind);
+                changed = true;
             }
-        });
-        if j.kind != before {
+        }
+        if changed {
             match j.kind {
-                ConnectorKind::Dowel => j.tapered = false,
-                ConnectorKind::Snap => j.shape = 3,
-                ConnectorKind::Plug => (),
+                Some(ConnectorKind::Dowel) => j.tapered = Some(false),
+                Some(ConnectorKind::Snap) => j.shape = Some(3),
+                _ => (),
             }
+            j.apply_look();
         }
-        ui.add_enabled_ui(j.kind == ConnectorKind::Plug, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, self.tr("Style"));
-                let names = [self.tr("Prism"), self.tr("Frustum")];
-                let now = &names[usize::from(j.tapered)];
-                ComboBox::from_id_salt("cut_style").width(170.).selected_text(now).show_ui(ui, |ui| {
-                    for (tapered, name) in [false, true].into_iter().zip(&names) {
-                        row_value(ui, &mut j.tapered, tapered, name);
+        for (name, off, choices) in [
+            ("Style", j.kind != Some(ConnectorKind::Plug), &["Prism", "Frustum"][..]),
+            ("Shape", j.kind == Some(ConnectorKind::Snap), &["Triangle", "Square", "Hexagon", "Circle"]),
+        ] {
+            im.disabled(off, |im| {
+                rows.name(im, &self.tr(name));
+                let texts: Vec<_> = choices.iter().map(|c| self.tr(c)).collect();
+                let now = if name == "Style" { j.tapered.map(usize::from) } else { j.shape };
+                if let Some(i) = im.combo(name, EDITING.floor(), &texts, now.unwrap_or(usize::MAX)) {
+                    match name {
+                        "Style" => j.tapered = Some(i == 1),
+                        _ => j.shape = Some(i),
                     }
-                });
+                    j.apply_look();
+                }
             });
-        });
-        ui.add_enabled_ui(j.kind != ConnectorKind::Snap, |ui| {
-            ui.horizontal(|ui| {
-                named(ui, self.tr("Shape"));
-                let names = SHAPES.map(|n| self.tr(n));
-                ComboBox::from_id_salt("cut_shape").width(170.).selected_text(&names[j.shape]).show_ui(ui, |ui| {
-                    for (i, name) in names.iter().enumerate() {
-                        row_value(ui, &mut j.shape, i, name);
-                    }
-                });
-            });
-        });
-        let mean = (size.iter().sum::<f64>() / 9.) as f32;
-        let hint = self.tr("Tolerance");
-        let depth = [&mut j.height, &mut j.tolerance];
-        pair(ui, self.tr("Depth"), hint.clone(), depth, mean.max(10.));
+        }
         // The slider is for the diameter.
-        let mut width = [2. * j.radius, 2. * j.radial];
-        let [diameter, loose] = &mut width;
-        pair(ui, self.tr("Size"), hint, [diameter, loose], mean.max(10.));
-        [j.radius, j.radial] = width.map(|v| 0.5 * v);
-        let mut angle = j.angle.to_degrees();
-        if degrees(ui, self.tr("Rotation"), &mut angle, 0.0..=180.) {
-            j.angle = angle.to_radians();
+        let mut size = [2. * j.radius, 2. * j.radial];
+        let low = if j.kind == Some(ConnectorKind::Snap) && size[0] > 0. { size[0] } else { 1. };
+        if rows.pair(im, &self.tr("Depth"), [&mut j.height, &mut j.tolerance], low, f32::MAX) {
+            let (height, loose) = (j.height, j.tolerance);
+            j.apply(|c| {
+                if height > 0. {
+                    c.height = height;
+                }
+                if loose >= 0. {
+                    c.height_tolerance = loose;
+                }
+            });
         }
-        if j.kind == ConnectorKind::Snap {
-            let icon = self.icon("toolbar_reset:white");
+        let [diameter, loose] = &mut size;
+        if rows.pair(im, &self.tr("Size"), [diameter, loose], 1., f32::MAX) {
+            [j.radius, j.radial] = size.map(|v| 0.5 * v);
+            let (radius, loose) = (j.radius, j.radial);
+            j.apply(|c| {
+                if radius > 0. {
+                    c.radius = radius;
+                }
+                if loose >= 0. {
+                    c.radius_tolerance = loose;
+                }
+            });
+        }
+        let name = self.tr("Rotation");
+        if rows.scaled(im, [&name, &name], &mut j.angle, 0., [0., 180.], (1_f32.to_degrees(), "°")) {
+            let angle = j.angle;
+            j.apply(|c| c.z_angle = angle);
+        }
+        if j.kind == Some(ConnectorKind::Snap) {
             let top = 100. * j.snap_space;
-            for (name, hint, value, first, range) in [
-                ("Bulge", "Bulge proportion related to radius", &mut j.snap_bulge, 0.15, 5.0..=top),
-                ("Space", "Space proportion related to radius", &mut j.snap_space, 0.3, 10.0..=50.),
+            for (name, hint, value, first, ends) in [
+                ("Bulge", "Bulge proportion related to radius", &mut j.snap_bulge, 0.15, [5., top]),
+                ("Space", "Space proportion related to radius", &mut j.snap_space, 0.3, [10., 50.]),
             ] {
-                ui.horizontal(|ui| {
-                    named(ui, self.tr(name));
-                    let mut percent = 100. * *value;
-                    ui.scope(|ui| {
-                        if panel::gauge(ui, &mut percent, range, 0, [60., 76.], " %") {
-                            *value = 0.01 * percent;
-                        }
-                    })
-                    .response
-                    .tip(self.tr(hint));
-                    if let Some(image) = icon.clone() {
-                        let image = image.fit_to_exact_size(Vec2::splat(16.)).tint(Color32::GRAY);
-                        let button = Button::image(image).frame(false);
-                        if ui.add_enabled(*value != first, button).tip(self.tr("Reset")).clicked() {
-                            *value = first;
-                        }
-                    }
-                });
+                rows.scaled(im, [&self.tr(name), &self.tr(hint)], value, first, ends, (100., " %"));
             }
         }
-        j.apply_changes(settings);
-        panel::separator(ui);
-        let rows = vec![
+        im.separator();
+        let keys = [
             (self.tr("Left mouse button"), self.tr("Add connector")),
             (self.tr("Right mouse button"), self.tr("Remove connector")),
             (self.tr("Drag"), self.tr("Move connector")),
@@ -394,25 +431,24 @@ impl App {
             (format!("Alt+{}", self.tr("Left mouse button")), self.tr("Remove connector from selection")),
             ("Ctrl+A".to_owned(), self.tr("Select all connectors")),
         ];
-        let width = ui.min_rect().width();
-        let icon = self.icon("toolbar_tooltip");
-        ui.horizontal(|ui| {
-            panel::help(ui, icon, &rows);
-            panel::right(ui, width, |ui| {
-                if ui.button(self.tr("Cancel")).clicked() {
-                    g.joinery.placed.clear();
-                    g.joinery.editing = false;
-                }
-                if panel::primary(ui, self.tr("Confirm connectors"), true).clicked() {
-                    g.joinery.selected.fill(false);
-                    g.joinery.editing = false;
-                }
-            });
-        });
+        im.help(self.icon("toolbar_tooltip"), &keys);
+        im.same_line(0.);
+        let words = [self.tr("Confirm connectors"), self.tr("Cancel")];
+        im.right_aligned(words.iter().map(String::as_str));
+        if im.primary(&words[0], true).clicked() {
+            g.joinery.selected.fill(false);
+            g.joinery.known();
+            g.joinery.editing = false;
+        }
+        im.same_line(0.);
+        if im.button(&words[1], true).clicked() {
+            g.joinery.placed.clear();
+            g.joinery.editing = false;
+        }
     }
 
     /// `render_input_window_warning`.
-    fn cut_warnings(&mut self, ui: &mut Ui, g: &Gizmo, invalid: &connectors::Invalid, crosses: bool) {
+    fn cut_warnings(&mut self, im: &mut Im<'_>, g: &Gizmo, invalid: &connectors::Invalid, crosses: bool) {
         let mut texts = vec![];
         let warning = self.tr("Warning");
         if !invalid_free(invalid) {
@@ -445,14 +481,11 @@ impl App {
         {
             texts.push(format!("{warning}: {}", self.tr("Cut plane with groove is invalid")));
         }
-        if texts.is_empty() {
-            return;
+        if !texts.is_empty() {
+            im.separator();
         }
-        panel::separator(ui);
-        ui.set_max_width(ui.min_rect().width());
-        let colour = ui.visuals().warn_fg_color;
         for text in texts {
-            ui.add(Label::new(RichText::new(text).color(colour)).wrap());
+            im.coloured(&text, im::WARNING);
         }
     }
 }

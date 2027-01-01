@@ -12,6 +12,8 @@ pub(crate) const FRAME: f32 = FONT + 2. * PAD.y;
 /// `1.5 * slider_icon_width`: the box behind a slider.
 pub(crate) const NUMBER: f32 = 52.;
 /// `ImGuiWrapper::COL_WARNING`
+/// The side of an icon glyph: 16 at a font of 15, and 3 more behind it.
+const ICON: f32 = 19.;
 pub(crate) const WARNING: Color32 = Color32::from_rgb(241, 117, 78);
 
 pub(crate) struct Im<'a> {
@@ -93,11 +95,6 @@ impl Im<'_> {
         self.at = pos2(x, self.before.y);
         self.row = self.last;
     }
-    /// `ImGui::SameLine` with a gap of its own behind the last item.
-    pub fn same_line_after(&mut self, gap: f32) {
-        self.at = pos2(self.before.x + gap, self.before.y);
-        self.row = self.last;
-    }
     /// `ImGui::AlignTextToFramePadding`
     pub fn align(&mut self) {
         self.row = [self.row[0].max(FRAME), self.row[1].max(PAD.y)];
@@ -105,12 +102,24 @@ impl Im<'_> {
     pub fn dummy(&mut self, size: Vec2) -> Rect {
         self.item(size, None)
     }
-    /// The offset of the cursor from the window.
-    pub fn x(&self) -> f32 {
-        self.at.x - self.window.x
-    }
     pub fn width(&self, text: &str) -> f32 {
         width(self.ui, text)
+    }
+    /// `ImGuiWrapper::disabled_begin` and `disabled_end` around what `add` draws.
+    pub fn disabled<R>(&mut self, off: bool, add: impl FnOnce(&mut Im<'_>) -> R) -> R {
+        // The items are named after their place in the panel, whether they are off or not.
+        let place = self.at - self.window;
+        let id = self.ui.id().with((place.x as i32, place.y as i32));
+        let mut ui = self.ui.new_child(UiBuilder::new().id(id));
+        ui.visuals_mut().disabled_alpha = 0.5;
+        if off {
+            ui.disable();
+        }
+        let mut im = Im { ui: &mut ui, rules: std::mem::take(&mut self.rules), ..*self };
+        let out = add(&mut im);
+        let Im { at, before, row, last, far, rules, .. } = im;
+        (self.at, self.before, self.row, self.last, self.far, self.rules) = (at, before, row, last, far, rules);
+        out
     }
     /// The widest of some texts.
     pub fn widest<'t>(&self, texts: impl IntoIterator<Item = &'t str>) -> f32 {
@@ -124,12 +133,16 @@ impl Im<'_> {
         let ink = ink(Look::of(self.ui));
         self.coloured(text, ink)
     }
+    /// Lines of text. An empty one still takes its place.
     pub fn coloured(&mut self, text: &str, colour: Color32) -> Response {
-        let size = vec2(self.width(text), FONT);
+        let size = vec2(self.widest(text.split('\n')), FONT * text.split('\n').count() as f32);
         let base = self.row[1];
         let place = self.item(size, Some(0.)).translate(vec2(0., base));
         let place = Rect::from_min_size(place.min, size);
-        self.paint(place, text, colour);
+        for (i, line) in text.split('\n').enumerate() {
+            let row = Rect::from_min_size(place.min + vec2(0., FONT * i as f32), vec2(size.x, FONT));
+            self.paint(row, line, colour);
+        }
         self.ui.interact(place, self.ui.id().with((text, "text")), Sense::hover())
     }
     fn paint(&self, place: Rect, text: &str, colour: Color32) {
@@ -298,6 +311,67 @@ impl Im<'_> {
         let place = self.item(vec2(square + 4. + self.width(text), FRAME), Some(PAD.y));
         tick_in(self.ui, place, square, on, text)
     }
+    /// `ImGui::RadioButton` in `push_radio_style`
+    pub fn radio(&mut self, text: &str, active: bool) -> Response {
+        let round = FONT + 3.;
+        let place = self.item(vec2(round + 4. + self.width(text), round), Some(1.5));
+        let r = self.ui.interact(place, self.ui.id().with((text, "radio")), Sense::click());
+        let look = Look::of(self.ui);
+        let fill = if r.hovered() { look.pick(0xEEEEEE, 0x54545A) } else { look.panel };
+        let middle = (place.min + Vec2::splat(0.5 * round)).round();
+        let painter = self.ui.painter();
+        painter.circle(middle, 9.5, fill, Stroke::new(1., look.pick(0x7C8282, 0x949494)));
+        if active {
+            painter.circle_filled(middle, 7., TEAL);
+        }
+        let label = place.min + vec2(round + 4., 1.5);
+        self.paint(Rect::from_min_size(label, vec2(0., FONT)), text, ink(look));
+        r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, active, text));
+        r
+    }
+    /// `render_reset_button` of the tools: an icon that puts a value back.
+    pub fn reset(&mut self, id: &str, icon: Option<Image<'static>>, on: bool) -> Response {
+        self.disabled(!on, |im| {
+            let place = im.item(vec2(ICON + 3.6 + 2. * PAD.x, FRAME), Some(PAD.y));
+            if let Some(icon) = icon {
+                let icon = icon.tint(ink(Look::of(im.ui)));
+                icon.paint_at(im.ui, Rect::from_min_size(place.min + PAD, Vec2::splat(ICON)));
+            }
+            let r = im.ui.interact(place, im.ui.id().with((id, "reset")), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, id));
+            r
+        })
+    }
+    /// `ImGui::InputDouble` without steps. Gives the number once it is typed.
+    pub fn field(&mut self, id: &str, value: f64, wide: f32) -> Option<f64> {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        number(self.ui, place, self.ui.id().with((id, "field")), value).1
+    }
+    /// `ImGui::InputInt` with steps of 1, or 5 with Ctrl.
+    pub fn steps(&mut self, id: &str, value: i32, wide: f32) -> Option<i32> {
+        let row = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let place = row.with_max_x(row.right() - 2. * (FRAME + 4.));
+        let whole = Format { decimals: 0, unit: "", centred: false };
+        let id = self.ui.id().with((id, "steps"));
+        let mut next = number_in(self.ui, place, id, f64::from(value), whole).1.map(|v| v as i32);
+        for (sign, by, x) in [("-", -1, place.right() + 4.), ("+", 1, row.right() - FRAME)] {
+            let r = self.button_in(Rect::from_min_size(pos2(x, row.top()), Vec2::splat(FRAME)), sign, true, false);
+            // `ImGuiButtonFlags_Repeat`: at once, and after a while again and again.
+            let (held, now, ctrl) =
+                (r.is_pointer_button_down_on(), self.ui.input(|i| i.time), self.ui.input(|i| i.modifiers.command));
+            let due: Option<f64> = self.ui.data_mut(|d| d.remove_temp(r.id));
+            if held {
+                if due.is_none_or(|due| now >= due) {
+                    next = Some(value + by * if ctrl { 5 } else { 1 });
+                }
+                let wait = if due.is_none() { 0.275 } else { 0.05 };
+                let due = due.filter(|due| now < *due).unwrap_or(now + wait);
+                self.ui.data_mut(|d| d.insert_temp(r.id, due));
+                self.ui.ctx().request_repaint();
+            }
+        }
+        next.filter(|n| *n != value)
+    }
     /// `ImGuiWrapper::bbl_slider_float_style`, which keeps the value within its range.
     pub fn slider(&mut self, id: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, wide: f32) -> Slide {
         let place = self.item(vec2(wide, FRAME), Some(PAD.y));
@@ -311,8 +385,10 @@ impl Im<'_> {
         if let (true, Some(at)) = (held, r.interact_pointer_pos()) {
             *value = low + ((at.x - track.min) / track.span()).clamp(0., 1.) * (high - low);
         }
-        *value = value.clamp(low, high);
-        let x = track.min + (*value - low) / (high - low).max(f32::EPSILON) * track.span();
+        // `ImClamp`, which also takes ends that are the wrong way round
+        *value = if *value < low { low } else { value.min(high) };
+        let share = ((*value - low) / (high - low).max(f32::EPSILON)).clamp(0., 1.);
+        let x = track.min + share * track.span();
         let y = place.center().y;
         let painter = self.ui.painter();
         let foot = vec![pos2(x, y + 2.), pos2(x + 5., place.bottom()), pos2(x - 5., place.bottom())];
@@ -325,7 +401,7 @@ impl Im<'_> {
         r.widget_info(|| WidgetInfo::slider(true, f64::from(*value), ""));
         Slide { r, changed: *value != before, stopped: was && !held }
     }
-    /// `ImGui::BBLDragFloat`: a click opens the number for typing.
+    /// `ImGui::BBLDragFloat`: a click opens the number for typing. What is not a number is left empty.
     pub fn drag(&mut self, id: &str, value: &mut f32, wide: f32, decimals: usize, unit: &str) -> bool {
         let place = self.item(vec2(wide, FRAME), Some(PAD.y));
         let id = self.ui.id().with((id, "number"));
@@ -335,10 +411,15 @@ impl Im<'_> {
         }
         next.is_some()
     }
-    /// A list in `push_combo_style`.
+    /// `GLGizmoBase::render_combo`: a list in `push_combo_style`, narrower than asked for.
     pub fn combo(&mut self, id: &str, wide: f32, rows: &[String], now: usize) -> Option<usize> {
-        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        let place = self.item(vec2(wide - 2. * FRAME, FRAME), Some(PAD.y));
         combo(self.ui, place, id, rows, now).1
+    }
+    /// `ImGuiWrapper::combo`: a list with the arrow at the right end.
+    pub fn plain_combo(&mut self, id: &str, wide: f32, rows: &[String], now: usize) -> Option<usize> {
+        let place = self.item(vec2(wide, FRAME), Some(PAD.y));
+        combo_in(self.ui, place, id, rows, now, true).1
     }
     /// `GLGizmoUtils::render_tooltip_button`
     pub fn help(&mut self, icon: Option<Image<'static>>, rows: &[(String, String)]) {

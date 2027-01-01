@@ -8,10 +8,13 @@ use orca_edit::{
     measure::{self, Picked},
 };
 use orca_geometry::{Transformation, assemble_transform};
+use std::cell::RefCell;
 mod boolean;
 mod connectors;
 mod contours;
 mod cut_panel;
+mod cut_scene;
+mod groove_plane;
 mod plane;
 mod readout;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
@@ -68,8 +71,8 @@ struct Joinery {
     mode: Joint,
     /// The connectors are being placed, in a panel of their own.
     editing: bool,
-    /// The kind of the next connector.
-    kind: ConnectorKind,
+    /// What the next connector is, and nothing where the selected ones differ. Sizes are then negative.
+    kind: Option<ConnectorKind>,
     placed: Vec<orca_edit::Connector>,
     groove: Groove,
     /// What the reset buttons of the groove go back to.
@@ -86,8 +89,9 @@ struct Joinery {
     height: f32,
     tolerance: f32,
     radial: f32,
-    shape: usize,
-    tapered: bool,
+    shape: Option<usize>,
+    tapered: Option<bool>,
+    cut_out: RefCell<Option<(connectors::CutKey, Arc<Vec<orca_geometry::ExPolygon>>)>>,
 }
 impl Joinery {
     fn new(radius: f32) -> Self {
@@ -105,7 +109,7 @@ impl Joinery {
         Self {
             mode: Joint::Plane,
             editing: false,
-            kind: ConnectorKind::Plug,
+            kind: Some(ConnectorKind::Plug),
             placed: vec![],
             groove,
             groove_start: groove,
@@ -119,8 +123,9 @@ impl Joinery {
             height: 3.,
             tolerance: 0.1,
             radial: 0.,
-            shape: 3,
-            tapered: false,
+            shape: Some(3),
+            tapered: Some(false),
+            cut_out: Default::default(),
         }
     }
     fn perform(&self, mut cut: Cut, o: &mut orca_model::ModelObject) -> Result<Vec<orca_model::ModelObject>, String> {
@@ -168,7 +173,8 @@ pub(super) struct Gizmo {
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
-    drag: Option<(DVec3, DVec3)>,
+    hold: Option<cut_scene::Hold>,
+    hover: Option<cut_scene::Grip>,
     /// Where the cut line being drawn with Shift starts.
     line: Option<Pos2>,
     boolean: boolean::Boolean,
@@ -201,13 +207,14 @@ impl Gizmo {
                 upper: CutSide { place: true, ..side },
                 lower: side,
                 as_parts: false,
-                keep_paint: true,
+                keep_paint: false,
                 create_dowels: false,
                 connector_start: None,
             },
             center: o.raw_bounding_box()?.center(),
             angles: [0.; 3],
-            drag: None,
+            hold: None,
+            hover: None,
             line: None,
             boolean: Default::default(),
             ratio: 50.,
@@ -295,7 +302,7 @@ impl Gizmo {
         match self.id {
             "gizmo_cut" => {
                 let cut = Cut { plane: self.cut_plane(), ..self.cut };
-                let mut parts = if let Some(parts) = self.parts.as_ref().filter(|p| p.valid(self)) {
+                let mut parts = if let Some(parts) = self.parts.as_ref().filter(|p| p.valid(self) && p.chosen()) {
                     parts.perform(cut, o)?
                 } else {
                     self.joinery.perform(cut, o)?
@@ -588,9 +595,6 @@ impl App {
             }
             let o = &self.editor.scene.model.objects[g.selected];
             let offset = DVec3::from(o.instances[0].transform.offset());
-            let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
-            let corners = [[-size, -size, 0.], [size, -size, 0.], [size, size, 0.], [-size, size, 0.]]
-                .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()));
             let ray = |pos: Pos2| {
                 let p = (pos - rect.center()) / rect.size();
                 V2::new(2. * p.x, -2. * p.y)
@@ -629,25 +633,14 @@ impl App {
                 }
                 ui.ctx().request_repaint();
             }
-            let invalid = g.joinery.invalid(o, g.cut_plane());
-            for (i, c) in g.joinery.placed.iter().enumerate() {
-                let outline = connectors::perimeter(c)
-                    .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
-                    .collect();
-                let colour = if invalid.outside_contour.contains(&i) || invalid.outside_object.contains(&i) {
-                    Color32::from_rgb(255, 77, 77)
-                } else if g.joinery.selected.get(i) == Some(&true) {
-                    Color32::GRAY
-                } else {
-                    Color32::WHITE
-                };
-                painter.add(Shape::closed_line(outline, Stroke::new(2., colour)));
+            g.hover = match (&g.hold, pointer.filter(|_| r.hovered() && !r.dragged())) {
+                (Some(_), _) => g.hover,
+                (None, pointer) => pointer.and_then(|p| g.grip_at(&self.editor.scene, &self.camera, rect, p)),
+            };
+            if let Some(text) = self.cut_tip(&g) {
+                crate::canvas_controls::canvas_tip(r, &text);
             }
-            painter.add(Shape::convex_polygon(
-                corners.to_vec(),
-                Color32::from_white_alpha(48),
-                Stroke::new(1.5, Color32::WHITE),
-            ));
+            g.draw_handles(&painter, &self.editor.scene, &self.camera, rect);
         }
         g.draw_picks(&painter, project);
         g.units = readout::Units(self.desktop.flag("use_inches"));
@@ -689,6 +682,10 @@ impl App {
         if g.parts.as_ref().is_some_and(|p| !p.valid(&g)) {
             g.parts = None;
         }
+        if g.id == "gizmo_cut" && !ui.input(|i| i.pointer.any_down()) && g.show_dovetails(&self.editor.scene) {
+            self.view = None;
+            ui.ctx().request_repaint();
+        }
         if apply {
             ui.ctx().request_repaint();
             let slow = matches!(g.id, "simplify" | "gizmo_mesh_boolean")
@@ -702,13 +699,18 @@ impl App {
                             .map(|v| v.mesh.indices().len())
                             .sum::<usize>()
                             > 1000));
+            self.prepare.cutting = g.id == "gizmo_cut";
+            g.cut.keep_paint = self.desktop.flag("keep_painting");
             if slow {
                 self.view = None;
                 self.run_edit(ui.ctx(), move |s| g.apply(s));
                 return;
             }
             match self.editor.edit(|s| g.apply(s)) {
-                Ok(()) => open = false,
+                Ok(()) => {
+                    open = false;
+                    self.check_cut();
+                }
                 Err(e) => self.message = e,
             }
         }

@@ -83,7 +83,7 @@ struct Format<'a> {
 }
 fn number_in(ui: &mut Ui, rect: Rect, id: Id, value: f64, format: Format<'_>) -> (Response, Option<f64>) {
     let Format { decimals, unit, centred } = format;
-    let shown = format!("{value:.decimals$}{unit}");
+    let shown = if value.is_nan() { String::new() } else { format!("{value:.decimals$}{unit}") };
     let frame = ui.ctx().cumulative_pass_nr();
     // What the field holds since it took the cursor, and what it said then. It is left when another field is clicked.
     let kept = ui.data_mut(|d| d.remove_temp::<(String, String, u64)>(id)).filter(|k| k.2 + 1 >= frame);
@@ -139,6 +139,9 @@ fn calculate(text: &str, now: f64) -> Option<f64> {
 
 /// `ImGui::BBLBeginCombo` in `push_combo_style`. Gives the row that was picked.
 pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize) -> (Response, Option<usize>) {
+    combo_in(ui, rect, id, rows, now, false)
+}
+fn combo_in(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usize, plain: bool) -> (Response, Option<usize>) {
     let r = ui.interact(rect, ui.id().with(id), Sense::click());
     let look = Look::of(ui);
     let teal = Color32::from_rgba_unmultiplied(0, 150, 136, 153);
@@ -151,8 +154,22 @@ pub(crate) fn combo(ui: &mut Ui, rect: Rect, id: &str, rows: &[String], now: usi
     }
     let line = if hovered { teal } else { border() };
     ui.painter().rect_stroke(rect, 1., Stroke::new(1., line), StrokeKind::Inside);
-    look::chevron(ui.painter(), rect.left_center() + vec2(12., 0.), ink(look));
-    write(ui, rect.min + vec2(28., 0.), rows.get(now).map_or("", |s| s));
+    // The boxes of 24 have a padding of 4 beside the text, those of 26 one of 6.
+    let (high, pad) = (rect.height(), if rect.height() > 25. { 6. } else { 4. });
+    let text = if plain {
+        // `ImGui::RenderArrow`, 0.4 of the font in size
+        let middle = pos2(rect.right() - 0.5 * high, rect.center().y);
+        let corners = [vec2(0., 5.4), vec2(-6.24, -5.4), vec2(6.24, -5.4)].map(|v| middle + v).to_vec();
+        ui.painter().add(Shape::convex_polygon(corners, ink(look), Stroke::NONE));
+        pad
+    } else {
+        // `ImGui::BBLRenderArrow`
+        let middle = rect.left_center() + vec2(0.5 * high, 0.);
+        let corners = [vec2(-6.24, -1.8), vec2(0., 1.8), vec2(6.24, -1.8)].map(|v| middle + v).to_vec();
+        ui.painter().add(Shape::line(corners, Stroke::new(1., ink(look))));
+        high + pad
+    };
+    write(ui, rect.min + vec2(text, 0.5 * high - 12.), rows.get(now).map_or("", |s| s));
     r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, rows.get(now).map_or("", |s| s)));
     let mut picked = None;
     let frame = Frame::new().fill(look.panel).stroke(Stroke::new(1., border())).inner_margin(Margin::symmetric(3, 6));
@@ -217,7 +234,7 @@ fn tick_in(ui: &mut Ui, place: Rect, square: f32, on: &mut bool, text: &str) -> 
 /// `ImGuiWrapper::tooltip` while a panel is drawn: beside the pointer, or below it if there is no room.
 pub(crate) fn tip(r: &Response, canvas: Rect, text: &str) {
     // An open list keeps the pointer to itself.
-    let over = r.contains_pointer() && !Popup::is_any_open(&r.ctx);
+    let over = r.enabled() && r.contains_pointer() && !Popup::is_any_open(&r.ctx);
     let (Some(at), false) = (r.ctx.pointer_hover_pos().filter(|_| over), text.is_empty()) else {
         return;
     };
@@ -243,46 +260,12 @@ pub(crate) fn rule(ui: &Ui, x: Rangef, y: f32) {
     ui.painter().rect_filled(line, 0., Look::of(ui).pick(0xEDEDED, 0x3D3D45));
 }
 
-/// A button in the teal of `GLGizmoUtils::push_orca_button_style`.
-pub(crate) fn primary(ui: &mut Ui, text: String, on: bool) -> Response {
-    let fill = if on { TEAL } else { Look::of(ui).track };
-    let button = Button::new(RichText::new(text).color(Color32::WHITE)).fill(fill).stroke(Stroke::NONE);
-    ui.add_enabled(on, button)
-}
-
 /// The buttons at the right end of the last row.
 pub(crate) fn right<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     // `width` is that of the panel before this row.
     let left = ui.cursor().left() - ui.min_rect().left();
     let size = vec2((width - left).max(0.), ui.spacing().interact_size.y);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add).inner
-}
-
-/// A slider and its field of the given widths, with a unit behind the number.
-pub(crate) fn gauge(
-    ui: &mut Ui,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    decimals: usize,
-    [track, field]: [f32; 2],
-    unit: &str,
-) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(track, 24.), Sense::click_and_drag());
-    let (low, high) = (*range.start(), *range.end());
-    let before = *value;
-    if let Some(at) = r.interact_pointer_pos().filter(|_| r.dragged() || r.clicked()) {
-        *value = low + ((at.x - rect.left()) / rect.width()).clamp(0., 1.) * (high - low);
-    }
-    let x = rect.left() + ((*value - low) / (high - low).max(f32::EPSILON)).clamp(0., 1.) * rect.width();
-    let y = rect.center().y;
-    let look = Look::of(ui);
-    ui.painter().hline(rect.x_range(), y, Stroke::new(2., look.track));
-    ui.painter().hline(rect.left()..=x, y, Stroke::new(2., TEAL));
-    let handle = vec![pos2(x, y + 1.), pos2(x + 5., y + 11.), pos2(x - 5., y + 11.)];
-    ui.painter().add(Shape::convex_polygon(handle, TEAL, Stroke::NONE));
-    let number = DragValue::new(value).speed(0.).range(range).fixed_decimals(decimals).suffix(unit);
-    ui.add_sized([field, 24.], number);
-    *value != before
 }
 
 /// The round button that lists what keys and pointer do, in `render_tooltip_button`.

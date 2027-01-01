@@ -6,6 +6,8 @@ use orca_model::ModelObject;
 use std::path::PathBuf;
 
 pub(crate) enum Question {
+    /// A cut left open edges in the pieces. Holds the revision of the cut.
+    OpenCut(u64),
     /// The object to delete is a piece of a cut. The command that deletes it.
     DeleteCut(&'static str),
     /// Pieces of an object that was split float. The object, the revision it is from and the pieces.
@@ -40,6 +42,12 @@ impl App {
                 "exclamation",
                 &["Delete", "Cancel"],
             ),
+            Question::OpenCut(_) => (
+                "Message",
+                "Non-manifold edges be caused by cut tool: do you want to fix now?",
+                "OrcaSlicer",
+                &["Yes", "Cancel"],
+            ),
             Question::Floating(..) => (
                 "Object with floating parts was detected",
                 "Disable Auto-Drop to preserve Z positioning?\n",
@@ -60,10 +68,47 @@ impl App {
         let words = (self.tr(title), self.tr(text));
         let Some(answer) = message_box(ctx, "plater question", (&words.0, &words.1), logo, &buttons) else { return };
         let Some(question) = self.questions.pop() else { return };
-        self.answer(question, answer == 0);
+        self.answer(ctx, question, answer == 0);
     }
-    fn answer(&mut self, question: Question, yes: bool) {
+    /// `GLGizmoCut3D::perform_cut` and `check_objects_after_cut`, once the pieces are there.
+    pub(crate) fn check_cut(&mut self) {
+        if !std::mem::take(&mut self.prepare.cutting) {
+            return;
+        }
+        let s = &self.editor.scene;
+        let pieces = || s.selected.iter().filter_map(|&i| s.model.objects.get(i));
+        let twice = |o: &&ModelObject| {
+            let mut names = std::collections::HashSet::new();
+            o.volumes.iter().filter(|v| v.cut_info.is_some()).any(|v| !names.insert(&v.name))
+        };
+        let names: Vec<_> = pieces().filter(twice).map(|o| o.name.as_str()).collect();
+        if !names.is_empty() {
+            let text = self.cat.plural(
+                "Object (%1%) has duplicated connectors. Some connectors may be missing in slicing result.\nPlease report to the OrcaSlicer team in which scenario this issue happened.\nThank you.",
+                "Objects (%1%) have duplicated connectors. Some connectors may be missing in slicing result.\nPlease report to the OrcaSlicer team in which scenario this issue happened.\nThank you.",
+                names.len() as u32,
+            );
+            let text = text.replace("%1%", &names.join(", "));
+            self.warning("Warning", text);
+        }
+        let open = |v: &orca_model::ModelVolume| v.mesh.face_neighbors().iter().flatten().any(|n| n.is_none());
+        if self.editor.scene.selected.iter().any(|&i| self.editor.scene.model.objects[i].volumes.iter().any(open)) {
+            self.questions.push(Question::OpenCut(self.editor.revision));
+        }
+    }
+    fn answer(&mut self, ctx: &Context, question: Question, yes: bool) {
         match question {
+            Question::OpenCut(revision) => {
+                if yes && revision == self.editor.revision && self.prepare.pending.is_none() {
+                    match crate::edit_worker::Pending::repair(&self.editor, ctx, self.desktop.flag("keep_painting")) {
+                        Ok(mut task) => {
+                            task.amends = true;
+                            self.prepare.pending = Some(task);
+                        }
+                        Err(e) => self.message = e,
+                    }
+                }
+            }
             Question::DeleteCut(id) => {
                 if yes {
                     self.edit_command(id);
@@ -214,7 +259,7 @@ mod tests {
         for (yes, left) in [(false, 1), (true, 0)] {
             assert!(app.before_delete("delete_selected"));
             let question = app.questions.pop().unwrap();
-            app.answer(question, yes);
+            app.answer(&Context::default(), question, yes);
             assert_eq!(app.editor.scene.model.objects.len(), left);
         }
     }
@@ -227,7 +272,7 @@ mod tests {
             app.split_to_objects();
             assert_eq!(app.editor.scene.model.objects.len(), 1, "waits for the answer");
             let question = app.questions.pop().expect("a question");
-            app.answer(question, yes);
+            app.answer(&Context::default(), question, yes);
             let objects = &app.editor.scene.model.objects;
             assert_eq!(objects.len(), 2);
             assert!(objects.iter().all(|o| o.auto_drop != yes));
