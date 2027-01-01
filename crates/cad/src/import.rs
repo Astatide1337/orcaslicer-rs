@@ -2,6 +2,7 @@
 use super::*;
 use orca_edit::emboss;
 use orca_geometry::{ExPolygon, union_ex};
+use orca_project::nanosvg::{self, Paint};
 pub type Regions = Vec<Vec<Vec<[f64; 2]>>>;
 pub fn transform(regions: &Regions, offset: [f64; 2], scale: [f64; 2]) -> Regions {
     let mut copy = regions.clone();
@@ -53,6 +54,9 @@ pub fn svg(data: &[u8], scale: f64) -> Result<Regions> {
     if !scale.is_finite() || scale <= 0. {
         return Err("Invalid SVG scale");
     }
-    let polys = emboss::svg_polygons(data, 1e6 * 25.4 / 96., 0.3 * 96. / 25.4, |_| true)?;
-    center(union_ex(&polys), scale * 1e-6)
+    let mut image = nanosvg::parse(data, "mm", 96.);
+    // The line around a filled shape would become a band.
+    image.shapes.iter_mut().filter(|s| s.fill != Paint::None).for_each(|s| s.stroke = Paint::None);
+    let shapes = emboss::drawing::drawn(&image, 1e6, 0.3)?;
+    center(shapes.into_iter().flat_map(|d| d.shape).collect(), scale * 1e-6)
 }

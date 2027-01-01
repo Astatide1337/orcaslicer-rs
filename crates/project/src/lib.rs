@@ -16,6 +16,7 @@ pub use archive::*;
 mod amf;
 mod draco;
 mod nano;
+pub mod nanosvg;
 mod svg;
 pub use draco::{load_drc, store_drc};
 pub use svg::{load_svg, load_svg_exact, parse_svg};

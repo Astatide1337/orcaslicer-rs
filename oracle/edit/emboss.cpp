@@ -77,9 +77,12 @@ int main(){
         if(mode=="svg"){
             double scale,tol;std::string data;
             std::cin>>scale>>tol;std::getline(std::cin,data);
-            auto svg=Slic3r::nsvgParse(data,"px",96);
+            auto svg=Slic3r::nsvgParse(data,"mm",96);
             NSVGLineParams params(tol);params.scale=scale;
-            for(auto &p:to_polygons(*svg,params))polygon(p);
+            for(auto &s:create_shape_with_ids(*svg,params)){
+                std::cout<<" s"<<s.id<<" "<<s.is_healed;
+                for(auto &e:s.expoly){polygon(e.contour);for(auto &h:e.holes)polygon(h);}
+            }
         }else if(mode=="joined" || mode=="glyphs"){
             std::string file,word; FontProp prop;int gap,lines,x,y;
             std::cin>>prop.size_in_mm>>gap>>lines>>x>>y>>word;

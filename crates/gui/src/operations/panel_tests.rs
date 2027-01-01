@@ -632,3 +632,30 @@ fn a_style_is_dragged_to_another_place_and_stays_there() {
     assert_eq!(after[..3], [before[1].clone(), third, first]);
     assert_eq!(b.app.desktop.config.settings["font:3"]["name"], after[2].as_str());
 }
+
+#[test]
+fn a_dropped_drawing_goes_on_the_object_under_the_pointer_or_on_the_bed() {
+    let mut b = Bench::new();
+    let drop = |b: &mut Bench, at: Pos2| {
+        b.frame(vec![Event::PointerMoved(at)]);
+        let path = Some(b.dir.path().join("square.svg"));
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            dropped_files: vec![egui::DroppedFile { path, ..Default::default() }],
+            ..Default::default()
+        };
+        let _ = b.ctx.run(raw, |ctx| b.app.draw(ctx, None));
+        std::thread::sleep(std::time::Duration::from_millis(110));
+        b.frame(vec![]);
+        b.frame(vec![]);
+        assert!(matches!(b.app.prepare.operation, Some((_, _, Operation::Svg(_)))));
+    };
+    let cube = b.on_screen(DVec3::from(b.app.editor.scene.model.objects[0].instances[0].transform.offset()));
+    drop(&mut b, cube);
+    let objects = &b.app.editor.scene.model.objects;
+    assert_eq!((objects.len(), objects[0].volumes.len()), (1, 2));
+    assert_eq!(objects[0].volumes[1].name, "square");
+    drop(&mut b, cube + vec2(0., 300.));
+    let objects = &b.app.editor.scene.model.objects;
+    assert_eq!((objects.len(), objects[1].name.as_str()), (2, "square"));
+}

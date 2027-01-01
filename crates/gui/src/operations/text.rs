@@ -435,7 +435,7 @@ impl App {
         tool.surface &= create.object.is_some();
         let settings = tool.settings();
         let mut id = None;
-        let position = emboss_position(&self.editor.scene, &self.camera);
+        let position = emboss_position(&self.editor.scene, self.camera.middle());
         let at = create.at.or_else(|| self.facing(create.object?));
         self.editor.edit(|s| {
             let made = match create.object {

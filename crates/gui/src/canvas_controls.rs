@@ -174,7 +174,8 @@ impl App {
     /// Where the panel of a tool starts: under its icon.
     pub(crate) fn tool_anchor(&self, canvas: Rect) -> Pos2 {
         // A tool without an icon is at the right end, where the canvas keeps it.
-        self.prepare.anchor.unwrap_or_else(|| canvas.right_top() + vec2(0., 30.))
+        let high = self.previous_size.map_or(canvas.height(), |size| size.y);
+        self.prepare.anchor.unwrap_or_else(|| canvas.right_bottom() - vec2(0., high - 30.))
     }
     /// Sizes the brush with Ctrl and the wheel, and moves the section of the object with Alt and the wheel.
     pub(crate) fn brush_wheel(&mut self, ui: &Ui) {

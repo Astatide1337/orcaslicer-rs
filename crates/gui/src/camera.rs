@@ -201,6 +201,11 @@ impl Camera {
         let notch = if desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. };
         self.wheel_at(ui.input(|i| i.raw_scroll_delta.y) as f64 / notch, min, Vec2::new(offset.x, offset.y));
     }
+    /// Where the middle of the view meets the bed.
+    pub fn middle(&self) -> Option<Vec3> {
+        let dir = self.rotation().transpose().transform_vector3(Vec3::Z);
+        (dir.z.abs() >= 1e-4).then(|| self.target - dir * (self.target.z / dir.z))
+    }
     pub fn rotation(&self) -> Mat4 {
         Mat4::from_rotation_x(-self.zenith.to_radians()) * Mat4::from_rotation_z(self.yaw.to_radians())
     }

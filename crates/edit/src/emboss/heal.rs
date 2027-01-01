@@ -1,27 +1,29 @@
 //! `heal_polygons` and `union_with_delta` of Emboss.cpp: outlines without repeated points or crossings.
 use super::*;
-use orca_geometry::{AabbTreeLines, BoundingBox, diff_ex, remove_same_neighbors, union_ex_with};
+use orca_geometry::{
+    AabbTreeLines, BoundingBox, FillRule, diff_ex, remove_same_neighbors, union_ex_filled, union_ex_with, union_filled,
+};
 
 /// `UNION_MAX_ITERATIN`, also of each letter.
 const ROUNDS: usize = 10;
 /// How far letters are grown to join with their neighbours, `UNION_DELTA`.
 const DELTA: f32 = 50.;
 
-/// The rings of one letter as healed outlines. The original does not say when that failed either.
-pub fn polygons(rings: &[Polygon]) -> Vec<ExPolygon> {
-    let mut rings = union(rings);
+/// The rings of one letter or shape as healed outlines, and whether nothing is wrong with them.
+pub fn polygons(rings: &[Polygon], fill: FillRule) -> (Vec<ExPolygon>, bool) {
+    let mut rings = union_filled(rings, fill);
     for ring in &mut rings {
         clean(&mut ring.points);
     }
     rings.retain(|ring| ring.points.len() >= 3);
     if rings.is_empty() {
-        return vec![];
+        return (vec![], false);
     }
     let twice = duplicates(rings.iter().flat_map(|r| &r.points).copied().enumerate());
     rings.extend(twice.iter().map(|(p, _)| block(*p, -1)));
-    let mut shape = union_ex(&rings);
-    heal(&mut shape);
-    shape
+    let mut shape = union_ex_filled(&rings, fill);
+    let healed = heal(&mut shape);
+    (shape, healed)
 }
 
 /// All letters as one drawing, `union_with_delta`, and whether nothing is wrong with it.
@@ -162,7 +164,7 @@ fn blunt_corner(points: &mut Vec<Point>, i: usize) -> bool {
     let size = HALF / (cos.min(1.).acos() / 2.).cos();
     let along = |v: [f64; 2], square: f64| {
         let [x, y] = v.map(|x| (size * (x / square.sqrt())) as i64);
-        b + Point::new(x, y)
+        Point::new(x, y)
     };
     let short = size * size;
     match (long_a < short, long_c < short) {
@@ -170,10 +172,11 @@ fn blunt_corner(points: &mut Vec<Point>, i: usize) -> bool {
             points.remove(i);
             return true;
         }
-        (false, true) => points[i] = along(ba, long_a),
+        (false, true) => points[i] = b + along(ba, long_a),
         (cut_a, false) => {
-            points[i] = along(bc, long_c);
-            let other = along(ba, long_a);
+            points[i] = b + along(bc, long_c);
+            // The original refers to the corner that it has just moved.
+            let other = points[i] + along(ba, long_a);
             if !cut_a && other == points[i] {
                 points.remove(i);
                 return true;

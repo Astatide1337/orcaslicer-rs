@@ -23,8 +23,10 @@ fn replay(line: &str) -> String {
         "svg" => {
             let scale = it.next().unwrap().parse().unwrap();
             let tol = it.next().unwrap().parse().unwrap();
-            for p in svg_polygons(&line.as_bytes()[line.find('<').unwrap()..], scale, tol, |_| true).unwrap() {
-                polygon(&mut out, &p)
+            let data = &line.as_bytes()[line.find('<').unwrap()..];
+            for d in drawing::drawn(&orca_project::nanosvg::parse(data, "mm", 96.), scale, tol).unwrap() {
+                write!(out, " s{} {}", d.id, u8::from(d.healed)).unwrap();
+                d.shape.iter().flat_map(ExPolygon::contours).for_each(|p| polygon(&mut out, p));
             }
         }
         "text" | "align" | "font" => {

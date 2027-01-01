@@ -174,17 +174,15 @@ pub(super) enum Operation {
 }
 
 // EmbossJob.cpp CreateObjectJob projects the viewport center onto the bed.
-fn emboss_position(s: &Scene, camera: &camera::Camera) -> [f64; 3] {
+/// Where a new object goes: where the bed is hit, or its middle.
+pub(crate) fn emboss_position(s: &Scene, hit: Option<glam::Vec3>) -> [f64; 3] {
     use orca_geometry::{Point, Polygon};
     let [ox, oy, _] = s.plates.plates[s.current].origin;
     let bed = Polygon::new(s.plates.shapes.bed.iter().map(|p| Point::new(p[0] as i64, p[1] as i64)).collect());
-    let dir = camera.rotation().transpose().transform_vector3(glam::Vec3::Z).as_dvec3();
-    if dir.z.abs() >= 1e-4 {
-        let target = camera.target.as_dvec3();
-        let hit = target - dir * (target.z / dir.z);
-        if bed.contains(Point::new((hit.x - ox) as i64, (hit.y - oy) as i64), false) {
-            return [hit.x, hit.y, 0.];
-        }
+    if let Some(hit) = hit.map(|h| h.as_dvec3())
+        && bed.contains(Point::new((hit.x - ox) as i64, (hit.y - oy) as i64), false)
+    {
+        return [hit.x, hit.y, 0.];
     }
     bed.centroid().map_or_else(|| s.center(), |p| [ox + p.x as f64, oy + p.y as f64, 0.])
 }
@@ -633,11 +631,11 @@ mod tests {
         let mut camera = camera::Camera::default();
         camera.view("view_top");
         camera.target = glam::Vec3::new(34.5, 63., 5.);
-        assert_eq!(emboss_position(&s, &camera), [34.5, 63., 0.]);
+        assert_eq!(emboss_position(&s, camera.middle()), [34.5, 63., 0.]);
         camera.target = glam::Vec3::new(125., 120., 5.);
-        assert_eq!(emboss_position(&s, &camera), [50., 50., 0.]);
+        assert_eq!(emboss_position(&s, camera.middle()), [50., 50., 0.]);
         camera.view("view_front");
-        assert_eq!(emboss_position(&s, &camera), [50., 50., 0.]);
+        assert_eq!(emboss_position(&s, camera.middle()), [50., 50., 0.]);
     }
 
     #[test]
