@@ -40,7 +40,7 @@ pub fn drawn(image: &Image, scale: f64, tolerance: f64) -> Result<Vec<Drawn>, &'
     if !points.is_empty() {
         let middle = BoundingBox::from_points(&points, true).center();
         let rings = out.iter_mut().flat_map(|d| &mut d.shape).flat_map(ExPolygon::contours_mut);
-        rings.flat_map(|r| &mut r.points).for_each(|p| *p = *p - middle);
+        rings.flat_map(|r| &mut r.points).for_each(|p| *p -= middle);
     }
     Ok(out)
 }
@@ -168,7 +168,7 @@ fn dashes(
                 dash.extend([at, next]);
                 out.push(Polygon::new(std::mem::take(&mut dash)));
             }
-            by = by - step;
+            by -= step;
             long -= left;
             at = next;
             drawn = !drawn;

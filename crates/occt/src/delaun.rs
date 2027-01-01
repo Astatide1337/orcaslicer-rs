@@ -860,7 +860,7 @@ impl Delaun {
                             && at.iter().all(|&o| o == t || self.nodes(o).iter().all(|n| !self.around.contains(n)))
                     })
                 });
-                if !surrounded && !(self.bound(link.a, id) && self.bound(link.b, id)) {
+                if !(surrounded || self.bound(link.a, id) && self.bound(link.b, id)) {
                     doomed.add(t);
                 }
             }
@@ -885,7 +885,7 @@ impl Delaun {
     }
 
     /// `meshLeftPolygonOf`: collects the outline to the left of a link and fills it. False without one.
-    fn mesh_left_of(&mut self, start: i32, mut skipped: Option<&mut HashSet<usize>>) -> Option<bool> {
+    fn mesh_left_of(&mut self, start: i32, skipped: Option<&mut HashSet<usize>>) -> Option<bool> {
         if skipped.as_ref().is_some_and(|s| s.contains(&(start.unsigned_abs() as usize))) {
             return Some(true);
         }
@@ -926,7 +926,7 @@ impl Delaun {
             return Some(false);
         }
         self.clean_polygon(&polygon)?;
-        self.mesh_polygon(polygon, skipped.as_deref_mut())?;
+        self.mesh_polygon(polygon, skipped)?;
         Some(true)
     }
 
