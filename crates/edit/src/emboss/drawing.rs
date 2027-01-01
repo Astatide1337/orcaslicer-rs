@@ -149,6 +149,8 @@ fn dashes(
     }
     let (mut i, mut drawn) = (0, true);
     while offset > pattern[i] {
+        // Lengths below zero never use up the offset; the original hangs.
+        *room = room.checked_sub(1).ok_or("SVG too complex")?;
         offset -= pattern[i];
         i = (i + 1) % pattern.len();
         drawn = !drawn;

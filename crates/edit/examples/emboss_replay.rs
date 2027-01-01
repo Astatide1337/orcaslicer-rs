@@ -146,3 +146,10 @@ fn reference_drawings() {
         include_str!("../../../oracle/edit/drawings_expected.txt"),
     );
 }
+/// The widths below zero leave a dash pattern that never reaches its start, where the original hangs.
+#[test]
+fn dashes_below_zero_end() {
+    let text = r#"<svg width="-100mm" height="-100mm" viewBox="0 0 100 100"><path d="M0 0h50v50z" fill="none" stroke="black" stroke-width="-5" stroke-dasharray="5 5"/></svg>"#;
+    let image = orca_project::nanosvg::parse(text.as_bytes(), "mm", 96.);
+    assert_eq!(orca_edit::emboss::drawing::drawn(&image, 1e5, 1e4), Err("SVG too complex"));
+}
